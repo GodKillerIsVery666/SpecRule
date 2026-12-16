@@ -91,13 +91,19 @@ SpecRule 采用 **双层语言协议（English Logic Core + User-Language Output
 
 ## 快速上手
 
-```bash
-# 零安装一键体验，或全局安装（需要 Node.js >= 20）
-npx specrule init
-# 或：npm install -g specrule
+> 环境要求：**Node.js >= 20.0.0**（无需依赖 npm 官方源，直接通过 GitHub Release 或 GitHub 仓库即可一键安装运行）。
 
-# 一键初始化：御三家 + ZCode + Trae + 全程中文输出
-specrule init --yes --tools flagship,zcode,trae --lang zh-CN
+```bash
+# 方式 1（推荐，免编译秒装）：直接安装最新 GitHub Release 预构建包
+npm install -g https://github.com/GodKillerIsVery666/SpecRule/releases/latest/download/specrule.tgz
+
+# 方式 2（零安装一键体验 / 直接从 GitHub 仓库安装，自动触发 prepare 编译）
+npx github:GodKillerIsVery666/SpecRule init
+# 或全局安装：
+npm install -g github:GodKillerIsVery666/SpecRule
+
+# 一键初始化：御三家 + ZCode + Trae + 全程中文输出（并自动将镜像适配器写入 .gitignore）
+specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapters
 
 # 一键初始化：御三家 + 全部国产智能体预设
 specrule init --yes --tools flagship,china --lang zh-CN

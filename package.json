@@ -1,6 +1,6 @@
 {
   "name": "specrule",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Spec-Driven Governance meets Disciplined Agentic Execution — fusing OpenSpec and Superpowers into one unified AI engineering framework.",
   "author": {
     "name": "GodKillerIsVery666",
@@ -64,6 +64,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepare": "node -e \"import('node:fs').then(async fs => { if (fs.existsSync('tsconfig.json') && fs.existsSync('src')) { const { execSync } = await import('node:child_process'); execSync('npm run build', { stdio: 'inherit' }); } })\"",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
     "test": "vitest run",

@@ -35,6 +35,12 @@ jobs:
       - name: Verify executable permissions
         run: chmod +x bin/specrule.js hooks/session-start.mjs hooks/pre-tool-guard.mjs
 
+      - name: Build release tarball
+        run: |
+          TARBALL=$(npm pack --silent | tail -n 1)
+          cp "$TARBALL" specrule.tgz
+          echo "TARBALL=$TARBALL" >> "$GITHUB_ENV"
+
       - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -49,3 +55,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          files: |
+            specrule.tgz
+            ${{ env.TARBALL }}

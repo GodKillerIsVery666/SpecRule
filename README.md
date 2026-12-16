@@ -89,13 +89,19 @@ Configure `language: zh-CN` (or `en` / `auto`) in `specrule/config.yaml`:
 
 ## Quick Start
 
-```bash
-# Run directly via npx or install globally (requires Node.js >= 20)
-npx specrule init
-# or: npm install -g specrule
+> Requirements: **Node.js >= 20.0.0**. Install directly from GitHub Release tarballs or via GitHub URLs — no separate npm registry dependency required.
 
-# Non-interactive: Flagship trio + ZCode + Trae in Chinese
-specrule init --yes --tools flagship,zcode,trae --lang zh-CN
+```bash
+# Option 1 (Recommended, prebuilt & instant): Install latest GitHub Release tarball
+npm install -g https://github.com/GodKillerIsVery666/SpecRule/releases/latest/download/specrule.tgz
+
+# Option 2 (Zero-install via npx or direct GitHub install with automatic `prepare` build)
+npx github:GodKillerIsVery666/SpecRule init
+# or install globally:
+npm install -g github:GodKillerIsVery666/SpecRule
+
+# Non-interactive: Flagship trio + ZCode + Trae in Chinese (with managed .gitignore adapter entries)
+specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapters
 
 # Non-interactive: All 22 supported tools
 specrule init --yes --tools all

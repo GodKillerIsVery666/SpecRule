@@ -5,6 +5,14 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-16
+
+### Added
+- **Direct GitHub Distribution (Zero npm Registry Dependency)**:
+  - Added guarded `prepare` script in `package.json` so `npx github:GodKillerIsVery666/SpecRule init` and `npm install -g github:GodKillerIsVery666/SpecRule` build cleanly on install.
+  - Updated `.github/workflows/release.yml` to build and attach prebuilt `specrule.tgz` and `specrule-<version>.tgz` tarballs to every GitHub Release for instant, zero-compile installation (`npm install -g https://github.com/GodKillerIsVery666/SpecRule/releases/latest/download/specrule.tgz`).
+  - Updated `README.md` and `README_zh.md` Quick Start sections with verified GitHub Release and `npx github:...` installation commands.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
