@@ -29,7 +29,11 @@ specrule new <change-id> --mode full --title "<Human Title>"
 
 If the CLI is unavailable in the environment, create `specrule/changes/<change-id>/` manually with `.specrule.yaml`, `proposal.md`, `design.md`, `specs/<capability>/spec.md`, `tasks.md`, and `evidence.md`.
 
-## Step 2: Author Cohesive, Non-Redundant Artifacts
+## Step 2: Author Cohesive, Concise, High-Density Artifacts
+
+> **Anti-Bloat Conciseness Guideline (Soft Target, Never Drop Scenarios)**:
+> Keep artifacts crisp and information-dense — no filler prose or redundant code dumps.
+> For standard features, target `proposal.md` ~40–60 lines, `design.md` ~50–80 lines, and `tasks.md` **4–8 cohesive TDD task groups** (grouped by scenario/capability slice rather than 20+ fragmented micro-steps for one file). For genuinely large multi-module changes, expand as needed without arbitrary truncation; NEVER drop a behavioral `#### Scenario:` or TDD discipline.
 
 1. **`proposal.md`** (Why & Boundaries):
    - Problem statement and user/system motivation

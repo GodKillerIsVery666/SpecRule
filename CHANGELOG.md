@@ -5,6 +5,16 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-16
+
+### Improved
+- **Calibrated Workflow Speed Without Losing Governance (Driven by Real A/B Eval)**:
+  - Added anti-bloat conciseness guidance in `skills/specrule-propose/SKILL.md` (target ~40–60 lines for `proposal.md`, ~50–80 lines for `design.md`, and 4–8 cohesive TDD task groups instead of overly fragmented micro-steps, while preserving every behavioral scenario).
+  - Upgraded `skills/specrule-review/SKILL.md` to **Risk- & Scale-Tiered Two-Stage Review**: high-risk domains (auth/security, pricing/payments, persistence, concurrency, public API) or changes > 3 files / > 250 lines enforce independent fresh-context subagent blind review (Tier A), while localized low-risk edits use a fast structured single-pass two-stage review (Tier B).
+  - Clarified `full` vs `quick` selection in `skills/specrule-using/SKILL.md` by behavioral contract impact rather than file count alone, protecting Living Specs accuracy on single-file business logic changes.
+- **Documentation**:
+  - Made Simplified Chinese the default `README.md` (with `README_en.md` for English) and added a concise one-sentence project introduction.
+
 ## [0.2.1] - 2026-12-16
 
 ### Added

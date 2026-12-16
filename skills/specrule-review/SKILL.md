@@ -13,13 +13,20 @@ Never polish code style while spec requirements are still missing or wrong.
 
 > Follow the **Language Protocol** from `specrule-using`.
 
-## Independent Blind Reviewer Rule (Critical)
+## Risk- & Scale-Tiered Two-Stage Review
 
-Whenever your host environment supports subagents, **DO NOT self-review inside the implementer's polluted context**:
-- **Stage 1**: Dispatch a **fresh-context subagent** using **`references/spec-reviewer-prompt.md`** (in this skill's directory). Pass ONLY the change artifacts, `specrule diff <change-id>`, and `git diff` — never bias it with implementer excuses.
-- **Stage 2** (only after Stage 1 returns `PASS`): Dispatch a **fresh-context subagent** using **`references/quality-reviewer-prompt.md`**.
-- If any blocking issue is found, fix it via TDD, re-run `specrule verify <change-id>`, and re-run the failing review stage until clean.
-- If the host does not support subagents, execute Stage 1 and Stage 2 explicitly in two separate passes following the exact checklists in `references/spec-reviewer-prompt.md` and `references/quality-reviewer-prompt.md`.
+Both Stage 1 (Spec Compliance) and Stage 2 (Code Quality) are **always mandatory in strict order**, followed by `specrule review <change-id> --stage1 pass --stage2 pass`. Choose the review execution mode by **scale and risk**:
+
+- **Tier A — Independent Fresh-Context Subagent Blind Review (Mandatory)** when ANY condition applies (and the host supports subagents):
+  - The change touches **> 3 production files** or **> 250 changed lines**, OR
+  - It touches **high-risk domains** (authentication/security, pricing/billing/payments, data persistence/migrations, concurrency/state machines, or public API contracts), OR
+  - The user explicitly requests strict independent review.
+  - Dispatch a **fresh-context subagent** using **`references/spec-reviewer-prompt.md`** for Stage 1 (pass ONLY change artifacts, `specrule diff <change-id>`, and `git diff` — never bias it with implementer excuses).
+  - Only after Stage 1 returns `PASS`, dispatch a **fresh-context subagent** using **`references/quality-reviewer-prompt.md`** for Stage 2.
+- **Tier B — Fast Single-Pass Structured Review** ONLY for localized, low-risk changes (**≤ 3 production files**, **≤ 250 changed lines**, non-high-risk domain) or hosts without subagents:
+  - Run Stage 1 and Stage 2 explicitly in two distinct passes following the exact checklists in `references/spec-reviewer-prompt.md` and `references/quality-reviewer-prompt.md` without paying serial subagent cold-start overhead.
+
+If ANY blocking issue is found in either tier: fix it via TDD, re-run `specrule verify <change-id>`, and re-verify the failing stage until clean.
 
 ## Stage 1 — Spec Compliance Review (First & Mandatory)
 

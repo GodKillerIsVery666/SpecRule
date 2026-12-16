@@ -57,10 +57,10 @@ Prefer running `specrule status <change-id> --banner` and pasting its exact 3-li
 
 ## Selecting Mode: `full` vs `quick`
 
-Choose the lightest mode that keeps quality high:
-- **`full` mode** (new features, architectural changes, cross-module refactors, breaking API changes):
+Choose the mode by **behavioral contract impact** (not just file count):
+- **`full` mode** (any change that adds or alters durable external behavior, business rules, APIs, or cross-module architecture — even if implemented in a single core file — so `specrule/specs/` never drifts):
   `specrule-explore` → `specrule-propose` → (`specrule-worktree`) → `specrule-execute` + `specrule-tdd` → `specrule-verify` → `specrule-review` → `specrule-archive`
-- **`quick` mode** (localized bug fixes, single-file tweaks, small docs/config updates):
+- **`quick` mode** (localized bug fixes, UI styling tweaks, logging/config/docs chores, or internal refactors that do NOT alter durable behavioral specs):
   Create a quick change (`specrule new <id> --mode quick`) with lightweight `proposal.md` + `tasks.md` → `specrule-debug` / `specrule-tdd` → `specrule-verify` → `specrule-archive --skip-specs`
 
 ## Skill Routing Table
