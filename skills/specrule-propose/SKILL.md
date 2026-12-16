@@ -57,6 +57,7 @@ If the CLI is unavailable in the environment, create `specrule/changes/<change-i
 
 4. **`tasks.md`** (Cohesive TDD Execution Plan):
    - Break work into **4–8 cohesive TDD task slices** (each completable in one focused RED → GREEN → REFACTOR cycle) using Markdown checkboxes (`- [ ] 1.1 ...`). Expand only when genuinely spanning multiple modules.
+   - **Implementation & test tasks ONLY**: NEVER add workflow meta-steps (`specrule verify`, `specrule review`, `specrule archive`) or baseline checks as checkboxes in `tasks.md` — those gates are tracked automatically by `specrule status` once implementation tasks reach 100%.
    - Every implementation task MUST name:
      - Exact file path(s) to create or edit
      - Explicit TDD step (write failing test first → minimal implementation → refactor)

@@ -5,6 +5,12 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-16
+
+### Fixed (Driven by Multi-Scenario v0.2.3 A/B Benchmark)
+- **Stop Penalizing Thorough Delta Specs (`src/core/review-planner.ts`)**: Removed `scenarioCount >= 8` from `strict` tier escalation (which accidentally forced 2-file / 198-line low-risk features into serial 2-subagent review); thorough multi-scenario specs (`>= 6` scenarios) now cleanly map to **`standard` (Mode C — single fresh blind subagent)**, reserving `strict` (Mode A) for `>= 400` changed production lines, high-risk domains, or explicit `--strict`.
+- **Clean Phase Transitions (`src/core/templates.ts`, `skills/specrule-propose/SKILL.md`)**: Removed `verify` / `review` meta-steps and manual baseline logging from the scaffolded `tasks.md` template so `specrule status` transitions cleanly from `execute` → `verify` → `review` → `archive` as soon as implementation & test tasks are 100% checked.
+
 ## [0.2.3] - 2026-12-16
 
 ### Security & Hard Gates

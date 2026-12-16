@@ -422,25 +422,23 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
     }
   }
 
-  // Evaluate sizeFloor (strictly monotonic: file count alone never jumps straight to strict)
+  // Evaluate sizeFloor (strictly monotonic: file count & scenario thoroughness never jump straight to strict)
   let sizeFloor: ReviewTier = 'light';
   const tierReasons: string[] = [];
 
-  if (changedProductionLines >= 400 || scenarioCount >= 8) {
+  if (changedProductionLines >= 400) {
     sizeFloor = 'strict';
-    if (changedProductionLines >= 400) {
-      tierReasons.push(`production diff size ${changedProductionLines} lines (>= 400)`);
-    }
-    if (scenarioCount >= 8) {
-      tierReasons.push(`delta spec defines ${scenarioCount} scenarios (>= 8)`);
-    }
-  } else if (changedProductionLines > 150 || productionFiles.length > 3) {
+    tierReasons.push(`production diff size ${changedProductionLines} lines (>= 400)`);
+  } else if (changedProductionLines > 150 || productionFiles.length > 3 || scenarioCount >= 6) {
     sizeFloor = 'standard';
     if (changedProductionLines > 150) {
       tierReasons.push(`production diff size ${changedProductionLines} lines (> 150)`);
     }
     if (productionFiles.length > 3) {
       tierReasons.push(`${productionFiles.length} production files changed (> 3)`);
+    }
+    if (scenarioCount >= 6) {
+      tierReasons.push(`delta spec defines ${scenarioCount} scenarios (>= 6 -> standard Mode C)`);
     }
   } else {
     tierReasons.push(

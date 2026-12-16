@@ -170,6 +170,25 @@ The system SHALL round half away from zero.
     expect(sixSmallPlan.productionFiles).toHaveLength(6);
     expect(sixSmallPlan.computedTier).toBe('standard');
 
+    // Thorough spec with 12 scenarios on a small low-risk diff MUST stay STANDARD (Mode C), NOT strict
+    const manyScenarios = Array.from({ length: 12 }, (_, idx) =>
+      `#### Scenario: Case ${idx + 1}\n- **WHEN** input ${idx + 1}\n- **THEN** ok`
+    ).join('\n\n');
+    fs.writeFileSync(
+      path.join(created.changeDir, 'specs', 'currency', 'spec.md'),
+      `## ADDED Requirements\n\n### Requirement: Thorough Spec\nSystem SHALL work.\n\n${manyScenarios}\n`,
+      'utf8'
+    );
+    const thoroughPlan = computeReviewPlan(dir, 'fix-currency-rounding');
+    expect(thoroughPlan.scenarioCount).toBe(12);
+    expect(thoroughPlan.computedTier).toBe('standard');
+    expect(thoroughPlan.recommendedExecution).toBe('single-blind-subagent');
+
+    // Scaffolded tasks.md MUST NOT include verify/review checkboxes that trap phase in execute
+    const scaffoldedTasks = fs.readFileSync(path.join(created.changeDir, 'tasks.md'), 'utf8');
+    expect(scaffoldedTasks).not.toMatch(/-\s+\[\s*\]\s+.*specrule verify/i);
+    expect(scaffoldedTasks).not.toMatch(/-\s+\[\s*\]\s+.*Two-Stage Review/i);
+
     // Auth/security domain file -> STRICT tier (Mode A), blocks unapproved downgrade & degraded self-fallback
     fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'src', 'auth', 'jwt.ts'), 'export const verifyJwt = () => true;\n', 'utf8');

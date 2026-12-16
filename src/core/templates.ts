@@ -186,39 +186,23 @@ export function renderTasksTemplate(
   if (lang === 'zh-CN') {
     return `# 执行任务清单：${title}
 
-> **SpecRule 执行纪律**：每个任务控制在 2–5 分钟可独立验证的微粒度；先写失败测试（RED），再做最小实现（GREEN），再重构（REFACTOR），最后运行真实命令验证并勾选。
+> **SpecRule 执行纪律**：拆分为 4–8 个高内聚 TDD 任务切片（RED 失败测试 → GREEN 最小实现 → REFACTOR 重构）；仅列出实现与测试任务，**切勿将 \`verify\` / \`review\` / \`archive\` 阶段步骤写入复选框**（由 \`specrule status\` 自动追踪）。
 
 - **变更 ID**: \`${changeId}\`
 
-## 1. 准备与基线检查
-- [ ] 1.1 确认当前分支/Worktree 与基线测试通过（记录基线命令结果到 \`evidence.md\`）
-
-## 2. 核心实现（严格 TDD）
-- [ ] 2.1 [文件: \`path/to/file.test.ts\`] 编写覆盖核心场景的失败测试（RED）
-- [ ] 2.2 [文件: \`path/to/file.ts\`] 最小化实现使测试通过（GREEN）并重构（REFACTOR）
-
-## 3. 验证与双阶段审查
-- [ ] 3.1 运行 \`specrule verify ${changeId}\` 执行全量验证并将真实输出写入 \`evidence.md\`
-- [ ] 3.2 完成两阶段审查（Stage 1: Spec 合规性审查；Stage 2: 代码质量审查）
+## 1. 核心实现与测试（严格 TDD）
+- [ ] 1.1 [文件: \`path/to/file.test.ts\` + \`path/to/file.ts\`] 编写覆盖核心场景的失败测试（RED），最小化实现转绿（GREEN）并重构（REFACTOR）
 `;
   }
 
   return `# Tasks: ${title}
 
-> **SpecRule Discipline**: Keep each task bite-sized (2–5 minutes) with explicit file paths and verification commands. Follow strict TDD (RED → GREEN → REFACTOR) and check off each task only after fresh verification passes.
+> **SpecRule Discipline**: Group work into 4–8 cohesive TDD slices (RED failing test → GREEN minimal implementation → REFACTOR). List implementation & test tasks ONLY — **NEVER add \`verify\`, \`review\`, or \`archive\` workflow stages as checkboxes** (tracked automatically by \`specrule status\`).
 
 - **Change ID**: \`${changeId}\`
 
-## 1. Baseline & Setup
-- [ ] 1.1 Verify clean workspace / git worktree and passing baseline tests (log baseline in \`evidence.md\`)
-
-## 2. Implementation (Strict TDD)
-- [ ] 2.1 [File: \`path/to/file.test.ts\`] Write failing test for primary requirement scenario (RED)
-- [ ] 2.2 [File: \`path/to/file.ts\`] Implement minimal code to pass (GREEN) and refactor cleanly
-
-## 3. Verification & Two-Stage Review
-- [ ] 3.1 Run \`specrule verify ${changeId}\` to execute verification commands and record fresh evidence in \`evidence.md\`
-- [ ] 3.2 Complete Two-Stage Review (Stage 1: Spec Compliance; Stage 2: Code Quality)
+## 1. Core Implementation & Tests (Strict TDD)
+- [ ] 1.1 [Files: \`path/to/file.test.ts\` + \`path/to/file.ts\`] Write failing test for primary scenario (RED), implement minimal passing code (GREEN), and refactor cleanly
 `;
 }
 
