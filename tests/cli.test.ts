@@ -61,7 +61,26 @@ describe('specrule CLI end-to-end', () => {
     expect(diffJson.capabilities[0]?.capability).toBe('search');
     expect(diffJson.capabilities[0]?.isNewSpec).toBe(true);
 
-    // 4. verify --json (deterministic command execution + evidence recording)
+    // 3b. status --banner outputs concise 3-line Chinese Chat-UI flow prompt
+    const bannerOut = runBin(['status', 'add-search-api', '--banner'], dir).trim();
+    const bannerLines = bannerOut.split(/\r?\n/);
+    expect(bannerLines).toHaveLength(3);
+    expect(bannerLines[0]).toContain('SpecRule 流程');
+    expect(bannerLines[1]).toContain('进度：');
+    expect(bannerLines[2]).toContain('下一步：');
+
+    // 3c. idempotent sync (twice in a row with exit 0)
+    const sync1 = JSON.parse(runBin(['sync', 'add-search-api', '--json'], dir)) as {
+      mergedCapabilities: Array<{ capability: string; stats: { added: number } }>;
+    };
+    expect(sync1.mergedCapabilities[0]?.stats.added).toBe(1);
+    const sync2 = JSON.parse(runBin(['sync', 'add-search-api', '--json'], dir)) as {
+      mergedCapabilities: Array<{ capability: string; stats: { added: number; unchanged?: number } }>;
+    };
+    expect(sync2.mergedCapabilities[0]?.stats.added).toBe(0);
+    expect(sync2.mergedCapabilities[0]?.stats.unchanged).toBe(1);
+
+    // 4. verify --json & review --json
     const verifyJson = JSON.parse(
       runBin(
         [
@@ -81,6 +100,15 @@ describe('specrule CLI end-to-end', () => {
         'utf8'
       )
     ).toContain('cli-verify-ok');
+
+    const reviewJson = JSON.parse(
+      runBin(
+        ['review', 'add-search-api', '--stage1', 'pass', '--stage2', 'pass', '--json'],
+        dir
+      )
+    ) as { review: { stage1: string; stage2: string } };
+    expect(reviewJson.review.stage1).toBe('pass');
+    expect(reviewJson.review.stage2).toBe('pass');
 
     // 5. validate --all --json & doctor --json
     const validateJson = JSON.parse(runBin(['validate', '--all', '--json'], dir)) as {

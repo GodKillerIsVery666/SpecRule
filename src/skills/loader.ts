@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import type { LanguageCode, SkillDocument } from '../types.js';
-import { getBundledSkillsDir } from '../core/paths.js';
+import type { LanguageCode, SkillDocument, SkillReferenceFile } from '../types.js';
+import { getBundledSkillsDir, toPosixPath } from '../core/paths.js';
+import { renderLanguageProtocol } from '../core/protocol.js';
 
 export interface WorkflowCommandSpec {
   id: string;
@@ -55,6 +56,13 @@ export const WORKFLOW_COMMANDS: WorkflowCommandSpec[] = [
       'Load and strictly follow the `specrule-review` skill. Execute Stage 1 (Spec Compliance against proposal/design/delta specs and `specrule diff`) first, then Stage 2 (Code Quality, edge cases, security, tests), and log results in `evidence.md`.'
   },
   {
+    id: 'sync',
+    skillName: 'specrule-archive',
+    summary: 'Sync verified Delta Specs into specrule/specs/ mid-flight without archiving',
+    promptBody:
+      'Run `specrule diff <change-id>` and `specrule sync <change-id>` to merge stable Delta Specs into `specrule/specs/` while keeping the active change open for continued implementation. Always present the updated Chat-UI flow banner and next-step options afterward.'
+  },
+  {
     id: 'archive',
     skillName: 'specrule-archive',
     summary: 'Preview diff, merge delta specs into specrule/specs/, archive change, and finish branch',
@@ -71,11 +79,32 @@ export function parseSkillFrontmatter(raw: string): {
   if (!match) {
     return { name: '', description: '' };
   }
-  const parsed = (YAML.parse(match[1] ?? '') ?? {}) as Record<string, unknown>;
-  return {
-    name: typeof parsed.name === 'string' ? parsed.name.trim() : '',
-    description: typeof parsed.description === 'string' ? parsed.description.trim() : ''
-  };
+  try {
+    const parsed = (YAML.parse(match[1] ?? '') ?? {}) as Record<string, unknown>;
+    return {
+      name: typeof parsed.name === 'string' ? parsed.name.trim() : '',
+      description: typeof parsed.description === 'string' ? parsed.description.trim() : ''
+    };
+  } catch {
+    return { name: '', description: '' };
+  }
+}
+
+function collectSkillReferences(skillDir: string, currentDir: string = skillDir): SkillReferenceFile[] {
+  const refs: SkillReferenceFile[] = [];
+  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const abs = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      refs.push(...collectSkillReferences(skillDir, abs));
+    } else if (entry.isFile() && !(currentDir === skillDir && entry.name === 'SKILL.md')) {
+      refs.push({
+        relPath: toPosixPath(path.relative(skillDir, abs)),
+        content: fs.readFileSync(abs, 'utf8')
+      });
+    }
+  }
+  return refs.sort((a, b) => a.relPath.localeCompare(b.relPath));
 }
 
 export function loadBundledSkills(): SkillDocument[] {
@@ -89,7 +118,8 @@ export function loadBundledSkills(): SkillDocument[] {
 
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const skillFile = path.join(root, entry.name, 'SKILL.md');
+    const skillDir = path.join(root, entry.name);
+    const skillFile = path.join(skillDir, 'SKILL.md');
     if (!fs.existsSync(skillFile)) continue;
     const content = fs.readFileSync(skillFile, 'utf8');
     const fm = parseSkillFrontmatter(content);
@@ -98,7 +128,8 @@ export function loadBundledSkills(): SkillDocument[] {
       name: fm.name || entry.name,
       description: fm.description,
       content,
-      sourcePath: skillFile
+      sourcePath: skillFile,
+      references: collectSkillReferences(skillDir)
     });
   }
 
@@ -110,12 +141,7 @@ export function renderCommandFile(
   style: 'claude-nested' | 'prefixed-md' | 'copilot-prompt',
   language: LanguageCode
 ): string {
-  const langHint =
-    language === 'zh-CN'
-      ? 'Respond and write all documentation/specs in Simplified Chinese (简体中文) while strictly enforcing the English engineering protocol.'
-      : language === 'en'
-        ? 'Respond and write all documentation/specs in English.'
-        : 'Follow `specrule/config.yaml` language setting (or mirror the user conversation language).';
+  const langHint = renderLanguageProtocol(language);
 
   if (style === 'copilot-prompt') {
     return [
@@ -133,17 +159,35 @@ export function renderCommandFile(
     ].join('\n');
   }
 
+  if (style === 'claude-nested') {
+    return [
+      '---',
+      `description: "${cmd.summary}"`,
+      '---',
+      '',
+      `# /sr:${cmd.id}`,
+      '',
+      cmd.promptBody,
+      '',
+      `> Language Protocol: ${langHint}`,
+      '',
+      'Arguments: $ARGUMENTS'
+    ].join('\n');
+  }
+
+  // Non-Claude prefixed-md tools (Cursor, Trae, Qoder, Windsurf, OpenCode, iFlow):
+  // avoid Claude-only `/sr:` headings and `$ARGUMENTS` syntax
   return [
     '---',
     `description: "${cmd.summary}"`,
     '---',
     '',
-    `# /sr:${cmd.id}`,
+    `# SpecRule: ${cmd.id}`,
     '',
     cmd.promptBody,
     '',
     `> Language Protocol: ${langHint}`,
     '',
-    'Arguments: $ARGUMENTS'
+    'Target change ID or user request: infer from the user message or run `specrule status`.'
   ].join('\n');
 }

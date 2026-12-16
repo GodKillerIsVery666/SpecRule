@@ -40,6 +40,14 @@ Symptom-patching and guesswork waste time and create secondary regressions.
 2. Apply the smallest root-cause fix (**GREEN**).
 3. Run the full relevant test suite (`specrule-verify`) to prove zero regressions.
 
+## Common Rationalizations (All Invalid)
+
+| Excuse | Reality |
+| :--- | :--- |
+| "Let me try one quick tweak to see if it fixes it" | Blind tweaks mask symptoms, introduce regressions, and waste more time than reading the root cause. |
+| "It's probably a flaky test / cache issue" | Never dismiss a failure as flaky without reproducing and proving the root trigger. |
+| "I'll change 3 things at once to save a round-trip" | Multi-variable edits destroy causality — you won't know which change fixed or broke what. |
+
 ## The 3-Strike Architecture Escalation Rule
 
 If **3 consecutive fix attempts fail**:

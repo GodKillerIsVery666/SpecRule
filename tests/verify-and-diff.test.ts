@@ -1,11 +1,21 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createChange } from '../src/core/change-manager.js';
-import { createDefaultConfig, saveConfig } from '../src/core/config.js';
+import {
+  archiveChange,
+  createChange,
+  getChangeSummary,
+  recordChangeReview
+} from '../src/core/change-manager.js';
+import {
+  createDefaultConfig,
+  detectProjectVerificationCommands,
+  saveConfig
+} from '../src/core/config.js';
 import { computeLineDiff, formatUnifiedDiff, previewChangeDiff } from '../src/core/diff.js';
-import { hasRealEvidence } from '../src/core/spec-parser.js';
+import { hasRealEvidence, parseEvidenceStatus } from '../src/core/spec-parser.js';
 import { verifyChange } from '../src/core/verifier.js';
 
 const tmpDirs: string[] = [];
@@ -16,7 +26,7 @@ afterEach(() => {
   }
 });
 
-describe('diff preview & deterministic verifier', () => {
+describe('diff preview, content-tree fingerprinting & deterministic verifier', () => {
   it('computes unified line diffs accurately for living spec updates', () => {
     const before = 'line1\nold line\nline3';
     const after = 'line1\nnew line\nline3\nadded line';
@@ -77,46 +87,162 @@ Sessions expire after 15m.
     expect(previews[0]?.unified).toContain('-Sessions expire after 30m.');
     expect(previews[0]?.unified).toContain('+Sessions expire after 15m.');
 
-    // Living spec must remain untouched by diff preview
     expect(fs.readFileSync(path.join(livingDir, 'spec.md'), 'utf8')).toContain('30m');
   });
 
-  it('executes configured verification commands, records passing evidence, and catches failing commands', () => {
+  it('executes verification commands, rejects zero-command runs, and enforces timeouts', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-verify-'));
     tmpDirs.push(dir);
-    saveConfig(
-      dir,
-      createDefaultConfig({
-        language: 'en',
-        verification: {
-          testCommand: `"${process.execPath}" -e "console.log('42 passed, 0 failed')"`
-        }
-      })
-    );
+    saveConfig(dir, createDefaultConfig({ language: 'en' }));
 
-    const created = createChange(dir, {
-      id: 'add-metrics',
-      mode: 'quick',
-      lang: 'en'
-    });
+    const created = createChange(dir, { id: 'add-metrics', mode: 'quick', lang: 'en' });
     fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [x] 1.1 Done\n', 'utf8');
 
-    const passRes = verifyChange(dir, 'add-metrics', { strict: true });
+    // Zero configured commands MUST NOT report fake-green allPassed
+    const zeroRes = verifyChange(dir, 'add-metrics');
+    expect(zeroRes.noCommandsConfigured).toBe(true);
+    expect(zeroRes.allPassed).toBe(false);
+    expect(zeroRes.evidencePath).toBeNull();
+
+    // Passing command writes fingerprint & passes
+    const passRes = verifyChange(dir, 'add-metrics', {
+      strict: true,
+      testCommand: `"${process.execPath}" -e "console.log('42 passed, 0 failed')"`
+    });
     expect(passRes.allPassed).toBe(true);
     expect(passRes.commands).toHaveLength(1);
-    expect(passRes.commands[0]?.passed).toBe(true);
     expect(passRes.evidencePath).toBeTruthy();
 
     const evidenceText = fs.readFileSync(passRes.evidencePath!, 'utf8');
     expect(evidenceText).toContain('42 passed, 0 failed');
-    expect(hasRealEvidence(evidenceText)).toBe(true);
+    expect(hasRealEvidence(evidenceText, passRes.fingerprint)).toBe(true);
 
+    // Failing command invalidates evidence
     const failRes = verifyChange(dir, 'add-metrics', {
       testCommand: `"${process.execPath}" -e "console.error('boom'); process.exit(2)"`,
-      writeEvidence: false
+      writeEvidence: true
     });
     expect(failRes.allPassed).toBe(false);
     expect(failRes.commands[0]?.exitCode).toBe(2);
-    expect(failRes.evidencePath).toBeNull();
+    const afterFailText = fs.readFileSync(failRes.evidencePath!, 'utf8');
+    expect(parseEvidenceStatus(afterFailText, failRes.fingerprint).status).toBe('failed');
+    expect(hasRealEvidence(afterFailText, failRes.fingerprint)).toBe(false);
+
+    // Hanging command triggers timeout instead of hanging indefinitely
+    const timeoutRes = verifyChange(dir, 'add-metrics', {
+      testCommand: `"${process.execPath}" -e "setTimeout(() => {}, 5000)"`,
+      timeoutMs: 250,
+      writeEvidence: false
+    });
+    expect(timeoutRes.allPassed).toBe(false);
+    expect(timeoutRes.commands[0]?.timedOut).toBe(true);
+    expect(timeoutRes.commands[0]?.passed).toBe(false);
+  });
+
+  it('content-tree fingerprint survives git add, git commit, and tasks.md checkoff, yet catches Chinese filename, spec, config, and non-Git edits', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-fp-git-'));
+    tmpDirs.push(dir);
+
+    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'app.js'), 'export const v = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '中文模块.js'), 'export const cn = 1;\n', 'utf8');
+    saveConfig(
+      dir,
+      createDefaultConfig({
+        language: 'zh-CN',
+        workflow: {
+          requireTdd: true,
+          requireWorktree: false,
+          requireTwoStageReview: true,
+          requireVerificationEvidence: true,
+          guardMode: 'warn',
+          autoPromptFlow: true,
+          extraArtifacts: []
+        },
+        verification: {
+          testCommand: `"${process.execPath}" -e "console.log('ok')"`
+        }
+      })
+    );
+
+    const created = createChange(dir, { id: 'fp-stability', mode: 'quick', lang: 'zh-CN' });
+    fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [ ] 1.1 Verify\n', 'utf8');
+
+    const v1 = verifyChange(dir, 'fp-stability');
+    expect(v1.allPassed).toBe(true);
+    expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('valid');
+
+    // 1. Checking off tasks.md MUST NOT stale verification
+    fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [x] 1.1 Verify\n', 'utf8');
+    expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('valid');
+
+    // 2. git add & git commit MUST NOT stale verification
+    execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+    expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('valid');
+    execFileSync('git', ['commit', '-m', 'checkpoint'], { cwd: dir, stdio: 'ignore' });
+    expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('valid');
+
+    // 3. Editing a Chinese-named source file MUST stale verification
+    fs.writeFileSync(path.join(dir, '中文模块.js'), 'export const cn = 2;\n', 'utf8');
+    expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('stale');
+    expect(() => archiveChange(dir, 'fp-stability', { skipSpecs: true })).toThrow(/EVIDENCE_STALE/);
+
+    // 4. Re-verify -> edit specrule/config.yaml -> MUST stale verification
+    expect(verifyChange(dir, 'fp-stability').allPassed).toBe(true);
+    expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('valid');
+    fs.appendFileSync(path.join(dir, 'specrule', 'config.yaml'), '# comment edit\n', 'utf8');
+    expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('stale');
+
+    // 5. Re-verify + record review -> archive succeeds
+    expect(verifyChange(dir, 'fp-stability').allPassed).toBe(true);
+    recordChangeReview(dir, 'fp-stability', { stage1: 'pass', stage2: 'pass' });
+    expect(archiveChange(dir, 'fp-stability', { skipSpecs: true }).skippedSpecs).toBe(true);
+
+    // 6. Non-Git directory ALSO enforces stale detection (no silent downgrade)
+    const nonGitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-fp-nongit-'));
+    tmpDirs.push(nonGitDir);
+    fs.writeFileSync(path.join(nonGitDir, 'main.ts'), 'export const x = 1;\n', 'utf8');
+    saveConfig(
+      nonGitDir,
+      createDefaultConfig({
+        language: 'en',
+        verification: { testCommand: `"${process.execPath}" -e "console.log('ok')"` }
+      })
+    );
+    const ng = createChange(nonGitDir, { id: 'ng-test', mode: 'quick', lang: 'en' });
+    fs.writeFileSync(path.join(ng.changeDir, 'tasks.md'), '- [x] 1.1 Done\n', 'utf8');
+    expect(verifyChange(nonGitDir, 'ng-test').allPassed).toBe(true);
+    expect(getChangeSummary(nonGitDir, 'ng-test').evidenceStatus).toBe('valid');
+    fs.writeFileSync(path.join(nonGitDir, 'main.ts'), 'export const x = 2;\n', 'utf8');
+    expect(getChangeSummary(nonGitDir, 'ng-test').evidenceStatus).toBe('stale');
+  });
+
+  it('auto-detects verification commands across Node.js, Python, Rust, Go, and polyglot repos', () => {
+    const nodeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-detect-node-'));
+    tmpDirs.push(nodeDir);
+    fs.writeFileSync(
+      path.join(nodeDir, 'package.json'),
+      JSON.stringify({ scripts: { test: 'vitest run', typecheck: 'tsc --noEmit', build: 'tsc' } }),
+      'utf8'
+    );
+    expect(detectProjectVerificationCommands(nodeDir)).toEqual({
+      testCommand: 'npm test',
+      lintCommand: 'npm run typecheck',
+      buildCommand: 'npm run build'
+    });
+
+    // Polyglot: empty package.json MUST NOT prevent detecting pyproject.toml
+    const polyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-detect-poly-'));
+    tmpDirs.push(polyDir);
+    fs.writeFileSync(path.join(polyDir, 'package.json'), JSON.stringify({ name: 'web-docs' }), 'utf8');
+    fs.writeFileSync(path.join(polyDir, 'pyproject.toml'), '[tool.ruff]\nline-length = 100\n', 'utf8');
+    expect(detectProjectVerificationCommands(polyDir)).toEqual({
+      testCommand: 'pytest',
+      lintCommand: 'ruff check .',
+      buildCommand: ''
+    });
   });
 });

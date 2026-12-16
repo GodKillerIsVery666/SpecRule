@@ -17,11 +17,17 @@ import {
   UNIVERSAL_SKILLS_DIR
 } from '../core/paths.js';
 import {
+  renderManagedInstructionBody,
+  writeProtocolManifest
+} from '../core/protocol.js';
+import {
   loadBundledSkills,
   renderCommandFile,
   WORKFLOW_COMMANDS
 } from '../skills/loader.js';
 import { TOOL_ADAPTERS } from './registry.js';
+
+export { renderManagedInstructionBody } from '../core/protocol.js';
 
 export interface InstallAdaptersOptions {
   projectRoot: string;
@@ -41,39 +47,6 @@ export interface UninstallAdaptersResult {
   removedPaths: string[];
   cleanedInstructionFiles: string[];
   purgedSpecsDir: boolean;
-}
-
-export function renderManagedInstructionBody(config: SpecRuleConfig): string {
-  const langRule =
-    config.language === 'zh-CN'
-      ? 'Follow all SpecRule skill rules strictly in English internally; conduct ALL dialogue and author all specs, proposals, designs, tasks, and review reports in **Simplified Chinese (简体中文)**.'
-      : config.language === 'en'
-        ? 'Follow all SpecRule skill rules strictly and conduct dialogue and docs in **English**.'
-        : 'Follow all SpecRule skill rules strictly in English internally; mirror the user conversation language for dialogue and documentation (configured via `specrule/config.yaml`).';
-
-  const tddLine = config.workflow.requireTdd
-    ? '- **Strict TDD (`specrule-tdd`)**: No production code without a failing test first (RED → GREEN → REFACTOR).'
-    : '- **Testing**: Write automated tests covering all spec scenarios.';
-
-  const worktreeLine = config.workflow.requireWorktree
-    ? '- **Git Worktree (`specrule-worktree`)**: Isolate active feature changes in dedicated worktrees.'
-    : '- **Git Worktree (`specrule-worktree`)**: Recommended for parallel or risky refactors.';
-
-  return [
-    '## SpecRule Engineering Protocol',
-    '',
-    'This repository uses **SpecRule** (Spec-Driven Governance × Disciplined Agentic Execution).',
-    '',
-    `- **Language Protocol**: ${langRule}`,
-    '- **Single Source of Truth**: Keep active change artifacts strictly in `specrule/changes/<change-id>/` (`proposal.md`, `design.md`, delta `specs/`, `tasks.md`, `evidence.md`) and durable system behavior in `specrule/specs/`. Do NOT create competing `docs/plans/` directories.',
-    '- **Workflow Modes**: Use `full` mode for features/architecture (`specrule-explore` → `specrule-propose` → `specrule-execute` → `specrule-verify` → `specrule-review` → `specrule-archive`), or `quick` mode (`specrule new <id> --mode quick`) for small localized fixes.',
-    tddLine,
-    worktreeLine,
-    '- **Systematic Debugging (`specrule-debug`)**: Investigate root cause with evidence before applying any fix; escalate after 3 failed attempts.',
-    '- **Verification Before Completion (`specrule-verify`)**: Never claim done without running `specrule verify <change-id>` (or fresh test/lint/build commands) and logging outputs in `evidence.md`.',
-    '- **Two-Stage Review (`specrule-review`)**: Verify Stage 1 (Spec Compliance via `specrule diff`) before Stage 2 (Code Quality), then archive via `specrule archive <change-id>`.',
-    '- **Skills Directory**: Load detailed step-by-step skills on demand from `.agents/skills/specrule-*/SKILL.md` (start with `specrule-using`).'
-  ].join('\n');
 }
 
 function renderRuleFileContent(
@@ -132,6 +105,11 @@ function syncSkillsToDirectory(
 
     fs.mkdirSync(destSkillDir, { recursive: true });
     fs.writeFileSync(destFile, skill.content, 'utf8');
+    for (const ref of skill.references) {
+      const refDest = path.join(destSkillDir, ...ref.relPath.split('/'));
+      fs.mkdirSync(path.dirname(refDest), { recursive: true });
+      fs.writeFileSync(refDest, ref.content, 'utf8');
+    }
     count++;
   }
 
@@ -154,21 +132,27 @@ function hookListContains(list: Array<Record<string, unknown>>, marker: string):
 
 function installClaudeHookSupport(
   projectRoot: string,
+  config: SpecRuleConfig,
   writtenFiles: string[],
   warnings: string[]
 ): void {
   const hookDestDir = path.join(projectRoot, '.claude', 'hooks');
   fs.mkdirSync(hookDestDir, { recursive: true });
+  const enableGuard = config.workflow.guardMode !== 'off';
 
   const sessionSrc = path.join(getBundledHooksDir(), 'session-start.mjs');
   const sessionDest = path.join(hookDestDir, 'specrule-session-start.mjs');
   fs.copyFileSync(sessionSrc, sessionDest);
   writtenFiles.push(toPosixPath(path.relative(projectRoot, sessionDest)));
 
-  const guardSrc = path.join(getBundledHooksDir(), 'pre-tool-guard.mjs');
   const guardDest = path.join(hookDestDir, 'specrule-pre-tool-guard.mjs');
-  fs.copyFileSync(guardSrc, guardDest);
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, guardDest)));
+  if (enableGuard) {
+    const guardSrc = path.join(getBundledHooksDir(), 'pre-tool-guard.mjs');
+    fs.copyFileSync(guardSrc, guardDest);
+    writtenFiles.push(toPosixPath(path.relative(projectRoot, guardDest)));
+  } else if (fs.existsSync(guardDest)) {
+    fs.rmSync(guardDest, { force: true });
+  }
 
   const settingsPath = path.join(projectRoot, '.claude', 'settings.json');
   let settings: Record<string, unknown> = {};
@@ -190,7 +174,7 @@ function installClaudeHookSupport(
   const sessionStartList = Array.isArray(hooksObj.SessionStart)
     ? (hooksObj.SessionStart as Array<Record<string, unknown>>)
     : [];
-  const preToolList = Array.isArray(hooksObj.PreToolUse)
+  let preToolList = Array.isArray(hooksObj.PreToolUse)
     ? (hooksObj.PreToolUse as Array<Record<string, unknown>>)
     : [];
 
@@ -210,17 +194,27 @@ function installClaudeHookSupport(
     dirty = true;
   }
 
-  if (!hookListContains(preToolList, 'specrule-pre-tool-guard.mjs')) {
-    preToolList.push({
-      matcher: 'Write|Edit',
-      hooks: [
-        {
-          type: 'command',
-          command: 'node ".claude/hooks/specrule-pre-tool-guard.mjs"'
-        }
-      ]
-    });
-    hooksObj.PreToolUse = preToolList;
+  if (enableGuard) {
+    if (!hookListContains(preToolList, 'specrule-pre-tool-guard.mjs')) {
+      preToolList.push({
+        matcher: 'Write|Edit',
+        hooks: [
+          {
+            type: 'command',
+            command: 'node ".claude/hooks/specrule-pre-tool-guard.mjs"'
+          }
+        ]
+      });
+      hooksObj.PreToolUse = preToolList;
+      dirty = true;
+    }
+  } else if (hookListContains(preToolList, 'specrule-pre-tool-guard.mjs')) {
+    preToolList = preToolList.filter((entry) => !hookListContains([entry], 'specrule-pre-tool-guard.mjs'));
+    if (preToolList.length === 0) {
+      delete hooksObj.PreToolUse;
+    } else {
+      hooksObj.PreToolUse = preToolList;
+    }
     dirty = true;
   }
 
@@ -239,6 +233,7 @@ function installAntigravityPluginSupport(
   const pluginRoot = path.join(projectRoot, '.agents', 'plugins', 'specrule');
   const hooksDir = path.join(pluginRoot, 'hooks');
   const rulesDir = path.join(pluginRoot, 'rules');
+  const enableGuard = config.workflow.guardMode !== 'off';
 
   fs.mkdirSync(hooksDir, { recursive: true });
   fs.mkdirSync(rulesDir, { recursive: true });
@@ -248,8 +243,12 @@ function installAntigravityPluginSupport(
   writtenFiles.push(toPosixPath(path.relative(projectRoot, sessionDest)));
 
   const guardDest = path.join(hooksDir, 'pre-tool-guard.mjs');
-  fs.copyFileSync(path.join(getBundledHooksDir(), 'pre-tool-guard.mjs'), guardDest);
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, guardDest)));
+  if (enableGuard) {
+    fs.copyFileSync(path.join(getBundledHooksDir(), 'pre-tool-guard.mjs'), guardDest);
+    writtenFiles.push(toPosixPath(path.relative(projectRoot, guardDest)));
+  } else if (fs.existsSync(guardDest)) {
+    fs.rmSync(guardDest, { force: true });
+  }
 
   const pluginJsonPath = path.join(pluginRoot, 'plugin.json');
   fs.writeFileSync(
@@ -267,36 +266,34 @@ function installAntigravityPluginSupport(
   );
   writtenFiles.push(toPosixPath(path.relative(projectRoot, pluginJsonPath)));
 
+  const hookGroup: Record<string, unknown> = {
+    SessionStart: [
+      {
+        type: 'command',
+        command: 'node ./.agents/plugins/specrule/hooks/session-start.mjs --plain',
+        timeout: 5
+      }
+    ]
+  };
+  if (enableGuard) {
+    hookGroup.PreToolUse = [
+      {
+        matcher: 'write_file|edit_file',
+        hooks: [
+          {
+            type: 'command',
+            command: 'node ./.agents/plugins/specrule/hooks/pre-tool-guard.mjs --plain',
+            timeout: 5
+          }
+        ]
+      }
+    ];
+  }
+
   const hooksJsonPath = path.join(pluginRoot, 'hooks.json');
   fs.writeFileSync(
     hooksJsonPath,
-    `${JSON.stringify(
-      {
-        'specrule-bootstrap': {
-          SessionStart: [
-            {
-              type: 'command',
-              command: 'node ./.agents/plugins/specrule/hooks/session-start.mjs --plain',
-              timeout: 5
-            }
-          ],
-          PreToolUse: [
-            {
-              matcher: 'write_file|edit_file',
-              hooks: [
-                {
-                  type: 'command',
-                  command: 'node ./.agents/plugins/specrule/hooks/pre-tool-guard.mjs --plain',
-                  timeout: 5
-                }
-              ]
-            }
-          ]
-        }
-      },
-      null,
-      2
-    )}\n`,
+    `${JSON.stringify({ 'specrule-bootstrap': hookGroup }, null, 2)}\n`,
     'utf8'
   );
   writtenFiles.push(toPosixPath(path.relative(projectRoot, hooksJsonPath)));
@@ -344,6 +341,10 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
   const canonicalSkillsDir = path.join(projectRoot, UNIVERSAL_SKILLS_DIR);
   syncSkillsToDirectory(canonicalSkillsDir, skills, null, false, warnings);
   syncedSkillDirs.push(toPosixPath(UNIVERSAL_SKILLS_DIR));
+
+  // Emit single-source protocol.json consumed directly by zero-dependency hooks
+  const manifestPath = writeProtocolManifest(projectRoot, config);
+  writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
 
   const seenSkillDirs = new Set<string>([toPosixPath(UNIVERSAL_SKILLS_DIR)]);
   const seenInstructionFiles = new Set<string>();
@@ -407,7 +408,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     }
 
     if (tool.pluginStyle === 'claude') {
-      installClaudeHookSupport(projectRoot, writtenFiles, warnings);
+      installClaudeHookSupport(projectRoot, config, writtenFiles, warnings);
     } else if (tool.pluginStyle === 'antigravity') {
       installAntigravityPluginSupport(projectRoot, config, writtenFiles);
     }

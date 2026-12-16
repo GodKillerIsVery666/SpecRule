@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import type { LanguageCode, SpecRuleConfig, WorkflowMode } from '../types.js';
+import type {
+  ExtraArtifactRule,
+  GuardMode,
+  LanguageCode,
+  SpecRuleConfig,
+  VerificationConfig,
+  WorkflowMode
+} from '../types.js';
 import { getConfigPath } from './paths.js';
 
 export const DEFAULT_CONFIG: SpecRuleConfig = {
@@ -13,12 +20,17 @@ export const DEFAULT_CONFIG: SpecRuleConfig = {
     requireTdd: true,
     requireWorktree: false,
     requireTwoStageReview: true,
-    requireVerificationEvidence: true
+    requireVerificationEvidence: true,
+    guardMode: 'warn',
+    autoPromptFlow: true,
+    extraArtifacts: []
   },
   verification: {
     testCommand: '',
     lintCommand: '',
-    buildCommand: ''
+    buildCommand: '',
+    timeoutMs: 120000,
+    inputs: []
   }
 };
 
@@ -28,36 +40,136 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
     ...overrides,
     workflow: {
       ...DEFAULT_CONFIG.workflow,
-      ...(overrides?.workflow ?? {})
+      ...(overrides?.workflow ?? {}),
+      guardMode: isGuardMode(overrides?.workflow?.guardMode)
+        ? overrides.workflow.guardMode
+        : DEFAULT_CONFIG.workflow.guardMode,
+      autoPromptFlow:
+        typeof overrides?.workflow?.autoPromptFlow === 'boolean'
+          ? overrides.workflow.autoPromptFlow
+          : DEFAULT_CONFIG.workflow.autoPromptFlow,
+      extraArtifacts: Array.isArray(overrides?.workflow?.extraArtifacts)
+        ? normalizeExtraArtifacts(overrides.workflow.extraArtifacts)
+        : DEFAULT_CONFIG.workflow.extraArtifacts
     },
     verification: {
       ...DEFAULT_CONFIG.verification,
-      ...(overrides?.verification ?? {})
+      ...(overrides?.verification ?? {}),
+      timeoutMs:
+        typeof overrides?.verification?.timeoutMs === 'number' &&
+        overrides.verification.timeoutMs > 0
+          ? overrides.verification.timeoutMs
+          : DEFAULT_CONFIG.verification.timeoutMs,
+      inputs: Array.isArray(overrides?.verification?.inputs)
+        ? overrides.verification.inputs.filter((p): p is string => typeof p === 'string' && Boolean(p.trim()))
+        : DEFAULT_CONFIG.verification.inputs
     }
   };
+}
+
+/**
+ * Auto-detects standard test, lint/typecheck, and build commands from common project manifests.
+ * Supports polyglot repos without early-returning on an empty package.json.
+ */
+export function detectProjectVerificationCommands(projectRoot: string): VerificationConfig {
+  let testCommand = '';
+  let lintCommand = '';
+  let buildCommand = '';
+
+  const pkgPath = path.join(projectRoot, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
+        scripts?: Record<string, string>;
+      };
+      const scripts = pkg.scripts ?? {};
+      const runner = fs.existsSync(path.join(projectRoot, 'pnpm-lock.yaml'))
+        ? 'pnpm'
+        : fs.existsSync(path.join(projectRoot, 'yarn.lock'))
+          ? 'yarn'
+          : fs.existsSync(path.join(projectRoot, 'bun.lock')) ||
+              fs.existsSync(path.join(projectRoot, 'bun.lockb'))
+            ? 'bun'
+            : 'npm';
+      const runScript = (name: string): string =>
+        runner === 'npm' ? (name === 'test' ? 'npm test' : `npm run ${name}`) : `${runner} ${name}`;
+
+      const rawTest = scripts.test ?? '';
+      const hasRealTest =
+        Boolean(rawTest.trim()) && !/no test specified/i.test(rawTest);
+
+      if (hasRealTest) testCommand = runScript('test');
+      if (scripts.lint) lintCommand = runScript('lint');
+      else if (scripts.typecheck) lintCommand = runScript('typecheck');
+      if (scripts.build) buildCommand = runScript('build');
+    } catch {
+      // Ignore malformed package.json
+    }
+  }
+
+  const pyprojectPath = path.join(projectRoot, 'pyproject.toml');
+  if ((!testCommand || !lintCommand) && fs.existsSync(pyprojectPath)) {
+    const raw = fs.readFileSync(pyprojectPath, 'utf8');
+    if (!testCommand) testCommand = 'pytest';
+    if (!lintCommand && /\[tool\.ruff\]/i.test(raw)) lintCommand = 'ruff check .';
+  }
+
+  if ((!testCommand || !lintCommand || !buildCommand) && fs.existsSync(path.join(projectRoot, 'Cargo.toml'))) {
+    if (!testCommand) testCommand = 'cargo test';
+    if (!lintCommand) lintCommand = 'cargo clippy --all-targets';
+    if (!buildCommand) buildCommand = 'cargo build';
+  }
+
+  if ((!testCommand || !lintCommand || !buildCommand) && fs.existsSync(path.join(projectRoot, 'go.mod'))) {
+    if (!testCommand) testCommand = 'go test ./...';
+    if (!lintCommand) lintCommand = 'go vet ./...';
+    if (!buildCommand) buildCommand = 'go build ./...';
+  }
+
+  return { testCommand, lintCommand, buildCommand };
 }
 
 export function configExists(projectRoot: string): boolean {
   return fs.existsSync(getConfigPath(projectRoot));
 }
 
-export function loadConfig(projectRoot: string): SpecRuleConfig {
+export interface ConfigLoadResult {
+  config: SpecRuleConfig;
+  parseError: string | null;
+}
+
+export function loadConfigSafe(projectRoot: string): ConfigLoadResult {
   const filePath = getConfigPath(projectRoot);
   if (!fs.existsSync(filePath)) {
-    return createDefaultConfig();
+    return { config: createDefaultConfig(), parseError: null };
   }
   const raw = fs.readFileSync(filePath, 'utf8');
-  const parsed = (YAML.parse(raw) ?? {}) as Partial<SpecRuleConfig>;
-  return createDefaultConfig({
-    version: typeof parsed.version === 'number' ? parsed.version : 1,
-    language: isLanguageCode(parsed.language) ? parsed.language : 'auto',
-    defaultMode: isWorkflowMode(parsed.defaultMode) ? parsed.defaultMode : 'full',
-    tools: Array.isArray(parsed.tools)
-      ? parsed.tools.filter((t): t is string => typeof t === 'string')
-      : DEFAULT_CONFIG.tools,
-    workflow: parsed.workflow,
-    verification: parsed.verification
-  });
+  let parsed: Partial<SpecRuleConfig>;
+  try {
+    parsed = (YAML.parse(raw) ?? {}) as Partial<SpecRuleConfig>;
+  } catch (err) {
+    return {
+      config: createDefaultConfig(),
+      parseError: err instanceof Error ? err.message : String(err)
+    };
+  }
+  return {
+    config: createDefaultConfig({
+      version: typeof parsed.version === 'number' ? parsed.version : 1,
+      language: isLanguageCode(parsed.language) ? parsed.language : 'auto',
+      defaultMode: isWorkflowMode(parsed.defaultMode) ? parsed.defaultMode : 'full',
+      tools: Array.isArray(parsed.tools)
+        ? parsed.tools.filter((t): t is string => typeof t === 'string')
+        : DEFAULT_CONFIG.tools,
+      workflow: parsed.workflow,
+      verification: parsed.verification
+    }),
+    parseError: null
+  };
+}
+
+export function loadConfig(projectRoot: string): SpecRuleConfig {
+  return loadConfigSafe(projectRoot).config;
 }
 
 export function saveConfig(projectRoot: string, config: SpecRuleConfig): string {
@@ -66,8 +178,10 @@ export function saveConfig(projectRoot: string, config: SpecRuleConfig): string 
   const header = [
     '# SpecRule Configuration',
     '# Spec-Driven Governance (OpenSpec) x Disciplined Agentic Execution (Superpowers)',
-    '# language: "zh-CN" | "en" | "auto" (Skills run English logic internally; agent responds & writes docs in this language)',
+    '# language: "zh-CN" | "en" | "auto" (English commands & logic core; docs/specs/plans & chat in this language)',
     '# defaultMode: "full" (Proposal + Delta Specs + Design + Tasks) | "quick" (Lightweight Proposal + Tasks)',
+    '# workflow.guardMode: "off" | "warn" | "block" (PreToolUse guard for conflicting docs/plans/ or openspec/changes/ writes)',
+    '# workflow.autoPromptFlow: true | false (Automatically show phase tracker & next-step prompt in chat UI)',
     ''
   ].join('\n');
   const body = YAML.stringify(config, { indent: 2 });
@@ -81,4 +195,25 @@ function isLanguageCode(value: unknown): value is LanguageCode {
 
 function isWorkflowMode(value: unknown): value is WorkflowMode {
   return value === 'full' || value === 'quick';
+}
+
+function isGuardMode(value: unknown): value is GuardMode {
+  return value === 'off' || value === 'warn' || value === 'block';
+}
+
+function normalizeExtraArtifacts(raw: unknown[]): ExtraArtifactRule[] {
+  const result: ExtraArtifactRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const file = typeof rec.file === 'string' ? rec.file.trim() : '';
+    if (!file || file.includes('..') || path.isAbsolute(file)) continue;
+    const req = rec.requiredIn;
+    const requiredIn: 'full' | 'quick' | 'all' =
+      req === 'full' || req === 'quick' || req === 'all' ? req : 'full';
+    const description =
+      typeof rec.description === 'string' ? rec.description.trim() : undefined;
+    result.push({ file, requiredIn, ...(description ? { description } : {}) });
+  }
+  return result;
 }

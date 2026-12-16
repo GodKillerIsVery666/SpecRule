@@ -96,8 +96,19 @@ describe('adapters registry, installer & uninstaller', () => {
     expect(first.syncedSkillDirs).toContain('.opencode/skills');
     expect(first.syncedSkillDirs).toContain('.devin/skills');
 
-    // Claude Code: /sr:* commands + SessionStart + PreToolUse hooks + preserved settings.json
+    // Claude Code: /sr:* commands + skill references + SessionStart + PreToolUse hooks + preserved settings.json
     expect(fs.existsSync(path.join(dir, '.claude/commands/sr/propose.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.claude/commands/sr/sync.md'))).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(dir, '.agents/skills/specrule-review/references/spec-reviewer-prompt.md')
+      )
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(dir, '.claude/skills/specrule-execute/references/implementer-prompt.md')
+      )
+    ).toBe(true);
     expect(fs.existsSync(path.join(dir, '.claude/hooks/specrule-session-start.mjs'))).toBe(true);
     expect(fs.existsSync(path.join(dir, '.claude/hooks/specrule-pre-tool-guard.mjs'))).toBe(true);
     const claudeSettings = JSON.parse(
@@ -128,11 +139,17 @@ describe('adapters registry, installer & uninstaller', () => {
     );
     expect(agyHooks['specrule-bootstrap']?.PreToolUse).toHaveLength(1);
 
-    // Extended commands for Cursor, Trae, Qoder, Windsurf, Copilot, iFlow
+    // Extended commands for Cursor, Trae, Qoder, Windsurf, Copilot, iFlow (no Claude-only $ARGUMENTS)
+    expect(fs.existsSync(path.join(dir, 'specrule', 'protocol.json'))).toBe(true);
     expect(fs.readFileSync(path.join(dir, '.cursor/rules/specrule.mdc'), 'utf8')).toContain(
       'alwaysApply: true'
     );
-    expect(fs.existsSync(path.join(dir, '.cursor/commands/sr-propose.md'))).toBe(true);
+    const cursorPropose = fs.readFileSync(
+      path.join(dir, '.cursor/commands/sr-propose.md'),
+      'utf8'
+    );
+    expect(cursorPropose).toContain('# SpecRule: propose');
+    expect(cursorPropose).not.toContain('$ARGUMENTS');
     expect(fs.existsSync(path.join(dir, '.trae/commands/sr-execute.md'))).toBe(true);
     expect(fs.existsSync(path.join(dir, '.qoder/commands/sr-verify.md'))).toBe(true);
     expect(fs.existsSync(path.join(dir, '.windsurf/workflows/sr-review.md'))).toBe(true);
@@ -172,5 +189,38 @@ describe('adapters registry, installer & uninstaller', () => {
     expect(detected).toContain('zcode');
     expect(detected).toContain('trae');
     expect(detected).toContain('claude');
+  });
+
+  it('skips registering PreToolUse hooks when guardMode is off', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-guard-off-'));
+    tmpDirs.push(dir);
+    const { tools } = resolveToolSelection(['claude', 'antigravity']);
+    const config = createDefaultConfig({
+      language: 'zh-CN',
+      tools: ['claude', 'antigravity'],
+      workflow: {
+        requireTdd: true,
+        requireWorktree: false,
+        requireTwoStageReview: true,
+        requireVerificationEvidence: true,
+        guardMode: 'off',
+        autoPromptFlow: true,
+        extraArtifacts: []
+      }
+    });
+    saveConfig(dir, config);
+    installToolAdapters({ projectRoot: dir, config, tools });
+
+    const claudeSettings = JSON.parse(
+      fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')
+    ) as { hooks?: { SessionStart?: unknown[]; PreToolUse?: unknown[] } };
+    expect(claudeSettings.hooks?.SessionStart).toHaveLength(1);
+    expect(claudeSettings.hooks?.PreToolUse).toBeUndefined();
+
+    const agyHooks = JSON.parse(
+      fs.readFileSync(path.join(dir, '.agents/plugins/specrule/hooks.json'), 'utf8')
+    ) as Record<string, { SessionStart?: unknown[]; PreToolUse?: unknown[] }>;
+    expect(agyHooks['specrule-bootstrap']?.SessionStart).toHaveLength(1);
+    expect(agyHooks['specrule-bootstrap']?.PreToolUse).toBeUndefined();
   });
 });

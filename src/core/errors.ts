@@ -1,0 +1,32 @@
+export type SpecRuleErrorCode =
+  | 'NOT_INITIALIZED'
+  | 'INVALID_CHANGE_ID'
+  | 'CHANGE_NOT_FOUND'
+  | 'CHANGE_ALREADY_EXISTS'
+  | 'VALIDATION_BLOCKED'
+  | 'TASKS_INCOMPLETE'
+  | 'EVIDENCE_REQUIRED'
+  | 'EVIDENCE_FAILED'
+  | 'EVIDENCE_STALE'
+  | 'EVIDENCE_UNVERIFIED'
+  | 'REVIEW_REQUIRED'
+  | 'REVIEW_STALE'
+  | 'CROSS_CHANGE_CONFLICT'
+  | 'COMPETING_PLANS_DETECTED'
+  | 'DELTA_MERGE_FAILED';
+
+export class SpecRuleError extends Error {
+  readonly code: SpecRuleErrorCode;
+  readonly details?: string;
+
+  constructor(code: SpecRuleErrorCode, message?: string, details?: string) {
+    super(message ?? code);
+    this.name = 'SpecRuleError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function isSpecRuleError(err: unknown): err is SpecRuleError {
+  return err instanceof SpecRuleError;
+}

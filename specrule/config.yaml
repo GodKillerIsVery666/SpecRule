@@ -10,7 +10,12 @@ workflow:
   requireWorktree: false
   requireTwoStageReview: true
   requireVerificationEvidence: true
+  guardMode: warn
+  autoPromptFlow: true
+  extraArtifacts: []
 verification:
   testCommand: npm test
   lintCommand: npm run typecheck
   buildCommand: npm run build
+  timeoutMs: 120000
+  inputs: []

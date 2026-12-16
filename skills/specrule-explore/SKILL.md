@@ -43,9 +43,11 @@ Once requirements are clear, present **2 to 3 distinct architectural options**:
 ### 4. Capture Alignment & Hand Off
 Wait for the user to confirm the chosen approach and scope.
 - Do NOT write a separate `docs/plans/` design doc.
+- If `workflow.autoPromptFlow` is `true` in `specrule/config.yaml`, end your response with the 3-line **Chat-UI Flow Banner** (from `specrule-using`) showing `Explore` progress and prompting the user to pick an option and move to **`specrule-propose`** (`/sr:propose`).
 - Once confirmed, transition directly into **`specrule-propose`** so the approved direction is persisted into `specrule/changes/<change-id>/` (`proposal.md`, `design.md`, delta `specs/`, `tasks.md`).
 
 ## Red Flags (Stop and Re-align)
 - You are tempted to "quickly prototype the code first" before confirming scope → Stop. Stay in Explore.
 - You haven't checked `specrule/specs/` to see existing behavioral contracts → Check them now.
+- You are asking 6+ unrelated questions at once instead of narrowing one key decision at a time → Trim to the highest-leverage question.
 - You are proposing over-engineered abstractions the user didn't ask for → Trim to YAGNI.

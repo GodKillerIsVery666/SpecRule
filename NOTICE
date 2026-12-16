@@ -15,12 +15,14 @@ AI-assisted software engineering ecosystem:
 2. Superpowers (https://github.com/obra/superpowers)
    - Author: Jesse Vincent (obra)
    - License: MIT License
-   - Inspiration: Modular Agent Skills (SKILL.md), Socratic brainstorming,
-     bite-sized micro-task planning, Git worktree isolation, strict Test-Driven
-     Development (RED-GREEN-REFACTOR), systematic root-cause debugging,
-     Verification Before Completion, and Two-Stage Code Review.
+   - Inspiration & Adapted Patterns: Modular Agent Skills (SKILL.md), Socratic
+     brainstorming, bite-sized micro-task planning, Git worktree isolation,
+     strict Test-Driven Development (RED-GREEN-REFACTOR), systematic root-cause
+     debugging, Verification Before Completion, subagent-driven execution, and
+     independent blind Two-Stage Code Review prompt patterns (adapted for
+     SpecRule's Living Specs & Delta Specs under `skills/*/references/`).
 
-All code, CLI tooling, parsers, mergers, diff previewers, deterministic
-verifiers, validators, adapters, cross-platform hooks, and fused skill
-definitions in SpecRule are newly authored to eliminate cross-framework
-artifact and workflow conflicts.
+All CLI tooling, parsers, mergers, diff previewers, deterministic verifiers,
+workspace fingerprinting, validators, adapters, cross-platform hooks, and fused
+skill definitions in SpecRule are written and maintained for SpecRule under the
+MIT License while honoring upstream MIT attributions above.

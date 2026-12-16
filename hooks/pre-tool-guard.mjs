@@ -1,21 +1,58 @@
 #!/usr/bin/env node
 /**
  * SpecRule cross-platform PreToolUse guard hook (Windows / macOS / Linux).
- * Reads tool-use JSON from stdin and warns (non-blocking) if an agent attempts
- * to write competing plan files under docs/plans/ or docs/superplans/ while
- * SpecRule is active in the workspace.
+ * Reads single-source `specrule/protocol.json` (fallback `config.yaml`) and handles
+ * `guardMode: off | warn | block` for Write/Edit writes targeting conflicting directories
+ * (`docs/plans/`, `docs/superplans/`, `openspec/changes/`).
+ *
+ * Security property: in `block` mode, unexpected hook errors fail CLOSED (visible stderr + deny/exit 2)
+ * instead of silently failing open.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 const cwd = process.cwd();
 const configPath = path.join(cwd, 'specrule', 'config.yaml');
+const protocolPath = path.join(cwd, 'specrule', 'protocol.json');
 const plainMode = process.argv.includes('--plain');
 
 const CONFLICTING_PATH_PATTERNS = [
   /(?:^|[\\/])docs[\\/]plans(?:[\\/]|$)/i,
-  /(?:^|[\\/])docs[\\/]superplans(?:[\\/]|$)/i
+  /(?:^|[\\/])docs[\\/]superplans(?:[\\/]|$)/i,
+  /(?:^|[\\/])openspec[\\/]changes(?:[\\/]|$)/i
 ];
+
+function readGuardSettings() {
+  if (fs.existsSync(protocolPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        const mode =
+          parsed.guardMode === 'off' ||
+          parsed.guardMode === 'warn' ||
+          parsed.guardMode === 'block'
+            ? parsed.guardMode
+            : 'warn';
+        const message =
+          typeof parsed.guardMessage === 'string' && parsed.guardMessage.trim()
+            ? parsed.guardMessage
+            : '';
+        return { mode, message };
+      }
+    } catch {
+      // Fallback to config.yaml
+    }
+  }
+  const raw = fs.readFileSync(configPath, 'utf8');
+  const match = raw.match(/^\s*guardMode\s*:\s*['"]?(off|warn|block)['"]?/mi);
+  const mode = match ? match[1].toLowerCase() : 'warn';
+  const langMatch = raw.match(/^\s*language\s*:\s*['"]?([a-zA-Z0-9_-]+)['"]?/m);
+  const isZh = langMatch && langMatch[1].toLowerCase().startsWith('zh');
+  const message = isZh
+    ? '[SpecRule Guard] 检测到写入冲突目录。请将提案、设计与任务计划存放在 `specrule/changes/<change-id>/`，不要写入 `docs/plans/`、`docs/superplans/` 或 `openspec/changes/`。'
+    : '[SpecRule Guard] Detected write to a conflicting plan/change path. Store all proposals, designs, delta specs, and micro-task plans strictly under `specrule/changes/<change-id>/` instead of `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.';
+  return { mode, message };
+}
 
 function extractTargetPath(payload) {
   if (!payload || typeof payload !== 'object') return '';
@@ -36,8 +73,31 @@ function extractTargetPath(payload) {
   return typeof candidate === 'string' ? candidate : '';
 }
 
+function emitBlock(reason) {
+  if (plainMode) {
+    process.stderr.write(`${reason}\n`);
+    process.exit(2);
+  } else {
+    process.stdout.write(
+      `${JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: reason
+        }
+      })}\n`
+    );
+  }
+}
+
+let activeGuardMode = 'warn';
+
 async function main() {
   if (!fs.existsSync(configPath)) return;
+
+  const { mode, message } = readGuardSettings();
+  activeGuardMode = mode;
+  if (mode === 'off') return;
 
   let raw = '';
   if (!process.stdin.isTTY) {
@@ -50,7 +110,13 @@ async function main() {
   let parsed;
   try {
     parsed = JSON.parse(raw);
-  } catch {
+  } catch (err) {
+    const errMsg = `[SpecRule Guard] Failed to parse PreToolUse hook payload: ${err instanceof Error ? err.message : String(err)}`;
+    if (mode === 'block') {
+      emitBlock(errMsg);
+      return;
+    }
+    process.stderr.write(`${errMsg}\n`);
     return;
   }
 
@@ -62,25 +128,33 @@ async function main() {
   );
   if (!isConflicting) return;
 
-  const warning =
-    `[SpecRule Guard] Detected write targeting "${targetPath}". ` +
-    'This repository uses SpecRule as its Single Source of Truth. ' +
-    'Store all proposals, designs, delta specs, and micro-task plans strictly under `specrule/changes/<change-id>/` instead of `docs/plans/` or `docs/superplans/`.';
+  const detail = `${message} (Target: "${targetPath}")`;
+
+  if (mode === 'block') {
+    emitBlock(detail);
+    return;
+  }
 
   if (plainMode) {
-    process.stdout.write(`${warning}\n`);
+    process.stdout.write(`${detail}\n`);
   } else {
     process.stdout.write(
       `${JSON.stringify({
         hookSpecificOutput: {
           hookEventName: 'PreToolUse',
-          additionalContext: warning
+          additionalContext: detail
         }
       })}\n`
     );
   }
 }
 
-main().catch(() => {
+main().catch((err) => {
+  const errMsg = `[SpecRule Guard] Unexpected hook error: ${err instanceof Error ? err.message : String(err)}`;
+  process.stderr.write(`${errMsg}\n`);
+  if (activeGuardMode === 'block') {
+    emitBlock(errMsg);
+    return;
+  }
   process.exit(0);
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   hasRealEvidence,
   parseDeltaSpec,
+  parseEvidenceStatus,
   parseLivingSpec,
   parseTasks,
   renderLivingSpec
@@ -142,5 +143,31 @@ $ npm test
 Stage 1: PASS
 `;
     expect(hasRealEvidence(filledEvidence)).toBe(true);
+
+    const failedRun = `# Verification Evidence
+### Verification Run — 2026-12-16T06:00:00.000Z
+- Spec Validation: PASS (0 issue(s))
+- Git Fingerprint: \`abc123def456\`
+- **Test** (\`npm test\`): **FAIL** (exit 1, 200ms)
+\`\`\`text
+AssertionError: expected 1 to be 2
+\`\`\`
+`;
+    expect(parseEvidenceStatus(failedRun, 'abc123def456').status).toBe('failed');
+    expect(hasRealEvidence(failedRun, 'abc123def456')).toBe(false);
+
+    const passedThenStale = `${failedRun}
+### Verification Run — 2026-12-16T06:05:00.000Z
+- Spec Validation: PASS (0 issue(s))
+- Git Fingerprint: \`abc123def456\`
+- **Test** (\`npm test\`): **PASS** (exit 0, 180ms)
+\`\`\`text
+26 passed, 0 failed
+\`\`\`
+`;
+    expect(parseEvidenceStatus(passedThenStale, 'abc123def456').status).toBe('valid');
+    expect(hasRealEvidence(passedThenStale, 'abc123def456')).toBe(true);
+    expect(parseEvidenceStatus(passedThenStale, '999999ffffff').status).toBe('stale');
+    expect(hasRealEvidence(passedThenStale, '999999ffffff')).toBe(false);
   });
 });

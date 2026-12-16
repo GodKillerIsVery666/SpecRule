@@ -9,17 +9,32 @@ export type ChangePhase =
   | 'review'
   | 'archive';
 
+export type GuardMode = 'off' | 'warn' | 'block';
+export type EvidenceStatus = 'valid' | 'failed' | 'stale' | 'missing' | 'unverified';
+export type ReviewStageStatus = 'pass' | 'fail';
+
+export interface ExtraArtifactRule {
+  file: string;
+  requiredIn: 'full' | 'quick' | 'all';
+  description?: string;
+}
+
 export interface WorkflowRulesConfig {
   requireTdd: boolean;
   requireWorktree: boolean;
   requireTwoStageReview: boolean;
   requireVerificationEvidence: boolean;
+  guardMode: GuardMode;
+  autoPromptFlow: boolean;
+  extraArtifacts: ExtraArtifactRule[];
 }
 
 export interface VerificationConfig {
   testCommand?: string;
   lintCommand?: string;
   buildCommand?: string;
+  timeoutMs?: number;
+  inputs?: string[];
 }
 
 export interface SpecRuleConfig {
@@ -31,6 +46,14 @@ export interface SpecRuleConfig {
   verification: VerificationConfig;
 }
 
+export interface ChangeReviewRecord {
+  stage1?: ReviewStageStatus;
+  stage2?: ReviewStageStatus;
+  fingerprint?: string;
+  updatedAt?: string;
+  notes?: string;
+}
+
 export interface ChangeMetadata {
   id: string;
   title: string;
@@ -40,6 +63,12 @@ export interface ChangeMetadata {
   updatedAt: string;
   branch?: string;
   worktree?: string;
+  verifiedAt?: string;
+  verifiedFingerprint?: string;
+  verifiedTasksSnapshot?: string;
+  syncedAt?: string;
+  syncedCapabilities?: string[];
+  review?: ChangeReviewRecord;
 }
 
 export interface SpecScenario {
@@ -84,6 +113,7 @@ export interface MergeDeltaStats {
   modified: number;
   removed: number;
   renamed: number;
+  unchanged?: number;
 }
 
 export interface MergeDeltaResult {
@@ -139,7 +169,9 @@ export interface ChangeSummary {
   updatedAt: string;
   artifacts: ArtifactPresence;
   tasks: TaskSummary;
+  evidenceStatus: EvidenceStatus;
   hasVerificationEvidence: boolean;
+  reviewPassed: boolean;
   recommendedNext: string;
 }
 
@@ -174,10 +206,17 @@ export interface ToolAdapterDefinition {
   pluginStyle?: 'claude' | 'antigravity';
 }
 
+export interface SkillReferenceFile {
+  /** POSIX path relative to the skill directory, e.g. "references/implementer-prompt.md" */
+  relPath: string;
+  content: string;
+}
+
 export interface SkillDocument {
   id: string;
   name: string;
   description: string;
   content: string;
   sourcePath: string;
+  references: SkillReferenceFile[];
 }

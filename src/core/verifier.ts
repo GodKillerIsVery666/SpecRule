@@ -1,16 +1,20 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import YAML from 'yaml';
 import type { ValidationResult } from '../types.js';
 import { loadConfig } from './config.js';
-import { getChangeDir } from './paths.js';
-import { validateChange } from './validator.js';
+import { SpecRuleError } from './errors.js';
+import { computeTasksSnapshot, computeWorkspaceFingerprint } from './fingerprint.js';
+import { CHANGE_META_FILE, getChangeDir } from './paths.js';
+import { readChangeMetadata, validateChange } from './validator.js';
 
 export interface CommandVerificationEntry {
   label: string;
   command: string;
   exitCode: number;
   passed: boolean;
+  timedOut: boolean;
   durationMs: number;
   outputTail: string;
 }
@@ -20,36 +24,95 @@ export interface VerifyChangeOptions {
   testCommand?: string;
   lintCommand?: string;
   buildCommand?: string;
+  timeoutMs?: number;
   writeEvidence?: boolean;
 }
 
 export interface VerifyChangeResult {
   changeId: string;
   timestamp: string;
+  fingerprint: string;
+  tasksSnapshot: string | null;
+  noCommandsConfigured: boolean;
   validation: ValidationResult;
   commands: CommandVerificationEntry[];
   allPassed: boolean;
   evidencePath: string | null;
 }
 
-function runShellCommand(
+function tryParseDirectCommand(command: string): [string, string[]] | null {
+  const tokens: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/[|&;<>`$*?\r\n]/.test(ch)) {
+      // Unquoted shell metacharacter requires shell execution
+      return null;
+    } else if (/\s/.test(ch)) {
+      if (current) {
+        tokens.push(current);
+        current = '';
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (quote) return null;
+  if (current) tokens.push(current);
+  if (tokens.length === 0) return null;
+  const exe = tokens[0]!;
+  // Only bypass shell when executable resolves to a concrete file on disk
+  if (path.isAbsolute(exe) && fs.existsSync(exe)) {
+    return [exe, tokens.slice(1)];
+  }
+  return null;
+}
+
+function runVerificationCommand(
   label: string,
   command: string,
-  cwd: string
+  cwd: string,
+  timeoutMs: number
 ): CommandVerificationEntry {
   const started = Date.now();
-  const proc = spawnSync(command, {
-    cwd,
-    shell: true,
-    encoding: 'utf8',
-    maxBuffer: 10 * 1024 * 1024
-  });
+  const direct = tryParseDirectCommand(command);
+  const proc = direct
+    ? spawnSync(direct[0], direct[1], {
+        cwd,
+        shell: false,
+        encoding: 'utf8',
+        timeout: timeoutMs,
+        maxBuffer: 10 * 1024 * 1024
+      })
+    : spawnSync(command, {
+        cwd,
+        shell: true,
+        encoding: 'utf8',
+        timeout: timeoutMs,
+        maxBuffer: 10 * 1024 * 1024
+      });
   const durationMs = Date.now() - started;
-  const exitCode = proc.status ?? (proc.error ? 1 : 0);
+  const timedOut =
+    Boolean(proc.error && (proc.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') ||
+    proc.signal === 'SIGTERM';
+  const exitCode = timedOut ? 124 : (proc.status ?? (proc.error ? 1 : 0));
 
-  const combined = [proc.stdout ?? '', proc.stderr ?? '']
-    .join('\n')
-    .trim();
+  const parts = [proc.stdout ?? '', proc.stderr ?? ''].filter(Boolean);
+  if (timedOut) {
+    parts.push(`[SpecRule] Command timed out after ${timeoutMs}ms.`);
+  } else if (proc.error) {
+    parts.push(proc.error.message);
+  }
+  const combined = parts.join('\n').trim();
   const tailLines = combined
     ? combined.split(/\r?\n/).slice(-15).join('\n')
     : '(no output)';
@@ -58,7 +121,8 @@ function runShellCommand(
     label,
     command,
     exitCode,
-    passed: exitCode === 0,
+    passed: !timedOut && exitCode === 0,
+    timedOut,
     durationMs,
     outputTail: tailLines
   };
@@ -67,17 +131,26 @@ function runShellCommand(
 export function formatEvidenceEntry(
   timestamp: string,
   validation: ValidationResult,
-  commands: CommandVerificationEntry[]
+  commands: CommandVerificationEntry[],
+  fingerprint: string | null = null,
+  tasksSnapshot: string | null = null
 ): string {
   const lines: string[] = [
     '',
+    '<!-- Machine-parsed section: keep headings and PASS/FAIL labels in English -->',
     `### Verification Run — ${timestamp}`,
     `- Spec Validation: ${validation.valid ? 'PASS' : 'FAIL'} (${validation.issues.length} issue(s))`
   ];
+  if (fingerprint) {
+    lines.push(`- Workspace Fingerprint: \`${fingerprint}\``);
+  }
+  if (tasksSnapshot) {
+    lines.push(`- Tasks Snapshot: \`${tasksSnapshot}\``);
+  }
 
   for (const cmd of commands) {
     lines.push(
-      `- **${cmd.label}** (\`${cmd.command}\`): **${cmd.passed ? 'PASS' : 'FAIL'}** (exit ${cmd.exitCode}, ${cmd.durationMs}ms)`
+      `- **${cmd.label}** (\`${cmd.command}\`): **${cmd.passed ? 'PASS' : 'FAIL'}** (exit ${cmd.exitCode}${cmd.timedOut ? ', TIMEOUT' : ''}, ${cmd.durationMs}ms)`
     );
     lines.push('```text');
     lines.push(cmd.outputTail);
@@ -94,12 +167,14 @@ export function verifyChange(
 ): VerifyChangeResult {
   const changeDir = getChangeDir(projectRoot, changeId);
   if (!fs.existsSync(changeDir)) {
-    throw new Error(`Change "${changeId}" not found.`);
+    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
   }
 
   const config = loadConfig(projectRoot);
+  const timeoutMs = options.timeoutMs ?? config.verification.timeoutMs ?? 120000;
   const validation = validateChange(projectRoot, changeId, {
-    strict: Boolean(options.strict)
+    strict: Boolean(options.strict),
+    ignoreEvidenceState: true
   });
 
   const plannedCommands: Array<{ label: string; command: string }> = [];
@@ -111,18 +186,34 @@ export function verifyChange(
   if (lintCmd?.trim()) plannedCommands.push({ label: 'Lint', command: lintCmd.trim() });
   if (buildCmd?.trim()) plannedCommands.push({ label: 'Build', command: buildCmd.trim() });
 
+  const noCommandsConfigured = plannedCommands.length === 0;
   const commands = plannedCommands.map((c) =>
-    runShellCommand(c.label, c.command, projectRoot)
+    runVerificationCommand(c.label, c.command, projectRoot, timeoutMs)
   );
 
   const timestamp = new Date().toISOString();
+  const fingerprint = computeWorkspaceFingerprint(projectRoot, {
+    extraInputs: config.verification.inputs
+  });
+  const tasksPath = path.join(changeDir, 'tasks.md');
+  const tasksSnapshot = fs.existsSync(tasksPath)
+    ? computeTasksSnapshot(fs.readFileSync(tasksPath, 'utf8'))
+    : null;
+
+  // Zero commands configured MUST NOT report fake-green allPassed
   const allPassed =
-    validation.valid && commands.every((c) => c.passed);
+    !noCommandsConfigured && validation.valid && commands.every((c) => c.passed);
 
   let evidencePath: string | null = null;
   if (options.writeEvidence !== false && commands.length > 0) {
     evidencePath = path.join(changeDir, 'evidence.md');
-    const entry = formatEvidenceEntry(timestamp, validation, commands);
+    const entry = formatEvidenceEntry(
+      timestamp,
+      validation,
+      commands,
+      fingerprint,
+      tasksSnapshot
+    );
     if (fs.existsSync(evidencePath)) {
       const existing = fs.readFileSync(evidencePath, 'utf8');
       fs.writeFileSync(evidencePath, `${existing.trimEnd()}\n${entry}`, 'utf8');
@@ -133,11 +224,31 @@ export function verifyChange(
         'utf8'
       );
     }
+
+    // Persist authoritative verification fingerprint into .specrule.yaml
+    const meta = readChangeMetadata(changeDir, changeId);
+    meta.updatedAt = timestamp;
+    if (allPassed) {
+      meta.verifiedAt = timestamp;
+      meta.verifiedFingerprint = fingerprint;
+      if (tasksSnapshot) meta.verifiedTasksSnapshot = tasksSnapshot;
+    } else {
+      delete meta.verifiedFingerprint;
+      delete meta.verifiedAt;
+    }
+    fs.writeFileSync(
+      path.join(changeDir, CHANGE_META_FILE),
+      YAML.stringify(meta, { indent: 2 }),
+      'utf8'
+    );
   }
 
   return {
     changeId,
     timestamp,
+    fingerprint,
+    tasksSnapshot,
+    noCommandsConfigured,
     validation,
     commands,
     allPassed,

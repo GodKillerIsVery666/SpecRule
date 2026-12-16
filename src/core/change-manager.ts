@@ -1,25 +1,38 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import type {
   ChangeMetadata,
   ChangePhase,
+  ChangeReviewRecord,
   ChangeSummary,
+  EvidenceStatus,
   MergeDeltaStats,
   ResolvedLanguage,
+  ReviewStageStatus,
   WorkflowMode
 } from '../types.js';
+import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
+import { SpecRuleError } from './errors.js';
+import { computeWorkspaceFingerprint } from './fingerprint.js';
 import {
   CHANGE_META_FILE,
   getArchiveDir,
   getChangeDir,
   getChangesDir,
   getLivingSpecsDir,
+  getSpecRuleRoot,
   isValidChangeId,
   slugifyChangeId
 } from './paths.js';
-import { hasRealEvidence, parseLivingSpec, parseTasks } from './spec-parser.js';
+import {
+  hasTwoStageReviewMarkers,
+  parseEvidenceStatus,
+  parseLivingSpec,
+  parseTasks
+} from './spec-parser.js';
 import {
   renderDeltaSpecTemplate,
   renderDesignTemplate,
@@ -28,6 +41,8 @@ import {
   renderTasksTemplate
 } from './templates.js';
 import {
+  auditCompetingPlanDirs,
+  findCrossChangeConflicts,
   listDeltaSpecCapabilities,
   readChangeMetadata,
   validateChange
@@ -53,14 +68,15 @@ export function createChange(
 ): CreateChangeResult {
   const changeId = isValidChangeId(options.id) ? options.id : slugifyChangeId(options.id);
   if (!isValidChangeId(changeId)) {
-    throw new Error(
+    throw new SpecRuleError(
+      'INVALID_CHANGE_ID',
       `Invalid change ID "${options.id}". Use lowercase letters, digits, and hyphens.`
     );
   }
 
   const changeDir = getChangeDir(projectRoot, changeId);
   if (fs.existsSync(changeDir)) {
-    throw new Error(`Change "${changeId}" already exists.`);
+    throw new SpecRuleError('CHANGE_ALREADY_EXISTS', `Change "${changeId}" already exists.`);
   }
 
   const mode: WorkflowMode = options.mode ?? 'full';
@@ -117,6 +133,23 @@ export function createChange(
   );
   createdFiles.push(evidencePath);
 
+  const config = loadConfig(projectRoot);
+  for (const extra of config.workflow.extraArtifacts) {
+    if (extra.requiredIn === 'all' || extra.requiredIn === mode) {
+      const extraPath = path.join(changeDir, extra.file);
+      if (!fs.existsSync(extraPath)) {
+        fs.mkdirSync(path.dirname(extraPath), { recursive: true });
+        const heading = extra.description || extra.file;
+        fs.writeFileSync(
+          extraPath,
+          `# ${heading}: ${title}\n\n- **Change ID**: \`${changeId}\`\n`,
+          'utf8'
+        );
+        createdFiles.push(extraPath);
+      }
+    }
+  }
+
   return { changeId, changeDir, createdFiles };
 }
 
@@ -172,12 +205,32 @@ export function listLivingSpecs(projectRoot: string): LivingSpecSummary[] {
   return specs.sort((a, b) => a.capability.localeCompare(b.capability));
 }
 
+function evaluateReviewStatus(
+  meta: ChangeMetadata,
+  evidenceRaw: string,
+  currentFingerprint: string
+): { passed: boolean; stale: boolean } {
+  const rec = meta.review;
+  if (rec && rec.stage1 === 'pass' && rec.stage2 === 'pass') {
+    if (rec.fingerprint && rec.fingerprint !== currentFingerprint) {
+      return { passed: false, stale: true };
+    }
+    return { passed: true, stale: false };
+  }
+  const markers = hasTwoStageReviewMarkers(evidenceRaw);
+  if (markers.stage1Passed && markers.stage2Passed) {
+    return { passed: true, stale: false };
+  }
+  return { passed: false, stale: false };
+}
+
 export function getChangeSummary(projectRoot: string, changeId: string): ChangeSummary {
   const changeDir = getChangeDir(projectRoot, changeId);
   if (!fs.existsSync(changeDir)) {
-    throw new Error(`Change "${changeId}" not found.`);
+    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
   }
 
+  const config = loadConfig(projectRoot);
   const meta = readChangeMetadata(changeDir, changeId);
   const proposal = fs.existsSync(path.join(changeDir, 'proposal.md'));
   const design = fs.existsSync(path.join(changeDir, 'design.md'));
@@ -189,9 +242,20 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
     ? parseTasks(fs.readFileSync(path.join(changeDir, 'tasks.md'), 'utf8'))
     : { total: 0, completed: 0, pending: 0, items: [] };
 
-  const hasVerificationEvidence = evidenceExists
-    ? hasRealEvidence(fs.readFileSync(path.join(changeDir, 'evidence.md'), 'utf8'))
-    : false;
+  const currentFingerprint = computeWorkspaceFingerprint(projectRoot, {
+    extraInputs: config.verification.inputs
+  });
+  const evidenceRaw = evidenceExists
+    ? fs.readFileSync(path.join(changeDir, 'evidence.md'), 'utf8')
+    : '';
+  const evidenceStatus: EvidenceStatus = evidenceExists
+    ? parseEvidenceStatus(evidenceRaw, currentFingerprint, {
+        strictFingerprint: config.workflow.requireVerificationEvidence,
+        metaVerifiedFingerprint: meta.verifiedFingerprint
+      }).status
+    : 'missing';
+  const hasVerificationEvidence = evidenceStatus === 'valid';
+  const reviewEval = evaluateReviewStatus(meta, evidenceRaw, currentFingerprint);
 
   const derived = inferPhaseAndNextStep({
     changeId,
@@ -201,7 +265,9 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
     deltaSpecsCount: deltaSpecs.length,
     tasksTotal: tasks.total,
     tasksCompleted: tasks.completed,
-    hasVerificationEvidence
+    evidenceStatus,
+    requireTwoStageReview: config.workflow.requireTwoStageReview,
+    reviewPassed: reviewEval.passed
   });
 
   return {
@@ -219,7 +285,9 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
       deltaSpecs
     },
     tasks,
+    evidenceStatus,
     hasVerificationEvidence,
+    reviewPassed: reviewEval.passed,
     recommendedNext: derived.next
   };
 }
@@ -232,7 +300,9 @@ function inferPhaseAndNextStep(input: {
   deltaSpecsCount: number;
   tasksTotal: number;
   tasksCompleted: number;
-  hasVerificationEvidence: boolean;
+  evidenceStatus: EvidenceStatus;
+  requireTwoStageReview: boolean;
+  reviewPassed: boolean;
 }): { phase: ChangePhase; next: string } {
   if (!input.proposal || input.tasksTotal === 0) {
     return { phase: 'propose', next: `Complete proposal & tasks (/sr:propose ${input.changeId})` };
@@ -249,16 +319,235 @@ function inferPhaseAndNextStep(input: {
       next: `Execute remaining ${input.tasksTotal - input.tasksCompleted} task(s) with TDD (/sr:execute ${input.changeId})`
     };
   }
-  if (!input.hasVerificationEvidence) {
+  if (input.evidenceStatus === 'failed') {
     return {
       phase: 'verify',
-      next: `Run deterministic verification (specrule verify ${input.changeId}) & two-stage review (/sr:review ${input.changeId})`
+      next: `Fix failing verification and re-run \`specrule verify ${input.changeId}\``
+    };
+  }
+  if (input.evidenceStatus === 'stale') {
+    return {
+      phase: 'verify',
+      next: `Workspace changed after verify — re-run \`specrule verify ${input.changeId}\` for fresh evidence`
+    };
+  }
+  if (input.evidenceStatus !== 'valid') {
+    return {
+      phase: 'verify',
+      next: `Run deterministic verification (\`specrule verify ${input.changeId}\`)`
+    };
+  }
+  if (input.requireTwoStageReview && !input.reviewPassed) {
+    return {
+      phase: 'review',
+      next: `Complete Two-Stage Review (/sr:review ${input.changeId}) and run \`specrule review ${input.changeId} --stage1 pass --stage2 pass\``
     };
   }
   return {
     phase: 'archive',
-    next: `Preview diff (specrule diff ${input.changeId}) & archive (specrule archive ${input.changeId})`
+    next: `Preview diff (\`specrule diff ${input.changeId}\`) & archive (\`specrule archive ${input.changeId}\`)`
   };
+}
+
+export interface RecordReviewOptions {
+  stage1?: ReviewStageStatus;
+  stage2?: ReviewStageStatus;
+  notes?: string;
+}
+
+export interface RecordReviewResult {
+  changeId: string;
+  review: ChangeReviewRecord;
+  evidencePath: string;
+}
+
+/**
+ * Records deterministic Two-Stage Review outcomes (Stage 1 Spec Compliance, Stage 2 Code Quality)
+ * into `.specrule.yaml` bound to the current workspace fingerprint, and appends a log entry to `evidence.md`.
+ */
+export function recordChangeReview(
+  projectRoot: string,
+  changeId: string,
+  options: RecordReviewOptions
+): RecordReviewResult {
+  const changeDir = getChangeDir(projectRoot, changeId);
+  if (!fs.existsSync(changeDir)) {
+    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+  }
+
+  const config = loadConfig(projectRoot);
+  const meta = readChangeMetadata(changeDir, changeId);
+  const fingerprint = computeWorkspaceFingerprint(projectRoot, {
+    extraInputs: config.verification.inputs
+  });
+  const now = new Date().toISOString();
+
+  const nextReview: ChangeReviewRecord = {
+    stage1: options.stage1 ?? meta.review?.stage1,
+    stage2: options.stage2 ?? meta.review?.stage2,
+    fingerprint,
+    updatedAt: now,
+    notes: options.notes?.trim() || meta.review?.notes
+  };
+  meta.review = nextReview;
+  meta.updatedAt = now;
+  fs.writeFileSync(
+    path.join(changeDir, CHANGE_META_FILE),
+    YAML.stringify(meta, { indent: 2 }),
+    'utf8'
+  );
+
+  const evidencePath = path.join(changeDir, 'evidence.md');
+  const lines = [
+    '',
+    `### Two-Stage Review Record — ${now}`,
+    `- Workspace Fingerprint: \`${fingerprint}\``,
+    `- Stage 1 Spec Compliance: ${nextReview.stage1 ? nextReview.stage1.toUpperCase() : 'PENDING'}`,
+    `- Stage 2 Code Quality: ${nextReview.stage2 ? nextReview.stage2.toUpperCase() : 'PENDING'}`
+  ];
+  if (nextReview.notes) {
+    lines.push(`- Notes: ${nextReview.notes}`);
+  }
+  const block = `${lines.join('\n')}\n`;
+
+  if (fs.existsSync(evidencePath)) {
+    const existing = fs.readFileSync(evidencePath, 'utf8');
+    fs.writeFileSync(evidencePath, `${existing.trimEnd()}\n${block}`, 'utf8');
+  } else {
+    fs.writeFileSync(
+      evidencePath,
+      `# Verification Evidence: ${changeId}\n${block}`,
+      'utf8'
+    );
+  }
+
+  return { changeId, review: nextReview, evidencePath };
+}
+
+interface PlannedSpecWrite {
+  capability: string;
+  targetPath: string;
+  content: string;
+  stats: MergeDeltaStats;
+  warnings: string[];
+}
+
+function planDeltaMerges(
+  projectRoot: string,
+  changeId: string,
+  options: { force?: boolean } = {}
+): PlannedSpecWrite[] {
+  const changeDir = getChangeDir(projectRoot, changeId);
+  const meta = readChangeMetadata(changeDir, changeId);
+  const syncedCaps = new Set(meta.syncedCapabilities ?? []);
+  const deltaCaps = listDeltaSpecCapabilities(changeDir);
+  const planned: PlannedSpecWrite[] = [];
+
+  for (const cap of deltaCaps) {
+    const deltaPath = path.join(changeDir, 'specs', cap, 'spec.md');
+    const livingPath = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');
+    const baseMarkdown = fs.existsSync(livingPath)
+      ? fs.readFileSync(livingPath, 'utf8')
+      : null;
+    const deltaMarkdown = fs.readFileSync(deltaPath, 'utf8');
+    const mergeResult = mergeDeltaSpec(baseMarkdown, deltaMarkdown, cap, {
+      idempotent: true,
+      allowAlreadyRemoved: syncedCaps.has(cap)
+    });
+
+    if (mergeResult.errors.length > 0 && !options.force) {
+      throw new SpecRuleError(
+        'DELTA_MERGE_FAILED',
+        `DELTA_MERGE_FAILED:${cap}\n${mergeResult.errors.map((e) => `  - ${e}`).join('\n')}`
+      );
+    }
+
+    planned.push({
+      capability: cap,
+      targetPath: livingPath,
+      content: mergeResult.mergedMarkdown,
+      stats: mergeResult.stats,
+      warnings: mergeResult.warnings
+    });
+  }
+
+  return planned;
+}
+
+function writeFileAtomically(targetPath: string, content: string): void {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const tmpPath = `${targetPath}.specrule-tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  try {
+    fs.writeFileSync(tmpPath, content, 'utf8');
+    fs.renameSync(tmpPath, targetPath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // Ignore temp cleanup failure
+    }
+    throw err;
+  }
+}
+
+interface RollbackSnapshot {
+  targetPath: string;
+  previousContent: string | null;
+}
+
+function applySpecWritesWithBackup(
+  projectRoot: string,
+  changeId: string,
+  planned: PlannedSpecWrite[],
+  createDiskBackup: boolean
+): RollbackSnapshot[] {
+  const snapshots: RollbackSnapshot[] = [];
+  const backupStamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupRoot = path.join(
+    getSpecRuleRoot(projectRoot),
+    '.backup',
+    `${backupStamp}-${changeId}`
+  );
+
+  for (const write of planned) {
+    const previousContent = fs.existsSync(write.targetPath)
+      ? fs.readFileSync(write.targetPath, 'utf8')
+      : null;
+    snapshots.push({ targetPath: write.targetPath, previousContent });
+
+    if (createDiskBackup && previousContent !== null) {
+      const backupFile = path.join(backupRoot, `${write.capability}.spec.md`);
+      fs.mkdirSync(path.dirname(backupFile), { recursive: true });
+      fs.writeFileSync(backupFile, previousContent, 'utf8');
+    }
+  }
+
+  try {
+    for (const write of planned) {
+      writeFileAtomically(write.targetPath, write.content);
+    }
+  } catch (err) {
+    rollbackSpecWrites(snapshots);
+    throw err;
+  }
+
+  return snapshots;
+}
+
+function rollbackSpecWrites(snapshots: RollbackSnapshot[]): void {
+  for (const snap of snapshots) {
+    try {
+      if (snap.previousContent === null) {
+        if (fs.existsSync(snap.targetPath)) {
+          fs.rmSync(snap.targetPath, { force: true });
+        }
+      } else {
+        writeFileAtomically(snap.targetPath, snap.previousContent);
+      }
+    } catch {
+      // Best-effort rollback
+    }
+  }
 }
 
 export interface ArchiveChangeOptions {
@@ -277,6 +566,7 @@ export interface ArchiveChangeResult {
   }>;
   dryRun: boolean;
   skippedSpecs: boolean;
+  warnings: string[];
 }
 
 export function archiveChange(
@@ -286,8 +576,11 @@ export function archiveChange(
 ): ArchiveChangeResult {
   const changeDir = getChangeDir(projectRoot, changeId);
   if (!fs.existsSync(changeDir)) {
-    throw new Error(`Change "${changeId}" not found.`);
+    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
   }
+
+  const config = loadConfig(projectRoot);
+  const warnings: string[] = [];
 
   const validation = validateChange(projectRoot, changeId, { strict: false });
   if (!validation.valid && !options.force) {
@@ -295,47 +588,97 @@ export function archiveChange(
       .filter((i) => i.severity === 'error')
       .map((i) => `  - [${i.code}] ${i.message}`)
       .join('\n');
-    throw new Error(`VALIDATION_BLOCKED\n${errorLines}`);
+    throw new SpecRuleError(
+      'VALIDATION_BLOCKED',
+      `VALIDATION_BLOCKED\n${errorLines}`,
+      errorLines
+    );
+  }
+
+  // Write-path cross-change conflict gate
+  if (!options.skipSpecs && !options.force) {
+    const conflicts = findCrossChangeConflicts(projectRoot, changeId);
+    if (conflicts.length > 0) {
+      const detail = conflicts
+        .map(
+          (c) =>
+            `  - ${c.capability}::${c.requirement} (conflicts with: ${c.changeIds.filter((id) => id !== changeId).join(', ')})`
+        )
+        .join('\n');
+      throw new SpecRuleError(
+        'CROSS_CHANGE_CONFLICT',
+        `CROSS_CHANGE_CONFLICT\n${detail}`,
+        detail
+      );
+    }
+  }
+
+  // Post-hoc unbypassable Single-Source-of-Truth directory audit
+  const competingFiles = auditCompetingPlanDirs(projectRoot);
+  if (competingFiles.length > 0) {
+    const detail = competingFiles.slice(0, 5).join(', ');
+    if (config.workflow.guardMode === 'block' && !options.force) {
+      throw new SpecRuleError(
+        'COMPETING_PLANS_DETECTED',
+        `COMPETING_PLANS_DETECTED: ${detail}`,
+        detail
+      );
+    }
+    warnings.push(
+      `Competing plan/change files detected outside specrule/changes/: ${detail}`
+    );
   }
 
   const summary = getChangeSummary(projectRoot, changeId);
   if (summary.tasks.pending > 0 && !options.force) {
-    throw new Error(
-      `TASKS_INCOMPLETE:${summary.tasks.completed}/${summary.tasks.total}`
+    throw new SpecRuleError(
+      'TASKS_INCOMPLETE',
+      `TASKS_INCOMPLETE:${summary.tasks.completed}/${summary.tasks.total}`,
+      `${summary.tasks.completed}/${summary.tasks.total}`
     );
   }
 
-  const mergedCapabilities: ArchiveChangeResult['mergedCapabilities'] = [];
-  const plannedWrites: Array<{ targetPath: string; content: string }> = [];
-
-  if (!options.skipSpecs) {
-    const deltaCaps = listDeltaSpecCapabilities(changeDir);
-    for (const cap of deltaCaps) {
-      const deltaPath = path.join(changeDir, 'specs', cap, 'spec.md');
-      const livingPath = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');
-      const baseMarkdown = fs.existsSync(livingPath)
-        ? fs.readFileSync(livingPath, 'utf8')
-        : null;
-      const deltaMarkdown = fs.readFileSync(deltaPath, 'utf8');
-      const mergeResult = mergeDeltaSpec(baseMarkdown, deltaMarkdown, cap);
-
-      if (mergeResult.errors.length > 0 && !options.force) {
-        throw new Error(
-          `DELTA_MERGE_FAILED:${cap}\n${mergeResult.errors.map((e) => `  - ${e}`).join('\n')}`
-        );
-      }
-
-      plannedWrites.push({
-        targetPath: livingPath,
-        content: mergeResult.mergedMarkdown
-      });
-      mergedCapabilities.push({
-        capability: cap,
-        stats: mergeResult.stats,
-        warnings: mergeResult.warnings
-      });
+  if (config.workflow.requireVerificationEvidence && !options.force) {
+    if (summary.evidenceStatus === 'missing') {
+      throw new SpecRuleError('EVIDENCE_REQUIRED', 'EVIDENCE_REQUIRED');
+    }
+    if (summary.evidenceStatus === 'failed') {
+      throw new SpecRuleError('EVIDENCE_FAILED', 'EVIDENCE_FAILED');
+    }
+    if (summary.evidenceStatus === 'stale') {
+      throw new SpecRuleError('EVIDENCE_STALE', 'EVIDENCE_STALE');
+    }
+    if (summary.evidenceStatus === 'unverified') {
+      throw new SpecRuleError('EVIDENCE_UNVERIFIED', 'EVIDENCE_UNVERIFIED');
     }
   }
+
+  if (config.workflow.requireTwoStageReview && !options.force) {
+    const meta = readChangeMetadata(changeDir, changeId);
+    const currentFingerprint = computeWorkspaceFingerprint(projectRoot, {
+      extraInputs: config.verification.inputs
+    });
+    const evidenceRaw = fs.existsSync(path.join(changeDir, 'evidence.md'))
+      ? fs.readFileSync(path.join(changeDir, 'evidence.md'), 'utf8')
+      : '';
+    const reviewEval = evaluateReviewStatus(meta, evidenceRaw, currentFingerprint);
+    if (!reviewEval.passed) {
+      if (reviewEval.stale) {
+        throw new SpecRuleError('REVIEW_STALE', 'REVIEW_STALE');
+      }
+      throw new SpecRuleError('REVIEW_REQUIRED', 'REVIEW_REQUIRED');
+    }
+  }
+
+  const plannedWrites = options.skipSpecs
+    ? []
+    : planDeltaMerges(projectRoot, changeId, { force: options.force });
+
+  const mergedCapabilities = plannedWrites.map((w) => ({
+    capability: w.capability,
+    stats: w.stats,
+    warnings: w.warnings
+  }));
 
   const datePrefix = new Date().toISOString().slice(0, 10);
   const archiveRoot = getArchiveDir(projectRoot);
@@ -349,22 +692,27 @@ export function archiveChange(
   }
 
   if (!options.dryRun) {
-    for (const write of plannedWrites) {
-      fs.mkdirSync(path.dirname(write.targetPath), { recursive: true });
-      fs.writeFileSync(write.targetPath, write.content, 'utf8');
+    const snapshots =
+      plannedWrites.length > 0
+        ? applySpecWritesWithBackup(projectRoot, changeId, plannedWrites, true)
+        : [];
+
+    try {
+      const meta = readChangeMetadata(changeDir, changeId);
+      meta.phase = 'archive';
+      meta.updatedAt = new Date().toISOString();
+      writeFileAtomically(
+        path.join(changeDir, CHANGE_META_FILE),
+        YAML.stringify(meta, { indent: 2 })
+      );
+
+      fs.mkdirSync(archiveRoot, { recursive: true });
+      fs.renameSync(changeDir, targetArchiveDir);
+    } catch (err) {
+      // Automatically roll back living spec updates if rename/move fails (e.g. Windows EBUSY)
+      rollbackSpecWrites(snapshots);
+      throw err;
     }
-
-    const meta = readChangeMetadata(changeDir, changeId);
-    meta.phase = 'archive';
-    meta.updatedAt = new Date().toISOString();
-    fs.writeFileSync(
-      path.join(changeDir, CHANGE_META_FILE),
-      YAML.stringify(meta, { indent: 2 }),
-      'utf8'
-    );
-
-    fs.mkdirSync(archiveRoot, { recursive: true });
-    fs.renameSync(changeDir, targetArchiveDir);
   }
 
   return {
@@ -372,7 +720,95 @@ export function archiveChange(
     archiveDir: targetArchiveDir,
     mergedCapabilities,
     dryRun: Boolean(options.dryRun),
-    skippedSpecs: Boolean(options.skipSpecs)
+    skippedSpecs: Boolean(options.skipSpecs),
+    warnings
+  };
+}
+
+export interface SyncChangeSpecsOptions {
+  dryRun?: boolean;
+  force?: boolean;
+}
+
+export interface SyncChangeSpecsResult {
+  changeId: string;
+  mergedCapabilities: Array<{
+    capability: string;
+    stats: MergeDeltaStats;
+    warnings: string[];
+  }>;
+  dryRun: boolean;
+}
+
+/**
+ * Idempotently merges a change's Delta Specs into specrule/specs/ WITHOUT archiving
+ * the active change. Safe to execute repeatedly and cleanly followed by `archive`.
+ */
+export function syncChangeSpecs(
+  projectRoot: string,
+  changeId: string,
+  options: SyncChangeSpecsOptions = {}
+): SyncChangeSpecsResult {
+  const changeDir = getChangeDir(projectRoot, changeId);
+  if (!fs.existsSync(changeDir)) {
+    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+  }
+
+  if (!options.force) {
+    const conflicts = findCrossChangeConflicts(projectRoot, changeId);
+    if (conflicts.length > 0) {
+      const detail = conflicts
+        .map(
+          (c) =>
+            `  - ${c.capability}::${c.requirement} (conflicts with: ${c.changeIds.filter((id) => id !== changeId).join(', ')})`
+        )
+        .join('\n');
+      throw new SpecRuleError(
+        'CROSS_CHANGE_CONFLICT',
+        `CROSS_CHANGE_CONFLICT\n${detail}`,
+        detail
+      );
+    }
+  }
+
+  const plannedWrites = planDeltaMerges(projectRoot, changeId, {
+    force: options.force
+  });
+
+  if (plannedWrites.length === 0) {
+    return {
+      changeId,
+      mergedCapabilities: [],
+      dryRun: Boolean(options.dryRun)
+    };
+  }
+
+  if (!options.dryRun) {
+    applySpecWritesWithBackup(projectRoot, changeId, plannedWrites, false);
+    const meta = readChangeMetadata(changeDir, changeId);
+    const now = new Date().toISOString();
+    meta.syncedAt = now;
+    meta.syncedCapabilities = Array.from(
+      new Set([
+        ...(meta.syncedCapabilities ?? []),
+        ...plannedWrites.map((w) => w.capability)
+      ])
+    ).sort();
+    meta.updatedAt = now;
+    writeFileAtomically(
+      path.join(changeDir, CHANGE_META_FILE),
+      YAML.stringify(meta, { indent: 2 })
+    );
+  }
+
+  return {
+    changeId,
+    mergedCapabilities: plannedWrites.map((w) => ({
+      capability: w.capability,
+      stats: w.stats,
+      warnings: w.warnings
+    })),
+    dryRun: Boolean(options.dryRun)
   };
 }
 

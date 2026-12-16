@@ -11,6 +11,7 @@ import { ansi } from '../core/ansi.js';
 import {
   configExists,
   createDefaultConfig,
+  detectProjectVerificationCommands,
   loadConfig,
   saveConfig
 } from '../core/config.js';
@@ -126,11 +127,28 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     tools.length > 0 ? tools : resolveToolSelection(['flagship']).tools;
 
   const displayLang = resolveLanguage(selectedLangCode);
+  const detectedVerification = detectProjectVerificationCommands(projectRoot);
+  const mergedVerification = {
+    testCommand:
+      currentConfig.verification.testCommand?.trim() ||
+      detectedVerification.testCommand ||
+      '',
+    lintCommand:
+      currentConfig.verification.lintCommand?.trim() ||
+      detectedVerification.lintCommand ||
+      '',
+    buildCommand:
+      currentConfig.verification.buildCommand?.trim() ||
+      detectedVerification.buildCommand ||
+      ''
+  };
+
   const nextConfig = createDefaultConfig({
     ...currentConfig,
     language: selectedLangCode,
     defaultMode: selectedMode,
-    tools: finalTools.map((tool) => tool.id)
+    tools: finalTools.map((tool) => tool.id),
+    verification: mergedVerification
   });
 
   fs.mkdirSync(getSpecRuleRoot(projectRoot), { recursive: true });
@@ -162,6 +180,17 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
   console.log(
     `  ${ansi.bold(t(displayLang, 'syncedFiles'))}: ${installResult.syncedSkillDirs.length} skill dir(s), ${installResult.writtenFiles.length} rule/command/hook file(s), ${installResult.updatedInstructionFiles.length} instruction file(s)`
   );
+
+  const configuredVerifyCmds = [
+    mergedVerification.testCommand ? `test="${mergedVerification.testCommand}"` : '',
+    mergedVerification.lintCommand ? `lint="${mergedVerification.lintCommand}"` : '',
+    mergedVerification.buildCommand ? `build="${mergedVerification.buildCommand}"` : ''
+  ].filter(Boolean);
+  if (configuredVerifyCmds.length > 0) {
+    console.log(
+      `  ${ansi.bold(t(displayLang, 'detectedVerifyCmds'))}: ${configuredVerifyCmds.join(' | ')}`
+    );
+  }
 
   for (const warn of installResult.warnings) {
     console.warn(ansi.yellow(`  ! ${warn}`));

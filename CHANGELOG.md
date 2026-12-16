@@ -5,6 +5,33 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-16
+
+### Added
+- **Independent Subagent Prompt Templates (`skills/*/references/`)**:
+  - Added `skills/specrule-execute/references/implementer-prompt.md` and `skills/specrule-review/references/{spec,quality}-reviewer-prompt.md` with parent-injected language directives and full recursive syncing across all tool adapters.
+- **Deterministic Chat-UI Flow Prompting & Single-Source Protocol**:
+  - Added `src/core/protocol.ts` and generated `specrule/protocol.json` so hooks, rules, instruction blocks, and commands share one canonical definition without regex YAML parsing.
+  - Added `specrule status [id] --banner` generating a zero-drift 3-line Chat-UI flow banner (`zh-CN` / `en`) controlled by `workflow.autoPromptFlow`.
+  - Streamlined `SessionStart` hook into a compact `<250 token` dynamic state card.
+- **OpenSpec-Inspired Mid-Flight Sync & Lightweight Extensibility**:
+  - Added idempotent `specrule sync <change-id>` (plus `/sr:sync`) for promoting stable Delta Specs mid-flight while keeping the active change open and cleanly archivable afterward.
+  - Added `workflow.extraArtifacts` custom artifact rules, write-path `CROSS_CHANGE_CONFLICT` detection, and post-hoc Single-Source-of-Truth competing directory audits (`docs/plans/`, `docs/superplans/`, `openspec/changes/`).
+- **Two-Stage Review Gate (`specrule review`)**:
+  - Added `specrule review <change-id> --stage1 <pass|fail> --stage2 <pass|fail>` binding review verdicts to the current workspace fingerprint and enforcing `workflow.requireTwoStageReview` on archive.
+- **Auto-Detected Verification Commands**:
+  - `specrule init` automatically detects `test`, `lint`/`typecheck`, and `build` commands across Node.js, Python, Rust, and Go manifests (including polyglot repositories).
+
+### Fixed & Hardened
+- **Content-Tree Workspace Fingerprinting (`src/core/fingerprint.ts`)**:
+  - Replaced HEAD/status-code hashing with `git -c core.quotepath=false ls-files -co --exclude-standard -z` content-tree hashing (plus deterministic non-Git fallback, `size+mtime` cache, `specrule/specs/` & `config.yaml` coverage, and `verification.inputs` support). `git add`, `git commit`, and checking off `tasks.md` no longer cause false stale invalidations, while Unicode/Chinese paths are tracked accurately.
+- **Hardened Verification & Archive Gates**:
+  - `specrule verify` now enforces a configurable per-command timeout (default `120000ms`), rejects zero-command runs as `NO_COMMANDS_CONFIGURED` instead of fake-green, and records authoritative fingerprints in `.specrule.yaml`.
+  - `specrule archive` enforces fresh verified evidence (blocking manual unverified fallbacks unless `--force`), backs up living specs to `specrule/.backup/`, writes atomically via temp+rename, and rolls back automatically on rename failure.
+- **Hook & Adapter Hardening**:
+  - Upgraded `pre-tool-guard.mjs` with `guardMode: off | warn | block`, localized messages, fail-closed error handling in `block` mode, and automatic hook unregistration when `off`.
+  - Fixed `RENAMED` delta merges to preserve Chinese `### 需求:` prefixes, removed Claude-only `$ARGUMENTS` from non-Claude command templates, prevented `detectToolsInWorkspace()` self-contamination, and wired `pretest` build into `npm test`.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added

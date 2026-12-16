@@ -3,11 +3,14 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type {
   ChangeMetadata,
+  ChangeReviewRecord,
   ValidationIssue,
   ValidationResult,
   WorkflowMode
 } from '../types.js';
+import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
+import { computeWorkspaceFingerprint } from './fingerprint.js';
 import {
   CHANGE_META_FILE,
   getChangeDir,
@@ -17,14 +20,23 @@ import {
   toPosixPath
 } from './paths.js';
 import {
-  hasRealEvidence,
+  normalizeRequirementKey,
   parseDeltaSpec,
+  parseEvidenceStatus,
   parseLivingSpec,
   parseTasks
 } from './spec-parser.js';
 
 export interface ValidateOptions {
   strict?: boolean;
+  /** Skip checking existing evidence.md status (used internally while `specrule verify` is running). */
+  ignoreEvidenceState?: boolean;
+}
+
+export interface CrossChangeConflict {
+  capability: string;
+  requirement: string;
+  changeIds: string[];
 }
 
 const PLACEHOLDER_PATTERNS = [
@@ -52,18 +64,36 @@ export function listDeltaSpecCapabilities(changeDir: string): string[] {
 export function readChangeMetadata(changeDir: string, changeId: string): ChangeMetadata {
   const metaPath = path.join(changeDir, CHANGE_META_FILE);
   if (fs.existsSync(metaPath)) {
-    const raw = fs.readFileSync(metaPath, 'utf8');
-    const parsed = (YAML.parse(raw) ?? {}) as Partial<ChangeMetadata>;
-    return {
-      id: parsed.id ?? changeId,
-      title: parsed.title ?? changeId,
-      mode: parsed.mode === 'quick' ? 'quick' : 'full',
-      phase: parsed.phase ?? 'propose',
-      createdAt: parsed.createdAt ?? new Date().toISOString(),
-      updatedAt: parsed.updatedAt ?? new Date().toISOString(),
-      branch: parsed.branch,
-      worktree: parsed.worktree
-    };
+    try {
+      const raw = fs.readFileSync(metaPath, 'utf8');
+      const parsed = (YAML.parse(raw) ?? {}) as Partial<ChangeMetadata>;
+      return {
+        id: parsed.id ?? changeId,
+        title: parsed.title ?? changeId,
+        mode: parsed.mode === 'quick' ? 'quick' : 'full',
+        phase: parsed.phase ?? 'propose',
+        createdAt: parsed.createdAt ?? new Date().toISOString(),
+        updatedAt: parsed.updatedAt ?? new Date().toISOString(),
+        branch: parsed.branch,
+        worktree: parsed.worktree,
+        verifiedAt: typeof parsed.verifiedAt === 'string' ? parsed.verifiedAt : undefined,
+        verifiedFingerprint:
+          typeof parsed.verifiedFingerprint === 'string'
+            ? parsed.verifiedFingerprint
+            : undefined,
+        verifiedTasksSnapshot:
+          typeof parsed.verifiedTasksSnapshot === 'string'
+            ? parsed.verifiedTasksSnapshot
+            : undefined,
+        syncedAt: typeof parsed.syncedAt === 'string' ? parsed.syncedAt : undefined,
+        syncedCapabilities: Array.isArray(parsed.syncedCapabilities)
+          ? parsed.syncedCapabilities.filter((c): c is string => typeof c === 'string')
+          : undefined,
+        review: normalizeReviewRecord(parsed.review)
+      };
+    } catch {
+      // Fall back to safe defaults if metadata YAML is corrupt
+    }
   }
   return {
     id: changeId,
@@ -73,6 +103,119 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
+}
+
+function normalizeReviewRecord(raw: unknown): ChangeReviewRecord | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const stage1 = r.stage1 === 'pass' || r.stage1 === 'fail' ? r.stage1 : undefined;
+  const stage2 = r.stage2 === 'pass' || r.stage2 === 'fail' ? r.stage2 : undefined;
+  const fingerprint = typeof r.fingerprint === 'string' ? r.fingerprint : undefined;
+  const updatedAt = typeof r.updatedAt === 'string' ? r.updatedAt : undefined;
+  const notes = typeof r.notes === 'string' ? r.notes : undefined;
+  if (!stage1 && !stage2 && !fingerprint && !notes) return undefined;
+  return { stage1, stage2, fingerprint, updatedAt, notes };
+}
+
+/**
+ * Post-hoc audit detecting files written to competing plan/change directories
+ * (`docs/plans/`, `docs/superplans/`, or active `openspec/changes/`) that violate
+ * SpecRule's Single Source of Truth rule.
+ */
+export function auditCompetingPlanDirs(projectRoot: string): string[] {
+  const candidates = [
+    path.join('docs', 'plans'),
+    path.join('docs', 'superplans'),
+    path.join('openspec', 'changes')
+  ];
+  const found: string[] = [];
+
+  const scan = (absDir: string, skipArchive: boolean) => {
+    if (!fs.existsSync(absDir)) return;
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      if (skipArchive && entry.isDirectory() && entry.name === 'archive') continue;
+      const abs = path.join(absDir, entry.name);
+      if (entry.isDirectory()) {
+        scan(abs, false);
+      } else if (entry.isFile()) {
+        found.push(toPosixPath(path.relative(projectRoot, abs)));
+      }
+    }
+  };
+
+  for (const rel of candidates) {
+    scan(path.join(projectRoot, rel), rel.includes('openspec'));
+  }
+
+  return found.sort();
+}
+
+/**
+ * Finds cross-change requirement conflicts across all active changes (optionally filtered
+ * to conflicts involving `targetChangeId`).
+ */
+export function findCrossChangeConflicts(
+  projectRoot: string,
+  targetChangeId?: string
+): CrossChangeConflict[] {
+  const changesDir = getChangesDir(projectRoot);
+  if (!fs.existsSync(changesDir)) return [];
+
+  const activeIds = fs
+    .readdirSync(changesDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && e.name !== 'archive')
+    .map((e) => e.name)
+    .sort();
+
+  if (activeIds.length < 2) return [];
+
+  const touchedMap = new Map<
+    string,
+    { capability: string; reqName: string; changeIds: string[] }
+  >();
+
+  for (const changeId of activeIds) {
+    const changeDir = getChangeDir(projectRoot, changeId);
+    for (const cap of listDeltaSpecCapabilities(changeDir)) {
+      const deltaPath = path.join(changeDir, 'specs', cap, 'spec.md');
+      const parsed = parseDeltaSpec(fs.readFileSync(deltaPath, 'utf8'));
+      const reqNames = [
+        ...parsed.added.map((r) => r.name),
+        ...parsed.modified.map((r) => r.name),
+        ...parsed.removed.map((r) => r.name),
+        ...parsed.renamed.flatMap((r) => [r.from, r.to])
+      ];
+      const seenInChange = new Set<string>();
+      for (const reqName of reqNames) {
+        const key = `${cap}::${normalizeRequirementKey(reqName)}`;
+        if (seenInChange.has(key)) continue;
+        seenInChange.add(key);
+        const existing = touchedMap.get(key);
+        if (existing) {
+          existing.changeIds.push(changeId);
+        } else {
+          touchedMap.set(key, {
+            capability: cap,
+            reqName,
+            changeIds: [changeId]
+          });
+        }
+      }
+    }
+  }
+
+  const conflicts: CrossChangeConflict[] = [];
+  for (const entry of touchedMap.values()) {
+    if (entry.changeIds.length < 2) continue;
+    if (targetChangeId && !entry.changeIds.includes(targetChangeId)) continue;
+    conflicts.push({
+      capability: entry.capability,
+      requirement: entry.reqName,
+      changeIds: entry.changeIds
+    });
+  }
+  return conflicts;
 }
 
 export function validateChange(
@@ -104,6 +247,8 @@ export function validateChange(
 
   const meta = readChangeMetadata(changeDir, changeId);
   const mode: WorkflowMode = meta.mode;
+  const config = loadConfig(projectRoot);
+  const syncedCaps = new Set(meta.syncedCapabilities ?? []);
 
   const proposalPath = path.join(changeDir, 'proposal.md');
   const designPath = path.join(changeDir, 'design.md');
@@ -124,7 +269,8 @@ export function validateChange(
       severity: strict ? 'error' : 'warning',
       code: 'MISSING_DESIGN',
       file: toPosixPath(path.relative(projectRoot, designPath)),
-      message: 'Full workflow mode recommends design.md documenting architecture and brainstorm trade-offs.'
+      message:
+        'Full workflow mode recommends design.md documenting architecture and brainstorm trade-offs.'
     });
   }
 
@@ -162,7 +308,8 @@ export function validateChange(
       severity: strict ? 'error' : 'warning',
       code: 'MISSING_DELTA_SPECS',
       file: toPosixPath(path.relative(projectRoot, path.join(changeDir, 'specs'))),
-      message: 'Full workflow mode expects at least one delta spec under specs/<capability>/spec.md.'
+      message:
+        'Full workflow mode expects at least one delta spec under specs/<capability>/spec.md.'
     });
   }
 
@@ -193,10 +340,14 @@ export function validateChange(
       }
     }
 
-    // Dry-run merge against current living spec to detect drift or broken references early
     const livingPath = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');
-    const baseMarkdown = fs.existsSync(livingPath) ? fs.readFileSync(livingPath, 'utf8') : null;
-    const mergeCheck = mergeDeltaSpec(baseMarkdown, deltaRaw, cap);
+    const baseMarkdown = fs.existsSync(livingPath)
+      ? fs.readFileSync(livingPath, 'utf8')
+      : null;
+    const mergeCheck = mergeDeltaSpec(baseMarkdown, deltaRaw, cap, {
+      idempotent: true,
+      allowAlreadyRemoved: syncedCaps.has(cap)
+    });
 
     for (const err of mergeCheck.errors) {
       issues.push({
@@ -216,23 +367,76 @@ export function validateChange(
     }
   }
 
-  if (fs.existsSync(evidencePath)) {
-    const evidenceRaw = fs.readFileSync(evidencePath, 'utf8');
-    if (strict && meta.phase === 'archive' && !hasRealEvidence(evidenceRaw)) {
+  // Cross-change conflict detection directly inside single-change validation
+  const conflicts = findCrossChangeConflicts(projectRoot, changeId);
+  for (const conflict of conflicts) {
+    const others = conflict.changeIds.filter((id) => id !== changeId);
+    issues.push({
+      severity: strict ? 'error' : 'warning',
+      code: 'CROSS_CHANGE_CONFLICT',
+      file: `specrule/changes/${changeId}/specs/${conflict.capability}/spec.md`,
+      message: `Requirement "${conflict.requirement}" in capability "${conflict.capability}" is also touched by active change(s): ${others.join(', ')}. Coordinate merge order or run \`specrule sync\`.`
+    });
+  }
+
+  for (const extra of config.workflow.extraArtifacts) {
+    if (extra.requiredIn === 'all' || extra.requiredIn === mode) {
+      const extraPath = path.join(changeDir, extra.file);
+      if (!fs.existsSync(extraPath)) {
+        issues.push({
+          severity: 'error',
+          code: 'MISSING_EXTRA_ARTIFACT',
+          file: toPosixPath(path.relative(projectRoot, extraPath)),
+          message: `Missing required custom artifact "${extra.file}" configured in specrule/config.yaml.`
+        });
+      }
+    }
+  }
+
+  if (!options.ignoreEvidenceState) {
+    if (fs.existsSync(evidencePath)) {
+      const evidenceRaw = fs.readFileSync(evidencePath, 'utf8');
+      const fingerprint = computeWorkspaceFingerprint(projectRoot, {
+        extraInputs: config.verification.inputs
+      });
+      const ev = parseEvidenceStatus(evidenceRaw, fingerprint, {
+        strictFingerprint: strict,
+        metaVerifiedFingerprint: meta.verifiedFingerprint
+      });
+
+      if (ev.status === 'failed') {
+        issues.push({
+          severity: 'error',
+          code: 'VERIFICATION_FAILED',
+          file: toPosixPath(path.relative(projectRoot, evidencePath)),
+          message:
+            'Latest verification run in evidence.md FAILED. Fix issues and re-run `specrule verify`.'
+        });
+      } else if (ev.status === 'stale') {
+        issues.push({
+          severity: strict ? 'error' : 'warning',
+          code: 'STALE_EVIDENCE',
+          file: toPosixPath(path.relative(projectRoot, evidencePath)),
+          message:
+            'Workspace files changed after the last verification run. Re-run `specrule verify` for fresh evidence.'
+        });
+      } else if (ev.status === 'unverified') {
+        issues.push({
+          severity: 'warning',
+          code: 'UNVERIFIED_EVIDENCE',
+          file: toPosixPath(path.relative(projectRoot, evidencePath)),
+          message:
+            'evidence.md contains only manual notes without a deterministic `specrule verify` fingerprint.'
+        });
+      }
+    } else if (strict) {
       issues.push({
-        severity: 'error',
-        code: 'MISSING_EVIDENCE',
+        severity: 'warning',
+        code: 'MISSING_EVIDENCE_FILE',
         file: toPosixPath(path.relative(projectRoot, evidencePath)),
-        message: 'evidence.md has no recorded verification command output or review pass status.'
+        message: 'evidence.md is missing; verification logs will not be persisted across sessions.'
       });
     }
-  } else if (strict) {
-    issues.push({
-      severity: 'warning',
-      code: 'MISSING_EVIDENCE_FILE',
-      file: toPosixPath(path.relative(projectRoot, evidencePath)),
-      message: 'evidence.md is missing; verification logs will not be persisted across sessions.'
-    });
   }
 
   const hasError = issues.some((i) => i.severity === 'error');
@@ -329,6 +533,24 @@ export function validateAll(
         }
       }
     }
+  }
+
+  const competingFiles = auditCompetingPlanDirs(projectRoot);
+  if (competingFiles.length > 0) {
+    const config = loadConfig(projectRoot);
+    const isBlocking = config.workflow.guardMode === 'block' || Boolean(options.strict);
+    results.push({
+      target: 'workspace:single-source-of-truth',
+      valid: !isBlocking,
+      issues: [
+        {
+          severity: isBlocking ? 'error' : 'warning',
+          code: 'COMPETING_PLANS_DETECTED',
+          file: competingFiles[0],
+          message: `Detected ${competingFiles.length} file(s) in competing plan/change directory (${competingFiles.slice(0, 3).join(', ')}). Consolidate into \`specrule/changes/\`.`
+        }
+      ]
+    });
   }
 
   return results;

@@ -38,6 +38,26 @@ export const zhMessages: MessageCatalog = {
   archiveSkippedSpecs: '变更已归档（已跳过主规范合并）。',
   archiveBlockedValidation: '归档被阻止：请先修复校验错误（或使用 --force 强制归档）。',
   archiveBlockedTasks: '归档被阻止：tasks.md 中仍有未完成任务（请完成后再归档，或使用 --force）。',
+  archiveBlockedEvidence:
+    '归档被阻止：必须先运行 `specrule verify <change-id>` 并记录通过的验证取证（或传 --force 强制跳过）。',
+  archiveBlockedEvidenceFailed:
+    '归档被阻止：evidence.md 中最近一次验证结果为 FAIL，请修复并重新运行 `specrule verify <change-id>`。',
+  archiveBlockedEvidenceStale:
+    '归档被阻止：上次验证后代码已发生改动（证据已过期），请重新运行 `specrule verify <change-id>` 获取最新证据（或传 --force）。',
+  archiveBlockedEvidenceUnverified:
+    '归档被阻止：evidence.md 仅包含手写记录，缺少 `specrule verify <change-id>` 的确定性指纹（请运行 `specrule verify <change-id>` 或传 --force）。',
+  archiveBlockedReview:
+    '归档被阻止：配置要求完成两阶段审查后再归档（请完成 `/sr:review <change-id>` 并运行 `specrule review <change-id> --stage1 pass --stage2 pass`，或传 --force）。',
+  archiveBlockedReviewStale:
+    '归档被阻止：两阶段审查后代码已发生改动，请复核并重新运行 `specrule review <change-id> --stage1 pass --stage2 pass`（或传 --force）。',
+  archiveBlockedConflict:
+    '归档被阻止：检测到与其他活跃变更修改了同一需求（请协调合并顺序，或传 --force）。',
+  archiveBlockedCompeting:
+    '归档被阻止：检测到 specrule/changes/ 之外存在冲突的计划/变更文件',
+  reviewRecorded: '已记录两阶段审查结论',
+  syncSuccess: '已将 Delta Specs 增量同步至主规范库 specrule/specs/（当前活跃变更已保留）。',
+  detectedVerifyCmds: '自动探测到的验证命令',
+  flowLabel: '流程进度',
   migrateNoOpenSpec: '当前目录未发现 openspec/ 目录，无需迁移。',
   migrateSuccess: '已将 openspec/ 平滑迁移至 specrule/（原 openspec/ 目录已完整保留）。',
   doctorTitle: 'SpecRule 环境体检报告',

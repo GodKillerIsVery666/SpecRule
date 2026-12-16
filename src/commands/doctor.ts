@@ -2,10 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getToolById } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
-import { configExists, loadConfig } from '../core/config.js';
+import { configExists, loadConfigSafe } from '../core/config.js';
 import { hasManagedBlock } from '../core/managed-block.js';
 import { UNIVERSAL_SKILLS_DIR } from '../core/paths.js';
-import { validateAll } from '../core/validator.js';
+import {
+  auditCompetingPlanDirs,
+  findCrossChangeConflicts,
+  validateAll
+} from '../core/validator.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 import { loadBundledSkills } from '../skills/loader.js';
 
@@ -40,15 +44,24 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
   });
 
   const hasCfg = configExists(projectRoot);
+  if (!hasCfg) {
+    checks.push({
+      name: 'specrule/config.yaml',
+      status: 'fail',
+      detail: 'Missing — run `specrule init`'
+    });
+    return checks;
+  }
+
+  const { config, parseError } = loadConfigSafe(projectRoot);
   checks.push({
     name: 'specrule/config.yaml',
-    status: hasCfg ? 'ok' : 'fail',
-    detail: hasCfg ? 'Present and readable' : 'Missing — run `specrule init`'
+    status: parseError ? 'fail' : 'ok',
+    detail: parseError
+      ? `Invalid YAML syntax: ${parseError}`
+      : 'Present and valid YAML'
   });
-
-  if (!hasCfg) return checks;
-
-  const config = loadConfig(projectRoot);
+  if (parseError) return checks;
   const bundledSkills = loadBundledSkills();
 
   const missingCanonical = bundledSkills.filter(
@@ -106,13 +119,44 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
 
   const validationResults = validateAll(projectRoot);
   const failedTargets = validationResults.filter((r) => !r.valid);
+  const warningCount = validationResults.reduce(
+    (sum, r) => sum + r.issues.filter((i) => i.severity === 'warning').length,
+    0
+  );
   checks.push({
     name: 'Specs & active changes validation',
-    status: failedTargets.length === 0 ? 'ok' : 'fail',
+    status: failedTargets.length > 0 ? 'fail' : warningCount > 0 ? 'warn' : 'ok',
     detail:
-      failedTargets.length === 0
-        ? `${validationResults.length} target(s) valid`
-        : `${failedTargets.length} target(s) failed validation: ${failedTargets.map((r) => r.target).join(', ')}`
+      failedTargets.length > 0
+        ? `${failedTargets.length} target(s) failed validation: ${failedTargets.map((r) => r.target).join(', ')}`
+        : warningCount > 0
+          ? `${validationResults.length} target(s) valid with ${warningCount} warning(s)`
+          : `${validationResults.length} target(s) valid`
+  });
+
+  const conflicts = findCrossChangeConflicts(projectRoot);
+  checks.push({
+    name: 'Cross-change requirement conflicts',
+    status: conflicts.length === 0 ? 'ok' : 'warn',
+    detail:
+      conflicts.length === 0
+        ? 'No overlapping active requirements'
+        : `${conflicts.length} conflict(s): ${conflicts.map((c) => `${c.capability}::${c.requirement} (${c.changeIds.join(' vs ')})`).join('; ')}`
+  });
+
+  const competing = auditCompetingPlanDirs(projectRoot);
+  checks.push({
+    name: 'Single Source of Truth (competing plan dirs)',
+    status:
+      competing.length === 0
+        ? 'ok'
+        : config.workflow.guardMode === 'block'
+          ? 'fail'
+          : 'warn',
+    detail:
+      competing.length === 0
+        ? 'Clean (no competing docs/plans or openspec/changes files)'
+        : `${competing.length} competing file(s): ${competing.slice(0, 3).join(', ')}`
   });
 
   return checks;
@@ -120,7 +164,7 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
 
 export function runDoctorCommand(options: DoctorCommandOptions): void {
   const projectRoot = options.cwd ?? process.cwd();
-  const config = loadConfig(projectRoot);
+  const { config } = loadConfigSafe(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
   const checks = runDoctorChecks(projectRoot);
   const hasFailures = checks.some((c) => c.status === 'fail');

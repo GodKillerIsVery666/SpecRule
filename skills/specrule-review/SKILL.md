@@ -13,6 +13,14 @@ Never polish code style while spec requirements are still missing or wrong.
 
 > Follow the **Language Protocol** from `specrule-using`.
 
+## Independent Blind Reviewer Rule (Critical)
+
+Whenever your host environment supports subagents, **DO NOT self-review inside the implementer's polluted context**:
+- **Stage 1**: Dispatch a **fresh-context subagent** using **`references/spec-reviewer-prompt.md`** (in this skill's directory). Pass ONLY the change artifacts, `specrule diff <change-id>`, and `git diff` — never bias it with implementer excuses.
+- **Stage 2** (only after Stage 1 returns `PASS`): Dispatch a **fresh-context subagent** using **`references/quality-reviewer-prompt.md`**.
+- If any blocking issue is found, fix it via TDD, re-run `specrule verify <change-id>`, and re-run the failing review stage until clean.
+- If the host does not support subagents, execute Stage 1 and Stage 2 explicitly in two separate passes following the exact checklists in `references/spec-reviewer-prompt.md` and `references/quality-reviewer-prompt.md`.
+
 ## Stage 1 — Spec Compliance Review (First & Mandatory)
 
 Compare `git diff` and `specrule diff <change-id>` against `proposal.md`, `design.md`, and every delta spec in `specrule/changes/<id>/specs/`:
@@ -43,5 +51,10 @@ When responding to review feedback from a user or another reviewer/subagent:
 - Never blindly say "You're right!" to an inaccurate suggestion — explain the concrete technical trade-off calmly.
 - For valid findings: fix with TDD, re-run `specrule verify <change-id>`, and record the review outcome in `specrule/changes/<id>/evidence.md` under `Two-Stage Review Log`.
 
-## Next Step
-When Stage 1 and Stage 2 both pass with zero blocking issues, proceed to **`specrule-archive`**.
+## Record Review Verdict & Next Step
+When Stage 1 and Stage 2 both pass with zero blocking issues:
+1. Record the verified review outcome bound to the current workspace fingerprint:
+   ```bash
+   specrule review <change-id> --stage1 pass --stage2 pass
+   ```
+2. If `workflow.autoPromptFlow` is `true`, run `specrule status <change-id> --banner` and append its 3-line **Chat-UI Flow Banner** inviting the user to preview `specrule diff <change-id>` and proceed to **`specrule-archive`** (`/sr:archive <change-id>`).

@@ -10,6 +10,7 @@ export interface VerifyCommandOptions {
   test?: string;
   lint?: string;
   build?: string;
+  timeout?: string;
   write?: boolean;
   json?: boolean;
   lang?: string;
@@ -31,11 +32,16 @@ export function runVerifyCommand(
   }
 
   try {
+    const parsedTimeout = options.timeout ? Number(options.timeout) : undefined;
     const result = verifyChange(projectRoot, changeId, {
       strict: Boolean(options.strict),
       testCommand: options.test,
       lintCommand: options.lint,
       buildCommand: options.build,
+      timeoutMs:
+        parsedTimeout && Number.isFinite(parsedTimeout) && parsedTimeout > 0
+          ? parsedTimeout
+          : undefined,
       writeEvidence: options.write !== false
     });
 
@@ -56,13 +62,14 @@ export function runVerifyCommand(
       console.log(`    ${color(`[${issue.severity.toUpperCase()}] ${issue.code}`)}: ${issue.message}`);
     }
 
-    if (result.commands.length === 0) {
-      console.log(ansi.yellow(`  ! ${t(lang, 'verifyNoCommands')}`));
+    if (result.noCommandsConfigured) {
+      console.error(ansi.red(`  ✖ [NO_COMMANDS_CONFIGURED] ${t(lang, 'verifyNoCommands')}`));
     } else {
       for (const cmd of result.commands) {
         const icon = cmd.passed ? ansi.green('✔') : ansi.red('✖');
+        const timeoutTag = cmd.timedOut ? ' [TIMEOUT]' : '';
         console.log(
-          `  ${icon} ${ansi.bold(`Gate B — ${cmd.label}`)} (${ansi.dim(cmd.command)}): exit ${cmd.exitCode} in ${cmd.durationMs}ms`
+          `  ${icon} ${ansi.bold(`Gate B — ${cmd.label}`)} (${ansi.dim(cmd.command)}): exit ${cmd.exitCode}${timeoutTag} in ${cmd.durationMs}ms`
         );
         if (!cmd.passed) {
           console.log(ansi.dim(cmd.outputTail.split('\n').map((l) => `    ${l}`).join('\n')));

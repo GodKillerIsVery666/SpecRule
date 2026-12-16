@@ -115,11 +115,13 @@ specrule init --yes --tools all --lang zh-CN
 | `specrule uninstall [--purge-specs]` | 无损清理 SpecRule 适配器与托管块（默认保留用户规则与 `specrule/` 规范） |
 | `specrule new <id> [--mode full\|quick]` | 创建新变更骨架（支持 `full` 完整模式与 `quick` 轻量模式） |
 | `specrule list [--archived\|--specs\|--json]` | 查看进行中变更、已归档变更与主规范库 |
-| `specrule status [id] [--json]` | 查看当前所处阶段、产物完整度、任务进度、取证状态与推荐下一步 |
-| `specrule validate [id] [--all] [--strict]` | 确定性校验 Delta Specs 结构、场景覆盖、任务清单与合并冲突 |
-| `specrule verify <id> [--test/--lint/--build]` | 自动执行配置的验证命令，捕获退出码与输出摘要并追加写入 `evidence.md` |
+| `specrule status [id] [--banner] [--json]` | 查看 6 阶段进度条、产物/取证/审查状态，或输出 3 行对话界面自动提示条 |
+| `specrule validate [id] [--all] [--strict]` | 确定性校验 Delta Specs、扩展产物、跨变更冲突与竞争目录 |
+| `specrule verify <id> [--test/--lint/--build] [--timeout ms]` | 带超时与内容树指纹执行验证命令，自动记录防伪造取证到 `evidence.md` |
+| `specrule review <id> --stage1 <pass\|fail> --stage2 <pass\|fail>` | 记录绑定当前代码指纹的两阶段独立审查结论（用于归档门禁） |
 | `specrule diff <id> [--json]` | 彩色行级 Unified Diff 预览 Delta Spec 归档合并后的主规范变化 |
-| `specrule archive <id> [--dry-run] [--skip-specs]` | 自动将 Delta Specs 合并回 `specrule/specs/` 并归档已完成变更 |
+| `specrule sync <id> [--dry-run]` | 幂等地将稳定 Delta Specs 中途同步到主规范库 `specrule/specs/`（保留活跃变更） |
+| `specrule archive <id> [--dry-run] [--skip-specs]` | 校验取证/审查/冲突门禁，先备份并原子合并回 `specrule/specs/` 再安全归档 |
 | `specrule doctor [--json]` | 诊断 Node/Git 环境、多端同步健康度与全库规范合法性 |
 | `specrule tools [--json]` | 查看全部 22 个支持工具清单、已检测与已配置状态 |
 | `specrule migrate-openspec [--dry-run]` | 无损将已有 `openspec/` 仓库平滑迁移至 `specrule/`（保留原目录） |

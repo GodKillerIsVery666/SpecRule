@@ -36,6 +36,26 @@ export const enMessages = {
   archiveSkippedSpecs: 'Archived change (spec merge skipped).',
   archiveBlockedValidation: 'Archive blocked: validation errors must be fixed first (or pass --force to override).',
   archiveBlockedTasks: 'Archive blocked: incomplete tasks remain in tasks.md (finish tasks or pass --force).',
+  archiveBlockedEvidence:
+    'Archive blocked: fresh passing verification evidence is required (run `specrule verify <change-id>` first, or pass --force).',
+  archiveBlockedEvidenceFailed:
+    'Archive blocked: latest verification run in evidence.md FAILED (fix errors and re-run `specrule verify <change-id>`).',
+  archiveBlockedEvidenceStale:
+    'Archive blocked: workspace files changed after the last verification run (re-run `specrule verify <change-id>` for fresh evidence, or pass --force).',
+  archiveBlockedEvidenceUnverified:
+    'Archive blocked: evidence.md only has manual notes without a deterministic `specrule verify <change-id>` fingerprint (run `specrule verify <change-id>` or pass --force).',
+  archiveBlockedReview:
+    'Archive blocked: Two-Stage Review is required before archive (run `/sr:review <change-id>` and record via `specrule review <change-id> --stage1 pass --stage2 pass`, or pass --force).',
+  archiveBlockedReviewStale:
+    'Archive blocked: workspace files changed after Two-Stage Review was recorded (re-review and re-run `specrule review <change-id> --stage1 pass --stage2 pass`, or pass --force).',
+  archiveBlockedConflict:
+    'Archive blocked: cross-change requirement conflict detected with another active change (coordinate order or pass --force).',
+  archiveBlockedCompeting:
+    'Archive blocked: competing plan/change files detected outside specrule/changes/',
+  reviewRecorded: 'Recorded Two-Stage Review result',
+  syncSuccess: 'Synced delta specs into specrule/specs/ (active change preserved).',
+  detectedVerifyCmds: 'Auto-detected verification',
+  flowLabel: 'Flow',
   migrateNoOpenSpec: 'No openspec/ directory found in this workspace.',
   migrateSuccess: 'Migrated openspec/ into specrule/ (original openspec/ left untouched).',
   doctorTitle: 'SpecRule Doctor Report',

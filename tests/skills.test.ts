@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDefaultConfig, saveConfig } from '../src/core/config.js';
 import { getBundledHooksDir } from '../src/core/paths.js';
+import { writeProtocolManifest } from '../src/core/protocol.js';
 import { loadBundledSkills } from '../src/skills/loader.js';
 
 const tmpDirs: string[] = [];
@@ -39,12 +40,24 @@ describe('bundled SpecRule skills & hooks', () => {
       const lineCount = skill.content.split(/\r?\n/).length;
       expect(lineCount).toBeLessThanOrEqual(500);
     }
+
+    const executeSkill = skills.find((s) => s.id === 'specrule-execute');
+    const reviewSkill = skills.find((s) => s.id === 'specrule-review');
+    expect(executeSkill?.references.map((r) => r.relPath)).toContain(
+      'references/implementer-prompt.md'
+    );
+    expect(reviewSkill?.references.map((r) => r.relPath)).toEqual([
+      'references/quality-reviewer-prompt.md',
+      'references/spec-reviewer-prompt.md'
+    ]);
   });
 
-  it('executes session-start.mjs cross-platform in both Claude JSON and Antigravity plain modes', () => {
+  it('executes session-start.mjs as a compact dynamic card in both Claude JSON and Antigravity plain modes', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-hook-'));
     tmpDirs.push(dir);
-    saveConfig(dir, createDefaultConfig({ language: 'zh-CN' }));
+    const cfg = createDefaultConfig({ language: 'zh-CN' });
+    saveConfig(dir, cfg);
+    writeProtocolManifest(dir, cfg);
     fs.mkdirSync(path.join(dir, 'specrule', 'changes', 'add-billing'), {
       recursive: true
     });
@@ -58,9 +71,12 @@ describe('bundled SpecRule skills & hooks', () => {
     const parsed = JSON.parse(jsonRaw) as {
       hookSpecificOutput?: { hookEventName?: string; additionalContext?: string };
     };
+    const ctx = parsed.hookSpecificOutput?.additionalContext ?? '';
     expect(parsed.hookSpecificOutput?.hookEventName).toBe('SessionStart');
-    expect(parsed.hookSpecificOutput?.additionalContext).toContain('add-billing');
-    expect(parsed.hookSpecificOutput?.additionalContext).toContain('Simplified Chinese');
+    expect(ctx).toContain('add-billing');
+    expect(ctx).toContain('Simplified Chinese');
+    expect(ctx).toContain('Chat-UI Auto Flow Prompting');
+    expect(ctx.length).toBeLessThan(800);
 
     const plainOut = execFileSync(process.execPath, [hookScript, '--plain'], {
       cwd: dir,
@@ -70,14 +86,16 @@ describe('bundled SpecRule skills & hooks', () => {
     expect(plainOut).toContain('add-billing');
   });
 
-  it('warns via pre-tool-guard.mjs when targeting conflicting docs/plans/ paths and stays silent otherwise', () => {
+  it('enforces guardMode off / warn (localized) / block (fail-closed) via pre-tool-guard.mjs', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-guard-'));
     tmpDirs.push(dir);
-    saveConfig(dir, createDefaultConfig({ language: 'en' }));
+    const warnCfg = createDefaultConfig({ language: 'zh-CN' });
+    saveConfig(dir, warnCfg);
+    writeProtocolManifest(dir, warnCfg);
 
     const guardScript = path.join(getBundledHooksDir(), 'pre-tool-guard.mjs');
 
-    // Conflicting path triggers warning
+    // Conflicting path triggers localized Chinese warning
     const warnJson = execFileSync(process.execPath, [guardScript], {
       cwd: dir,
       input: JSON.stringify({ tool_input: { file_path: 'docs/plans/2026-feature.md' } }),
@@ -88,6 +106,7 @@ describe('bundled SpecRule skills & hooks', () => {
     };
     expect(parsed.hookSpecificOutput?.hookEventName).toBe('PreToolUse');
     expect(parsed.hookSpecificOutput?.additionalContext).toContain('specrule/changes/');
+    expect(parsed.hookSpecificOutput?.additionalContext).toContain('单一事实源');
 
     // Safe path produces empty output
     const safeOut = execFileSync(process.execPath, [guardScript], {
@@ -96,5 +115,47 @@ describe('bundled SpecRule skills & hooks', () => {
       encoding: 'utf8'
     });
     expect(safeOut.trim()).toBe('');
+
+    // guardMode: off stays completely silent even on conflicting path
+    const offCfg = createDefaultConfig({
+      language: 'en',
+      workflow: { ...warnCfg.workflow, guardMode: 'off' }
+    });
+    saveConfig(dir, offCfg);
+    writeProtocolManifest(dir, offCfg);
+    const offOut = execFileSync(process.execPath, [guardScript], {
+      cwd: dir,
+      input: JSON.stringify({ tool_input: { file_path: 'docs/plans/x.md' } }),
+      encoding: 'utf8'
+    });
+    expect(offOut.trim()).toBe('');
+
+    // guardMode: block denies openspec/changes/ writes AND fails closed on corrupt JSON payload
+    const blockCfg = createDefaultConfig({
+      language: 'en',
+      workflow: { ...warnCfg.workflow, guardMode: 'block' }
+    });
+    saveConfig(dir, blockCfg);
+    writeProtocolManifest(dir, blockCfg);
+    const blockJson = execFileSync(process.execPath, [guardScript], {
+      cwd: dir,
+      input: JSON.stringify({ tool_input: { file_path: 'openspec/changes/foo/proposal.md' } }),
+      encoding: 'utf8'
+    });
+    const blocked = JSON.parse(blockJson) as {
+      hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+    };
+    expect(blocked.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expect(blocked.hookSpecificOutput?.permissionDecisionReason).toContain('openspec/changes/');
+
+    const corruptBlockJson = execFileSync(process.execPath, [guardScript], {
+      cwd: dir,
+      input: '{not-valid-json',
+      encoding: 'utf8'
+    });
+    const corruptBlocked = JSON.parse(corruptBlockJson) as {
+      hookSpecificOutput?: { permissionDecision?: string };
+    };
+    expect(corruptBlocked.hookSpecificOutput?.permissionDecision).toBe('deny');
   });
 });

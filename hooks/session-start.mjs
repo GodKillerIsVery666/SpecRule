@@ -1,76 +1,131 @@
 #!/usr/bin/env node
 /**
  * SpecRule cross-platform SessionStart hook (Windows / macOS / Linux).
- * Detects whether the current workspace uses SpecRule, summarizes active changes
- * and language protocol, and injects lightweight bootstrap context into the agent.
+ * Reads single-source `specrule/protocol.json` (with fallback to `config.yaml`)
+ * and injects a compact (<250 token) dynamic state card listing active changes,
+ * mode, task progress, and autoPromptFlow cue without duplicating static CLAUDE.md/AGENTS.md rules.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 const cwd = process.cwd();
 const configPath = path.join(cwd, 'specrule', 'config.yaml');
+const protocolPath = path.join(cwd, 'specrule', 'protocol.json');
 const changesDir = path.join(cwd, 'specrule', 'changes');
 const plainMode = process.argv.includes('--plain');
+const MAX_CHANGES_SHOWN = 10;
 
-function detectLanguage(configText) {
-  const match = configText.match(/^\s*language\s*:\s*['"]?([a-zA-Z0-9_-]+)['"]?/m);
-  return match ? match[1] : 'auto';
+function readProtocol() {
+  if (fs.existsSync(protocolPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        return {
+          language: typeof parsed.language === 'string' ? parsed.language : 'auto',
+          defaultMode: typeof parsed.defaultMode === 'string' ? parsed.defaultMode : 'full',
+          autoPromptFlow:
+            typeof parsed.autoPromptFlow === 'boolean' ? parsed.autoPromptFlow : true,
+          languageDirective:
+            typeof parsed.languageDirective === 'string' ? parsed.languageDirective : ''
+        };
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  const raw = fs.readFileSync(configPath, 'utf8');
+  const langMatch = raw.match(/^\s*language\s*:\s*['"]?([a-zA-Z0-9_-]+)['"]?/m);
+  const modeMatch = raw.match(/^\s*defaultMode\s*:\s*['"]?(full|quick)['"]?/mi);
+  const promptMatch = raw.match(/^\s*autoPromptFlow\s*:\s*(true|false)\b/mi);
+  return {
+    language: langMatch ? langMatch[1] : 'auto',
+    defaultMode: modeMatch ? modeMatch[1].toLowerCase() : 'full',
+    autoPromptFlow: promptMatch ? promptMatch[1].toLowerCase() === 'true' : true,
+    languageDirective: ''
+  };
 }
 
-function listActiveChanges(dir) {
-  if (!fs.existsSync(dir)) return [];
-  return fs
+function summarizeActiveChanges(dir) {
+  if (!fs.existsSync(dir)) return { shown: [], overflow: 0 };
+  const dirs = fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== 'archive')
     .map((entry) => entry.name)
     .sort();
+
+  const shown = dirs.slice(0, MAX_CHANGES_SHOWN).map((name) => {
+    const changeRoot = path.join(dir, name);
+    const metaPath = path.join(changeRoot, '.specrule.yaml');
+    let mode = 'full';
+    if (fs.existsSync(metaPath)) {
+      const metaRaw = fs.readFileSync(metaPath, 'utf8');
+      const m = metaRaw.match(/^\s*mode\s*:\s*(quick|full)\b/mi);
+      if (m) mode = m[1].toLowerCase();
+    }
+    const tasksPath = path.join(changeRoot, 'tasks.md');
+    if (fs.existsSync(tasksPath)) {
+      const raw = fs.readFileSync(tasksPath, 'utf8');
+      const all = raw.match(/^\s*[-*]\s+\[[ xX]\]/gm) ?? [];
+      const done = raw.match(/^\s*[-*]\s+\[[xX]\]/gm) ?? [];
+      if (all.length > 0) {
+        return `${name}[${mode}](${done.length}/${all.length})`;
+      }
+    }
+    return `${name}[${mode}]`;
+  });
+
+  return { shown, overflow: Math.max(0, dirs.length - MAX_CHANGES_SHOWN) };
 }
 
-function buildContext() {
+function buildDynamicCard() {
   if (!fs.existsSync(configPath)) {
-    return [
-      '[SpecRule] SpecRule skills are available in this environment.',
-      'To initialize SpecRule in this workspace, run `specrule init`.',
-      'For non-trivial tasks, consult the `specrule-using` skill first.'
-    ].join('\n');
+    return '[SpecRule] Skills available. Run `specrule init` to enable in this repo, or load `specrule-using`.';
   }
 
-  const rawConfig = fs.readFileSync(configPath, 'utf8');
-  const language = detectLanguage(rawConfig);
-  const activeChanges = listActiveChanges(changesDir);
-  const changesSummary =
-    activeChanges.length > 0 ? activeChanges.join(', ') : 'none';
+  const proto = readProtocol();
+  const { shown, overflow } = summarizeActiveChanges(changesDir);
+  const changesText =
+    shown.length > 0
+      ? `${shown.join(', ')}${overflow > 0 ? ` (+${overflow} more)` : ''}`
+      : 'none';
 
-  const langDirective =
-    language === 'zh-CN'
-      ? 'Language Protocol: Follow English skill rules strictly internally; respond and author all docs/specs/tasks in Simplified Chinese (简体中文).'
-      : language === 'en'
-        ? 'Language Protocol: Follow English skill rules strictly; respond and author all docs/specs/tasks in English.'
-        : 'Language Protocol: Follow English skill rules strictly; mirror the user conversation language for dialogue and docs.';
+  const langHint =
+    proto.language === 'zh-CN'
+      ? 'zh-CN (English commands, Simplified Chinese docs/plans/chat)'
+      : proto.language === 'en'
+        ? 'en (English commands & docs)'
+        : 'auto (English commands, mirror user language)';
 
-  return [
-    '[SpecRule Active] This repository uses SpecRule (Spec-Driven Governance x Disciplined Execution).',
-    `- ${langDirective}`,
-    `- Active changes under specrule/changes/: ${changesSummary}`,
-    '- Workflow: specrule-explore -> specrule-propose -> (specrule-worktree) -> specrule-execute + specrule-tdd -> specrule-verify -> specrule-review -> specrule-archive.',
-    '- Single Source of Truth: Keep all change artifacts strictly inside specrule/changes/<id>/ and living specs inside specrule/specs/. Never write competing docs/plans/ files or skip fresh verification evidence.'
-  ].join('\n');
+  const lines = [
+    `[SpecRule Active] lang=${langHint} | defaultMode=${proto.defaultMode}`,
+    `- Active changes: ${changesText}`,
+    '- Next check: run `specrule status` (or `specrule status <id> --banner`) before editing; keep plans in `specrule/changes/<id>/`.'
+  ];
+
+  if (proto.autoPromptFlow) {
+    lines.push(
+      '- Chat-UI Auto Flow Prompting: ENABLED — append `specrule status <id> --banner` (3 lines) at phase boundaries.'
+    );
+  }
+
+  return lines.join('\n');
 }
 
 try {
-  const context = buildContext();
+  const context = buildDynamicCard();
   if (plainMode) {
     process.stdout.write(`${context}\n`);
   } else {
-    const payload = {
-      hookSpecificOutput: {
-        hookEventName: 'SessionStart',
-        additionalContext: context
-      }
-    };
-    process.stdout.write(`${JSON.stringify(payload)}\n`);
+    process.stdout.write(
+      `${JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'SessionStart',
+          additionalContext: context
+        }
+      })}\n`
+    );
   }
 } catch {
-  // Never break an agent session startup due to hook error
+  // Never block session startup on hook error
   process.exit(0);
 }

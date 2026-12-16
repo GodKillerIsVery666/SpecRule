@@ -9,17 +9,28 @@ import {
   listActiveChangeIds,
   listArchivedChangeIds,
   listLivingSpecs,
-  migrateFromOpenSpec
+  migrateFromOpenSpec,
+  recordChangeReview,
+  syncChangeSpecs
 } from '../src/core/change-manager.js';
 import { createDefaultConfig, saveConfig } from '../src/core/config.js';
 import { validateAll, validateChange } from '../src/core/validator.js';
+import { verifyChange } from '../src/core/verifier.js';
 
 const tmpDirs: string[] = [];
 
 function createWorkspace(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-lifecycle-'));
   tmpDirs.push(dir);
-  saveConfig(dir, createDefaultConfig({ language: 'zh-CN' }));
+  saveConfig(
+    dir,
+    createDefaultConfig({
+      language: 'zh-CN',
+      verification: {
+        testCommand: `"${process.execPath}" -e "console.log('12 passed, 0 failed')"`
+      }
+    })
+  );
   return dir;
 }
 
@@ -29,8 +40,8 @@ afterEach(() => {
   }
 });
 
-describe('change lifecycle & validator', () => {
-  it('runs a full change lifecycle: create -> strict validate -> execute -> verify -> dry-run -> archive -> second delta modify', () => {
+describe('change lifecycle, sync idempotency & hard gates', () => {
+  it('runs full 6-stage lifecycle: create -> validate -> execute -> verify -> review -> dry-run -> archive -> second delta modify', () => {
     const dir = createWorkspace();
 
     const created = createChange(dir, {
@@ -89,18 +100,27 @@ describe('change lifecycle & validator', () => {
     );
     expect(getChangeSummary(dir, 'add-oauth-login').phase).toBe('verify');
 
+    // Manual fake evidence MUST NOT bypass strict fingerprint gate
     fs.writeFileSync(
       path.join(changeDir, 'evidence.md'),
-      `# Verification Evidence
-\`\`\`
-$ npm test
-12 passed, 0 failed
-\`\`\`
-Stage 1 Spec Compliance: PASS
-Stage 2 Code Quality: PASS
-`,
+      `# Verification Evidence\n\`\`\`\n$ npm test\n12 passed, 0 failed\n\`\`\`\nPASS\n`,
       'utf8'
     );
+    expect(getChangeSummary(dir, 'add-oauth-login').evidenceStatus).toBe('unverified');
+    expect(() => archiveChange(dir, 'add-oauth-login')).toThrow(/EVIDENCE_UNVERIFIED/);
+
+    // Deterministic `verifyChange` passes and transitions to 'review' stage
+    const verified = verifyChange(dir, 'add-oauth-login');
+    expect(verified.allPassed).toBe(true);
+    expect(getChangeSummary(dir, 'add-oauth-login').phase).toBe('review');
+    expect(() => archiveChange(dir, 'add-oauth-login')).toThrow(/REVIEW_REQUIRED/);
+
+    // Record Two-Stage Review and transition to 'archive'
+    recordChangeReview(dir, 'add-oauth-login', {
+      stage1: 'pass',
+      stage2: 'pass',
+      notes: 'Blind review passed'
+    });
     expect(getChangeSummary(dir, 'add-oauth-login').phase).toBe('archive');
 
     const dryRun = archiveChange(dir, 'add-oauth-login', { dryRun: true });
@@ -121,6 +141,7 @@ Stage 2 Code Quality: PASS
       })
     ]);
 
+    // Second delta modifying the living spec
     const second = createChange(dir, {
       id: 'tighten-oauth-state',
       mode: 'full',
@@ -142,6 +163,11 @@ The system SHALL enforce single-use state tokens expiring in 5 minutes.
     );
     fs.writeFileSync(path.join(second.changeDir, 'tasks.md'), '- [x] 1.1 Enforce single-use state\n', 'utf8');
 
+    expect(() => archiveChange(dir, 'tighten-oauth-state')).toThrow(/EVIDENCE_REQUIRED/);
+
+    verifyChange(dir, 'tighten-oauth-state');
+    recordChangeReview(dir, 'tighten-oauth-state', { stage1: 'pass', stage2: 'pass' });
+
     const secondArchive = archiveChange(dir, 'tighten-oauth-state');
     expect(secondArchive.mergedCapabilities[0]?.stats.modified).toBe(1);
 
@@ -151,6 +177,49 @@ The system SHALL enforce single-use state tokens expiring in 5 minutes.
     );
     expect(livingAuth).toContain('single-use state tokens');
     expect(validateAll(dir).every((r) => r.valid)).toBe(true);
+  });
+
+  it('supports idempotent sync -> sync -> archive flow cleanly without duplicate ADD failures', () => {
+    const dir = createWorkspace();
+    const c = createChange(dir, {
+      id: 'add-token-rotation',
+      mode: 'full',
+      capability: 'auth',
+      lang: 'zh-CN'
+    });
+
+    fs.writeFileSync(
+      path.join(c.changeDir, 'specs', 'auth', 'spec.md'),
+      `## ADDED Requirements
+
+### 需求: 令牌轮换
+系统 MUST 每次刷新时轮换令牌。
+
+#### 场景: 刷新轮换
+- **WHEN** 客户端刷新令牌
+- **THEN** 旧令牌立即作废
+`,
+      'utf8'
+    );
+    fs.writeFileSync(path.join(c.changeDir, 'tasks.md'), '- [x] 1.1 Implement rotation\n', 'utf8');
+
+    // First sync merges into living spec while keeping active change
+    const sync1 = syncChangeSpecs(dir, 'add-token-rotation');
+    expect(sync1.mergedCapabilities[0]?.stats.added).toBe(1);
+    expect(listActiveChangeIds(dir)).toContain('add-token-rotation');
+
+    // Second sync is completely idempotent (0 errors, unchanged=1)
+    const sync2 = syncChangeSpecs(dir, 'add-token-rotation');
+    expect(sync2.mergedCapabilities[0]?.stats.added).toBe(0);
+    expect(sync2.mergedCapabilities[0]?.stats.unchanged).toBe(1);
+
+    // Subsequent verify + review + archive succeeds cleanly without DELTA_MERGE_FAILED
+    expect(verifyChange(dir, 'add-token-rotation').allPassed).toBe(true);
+    recordChangeReview(dir, 'add-token-rotation', { stage1: 'pass', stage2: 'pass' });
+    const archived = archiveChange(dir, 'add-token-rotation');
+    expect(archived.mergedCapabilities[0]?.stats.unchanged).toBe(1);
+    expect(listActiveChangeIds(dir)).toEqual([]);
+    expect(listLivingSpecs(dir)).toHaveLength(1);
   });
 
   it('supports lightweight quick mode without requiring design.md or delta specs', () => {
@@ -166,9 +235,73 @@ The system SHALL enforce single-use state tokens expiring in 5 minutes.
     fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [x] 1.1 Fix typo and run test\n', 'utf8');
     expect(validateChange(dir, 'fix-typo-banner', { strict: true }).valid).toBe(true);
 
-    const res = archiveChange(dir, 'fix-typo-banner', { skipSpecs: true });
+    // Passing --force bypasses missing evidence & review gates cleanly
+    const res = archiveChange(dir, 'fix-typo-banner', { skipSpecs: true, force: true });
     expect(res.skippedSpecs).toBe(true);
     expect(listArchivedChangeIds(dir)).toHaveLength(1);
+  });
+
+  it('blocks write-path cross-change conflicts, competing docs/plans in block mode, and missing extraArtifacts', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-sync-conflict-'));
+    tmpDirs.push(dir);
+    saveConfig(
+      dir,
+      createDefaultConfig({
+        language: 'zh-CN',
+        workflow: {
+          requireTdd: true,
+          requireWorktree: false,
+          requireTwoStageReview: false,
+          requireVerificationEvidence: true,
+          guardMode: 'block',
+          autoPromptFlow: true,
+          extraArtifacts: [
+            { file: 'security.md', requiredIn: 'full', description: 'Security Checklist' }
+          ]
+        },
+        verification: {
+          testCommand: `"${process.execPath}" -e "console.log('ok')"`
+        }
+      })
+    );
+
+    const c1 = createChange(dir, { id: 'feat-auth-a', mode: 'full', capability: 'auth', lang: 'zh-CN' });
+    const c2 = createChange(dir, { id: 'feat-auth-b', mode: 'full', capability: 'auth', lang: 'zh-CN' });
+    expect(fs.existsSync(path.join(c1.changeDir, 'security.md'))).toBe(true);
+
+    const deltaContent = `## ADDED Requirements
+
+### 需求: 令牌轮换
+系统 MUST 每次刷新时轮换令牌。
+
+#### 场景: 刷新轮换
+- **WHEN** 客户端刷新令牌
+- **THEN** 旧令牌立即作废
+`;
+    fs.writeFileSync(path.join(c1.changeDir, 'specs', 'auth', 'spec.md'), deltaContent, 'utf8');
+    fs.writeFileSync(path.join(c2.changeDir, 'specs', 'auth', 'spec.md'), deltaContent, 'utf8');
+    fs.writeFileSync(path.join(c1.changeDir, 'tasks.md'), '- [x] 1.1 Done\n', 'utf8');
+
+    // Cross-change conflict detected in validateAll AND blocks sync/archive
+    const allResults = validateAll(dir, { strict: true });
+    expect(
+      allResults.flatMap((r) => r.issues.filter((i) => i.code === 'CROSS_CHANGE_CONFLICT')).length
+    ).toBeGreaterThanOrEqual(2);
+    expect(() => syncChangeSpecs(dir, 'feat-auth-a')).toThrow(/CROSS_CHANGE_CONFLICT/);
+    expect(() => archiveChange(dir, 'feat-auth-a')).toThrow(/CROSS_CHANGE_CONFLICT/);
+
+    // Remove second conflicting change; test competing docs/plans post-hoc audit
+    fs.rmSync(c2.changeDir, { recursive: true, force: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'plans'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'docs', 'plans', 'rogue.md'), '# Rogue plan\n', 'utf8');
+    verifyChange(dir, 'feat-auth-a');
+    expect(() => archiveChange(dir, 'feat-auth-a')).toThrow(/COMPETING_PLANS_DETECTED/);
+
+    // Deleting configured extraArtifact triggers MISSING_EXTRA_ARTIFACT
+    fs.rmSync(path.join(c1.changeDir, 'security.md'));
+    const missingExtra = validateChange(dir, 'feat-auth-a');
+    expect(missingExtra.valid).toBe(false);
+    expect(missingExtra.issues.some((i) => i.code === 'MISSING_EXTRA_ARTIFACT')).toBe(true);
   });
 
   it('migrates an existing openspec/ repository safely without touching original files', () => {

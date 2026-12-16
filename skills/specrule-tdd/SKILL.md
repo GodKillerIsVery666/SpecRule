@@ -40,6 +40,13 @@ If you wrote production code before writing and running a failing test, delete o
 | "I'll write the tests right after I finish coding" | Post-hoc tests verify what you wrote, not what the spec required, and never prove the test can catch a failure. |
 | "I already tested it manually" | Manual checks cannot be re-run automatically during `specrule verify` or CI. |
 | "Deleting code I already wrote feels wasteful" | Keeping unverified code creates hidden debt and defeats TDD. |
+| "Mocking everything is faster than wiring real code" | Heavy mocks test your mock setup instead of real behavior and hide integration bugs. |
+| "The test passed immediately on the first run, so we're good" | A test that never failed proves nothing — verify it fails when the target behavior is broken. |
+
+## Red Flags (STOP & Restart From RED)
+- Production code exists before a failing test was executed.
+- The test fails only with a syntax/import error rather than asserting the missing behavior.
+- You are editing an existing test assertion just to make a broken implementation pass.
 
 ## Verification Check
 Before marking a TDD task done:

@@ -25,10 +25,10 @@ SpecRule/
 ├── examples/                     # Complete bilingual end-to-end change examples (zh & en)
 ├── specrule/                     # SpecRule's own dogfooded Living Specs
 ├── src/
-│   ├── core/                     # Config, paths, spec parser, delta merger, diff, verifier, validator, change manager
-│   ├── adapters/                 # 22-tool adapter registry & idempotent installer/uninstaller
-│   ├── skills/                   # Skill loader & slash command renderer (/sr:*)
-│   ├── commands/                 # 13 CLI subcommands
+│   ├── core/                     # Config, paths, protocol single-source, content-tree fingerprint, errors, spec parser, idempotent delta merger, diff, verifier, validator, atomic change manager
+│   ├── adapters/                 # 22-tool adapter registry & idempotent installer/uninstaller (syncs skills + references/)
+│   ├── skills/                   # Skill + reference loader & host-aware slash command renderer
+│   ├── commands/                 # 15 CLI subcommands (including sync, review, and status --banner)
 │   └── i18n/                     # Bilingual CLI messages (en / zh-CN) + system locale detection
 └── tests/                        # Unit & end-to-end Vitest suites
 ```

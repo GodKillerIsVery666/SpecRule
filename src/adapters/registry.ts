@@ -27,7 +27,7 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     tier: 'flagship',
     description: 'OpenAI Codex CLI (.agents/skills + AGENTS.md)',
     descriptionZh: 'OpenAI Codex CLI（原生 .agents/skills 与 AGENTS.md）',
-    detectPaths: ['.codex', 'AGENTS.md'],
+    detectPaths: ['.codex'],
     skillsDir: null,
     instructionFile: { path: 'AGENTS.md' }
   },
@@ -38,7 +38,7 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     tier: 'flagship',
     description: 'Google Antigravity (.agents/skills + native plugin with hooks.json & AGENTS.md)',
     descriptionZh: 'Google Antigravity（.agents/skills + 原生插件清单/hooks.json 与 AGENTS.md）',
-    detectPaths: ['.agents', '.agent', '.gemini', 'GEMINI.md'],
+    detectPaths: ['.agent', '.gemini', 'GEMINI.md', '.agents/plugins'],
     skillsDir: null,
     instructionFile: { path: 'AGENTS.md' },
     pluginStyle: 'antigravity'

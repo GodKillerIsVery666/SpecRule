@@ -68,10 +68,10 @@ specrule diff <change-id>
 ```
 Fix **every error** (missing scenarios, broken `MODIFIED`/`REMOVED` targets, empty tasks, template placeholders) before presenting the proposal to the user.
 
-## Step 4: Present for Approval
+## Step 4: Present for Approval (with Chat-UI Flow Banner)
 
-Summarize for the user:
+Summarize for the user (in their configured language):
 - Change path and mode (`full` / `quick`)
 - Key behavioral deltas and architectural decision
 - Task count and estimated risk areas
-- Ask whether to proceed with execution (and whether to isolate work via `specrule-worktree`).
+- If `workflow.autoPromptFlow` is `true`, run `specrule status <change-id> --banner` and append its 3-line **Chat-UI Flow Banner** asking whether to proceed with `/sr:execute <change-id>` (or isolate first via `specrule-worktree`).

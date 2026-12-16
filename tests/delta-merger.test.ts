@@ -119,4 +119,27 @@ Cannot remove missing requirement.
     expect(res.errors[1]).toContain('Cannot MODIFY');
     expect(res.errors[2]).toContain('Cannot ADD');
   });
+
+  it('preserves Chinese requirement heading prefixes on RENAMED operations', () => {
+    const base = `# 认证规范
+
+## 需求规范
+
+### 需求: 会话超时
+会话闲置 30 分钟后自动过期。
+
+#### 场景: 闲置过期
+- **WHEN** 用户 30 分钟无操作
+- **THEN** 会话失效
+`;
+    const delta = `## RENAMED Requirements
+- FROM: \`### 需求: 会话超时\`
+- TO: \`### 需求: 空闲会话过期策略\`
+`;
+    const res = mergeDeltaSpec(base, delta, 'auth');
+    expect(res.errors).toEqual([]);
+    expect(res.stats.renamed).toBe(1);
+    expect(res.mergedMarkdown).toContain('### 需求: 空闲会话过期策略');
+    expect(res.mergedMarkdown).not.toContain('### Requirement: 空闲会话过期策略');
+  });
 });

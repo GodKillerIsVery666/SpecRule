@@ -35,14 +35,22 @@ specrule verify <change-id>
 ```
 (Or pass explicit overrides: `specrule verify <change-id> --test "npm test" --build "npm run build"`.)
 
-`specrule verify` executes configured verification commands, inspects exit codes and complete outputs, and appends a timestamped verification entry automatically to `specrule/changes/<change-id>/evidence.md`.
+`specrule verify` executes configured verification commands, inspects exit codes and complete outputs, records a **Git workspace fingerprint**, and appends a timestamped verification entry automatically to `specrule/changes/<change-id>/evidence.md`.
+Any code edit after verification automatically marks the previous run as **STALE** and blocks `specrule archive` until `specrule verify` is re-run!
 
 If running commands manually without `specrule verify`, read the complete output, confirm exit code `0`, and append the exact command, exit code, and pass summary to `evidence.md`.
+
+## Common Rationalizations (All Invalid)
+| Excuse | Reality |
+| :--- | :--- |
+| "I only changed a comment / one line after running tests" | One-line edits break builds constantly. Re-run `specrule verify` so the fingerprint is fresh. |
+| "The linter passed, so tests should pass too" | Lint ≠ runtime tests ≠ build. Every configured verification gate must exit `0`. |
+| "Earlier tests passed before this refactor" | Pre-edit results are stale evidence and violate the Iron Law. |
 
 ## Red Flags (STOP Immediately)
 - You edited even one line after the last test run → Re-run `specrule verify` now.
 - A test failed and you are tempted to weaken the assertion instead of fixing the code → Switch to `specrule-debug`.
-- You are about to tell the user "Done!" without fresh evidence in `evidence.md` → Record evidence first.
+- You are about to tell the user "Done!" without fresh passing evidence in `evidence.md` → Record evidence first.
 
-## Next Step
-Once Gate A and Gate B both pass with fresh evidence recorded, proceed to **`specrule-review`**.
+## Next Step (with Chat-UI Flow Banner)
+Once Gate A and Gate B both pass with fresh evidence recorded, if `workflow.autoPromptFlow` is `true`, run `specrule status <change-id> --banner` and append its 3-line **Chat-UI Flow Banner** guiding the user into **`specrule-review`** (`/sr:review <change-id>`).

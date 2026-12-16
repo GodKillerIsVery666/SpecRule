@@ -9,7 +9,9 @@ import { runInitCommand } from './commands/init.js';
 import { runListCommand } from './commands/list.js';
 import { runMigrateCommand } from './commands/migrate.js';
 import { runNewCommand } from './commands/new.js';
+import { runReviewCommand } from './commands/review.js';
 import { runStatusCommand } from './commands/status.js';
+import { runSyncCommand } from './commands/sync.js';
 import { runToolsCommand } from './commands/tools.js';
 import { runUninstallCommand } from './commands/uninstall.js';
 import { runUpdateCommand } from './commands/update.js';
@@ -97,6 +99,7 @@ export function createProgram(): Command {
   program
     .command('status [change-id]')
     .description('Show change phase, artifact completeness, tasks progress, and next recommended step')
+    .option('--banner', 'Output concise 3-line Chat-UI flow banner for agent prompting')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((changeId, opts) => {
@@ -121,11 +124,24 @@ export function createProgram(): Command {
     .option('--test <cmd>', 'Override verification test command')
     .option('--lint <cmd>', 'Override verification lint command')
     .option('--build <cmd>', 'Override verification build command')
+    .option('--timeout <ms>', 'Per-command timeout in milliseconds (default 120000)')
     .option('--no-write', 'Do not append results to evidence.md')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((changeId, opts) => {
       runVerifyCommand(changeId, opts);
+    });
+
+  program
+    .command('review <change-id>')
+    .description('Record Two-Stage Review verdicts (Stage 1 Spec Compliance & Stage 2 Code Quality)')
+    .option('--stage1 <status>', 'Stage 1 Spec Compliance verdict (pass | fail)')
+    .option('--stage2 <status>', 'Stage 2 Code Quality verdict (pass | fail)')
+    .option('--notes <text>', 'Optional review summary notes')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runReviewCommand(changeId, opts);
     });
 
   program
@@ -135,6 +151,17 @@ export function createProgram(): Command {
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((changeId, opts) => {
       runDiffCommand(changeId, opts);
+    });
+
+  program
+    .command('sync <change-id>')
+    .description('Merge delta specs into specrule/specs/ without archiving the active change')
+    .option('--dry-run', 'Preview delta merge without modifying living specs')
+    .option('--force', 'Ignore delta merge errors')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runSyncCommand(changeId, opts);
     });
 
   program

@@ -13,23 +13,40 @@ SpecRule fuses **Spec-Driven Governance** (durable living specs + delta changes)
 **Disciplined Agentic Execution** (Socratic exploration, strict TDD, systematic debugging,
 fresh verification evidence, and two-stage code review) into a single, conflict-free workflow.
 
-## Language Protocol (English Logic Core + User-Language Output)
+## Language Protocol (English Commands & Logic Core + User-Language Docs & Chat)
 
-1. Read `specrule/config.yaml` (if present) and inspect `language`:
-   - `zh-CN`: Conduct ALL discussions, questions, explanations, `proposal.md`, `design.md`,
-     requirement descriptions, `tasks.md`, and review summaries in **Simplified Chinese (简体中文)**.
+1. **Commands stay in English**: Always keep CLI commands (`specrule ...` / `sr ...`), slash commands (`/sr:explore`, `/sr:propose`, `/sr:execute`, `/sr:verify`, `/sr:review`, `/sr:sync`, `/sr:archive`), and skill/code identifiers in English.
+2. **Docs, plans & dialogue follow configured language**: Read `specrule/config.yaml` (if present) and inspect `language`:
+   - `zh-CN`: Conduct ALL discussions, questions, flow prompts, `proposal.md`, `design.md`, requirement/scenario prose, `tasks.md`, and review summaries in **Simplified Chinese (简体中文)** for effortless human reading.
    - `en`: Conduct all dialogue and documentation in **English**.
    - `auto`: Mirror the user's primary conversation language.
-2. Follow all engineering rules, iron laws, and verification gates in these skills strictly
-   as written — never weaken discipline when translating or responding in another language.
-3. Keep structural Spec markers parseable by `specrule validate`, `specrule diff`, and `specrule archive`:
-   - Delta sections: `## ADDED Requirements`, `## MODIFIED Requirements`, `## REMOVED Requirements`, `## RENAMED Requirements`
-   - Requirements: `### Requirement: <Title>` (or `### 需求: <Title>`)
-   - Scenarios: `#### Scenario: <Title>` (or `#### 场景: <Title>`)
+3. **Never weaken discipline across languages**: Follow all engineering rules, iron laws, and verification gates strictly as written.
+4. **Parser-safe Spec structure**:
+   - Delta sections (always English keywords): `## ADDED Requirements`, `## MODIFIED Requirements`, `## REMOVED Requirements`, `## RENAMED Requirements`
+   - Requirements & Scenarios (English OR Chinese headings both supported deterministically): `### Requirement: <Title>` (or `### 需求: <Title>`), `#### Scenario: <Title>` (or `#### 场景: <Title>`)
+
+## Chat-UI Automatic Flow Prompting Protocol
+
+When `workflow.autoPromptFlow` is `true` in `specrule/config.yaml` (default `true`; skip when `false`), **automatically append a compact 3-line Flow Banner at the end of every phase or milestone reply** in the user's configured language.
+Prefer running `specrule status <change-id> --banner` and pasting its exact 3-line output (zero format drift):
+
+- Example (`language: zh-CN`):
+  ```text
+  📍 [SpecRule 流程] 变更 `add-auth`（full）｜当前阶段：Propose（提案与微任务）（任务 0/4）
+  进度：Explore ✔ → [Propose] → Execute → Verify → Review → Archive
+  👉 下一步：回复「开始执行」或输入 `/sr:execute add-auth` 进入 TDD 执行（如需隔离分支可说「先建 worktree」）。
+  ```
+- Example (`language: en`):
+  ```text
+  📍 [SpecRule Flow] Change `add-auth` (full) | Stage: Propose (Tasks 0/4)
+  Progress: Explore ✔ → [Propose] → Execute → Verify → Review → Archive
+  👉 Next: Reply "start" or run `/sr:execute add-auth` to begin TDD execution.
+  ```
+- Keep it concise (3 lines max) and strictly respect `workflow.autoPromptFlow: false`.
 
 ## Single Source of Truth Rule
 
-- NEVER create parallel planning files under `docs/plans/`, `docs/superplans/`, or ad-hoc scratch directories.
+- NEVER create parallel planning files under `docs/plans/`, `docs/superplans/`, `openspec/changes/`, or ad-hoc scratch directories.
 - ALL active change planning and evidence live strictly under `specrule/changes/<change-id>/`:
   - `proposal.md` — Why, scope, impact, success criteria
   - `design.md` — Brainstormed trade-offs, architecture, TDD strategy (`full` mode)
@@ -58,6 +75,7 @@ Choose the lightest mode that keeps quality high:
 | Investigating a bug, test failure, or unexpected runtime error | `specrule-debug` |
 | Before claiming ANY task, fix, or change is complete | `specrule-verify` |
 | Reviewing completed implementation against specs and quality bar | `specrule-review` |
+| Promoting stable Delta Specs mid-flight without archiving yet | `specrule sync <change-id>` (`/sr:sync`) |
 | Previewing spec diff, merging deltas, archiving, and finishing branch | `specrule-archive` |
 
 ## Anti-Rationalization Rules
@@ -65,3 +83,5 @@ Choose the lightest mode that keeps quality high:
 - "This looks simple, I'll skip checking specs and edit directly" → **NO.** Even quick fixes need a clear scope, reproduction/test, and fresh verification.
 - "I already explained the plan in chat, no need to write `specrule/changes/`" → **NO.** Chat history compacts and drifts; repository artifacts survive sessions.
 - "Tests probably pass based on my reading of the code" → **NO.** Read `specrule-verify` — run `specrule verify <change-id>` (or the actual test/build commands) and inspect output first.
+- "I implemented it cleanly, so I can skim my own diff and skip independent review" → **NO.** Read `specrule-review` — dispatch fresh blind reviewer subagents whenever supported.
+- "The user knows the workflow, no need to show next-step guidance" → **NO.** Always append the 3-line Chat-UI Flow Banner when `autoPromptFlow` is enabled.

@@ -110,11 +110,13 @@ specrule init --yes --tools all
 | `specrule uninstall [--purge-specs]` | Cleanly remove SpecRule adapters & managed blocks while preserving user rules and specs |
 | `specrule new <id> [--mode full\|quick]` | Scaffold a new change under `specrule/changes/<id>/` |
 | `specrule list [--archived\|--specs\|--json]` | List active/archived changes and living specs |
-| `specrule status [id] [--json]` | Show change phase, artifact status, task progress, and next recommended step |
-| `specrule validate [id] [--all] [--strict]` | Validate delta specs, scenarios, tasks, and dry-run merge integrity |
-| `specrule verify <id> [--test/--lint/--build]` | Run deterministic verification commands and append fresh proofs to `evidence.md` |
+| `specrule status [id] [--banner] [--json]` | Show 6-stage flow bar, artifact/evidence/review status, or concise 3-line Chat-UI banner |
+| `specrule validate [id] [--all] [--strict]` | Validate delta specs, custom artifacts, cross-change conflicts, and competing dirs |
+| `specrule verify <id> [--test/--lint/--build] [--timeout ms]` | Run deterministic verification commands with timeout & content-tree fingerprint |
+| `specrule review <id> --stage1 <pass\|fail> --stage2 <pass\|fail>` | Record fingerprint-bound Two-Stage Review verdicts before archive |
 | `specrule diff <id> [--json]` | Preview colored line-level Unified Diff of Delta Specs merged against living specs |
-| `specrule archive <id> [--dry-run] [--skip-specs]` | Merge Delta Specs into `specrule/specs/` and archive completed change |
+| `specrule sync <id> [--dry-run]` | Idempotently sync stable Delta Specs into `specrule/specs/` without archiving yet |
+| `specrule archive <id> [--dry-run] [--skip-specs]` | Atomically merge Delta Specs (with rollback backup), verify gates, and archive change |
 | `specrule doctor [--json]` | Diagnose runtime, adapter sync status, and spec validity |
 | `specrule tools [--json]` | List all 22 supported AI tools with detection & config status |
 | `specrule migrate-openspec [--dry-run]` | Non-destructively import an existing `openspec/` repository into `specrule/` |

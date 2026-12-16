@@ -2,6 +2,7 @@ import path from 'node:path';
 import { ansi } from '../core/ansi.js';
 import { archiveChange } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
+import { isSpecRuleError } from '../core/errors.js';
 import { toPosixPath } from '../core/paths.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
@@ -38,12 +39,17 @@ export function runArchiveCommand(
       console.log(ansi.yellow(`ℹ ${t(lang, 'archiveDryRun')}`));
     }
 
+    for (const w of result.warnings) {
+      console.warn(ansi.yellow(`! ${w}`));
+    }
+
     if (!result.skippedSpecs && result.mergedCapabilities.length > 0) {
       console.log(ansi.bold(t(lang, 'deltaSummaryLabel')));
       for (const cap of result.mergedCapabilities) {
         const s = cap.stats;
+        const unchangedNote = s.unchanged ? `, =${s.unchanged} synced` : '';
         console.log(
-          `  - ${ansi.cyan(cap.capability)}: +${s.added} added, ~${s.modified} modified, -${s.removed} removed, ⇄${s.renamed} renamed`
+          `  - ${ansi.cyan(cap.capability)}: +${s.added} added, ~${s.modified} modified, -${s.removed} removed, ⇄${s.renamed} renamed${unchangedNote}`
         );
         for (const w of cap.warnings) {
           console.warn(ansi.yellow(`    ! ${w}`));
@@ -58,16 +64,47 @@ export function runArchiveCommand(
       console.log(ansi.green(`✔ ${t(lang, 'archiveSuccess')} -> ${relArchive}`));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.startsWith('VALIDATION_BLOCKED')) {
-      console.error(ansi.red(t(lang, 'archiveBlockedValidation')));
-      const details = msg.replace(/^VALIDATION_BLOCKED\n?/, '');
-      if (details) console.error(details);
-    } else if (msg.startsWith('TASKS_INCOMPLETE:')) {
-      const progress = msg.split(':')[1] ?? '';
-      console.error(ansi.red(`${t(lang, 'archiveBlockedTasks')} (${progress})`));
+    if (isSpecRuleError(err)) {
+      switch (err.code) {
+        case 'VALIDATION_BLOCKED':
+          console.error(ansi.red(t(lang, 'archiveBlockedValidation')));
+          if (err.details) console.error(err.details);
+          break;
+        case 'TASKS_INCOMPLETE':
+          console.error(
+            ansi.red(`${t(lang, 'archiveBlockedTasks')} (${err.details ?? ''})`)
+          );
+          break;
+        case 'EVIDENCE_REQUIRED':
+          console.error(ansi.red(t(lang, 'archiveBlockedEvidence')));
+          break;
+        case 'EVIDENCE_FAILED':
+          console.error(ansi.red(t(lang, 'archiveBlockedEvidenceFailed')));
+          break;
+        case 'EVIDENCE_STALE':
+          console.error(ansi.red(t(lang, 'archiveBlockedEvidenceStale')));
+          break;
+        case 'EVIDENCE_UNVERIFIED':
+          console.error(ansi.red(t(lang, 'archiveBlockedEvidenceUnverified')));
+          break;
+        case 'REVIEW_REQUIRED':
+          console.error(ansi.red(t(lang, 'archiveBlockedReview')));
+          break;
+        case 'REVIEW_STALE':
+          console.error(ansi.red(t(lang, 'archiveBlockedReviewStale')));
+          break;
+        case 'CROSS_CHANGE_CONFLICT':
+          console.error(ansi.red(t(lang, 'archiveBlockedConflict')));
+          if (err.details) console.error(err.details);
+          break;
+        case 'COMPETING_PLANS_DETECTED':
+          console.error(ansi.red(`${t(lang, 'archiveBlockedCompeting')}: ${err.details ?? ''}`));
+          break;
+        default:
+          console.error(ansi.red(err.message));
+      }
     } else {
-      console.error(ansi.red(msg));
+      console.error(ansi.red(err instanceof Error ? err.message : String(err)));
     }
     process.exitCode = 1;
   }

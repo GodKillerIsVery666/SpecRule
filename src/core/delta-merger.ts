@@ -6,6 +6,29 @@ import {
   renderLivingSpec
 } from './spec-parser.js';
 
+export interface MergeDeltaOptions {
+  /**
+   * When true (default), re-applying an already-synced identical requirement
+   * (same normalized name AND same normalized body) is treated as a safe no-op
+   * instead of failing with a duplicate error.
+   */
+  idempotent?: boolean;
+  /**
+   * When true (e.g., archiving a capability that was previously synced mid-flight),
+   * REMOVED targets that are already absent from the living spec are treated as no-op.
+   */
+  allowAlreadyRemoved?: boolean;
+}
+
+function normalizeBodyForCompare(body: string): string {
+  return body
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trim();
+}
+
 /**
  * Deterministically merges a Delta Spec into an existing Living Spec (or creates a new one).
  * Order of operations: RENAMED -> REMOVED -> MODIFIED -> ADDED.
@@ -13,8 +36,12 @@ import {
 export function mergeDeltaSpec(
   baseMarkdown: string | null,
   deltaMarkdown: string,
-  capabilityName: string
+  capabilityName: string,
+  options: MergeDeltaOptions = {}
 ): MergeDeltaResult {
+  const idempotent = options.idempotent !== false;
+  const allowAlreadyRemoved = Boolean(options.allowAlreadyRemoved);
+
   const delta = parseDeltaSpec(deltaMarkdown);
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -25,6 +52,7 @@ export function mergeDeltaSpec(
     removed: 0,
     renamed: 0
   };
+  let unchanged = 0;
 
   if (
     delta.added.length === 0 &&
@@ -62,27 +90,40 @@ export function mergeDeltaSpec(
       continue;
     }
     const fromIdx = findIndex(rename.from);
+    const toIdx = findIndex(rename.to);
     if (fromIdx === -1) {
+      if (idempotent && toIdx !== -1) {
+        unchanged++;
+        continue;
+      }
       errors.push(
         `Cannot RENAME requirement "${rename.from}": not found in living spec "${capabilityName}".`
       );
       continue;
     }
-    if (findIndex(rename.to) !== -1) {
+    if (toIdx !== -1) {
       errors.push(
         `Cannot RENAME requirement "${rename.from}" -> "${rename.to}": target name already exists.`
       );
       continue;
     }
     const target = requirements[fromIdx]!;
+    const prefixMatch = target.rawHeading.match(
+      /^(###\s+(?:Requirement|需求)\s*[:：]\s*)/i
+    );
+    const headingPrefix = prefixMatch?.[1] ?? '### Requirement: ';
     target.name = rename.to;
-    target.rawHeading = `### Requirement: ${rename.to}`;
+    target.rawHeading = `${headingPrefix}${rename.to}`;
     stats.renamed++;
   }
 
   // 2. REMOVED
   for (const rem of delta.removed) {
     if (baseMarkdown === null) {
+      if (idempotent && allowAlreadyRemoved) {
+        unchanged++;
+        continue;
+      }
       errors.push(
         `Cannot REMOVE requirement "${rem.name}": living spec "${capabilityName}" does not exist yet.`
       );
@@ -90,6 +131,10 @@ export function mergeDeltaSpec(
     }
     const idx = findIndex(rem.name);
     if (idx === -1) {
+      if (idempotent && allowAlreadyRemoved) {
+        unchanged++;
+        continue;
+      }
       errors.push(
         `Cannot REMOVE requirement "${rem.name}": not found in living spec "${capabilityName}".`
       );
@@ -114,6 +159,14 @@ export function mergeDeltaSpec(
       );
       continue;
     }
+    if (
+      idempotent &&
+      normalizeBodyForCompare(requirements[idx]!.body) ===
+        normalizeBodyForCompare(mod.body)
+    ) {
+      unchanged++;
+      continue;
+    }
     requirements[idx] = { ...mod };
     stats.modified++;
   }
@@ -122,8 +175,16 @@ export function mergeDeltaSpec(
   for (const add of delta.added) {
     const existingIdx = findIndex(add.name);
     if (existingIdx !== -1) {
+      if (
+        idempotent &&
+        normalizeBodyForCompare(requirements[existingIdx]!.body) ===
+          normalizeBodyForCompare(add.body)
+      ) {
+        unchanged++;
+        continue;
+      }
       errors.push(
-        `Cannot ADD requirement "${add.name}": already exists in living spec "${capabilityName}". Use MODIFIED instead.`
+        `Cannot ADD requirement "${add.name}": already exists in living spec "${capabilityName}" with different content. Use MODIFIED instead.`
       );
       continue;
     }
@@ -144,7 +205,7 @@ export function mergeDeltaSpec(
 
   return {
     mergedMarkdown,
-    stats,
+    stats: unchanged > 0 ? { ...stats, unchanged } : stats,
     warnings,
     errors
   };
