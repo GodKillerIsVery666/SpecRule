@@ -7,4 +7,4 @@
 - [ ] `npm run build` passes
 - [ ] `npm test` passes
 - [ ] Cross-platform safe (Windows / macOS / Linux)
-- [ ] Updated `README.md` / `README_zh.md` / `specrule/specs/` if user-facing behavior changed
+- [ ] Updated `README.md` / `README_en.md` / `specrule/specs/` if user-facing behavior changed

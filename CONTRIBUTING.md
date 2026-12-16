@@ -27,7 +27,7 @@ Adding support for a new AI coding agent takes ~10 lines in `src/adapters/regist
 1. Append a `ToolAdapterDefinition` entry under the appropriate tier (`flagship`, `mainstream`, `china`, or `universal`).
 2. Specify `detectPaths`, `skillsDir` (or `null` if it reads `.agents/skills/` natively), optional `commandsDir` / `ruleFile` / `instructionFile`.
 3. Add convenient aliases to `TOOL_ALIASES`.
-4. Add verification coverage in `tests/adapters.test.ts` and update the tool lists in `README.md` and `README_zh.md`.
+4. Add verification coverage in `tests/adapters.test.ts` and update the tool lists in `README.md` and `README_en.md`.
 
 ## License
 
