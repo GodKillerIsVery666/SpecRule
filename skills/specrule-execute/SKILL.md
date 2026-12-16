@@ -23,7 +23,7 @@ Implement an approved change in `specrule/changes/<change-id>/tasks.md` with str
    - `evidence.md` (prior progress if resuming a compacted or multi-session change)
 3. Check `specrule/config.yaml`:
    - If `workflow.requireWorktree: true` (or the user requested isolation), invoke **`specrule-worktree`** first.
-4. Run baseline verification tests before making edits and record the baseline result in `evidence.md`.
+4. Run baseline verification tests before making edits (keep baseline output in chat/working notes — do NOT hand-write manual command logs into `evidence.md`, which is owned by `specrule verify`).
 
 ## Execution Loop
 
@@ -38,23 +38,25 @@ For each unchecked task (`- [ ]`) in `tasks.md`:
    - Immediately switch to **`specrule-debug`** (root-cause investigation). NEVER guess or patch blindly.
 3. **Update State Immediately**:
    - Check off `- [x]` in `tasks.md` **only after** the task's verification command actually passes.
-   - Log concise command outcomes in `evidence.md` so progress survives session restarts or context compaction.
+   - Keep progress state clear in `tasks.md` so work survives session restarts or context compaction; let `specrule verify` own verification logs in `evidence.md`.
 4. **Keep Changes Scoped**:
    - If you discover a requirement mismatch or unexpected architectural flaw mid-execution, **STOP**, report the conflict to the user, and update `proposal.md` / `design.md` / delta `specs/` before writing divergent code. Never let specs silently drift from code.
 
-## Subagent-Driven Execution (Preferred When Host Supports Subagents)
+## Scale-Gated Subagent Execution
 
-To prevent long-session context pollution and spec drift, prefer **fresh-context subagent execution** whenever your host supports subagents:
-- Load **`references/implementer-prompt.md`** (in this skill's directory) as the structured prompt template for each independent task or disjoint task slice.
-- Pass the exact relevant excerpt from `proposal.md`, `design.md`, delta `specs/`, and `tasks.md` — never force a subagent to guess requirements from vague chat memory.
-- Execute dependent tasks **sequentially** on a clean state; run parallel subagents ONLY on strictly disjoint files (or isolated worktrees).
-- After each subagent reports `STATUS`, inspect the actual `git diff` and run verification yourself before checking off `- [x]` in `tasks.md`. Never take a subagent's `DONE` claim on faith.
-- If a subagent reports `STATUS: BLOCKED` (spec conflict or 3-strike debug failure), stop and resolve with the user before continuing.
+Match execution overhead to task scale (avoid spawning cold-start subagents for tiny single-file tasks):
+- **Direct In-Session Execution (Default for Small / Cohesive Changes)**: When implementing `<=3` production files or tightly coupled tasks in one module, execute the TDD loop sequentially in the current session to stay fast and focused.
+- **Fresh-Context Subagent Execution (Multi-Module / Parallel Slices)**: For larger multi-module changes (`>3` production files, long task lists, or strictly disjoint parallel slices) when your host supports subagents:
+  - Load **`references/implementer-prompt.md`** (in this skill's directory) as the structured prompt template for each independent task slice.
+  - Pass the exact relevant excerpt from `proposal.md`, `design.md`, delta `specs/`, and `tasks.md` — never force a subagent to guess requirements from vague chat memory.
+  - Execute dependent tasks **sequentially** on a clean state; run parallel subagents ONLY on strictly disjoint files (or isolated worktrees).
+  - After each subagent reports `STATUS`, inspect the actual `git diff` and verify before checking off `- [x]` in `tasks.md`. Never take a subagent's `DONE` claim on faith.
+  - If a subagent reports `STATUS: BLOCKED` (spec conflict or 3-strike debug failure), stop and resolve with the user before continuing.
 
 ## Completion Handoff
 
 When every item in `tasks.md` is checked `- [x]`:
 1. Invoke **`specrule-verify`** (and run `specrule verify <change-id>`) to capture fresh fingerprint-verified evidence in `evidence.md`.
-2. Invoke **`specrule-review`** for independent Two-Stage Review (Stage 1 Spec Compliance → Stage 2 Code Quality).
-3. If `workflow.autoPromptFlow` is `true`, run `specrule status <change-id> --banner` and append the 3-line **Chat-UI Flow Banner** guiding the user into `Verify` / `Review`.
+2. Run `specrule review <change-id> --plan` and invoke **`specrule-review`** according to the CLI-computed tier.
+3. If `workflow.autoPromptFlow` is `true`, run `specrule status <change-id> --banner` and append its 3-line **Chat-UI Flow Banner** guiding the user into `Verify` / `Review`.
 4. Do NOT claim the change is done until both gates pass.

@@ -1,14 +1,21 @@
 import path from 'node:path';
-import type { ReviewStageStatus } from '../types.js';
+import type { ReviewerKind, ReviewStageStatus, ReviewTier } from '../types.js';
 import { ansi } from '../core/ansi.js';
 import { recordChangeReview } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { toPosixPath } from '../core/paths.js';
+import { computeReviewPlan } from '../core/review-planner.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface ReviewCommandOptions {
+  plan?: boolean;
   stage1?: string;
   stage2?: string;
+  noStage1?: boolean;
+  tier?: string;
+  overrideTier?: string;
+  reviewer?: string;
+  allowDegraded?: boolean;
   notes?: string;
   json?: boolean;
   lang?: string;
@@ -27,6 +34,30 @@ function parseStageStatus(raw?: string): ReviewStageStatus | undefined {
   throw new Error(`Invalid review stage value "${raw}". Use "pass" or "fail".`);
 }
 
+function parseTier(raw?: string): ReviewTier | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'light' || normalized === 'standard' || normalized === 'strict') {
+    return normalized;
+  }
+  throw new Error(`Invalid review tier "${raw}". Use "light", "standard", or "strict".`);
+}
+
+function parseReviewerKind(raw?: string): ReviewerKind | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (
+    normalized === 'subagent' ||
+    normalized === 'host' ||
+    normalized === 'self-fallback'
+  ) {
+    return normalized;
+  }
+  throw new Error(
+    `Invalid reviewer kind "${raw}". Use "subagent", "host", or "self-fallback".`
+  );
+}
+
 export function runReviewCommand(
   changeId: string,
   options: ReviewCommandOptions
@@ -42,17 +73,60 @@ export function runReviewCommand(
   }
 
   try {
+    if (options.plan) {
+      const plan = computeReviewPlan(projectRoot, changeId);
+      if (options.json) {
+        console.log(JSON.stringify(plan, null, 2));
+        return;
+      }
+
+      console.log(`\n${ansi.bold(ansi.cyan(t(lang, 'reviewPlanTitle')))} — ${changeId}\n`);
+      console.log(
+        `  ${ansi.bold('Tier')}: ${ansi.magenta(plan.computedTier.toUpperCase())}   ${ansi.bold('Mode')}: ${plan.mode}   ${ansi.bold('Execution')}: ${ansi.cyan(plan.recommendedExecution)}   ${ansi.bold('Budget')}: <=${plan.outputBudgetLines} lines`
+      );
+      console.log(
+        `  ${ansi.bold('Floors')}: risk=${plan.riskFloor} | size=${plan.sizeFloor} (${plan.productionFiles.length} prod file(s), ${plan.changedProductionLines} line(s), ${plan.scenarioCount} scenario(s))`
+      );
+      if (plan.tierReasons.length > 0) {
+        console.log(`  ${ansi.bold('Reasons')}:`);
+        for (const r of plan.tierReasons) {
+          console.log(`    - ${r}`);
+        }
+      }
+      if (plan.productionFiles.length > 0) {
+        console.log(`  ${ansi.bold('Production files to inspect')}: ${plan.productionFiles.join(', ')}`);
+      }
+      if (plan.untrackedFiles.length > 0) {
+        console.log(
+          `  ${ansi.yellow(`Untracked files (NOT in git diff — MUST inspect directly)`)}: ${plan.untrackedFiles.join(', ')}`
+        );
+      }
+      for (const warn of plan.quickScopeWarnings) {
+        console.warn(ansi.yellow(`  ! ${warn}`));
+      }
+      console.log(`  ${ansi.dim(`Rule: ${plan.noTestRerunDirective}`)}\n`);
+      return;
+    }
+
     const stage1 = parseStageStatus(options.stage1);
     const stage2 = parseStageStatus(options.stage2);
-    if (!stage1 && !stage2) {
+    const tier = parseTier(options.tier);
+    const reviewer = parseReviewerKind(options.reviewer);
+
+    if (!stage1 && !stage2 && !options.noStage1) {
       throw new Error(
-        'Provide at least one review stage verdict: --stage1 <pass|fail> and/or --stage2 <pass|fail>.'
+        'Provide --plan to compute review tier, or at least one verdict: --stage1 <pass|fail> and/or --stage2 <pass|fail>.'
       );
     }
 
     const result = recordChangeReview(projectRoot, changeId, {
       stage1,
       stage2,
+      noStage1: Boolean(options.noStage1),
+      tier,
+      overrideTier: options.overrideTier,
+      reviewer,
+      allowDegraded: Boolean(options.allowDegraded),
       notes: options.notes
     });
 
@@ -63,7 +137,13 @@ export function runReviewCommand(
 
     const s1 = result.review.stage1 ? result.review.stage1.toUpperCase() : 'PENDING';
     const s2 = result.review.stage2 ? result.review.stage2.toUpperCase() : 'PENDING';
-    console.log(ansi.green(`✔ ${t(lang, 'reviewRecorded')} — ${changeId}`));
+    const tierTag = result.review.tier ?? result.computedTier;
+    const degradedTag = result.review.degraded
+      ? ansi.yellow(' (DEGRADED: single-context)')
+      : '';
+
+    console.log(ansi.green(`✔ ${t(lang, 'reviewRecorded')} — ${changeId}`) + degradedTag);
+    console.log(`  Tier: ${tierTag} (computed: ${result.computedTier}) | Reviewer: ${result.review.reviewer ?? 'subagent'}`);
     console.log(`  Stage 1 (Spec Compliance): ${s1}`);
     console.log(`  Stage 2 (Code Quality):    ${s2}`);
     console.log(

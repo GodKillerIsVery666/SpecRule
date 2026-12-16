@@ -33,6 +33,10 @@ export const enMessages = {
   verifyTrustPrompt: 'Trust and execute these verification commands for this workspace?',
   verifyTrustDeclined:
     'Verification cancelled. Inspect specrule/config.yaml or re-run with `--trust` once reviewed.',
+  verifyUntrustedNonTty:
+    'Untrusted repository verification commands blocked in non-interactive mode. Inspect specrule/config.yaml and run once with `--trust`.',
+  initTrustHint:
+    'Note: verification commands are not auto-trusted. Inspect specrule/config.yaml and pass `--trust` on your first `specrule verify <id> --trust` run.',
   verifyEvidenceRecorded: 'Fresh verification evidence appended to',
   diffNoDeltas: 'No delta specs found in this change.',
   diffTitle: 'Delta Spec Merge Preview (Unified Diff)',
@@ -58,6 +62,8 @@ export const enMessages = {
   archiveBlockedCompeting:
     'Archive blocked: competing plan/change files detected outside specrule/changes/',
   reviewRecorded: 'Recorded Two-Stage Review result',
+  reviewPlanTitle: 'SpecRule Deterministic Review Plan',
+  modeUpgraded: 'Upgraded change workflow mode',
   syncSuccess: 'Synced delta specs into specrule/specs/ (active change preserved).',
   detectedVerifyCmds: 'Auto-detected verification',
   flowLabel: 'Flow',

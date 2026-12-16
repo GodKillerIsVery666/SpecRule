@@ -14,10 +14,10 @@ Convert an agreed direction into a **single, validated change package** under `s
 > Follow the **Language Protocol** from `specrule-using`: write artifact prose in the configured
 > language (`specrule/config.yaml`), while keeping Delta Spec headings canonical for the CLI parser.
 
-## HARD GATE
+## HARD GATE (`full` Mode) vs Fast Path (`quick` Mode)
 
-**DO NOT write production code yet.** Finish creating and validating the change artifacts,
-present a concise summary, and wait for user approval before entering `specrule-execute`.
+- **`full` mode**: **DO NOT write production code yet.** Finish creating and validating the change artifacts, present a concise summary, and wait for user approval before entering `specrule-execute`.
+- **`quick` mode** (localized fix `<=3` prod files, `<=150` lines, no sensitive manifest/migration/workflow paths): After creating concise `proposal.md` + `tasks.md`, explicitly log `QUICK MODE — approval skipped, scope auto-asserted` and proceed directly into `specrule-debug` / `specrule-execute`. If scope later exceeds quick limits or hits sensitive paths, immediately upgrade via `specrule mode <change-id> full`.
 
 ## Step 1: Scaffold the Change Directory
 
@@ -55,13 +55,13 @@ If the CLI is unavailable in the environment, create `specrule/changes/<change-i
    - Exact module boundaries, interfaces/schemas, error handling, and edge cases
    - TDD & verification strategy
 
-4. **`tasks.md`** (Bite-Sized Execution Plan — Disciplined Micro-Tasks):
-   - Break work into **2–5 minute atomic tasks** using Markdown checkboxes (`- [ ] 1.1 ...`).
+4. **`tasks.md`** (Cohesive TDD Execution Plan):
+   - Break work into **4–8 cohesive TDD task slices** (each completable in one focused RED → GREEN → REFACTOR cycle) using Markdown checkboxes (`- [ ] 1.1 ...`). Expand only when genuinely spanning multiple modules.
    - Every implementation task MUST name:
      - Exact file path(s) to create or edit
      - Explicit TDD step (write failing test first → minimal implementation → refactor)
      - Exact verification command to prove completion
-   - Group independent tasks clearly so `specrule-execute` can parallelize them when subagents are available.
+   - Group independent tasks clearly so `specrule-execute` can parallelize them when multi-module scope warrants subagents.
 
 ## Step 3: Deterministic Validation & Diff Preview
 

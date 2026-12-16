@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
@@ -10,9 +9,13 @@ import type {
   EvidenceStatus,
   MergeDeltaStats,
   ResolvedLanguage,
+  ReviewerKind,
+  ReviewStage1Status,
   ReviewStageStatus,
+  ReviewTier,
   WorkflowMode
 } from '../types.js';
+import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
 import { SpecRuleError } from './errors.js';
@@ -27,8 +30,8 @@ import {
   isValidChangeId,
   slugifyChangeId
 } from './paths.js';
+import { compareReviewTier, computeReviewPlan } from './review-planner.js';
 import {
-  hasTwoStageReviewMarkers,
   parseEvidenceStatus,
   parseLivingSpec,
   parseTasks
@@ -207,21 +210,32 @@ export function listLivingSpecs(projectRoot: string): LivingSpecSummary[] {
 
 function evaluateReviewStatus(
   meta: ChangeMetadata,
-  evidenceRaw: string,
   currentFingerprint: string
-): { passed: boolean; stale: boolean } {
+): { passed: boolean; stale: boolean; degraded: boolean } {
   const rec = meta.review;
-  if (rec && rec.stage1 === 'pass' && rec.stage2 === 'pass') {
-    if (rec.fingerprint && rec.fingerprint !== currentFingerprint) {
-      return { passed: false, stale: true };
-    }
-    return { passed: true, stale: false };
+  if (!rec) {
+    return { passed: false, stale: false, degraded: false };
   }
-  const markers = hasTwoStageReviewMarkers(evidenceRaw);
-  if (markers.stage1Passed && markers.stage2Passed) {
-    return { passed: true, stale: false };
+
+  const degraded = Boolean(rec.degraded);
+  if (rec.stage1 === 'fail' || rec.stage2 === 'fail') {
+    return { passed: false, stale: false, degraded };
   }
-  return { passed: false, stale: false };
+
+  const stagesSatisfied =
+    meta.mode === 'quick'
+      ? rec.stage2 === 'pass' && (rec.stage1 === 'skipped' || rec.stage1 === 'pass')
+      : rec.stage1 === 'pass' && rec.stage2 === 'pass';
+
+  if (!stagesSatisfied) {
+    return { passed: false, stale: false, degraded };
+  }
+
+  if (!rec.fingerprint || rec.fingerprint !== currentFingerprint) {
+    return { passed: false, stale: true, degraded };
+  }
+
+  return { passed: true, stale: false, degraded };
 }
 
 export function getChangeSummary(projectRoot: string, changeId: string): ChangeSummary {
@@ -255,7 +269,7 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
       }).status
     : 'missing';
   const hasVerificationEvidence = evidenceStatus === 'valid';
-  const reviewEval = evaluateReviewStatus(meta, evidenceRaw, currentFingerprint);
+  const reviewEval = evaluateReviewStatus(meta, currentFingerprint);
 
   const derived = inferPhaseAndNextStep({
     changeId,
@@ -288,6 +302,7 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
     evidenceStatus,
     hasVerificationEvidence,
     reviewPassed: reviewEval.passed,
+    ...(reviewEval.degraded ? { reviewDegraded: true } : {}),
     recommendedNext: derived.next
   };
 }
@@ -338,9 +353,21 @@ function inferPhaseAndNextStep(input: {
     };
   }
   if (input.requireTwoStageReview && !input.reviewPassed) {
+    if (input.mode === 'quick') {
+      return {
+        phase: 'review',
+        next: `Complete light Stage 2 self-review and run \`specrule review ${input.changeId} --tier light --no-stage1 --stage2 pass --notes "<summary>"\``
+      };
+    }
     return {
       phase: 'review',
-      next: `Complete Two-Stage Review (/sr:review ${input.changeId}) and run \`specrule review ${input.changeId} --stage1 pass --stage2 pass\``
+      next: `Run \`specrule review ${input.changeId} --plan\`, complete review (/sr:review ${input.changeId}), and record via \`specrule review ${input.changeId} --stage1 pass --stage2 pass\``
+    };
+  }
+  if (input.mode === 'quick') {
+    return {
+      phase: 'archive',
+      next: `Archive quick change (\`specrule archive ${input.changeId} --skip-specs\`)`
     };
   }
   return {
@@ -352,18 +379,40 @@ function inferPhaseAndNextStep(input: {
 export interface RecordReviewOptions {
   stage1?: ReviewStageStatus;
   stage2?: ReviewStageStatus;
+  noStage1?: boolean;
+  tier?: ReviewTier;
+  overrideTier?: string;
+  reviewer?: ReviewerKind;
+  allowDegraded?: boolean;
   notes?: string;
 }
 
 export interface RecordReviewResult {
   changeId: string;
   review: ChangeReviewRecord;
+  computedTier: ReviewTier;
   evidencePath: string;
+}
+
+const REVIEW_BLOCK_START = '<!-- SPECRULE:REVIEW:START -->';
+const REVIEW_BLOCK_END = '<!-- SPECRULE:REVIEW:END -->';
+
+function upsertManagedReviewEvidence(existing: string, blockBody: string): string {
+  const managed = `${REVIEW_BLOCK_START}\n${blockBody.trimEnd()}\n${REVIEW_BLOCK_END}\n`;
+  const startIdx = existing.indexOf(REVIEW_BLOCK_START);
+  const endIdx = existing.indexOf(REVIEW_BLOCK_END);
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    const before = existing.slice(0, startIdx).trimEnd();
+    const after = existing.slice(endIdx + REVIEW_BLOCK_END.length).trimStart();
+    return [before, managed.trimEnd(), after].filter(Boolean).join('\n\n') + '\n';
+  }
+  return `${existing.trimEnd()}\n\n${managed}`;
 }
 
 /**
  * Records deterministic Two-Stage Review outcomes (Stage 1 Spec Compliance, Stage 2 Code Quality)
- * into `.specrule.yaml` bound to the current workspace fingerprint, and appends a log entry to `evidence.md`.
+ * into `.specrule.yaml` bound to the current workspace fingerprint, enforcing stage ordering,
+ * tier floors, and degraded-host transparency.
  */
 export function recordChangeReview(
   projectRoot: string,
@@ -380,48 +429,201 @@ export function recordChangeReview(
   const fingerprint = computeWorkspaceFingerprint(projectRoot, {
     extraInputs: config.verification.inputs
   });
+  const plan = computeReviewPlan(projectRoot, changeId);
   const now = new Date().toISOString();
 
+  // Enforce Stage 1 gate rules by mode
+  if (options.noStage1) {
+    if (meta.mode !== 'quick') {
+      throw new SpecRuleError(
+        'REVIEW_STAGE1_REQUIRED',
+        `REVIEW_STAGE1_REQUIRED: Cannot skip Stage 1 (--no-stage1) on a full-mode change "${changeId}". Full changes require Stage 1 Spec Compliance before Stage 2.`
+      );
+    }
+    if (!options.stage2) {
+      throw new SpecRuleError(
+        'REVIEW_STAGE1_REQUIRED',
+        'REVIEW_STAGE1_REQUIRED: Quick-mode review with --no-stage1 must include --stage2 <pass|fail>.'
+      );
+    }
+    if (options.stage2 === 'pass' && !options.notes?.trim()) {
+      throw new SpecRuleError(
+        'REVIEW_STAGE1_REQUIRED',
+        'REVIEW_STAGE1_REQUIRED: Quick-mode Stage 2 review with --no-stage1 requires --notes "<summary>" for auditability.'
+      );
+    }
+  }
+
+  const sameFpPrev =
+    meta.review?.fingerprint === fingerprint ? meta.review : undefined;
+
+  const resolvedStage1: ReviewStage1Status | undefined = options.noStage1
+    ? 'skipped'
+    : (options.stage1 ?? sameFpPrev?.stage1);
+
+  if (
+    meta.mode === 'full' &&
+    options.stage2 === 'pass' &&
+    resolvedStage1 !== 'pass'
+  ) {
+    throw new SpecRuleError(
+      'REVIEW_STAGE1_REQUIRED',
+      `REVIEW_STAGE1_REQUIRED: Full-mode change "${changeId}" cannot record --stage2 pass before Stage 1 passes on the current workspace fingerprint. Pass --stage1 pass first (or together).`
+    );
+  }
+
+  // Enforce deterministic tier floor
+  const effectiveTier: ReviewTier = options.tier ?? plan.computedTier;
+  if (
+    options.tier &&
+    compareReviewTier(options.tier, plan.computedTier) < 0 &&
+    !options.overrideTier?.trim()
+  ) {
+    throw new SpecRuleError(
+      'REVIEW_TIER_DOWNGRADE',
+      `REVIEW_TIER_DOWNGRADE: Requested review tier "${options.tier}" is below CLI-computed tier "${plan.computedTier}" (${plan.tierReasons[0] ?? 'scope/risk'}). Pass --override-tier "<reason>" to explicitly justify downgrading.`
+    );
+  }
+
+  const reviewer: ReviewerKind =
+    options.reviewer ?? (effectiveTier === 'light' ? 'host' : 'subagent');
+
+  if (
+    effectiveTier === 'strict' &&
+    reviewer === 'self-fallback' &&
+    !options.allowDegraded
+  ) {
+    throw new SpecRuleError(
+      'REVIEW_DEGRADED_BLOCKED',
+      `REVIEW_DEGRADED_BLOCKED: Strict-tier change "${changeId}" cannot be signed off with --reviewer self-fallback without explicit --allow-degraded acknowledgment.`
+    );
+  }
+
+  const degraded =
+    (reviewer === 'self-fallback' && effectiveTier !== 'light') ||
+    (meta.mode === 'quick' && resolvedStage1 === 'skipped');
+
+  const resolvedStage2: ReviewStageStatus | undefined =
+    options.stage2 ?? (options.stage1 === 'fail' ? undefined : sameFpPrev?.stage2);
+
   const nextReview: ChangeReviewRecord = {
-    stage1: options.stage1 ?? meta.review?.stage1,
-    stage2: options.stage2 ?? meta.review?.stage2,
+    ...(resolvedStage1 ? { stage1: resolvedStage1 } : {}),
+    ...(resolvedStage2 ? { stage2: resolvedStage2 } : {}),
+    tier: effectiveTier,
+    computedTier: plan.computedTier,
+    reviewer,
+    ...(degraded ? { degraded: true } : {}),
+    ...(options.overrideTier?.trim() ? { overrideReason: options.overrideTier.trim() } : {}),
     fingerprint,
     updatedAt: now,
-    notes: options.notes?.trim() || meta.review?.notes
+    ...(options.notes?.trim()
+      ? { notes: options.notes.trim() }
+      : sameFpPrev?.notes
+        ? { notes: sameFpPrev.notes }
+        : {})
   };
-  meta.review = nextReview;
-  meta.updatedAt = now;
-  fs.writeFileSync(
+
+  // Re-read metadata immediately before atomic write to preserve concurrent verify fields
+  const latestMeta = readChangeMetadata(changeDir, changeId);
+  latestMeta.review = nextReview;
+  latestMeta.updatedAt = now;
+  writeFileAtomically(
     path.join(changeDir, CHANGE_META_FILE),
-    YAML.stringify(meta, { indent: 2 }),
-    'utf8'
+    YAML.stringify(latestMeta, { indent: 2 })
   );
 
   const evidencePath = path.join(changeDir, 'evidence.md');
   const lines = [
-    '',
     `### Two-Stage Review Record — ${now}`,
     `- Workspace Fingerprint: \`${fingerprint}\``,
+    `- Review Tier: \`${effectiveTier}\` (computed: \`${plan.computedTier}\`, reviewer: \`${reviewer}\`${degraded ? ', DEGRADED: single-context' : ''})`,
     `- Stage 1 Spec Compliance: ${nextReview.stage1 ? nextReview.stage1.toUpperCase() : 'PENDING'}`,
     `- Stage 2 Code Quality: ${nextReview.stage2 ? nextReview.stage2.toUpperCase() : 'PENDING'}`
   ];
+  if (nextReview.overrideReason) {
+    lines.push(`- Tier Override Reason: ${nextReview.overrideReason}`);
+  }
   if (nextReview.notes) {
     lines.push(`- Notes: ${nextReview.notes}`);
   }
-  const block = `${lines.join('\n')}\n`;
+  const blockBody = lines.join('\n');
 
   if (fs.existsSync(evidencePath)) {
     const existing = fs.readFileSync(evidencePath, 'utf8');
-    fs.writeFileSync(evidencePath, `${existing.trimEnd()}\n${block}`, 'utf8');
+    writeFileAtomically(evidencePath, upsertManagedReviewEvidence(existing, blockBody));
   } else {
-    fs.writeFileSync(
+    writeFileAtomically(
       evidencePath,
-      `# Verification Evidence: ${changeId}\n${block}`,
-      'utf8'
+      upsertManagedReviewEvidence(`# Verification Evidence: ${changeId}`, blockBody)
     );
   }
 
-  return { changeId, review: nextReview, evidencePath };
+  return { changeId, review: nextReview, computedTier: plan.computedTier, evidencePath };
+}
+
+export interface UpgradeModeResult {
+  changeId: string;
+  previousMode: WorkflowMode;
+  mode: WorkflowMode;
+  createdFiles: string[];
+}
+
+/**
+ * One-way mode upgrade from `quick` -> `full`, scaffolding missing `design.md` and delta spec
+ * without overwriting any existing change artifacts.
+ */
+export function upgradeChangeMode(
+  projectRoot: string,
+  changeId: string,
+  targetMode: WorkflowMode,
+  options: { capability?: string; lang?: ResolvedLanguage } = {}
+): UpgradeModeResult {
+  const changeDir = getChangeDir(projectRoot, changeId);
+  if (!fs.existsSync(changeDir)) {
+    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+  }
+
+  const meta = readChangeMetadata(changeDir, changeId);
+  if (meta.mode === 'full' && targetMode === 'quick') {
+    throw new SpecRuleError(
+      'MODE_DOWNGRADE_UNSUPPORTED',
+      `MODE_DOWNGRADE_UNSUPPORTED: Cannot downgrade change "${changeId}" from full to quick mode. Full-mode changes must keep their design and delta specs.`
+    );
+  }
+
+  const createdFiles: string[] = [];
+  if (meta.mode === targetMode) {
+    return { changeId, previousMode: meta.mode, mode: targetMode, createdFiles };
+  }
+
+  const lang: ResolvedLanguage = options.lang ?? 'en';
+  const designPath = path.join(changeDir, 'design.md');
+  if (!fs.existsSync(designPath)) {
+    writeFileAtomically(designPath, renderDesignTemplate(changeId, meta.title, lang));
+    createdFiles.push(designPath);
+  }
+
+  const existingCaps = listDeltaSpecCapabilities(changeDir);
+  if (existingCaps.length === 0) {
+    const capability = options.capability ? slugifyChangeId(options.capability) : changeId;
+    const specPath = path.join(changeDir, 'specs', capability, 'spec.md');
+    writeFileAtomically(specPath, renderDeltaSpecTemplate(capability, lang));
+    createdFiles.push(specPath);
+  }
+
+  const previousMode = meta.mode;
+  meta.mode = 'full';
+  meta.updatedAt = new Date().toISOString();
+  // Upgrading from quick to full invalidates any previous stage1-skipped quick review
+  if (meta.review?.stage1 === 'skipped') {
+    delete meta.review;
+  }
+  writeFileAtomically(
+    path.join(changeDir, CHANGE_META_FILE),
+    YAML.stringify(meta, { indent: 2 })
+  );
+
+  return { changeId, previousMode, mode: 'full', createdFiles };
 }
 
 interface PlannedSpecWrite {
@@ -472,22 +674,6 @@ function planDeltaMerges(
   }
 
   return planned;
-}
-
-function writeFileAtomically(targetPath: string, content: string): void {
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  const tmpPath = `${targetPath}.specrule-tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
-  try {
-    fs.writeFileSync(tmpPath, content, 'utf8');
-    fs.renameSync(tmpPath, targetPath);
-  } catch (err) {
-    try {
-      if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
-    } catch {
-      // Ignore temp cleanup failure
-    }
-    throw err;
-  }
 }
 
 interface RollbackSnapshot {
@@ -582,7 +768,10 @@ export function archiveChange(
   const config = loadConfig(projectRoot);
   const warnings: string[] = [];
 
-  const validation = validateChange(projectRoot, changeId, { strict: false });
+  const validation = validateChange(projectRoot, changeId, {
+    strict: true,
+    ignoreEvidenceState: true
+  });
   if (!validation.valid && !options.force) {
     const errorLines = validation.issues
       .filter((i) => i.severity === 'error')
@@ -658,15 +847,24 @@ export function archiveChange(
     const currentFingerprint = computeWorkspaceFingerprint(projectRoot, {
       extraInputs: config.verification.inputs
     });
-    const evidenceRaw = fs.existsSync(path.join(changeDir, 'evidence.md'))
-      ? fs.readFileSync(path.join(changeDir, 'evidence.md'), 'utf8')
-      : '';
-    const reviewEval = evaluateReviewStatus(meta, evidenceRaw, currentFingerprint);
+    const reviewEval = evaluateReviewStatus(meta, currentFingerprint);
     if (!reviewEval.passed) {
       if (reviewEval.stale) {
         throw new SpecRuleError('REVIEW_STALE', 'REVIEW_STALE');
       }
       throw new SpecRuleError('REVIEW_REQUIRED', 'REVIEW_REQUIRED');
+    }
+    if (reviewEval.degraded) {
+      warnings.push(
+        `DEGRADED REVIEW: "${changeId}" was reviewed in single-context/quick mode (${meta.review?.reviewer ?? 'host'}, tier=${meta.review?.tier ?? 'light'}).`
+      );
+    }
+  }
+
+  if (summary.mode === 'quick') {
+    const quickPlan = computeReviewPlan(projectRoot, changeId);
+    for (const qWarn of quickPlan.quickScopeWarnings) {
+      warnings.push(qWarn);
     }
   }
 
@@ -698,6 +896,17 @@ export function archiveChange(
         : [];
 
     try {
+      if (options.force) {
+        const evidencePath = path.join(changeDir, 'evidence.md');
+        const auditLine = `\n### Archive Force Override — ${new Date().toISOString()}\n- Archived with \`--force\` (safety gates explicitly overridden).\n`;
+        if (fs.existsSync(evidencePath)) {
+          const existing = fs.readFileSync(evidencePath, 'utf8');
+          writeFileAtomically(evidencePath, `${existing.trimEnd()}\n${auditLine}`);
+        } else {
+          writeFileAtomically(evidencePath, `# Verification Evidence: ${changeId}\n${auditLine}`);
+        }
+      }
+
       const meta = readChangeMetadata(changeDir, changeId);
       meta.phase = 'archive';
       meta.updatedAt = new Date().toISOString();

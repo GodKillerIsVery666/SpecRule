@@ -8,6 +8,7 @@ import { runDoctorCommand } from './commands/doctor.js';
 import { runInitCommand } from './commands/init.js';
 import { runListCommand } from './commands/list.js';
 import { runMigrateCommand } from './commands/migrate.js';
+import { runModeCommand } from './commands/mode.js';
 import { runNewCommand } from './commands/new.js';
 import { runReviewCommand } from './commands/review.js';
 import { runStatusCommand } from './commands/status.js';
@@ -134,8 +135,7 @@ export function createProgram(): Command {
     .option('--lint <cmd>', 'Override verification lint command')
     .option('--build <cmd>', 'Override verification build command')
     .option('--timeout <ms>', 'Per-command timeout in milliseconds (default 120000)')
-    .option('--trust', 'Trust configured repository verification commands without prompting')
-    .option('-y, --yes', 'Skip interactive trust prompt')
+    .option('--trust', 'Explicitly trust configured repository verification commands on this machine')
     .option('--no-write', 'Do not append results to evidence.md')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
@@ -145,14 +145,35 @@ export function createProgram(): Command {
 
   program
     .command('review <change-id>')
-    .description('Record Two-Stage Review verdicts (Stage 1 Spec Compliance & Stage 2 Code Quality)')
+    .description('Compute tiered review plan or record Two-Stage Review verdicts')
+    .option('--plan', 'Compute deterministic review tier, changed/untracked file scope, and output budget')
     .option('--stage1 <status>', 'Stage 1 Spec Compliance verdict (pass | fail)')
     .option('--stage2 <status>', 'Stage 2 Code Quality verdict (pass | fail)')
-    .option('--notes <text>', 'Optional review summary notes')
+    .option('--no-stage1', 'Quick mode only: mark Stage 1 skipped and record light Stage 2 review')
+    .option('--tier <tier>', 'Review tier executed (light | standard | strict)')
+    .option('--override-tier <reason>', 'Explicit audit reason when downgrading below CLI-computed tier')
+    .option('--reviewer <kind>', 'Reviewer execution kind (subagent | host | self-fallback)')
+    .option('--allow-degraded', 'Acknowledge degraded single-context review on strict-tier changes')
+    .option('--notes <text>', 'Review summary notes (required with --no-stage1)')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((changeId, opts) => {
-      runReviewCommand(changeId, opts);
+      runReviewCommand(changeId, {
+        ...opts,
+        // Commander sets opts.stage1 = false when --no-stage1 is passed without --stage1
+        noStage1: opts.stage1 === false,
+        stage1: typeof opts.stage1 === 'string' ? opts.stage1 : undefined
+      });
+    });
+
+  program
+    .command('mode <change-id> <target-mode>')
+    .description('Upgrade an active quick change to full mode (scaffolds design.md and delta spec)')
+    .option('-c, --capability <name>', 'Initial delta spec capability name when upgrading to full')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, targetMode, opts) => {
+      runModeCommand(changeId, targetMode, opts);
     });
 
   program

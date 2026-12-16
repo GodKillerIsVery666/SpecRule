@@ -5,6 +5,32 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-16
+
+### Security & Hard Gates
+- **Unforgeable Review Gate**: Removed unverified text-marker fallback in `evaluateReviewStatus()`; review verdicts are now strictly fingerprint-bound in `.specrule.yaml` and managed-block replaced in `evidence.md` so prior `PASS` logs can never override a newer `FAIL`.
+- **Stage 1 Ordering Guard**: Blocked `full`-mode changes from recording `--stage2 pass` (or `--no-stage1`) before Stage 1 passes on the current workspace fingerprint.
+- **Hardened Verification Command Trust Gate**:
+  - Non-TTY / AI agent / `--json` verification against untrusted repository commands now fails closed with exit code `3` and structured fix instructions (`specrule verify <id> --trust`).
+  - Removed `--yes` silent trust bypass from `specrule verify` and removed silent auto-trust from `specrule init` (interactive TTY prompts `[y/N]` defaulting to `N`).
+  - Bound trust digests in `src/core/trust.ts` to canonicalized `package.json#scripts` (blocking indirect script tampering) and removed shared `os.tmpdir()` trust-store fallback.
+
+### Added
+- **CLI-Tiered Review Planning (`specrule review <id> --plan`)**:
+  - Deterministically computes `light` / `standard` / `strict` review tiers via `tier = max(riskFloor, sizeFloor)` using `git diff --numstat` **plus untracked TDD files**, custom `workflow.riskGlobs`, and concise output budgets (`<=40/60/80` lines).
+  - Converged blind review to two modes: **Mode C** (1 fresh blind subagent with Stage 1 hard-stop before Stage 2 for `standard`) and **Mode A** (2 serial fresh blind subagents for `strict`). Removed confirmation-bias anchor from `quality-reviewer-prompt.md`, included untracked files in reviewer prompts, and prohibited redundant test re-runs inside blind reviewers.
+  - Added `--tier`, `--override-tier`, `--reviewer`, `--allow-degraded`, and `--no-stage1` flags with honest single-context host degradation tracking (`degraded: true` + yellow `status` indicator).
+- **One-Way Quick-to-Full Upgrade (`specrule mode <id> full`) & Quick Mode Closure**:
+  - `quick` changes now close cleanly without `--force` via light Stage 2 self-review (`specrule review <id> --tier light --no-stage1 --stage2 pass --notes "..."`) and `specrule archive <id> --skip-specs`.
+
+### Fixed
+- `archive` now validates with `{ strict: true }`, blocking template placeholders from leaking into permanent Living Specs (with audit logging when `--force` is used).
+- Zero-command `specrule verify` now unconditionally clears prior `verifiedFingerprint` metadata and marks prior evidence failed instead of leaving stale green status.
+- `hooks/session-start.mjs` and `hooks/pre-tool-guard.mjs` now compare `config.yaml` vs `protocol.json` mtimes and read live `config.yaml` immediately after manual edits.
+- `detectProjectVerificationCommands` now preserves both `lint` and `typecheck` scripts (`npm run lint && npm run typecheck`) instead of silently dropping `typecheck`.
+- `specrule status --banner` now skips unnecessary `validateChange()` recomputation, and `.specrule.yaml` / `evidence.md` writes use atomic temp+rename helper (`src/core/atomic-fs.ts`).
+- Resolved cross-skill contradictions in `specrule-using`, `specrule-propose`, and `specrule-execute` (scale-gated subagent execution, baseline handling, and `/sr:debug` listing).
+
 ## [0.2.2] - 2026-12-16
 
 ### Improved

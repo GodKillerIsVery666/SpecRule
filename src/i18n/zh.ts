@@ -35,6 +35,10 @@ export const zhMessages: MessageCatalog = {
   verifyTrustPrompt: '确认信任并在当前工作区执行以上验证命令？',
   verifyTrustDeclined:
     '已取消执行。请先检查 specrule/config.yaml，确认安全后可重新运行或追加 `--trust`。',
+  verifyUntrustedNonTty:
+    '非交互模式下已拦截未受信任的仓库验证命令。请先审阅 specrule/config.yaml，确认安全后运行一次 `--trust` 授权。',
+  initTrustHint:
+    '提示：为防供应链风险，验证命令不会静默自动授信。审阅 specrule/config.yaml 后首次运行 `specrule verify <id> --trust` 即可。',
   verifyEvidenceRecorded: '最新验证取证已自动追加写入',
   diffNoDeltas: '当前变更未包含 Delta Specs。',
   diffTitle: 'Delta Spec 主规范合并预览（Unified Diff）',
@@ -60,6 +64,8 @@ export const zhMessages: MessageCatalog = {
   archiveBlockedCompeting:
     '归档被阻止：检测到 specrule/changes/ 之外存在冲突的计划/变更文件',
   reviewRecorded: '已记录两阶段审查结论',
+  reviewPlanTitle: 'SpecRule 确定性审查分档计划',
+  modeUpgraded: '已升级变更工作流模式',
   syncSuccess: '已将 Delta Specs 增量同步至主规范库 specrule/specs/（当前活跃变更已保留）。',
   detectedVerifyCmds: '自动探测到的验证命令',
   flowLabel: '流程进度',

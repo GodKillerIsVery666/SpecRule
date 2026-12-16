@@ -12,6 +12,9 @@ export type ChangePhase =
 export type GuardMode = 'off' | 'warn' | 'block';
 export type EvidenceStatus = 'valid' | 'failed' | 'stale' | 'missing' | 'unverified';
 export type ReviewStageStatus = 'pass' | 'fail';
+export type ReviewStage1Status = ReviewStageStatus | 'skipped';
+export type ReviewTier = 'light' | 'standard' | 'strict';
+export type ReviewerKind = 'subagent' | 'host' | 'self-fallback';
 
 export interface ExtraArtifactRule {
   file: string;
@@ -27,6 +30,8 @@ export interface WorkflowRulesConfig {
   guardMode: GuardMode;
   autoPromptFlow: boolean;
   gitignoreAdapters?: boolean;
+  riskGlobs?: string[];
+  quickForbiddenPaths?: string[];
   extraArtifacts: ExtraArtifactRule[];
 }
 
@@ -48,8 +53,13 @@ export interface SpecRuleConfig {
 }
 
 export interface ChangeReviewRecord {
-  stage1?: ReviewStageStatus;
+  stage1?: ReviewStage1Status;
   stage2?: ReviewStageStatus;
+  tier?: ReviewTier;
+  computedTier?: ReviewTier;
+  reviewer?: ReviewerKind;
+  degraded?: boolean;
+  overrideReason?: string;
   fingerprint?: string;
   updatedAt?: string;
   notes?: string;
@@ -173,6 +183,7 @@ export interface ChangeSummary {
   evidenceStatus: EvidenceStatus;
   hasVerificationEvidence: boolean;
   reviewPassed: boolean;
+  reviewDegraded?: boolean;
   recommendedNext: string;
 }
 

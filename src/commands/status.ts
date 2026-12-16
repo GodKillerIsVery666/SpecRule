@@ -37,6 +37,20 @@ export function runStatusCommand(
     return;
   }
 
+  if (options.banner) {
+    for (const id of targetIds) {
+      try {
+        const summary = getChangeSummary(projectRoot, id);
+        console.log(renderFlowBanner(summary, lang));
+      } catch (err) {
+        console.error(ansi.red(err instanceof Error ? err.message : String(err)));
+        process.exitCode = 1;
+        return;
+      }
+    }
+    return;
+  }
+
   const reports = [];
   for (const id of targetIds) {
     try {
@@ -52,13 +66,6 @@ export function runStatusCommand(
 
   if (options.json) {
     console.log(JSON.stringify({ changes: reports }, null, 2));
-    return;
-  }
-
-  if (options.banner) {
-    for (const { summary } of reports) {
-      console.log(renderFlowBanner(summary, lang));
-    }
     return;
   }
 
@@ -96,7 +103,9 @@ export function runStatusCommand(
               : ansi.yellow('pending');
 
     const reviewDisplay = summary.reviewPassed
-      ? ansi.green('PASS')
+      ? summary.reviewDegraded
+        ? ansi.yellow('PASS (degraded: single-context)')
+        : ansi.green('PASS')
       : ansi.yellow('pending');
 
     console.log(`\n${ansi.bold(ansi.cyan(summary.id))} — ${summary.title}`);

@@ -79,7 +79,7 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     : '- **Git Worktree (`specrule-worktree`)**: Recommended for parallel or risky refactors.';
 
   const reviewLine = config.workflow.requireTwoStageReview
-    ? '- **Independent Two-Stage Review (`specrule-review`)**: Verify Stage 1 (Spec Compliance via `specrule diff` + `.agents/skills/specrule-review/references/spec-reviewer-prompt.md`) before Stage 2 (Code Quality), then record via `specrule review <id> --stage1 pass --stage2 pass`.'
+    ? '- **Tiered Two-Stage Review (`specrule-review`)**: Run `specrule review <id> --plan` first to get the CLI-computed tier (`light` / `standard` / `strict`) and untracked file list; execute Stage 1 before Stage 2 (`quick` mode uses `--tier light --no-stage1 --stage2 pass --notes "..."`), then record via `specrule review <id> ...`.'
     : '- **Review (`specrule-review`)**: Review against `specrule diff` before archiving.';
 
   const autoPromptLine = config.workflow.autoPromptFlow
@@ -156,7 +156,13 @@ function buildChineseNextHint(summary: ChangeSummary): string {
     return `运行 \`specrule verify ${id}\` 执行确定性命令取证并写入 \`evidence.md\``;
   }
   if (summary.phase === 'review') {
-    return `运行 \`/sr:review ${id}\` 完成独立两阶段审查，并通过 \`specrule review ${id} --stage1 pass --stage2 pass\` 记录结论`;
+    if (summary.mode === 'quick') {
+      return `完成轻档 Stage 2 自查，并运行 \`specrule review ${id} --tier light --no-stage1 --stage2 pass --notes "简述核查结论"\``;
+    }
+    return `先运行 \`specrule review ${id} --plan\` 查看分档与文件清单，完成 \`/sr:review ${id}\` 后通过 \`specrule review ${id} --stage1 pass --stage2 pass\` 记录结论`;
+  }
+  if (summary.mode === 'quick') {
+    return `运行 \`specrule archive ${id} --skip-specs\` 完成 quick 变更归档`;
   }
   return `运行 \`specrule diff ${id}\` 预览主规范变动，确认后执行 \`specrule archive ${id}\` 完成归档（长周期可先 \`specrule sync ${id}\`）`;
 }

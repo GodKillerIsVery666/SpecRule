@@ -108,13 +108,44 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
 function normalizeReviewRecord(raw: unknown): ChangeReviewRecord | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Record<string, unknown>;
-  const stage1 = r.stage1 === 'pass' || r.stage1 === 'fail' ? r.stage1 : undefined;
+  const stage1 =
+    r.stage1 === 'pass' || r.stage1 === 'fail' || r.stage1 === 'skipped'
+      ? r.stage1
+      : undefined;
   const stage2 = r.stage2 === 'pass' || r.stage2 === 'fail' ? r.stage2 : undefined;
+  const tier =
+    r.tier === 'light' || r.tier === 'standard' || r.tier === 'strict'
+      ? r.tier
+      : undefined;
+  const computedTier =
+    r.computedTier === 'light' ||
+    r.computedTier === 'standard' ||
+    r.computedTier === 'strict'
+      ? r.computedTier
+      : undefined;
+  const reviewer =
+    r.reviewer === 'subagent' || r.reviewer === 'host' || r.reviewer === 'self-fallback'
+      ? r.reviewer
+      : undefined;
+  const degraded = typeof r.degraded === 'boolean' ? r.degraded : undefined;
+  const overrideReason =
+    typeof r.overrideReason === 'string' ? r.overrideReason : undefined;
   const fingerprint = typeof r.fingerprint === 'string' ? r.fingerprint : undefined;
   const updatedAt = typeof r.updatedAt === 'string' ? r.updatedAt : undefined;
   const notes = typeof r.notes === 'string' ? r.notes : undefined;
   if (!stage1 && !stage2 && !fingerprint && !notes) return undefined;
-  return { stage1, stage2, fingerprint, updatedAt, notes };
+  return {
+    ...(stage1 ? { stage1 } : {}),
+    ...(stage2 ? { stage2 } : {}),
+    ...(tier ? { tier } : {}),
+    ...(computedTier ? { computedTier } : {}),
+    ...(reviewer ? { reviewer } : {}),
+    ...(degraded !== undefined ? { degraded } : {}),
+    ...(overrideReason ? { overrideReason } : {}),
+    ...(fingerprint ? { fingerprint } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(notes ? { notes } : {})
+  };
 }
 
 /**
@@ -319,9 +350,9 @@ export function validateChange(
     const deltaRaw = fs.readFileSync(deltaPath, 'utf8');
     const parsedDelta = parseDeltaSpec(deltaRaw);
 
-    if (strict && PLACEHOLDER_PATTERNS.some((re) => re.test(deltaRaw))) {
+    if (PLACEHOLDER_PATTERNS.some((re) => re.test(deltaRaw))) {
       issues.push({
-        severity: 'error',
+        severity: strict ? 'error' : 'warning',
         code: 'PLACEHOLDER_SPEC',
         file: relDeltaPath,
         message: `Delta spec "${cap}" still contains template placeholder text.`

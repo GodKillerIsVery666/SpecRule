@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import type { ValidationResult } from '../types.js';
+import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
 import { computeTasksSnapshot, computeWorkspaceFingerprint } from './fingerprint.js';
@@ -205,42 +206,67 @@ export function verifyChange(
     !noCommandsConfigured && validation.valid && commands.every((c) => c.passed);
 
   let evidencePath: string | null = null;
-  if (options.writeEvidence !== false && commands.length > 0) {
-    evidencePath = path.join(changeDir, 'evidence.md');
-    const entry = formatEvidenceEntry(
-      timestamp,
-      validation,
-      commands,
-      fingerprint,
-      tasksSnapshot
-    );
-    if (fs.existsSync(evidencePath)) {
-      const existing = fs.readFileSync(evidencePath, 'utf8');
-      fs.writeFileSync(evidencePath, `${existing.trimEnd()}\n${entry}`, 'utf8');
-    } else {
-      fs.writeFileSync(
-        evidencePath,
-        `# Verification Evidence: ${changeId}\n${entry}`,
-        'utf8'
+  if (options.writeEvidence !== false) {
+    const candidateEvidencePath = path.join(changeDir, 'evidence.md');
+    const existingEvidence = fs.existsSync(candidateEvidencePath)
+      ? fs.readFileSync(candidateEvidencePath, 'utf8')
+      : '';
+    const hasPriorRun = /^###\s+Verification Run\b/m.test(existingEvidence);
+
+    if (commands.length > 0) {
+      evidencePath = candidateEvidencePath;
+      const entry = formatEvidenceEntry(
+        timestamp,
+        validation,
+        commands,
+        fingerprint,
+        tasksSnapshot
       );
+      if (existingEvidence) {
+        writeFileAtomically(evidencePath, `${existingEvidence.trimEnd()}\n${entry}`);
+      } else {
+        writeFileAtomically(
+          evidencePath,
+          `# Verification Evidence: ${changeId}\n${entry}`
+        );
+      }
+    } else if (noCommandsConfigured && hasPriorRun) {
+      // Never leave a prior PASS run looking fresh when commands are removed
+      evidencePath = candidateEvidencePath;
+      const failEntry = [
+        '',
+        '<!-- Machine-parsed section: keep headings and PASS/FAIL labels in English -->',
+        `### Verification Run — ${timestamp}`,
+        `- Spec Validation: ${validation.valid ? 'PASS' : 'FAIL'} (${validation.issues.length} issue(s))`,
+        `- Workspace Fingerprint: \`${fingerprint}\``,
+        '- **Verification Config** (`NO_COMMANDS_CONFIGURED`): **FAIL** (exit 1, 0ms)',
+        '```text',
+        'No verification commands configured in specrule/config.yaml.',
+        '```',
+        ''
+      ].join('\n');
+      writeFileAtomically(evidencePath, `${existingEvidence.trimEnd()}\n${failEntry}`);
     }
 
-    // Persist authoritative verification fingerprint into .specrule.yaml
+    // Atomically persist (or unconditionally clear!) authoritative verification fingerprint in .specrule.yaml
     const meta = readChangeMetadata(changeDir, changeId);
-    meta.updatedAt = timestamp;
-    if (allPassed) {
-      meta.verifiedAt = timestamp;
-      meta.verifiedFingerprint = fingerprint;
-      if (tasksSnapshot) meta.verifiedTasksSnapshot = tasksSnapshot;
-    } else {
-      delete meta.verifiedFingerprint;
-      delete meta.verifiedAt;
+    const shouldUpdateMeta =
+      commands.length > 0 || Boolean(meta.verifiedFingerprint) || Boolean(meta.verifiedAt);
+    if (shouldUpdateMeta) {
+      meta.updatedAt = timestamp;
+      if (allPassed) {
+        meta.verifiedAt = timestamp;
+        meta.verifiedFingerprint = fingerprint;
+        if (tasksSnapshot) meta.verifiedTasksSnapshot = tasksSnapshot;
+      } else {
+        delete meta.verifiedFingerprint;
+        delete meta.verifiedAt;
+      }
+      writeFileAtomically(
+        path.join(changeDir, CHANGE_META_FILE),
+        YAML.stringify(meta, { indent: 2 })
+      );
     }
-    fs.writeFileSync(
-      path.join(changeDir, CHANGE_META_FILE),
-      YAML.stringify(meta, { indent: 2 }),
-      'utf8'
-    );
   }
 
   return {

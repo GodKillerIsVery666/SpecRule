@@ -1,67 +1,82 @@
 ---
 name: specrule-review
 description: >-
-  Run SpecRule's Two-Stage Code Review gate (Stage 1: Spec Compliance against proposal and
-  delta specs; Stage 2: Code Quality, security, and maintainability) and handle review
-  feedback objectively. Use after specrule-verify passes and before specrule-archive.
+  Run SpecRule's CLI-tiered Two-Stage Code Review gate (Stage 1: Spec Compliance against
+  proposal and delta specs; Stage 2: Code Quality, security, and maintainability) and record
+  deterministic verdicts. Use after specrule-verify passes and before specrule-archive.
 ---
 
 # SpecRule Two-Stage Review
 
-Every completed change passes through **two distinct review stages in strict order**.
+Every completed change passes through structured review before archiving.
+In `full` mode, Stage 1 (Spec Compliance) ALWAYS runs before Stage 2 (Code Quality).
 Never polish code style while spec requirements are still missing or wrong.
 
 > Follow the **Language Protocol** from `specrule-using`.
 
-## Risk- & Scale-Tiered Two-Stage Review
+## Step 0: Compute Deterministic Review Plan (Mandatory First Step)
 
-Both Stage 1 (Spec Compliance) and Stage 2 (Code Quality) are **always mandatory in strict order**, followed by `specrule review <change-id> --stage1 pass --stage2 pass`. Choose the review execution mode by **scale and risk**:
+Before deciding how to review, ALWAYS run:
+```bash
+specrule review <change-id> --plan
+```
+This deterministically computes:
+- **`computedTier`**: `light` | `standard` | `strict` via `tier = max(riskFloor, sizeFloor)`
+- **Exact changed production files AND untracked files** (critical: `git diff` alone misses newly created untracked TDD files!)
+- **Output budget** (`<=40` / `<=60` / `<=80` lines)
+- **Quick-mode scope locks** (alerts if a `quick` change should upgrade via `specrule mode <change-id> full`)
 
-- **Tier A — Independent Fresh-Context Subagent Blind Review (Mandatory)** when ANY condition applies (and the host supports subagents):
-  - The change touches **> 3 production files** or **> 250 changed lines**, OR
-  - It touches **high-risk domains** (authentication/security, pricing/billing/payments, data persistence/migrations, concurrency/state machines, or public API contracts), OR
-  - The user explicitly requests strict independent review.
-  - Dispatch a **fresh-context subagent** using **`references/spec-reviewer-prompt.md`** for Stage 1 (pass ONLY change artifacts, `specrule diff <change-id>`, and `git diff` — never bias it with implementer excuses).
-  - Only after Stage 1 returns `PASS`, dispatch a **fresh-context subagent** using **`references/quality-reviewer-prompt.md`** for Stage 2.
-- **Tier B — Fast Single-Pass Structured Review** ONLY for localized, low-risk changes (**≤ 3 production files**, **≤ 250 changed lines**, non-high-risk domain) or hosts without subagents:
-  - Run Stage 1 and Stage 2 explicitly in two distinct passes following the exact checklists in `references/spec-reviewer-prompt.md` and `references/quality-reviewer-prompt.md` without paying serial subagent cold-start overhead.
+## Three-Tier Review Execution Matrix (2 Blind Modes: C / A)
 
-If ANY blocking issue is found in either tier: fix it via TDD, re-run `specrule verify <change-id>`, and re-verify the failing stage until clean.
+| Tier | CLI-Computed Scope & Risk | Execution Mode | Budget |
+| :--- | :--- | :--- | :---: |
+| **`light`** | Low-risk localized change (`<=3` prod files, `<=150` lines), or `quick` mode | **In-session structured review** (zero subagents). In `quick` mode, skip Stage 1 (`--no-stage1`) and execute Stage 2 checklist directly. | `<=40` lines |
+| **`standard`** *(Default)* | Normal features, general APIs, domain-sensitive small diffs (e.g. rounding/currency/workflow) | **Mode C — 1 Fresh Blind Subagent**: Dispatch ONE isolated subagent using `references/spec-reviewer-prompt.md` (Mode C). It MUST output `STAGE1: PASS` or `STAGE1: FAIL (BLOCKING)` first; if FAIL, STOP immediately and skip Stage 2; if PASS, immediately perform Stage 2 in the same fresh blind context. | `<=60` lines |
+| **`strict`** | High-risk domains (auth/security/crypto/migrations/payment tx/shell exec/`workflow.riskGlobs`), `>=400` prod lines, `>=8` scenarios, or user `--strict` | **Mode A — 2 Serial Fresh Blind Subagents**: Dispatch Stage 1 (`references/spec-reviewer-prompt.md`, Stage 1 only); only after Stage 1 returns `PASS`, dispatch Stage 2 (`references/quality-reviewer-prompt.md`, without feeding Stage 1 prose). | `<=80` lines |
 
-## Stage 1 — Spec Compliance Review (First & Mandatory)
+### Mandatory Speed & Integrity Guardrails
+1. **No Redundant Test Re-runs Inside Reviewers**: Blind reviewer subagents MUST NOT re-run `npm test` / build / lint commands — inspect the fresh fingerprint-bound logs already in `evidence.md`.
+2. **Always Include Untracked Files**: Pass BOTH `git diff` AND every untracked file listed by `specrule review <change-id> --plan` to reviewers.
+3. **Never Bias Reviewers**: Pass ONLY change artifacts, `specrule diff <change-id>`, `git diff`, and untracked files — never pass implementer excuses or chat history.
+4. **Honest Single-Context Fallback (Hosts Without Subagents)**:
+   - On hosts without subagent support, execute Stage 1 then Stage 2 in-session, then perform an explicit **`SECOND-PASS`** re-read of the raw diff + untracked files (`SECOND-PASS: <new findings or clean>`).
+   - Record with `--reviewer self-fallback` (and `--allow-degraded` only if user explicitly approves a degraded `strict`-tier review).
 
-Compare `git diff` and `specrule diff <change-id>` against `proposal.md`, `design.md`, and every delta spec in `specrule/changes/<id>/specs/`:
-1. **Completeness**: Is every `ADDED` / `MODIFIED` requirement and every `#### Scenario:` implemented AND tested?
-2. **Removals**: Were `REMOVED` behaviors actually removed cleanly without dead code?
-3. **Scope Discipline**: Are there unrequested "bonus" features, unrelated file edits, or silent deviations from `design.md`?
-4. **Spec Sync**: If implementation legitimately differed from the original plan, were `design.md` and delta `specs/` updated to match reality?
+If ANY blocking issue is found in any tier: fix it via TDD, re-run `specrule verify <change-id>`, and re-verify the failing stage until clean.
 
-**Gate**: Any Stage 1 finding is **BLOCKING**. Fix code (via TDD) or align specs (with user confirmation), re-run `specrule verify <change-id>`, and re-check Stage 1 before moving to Stage 2.
+## Stage 1 — Spec Compliance Review (Mandatory in `full` Mode)
+
+Compare `git diff`, untracked files, and `specrule diff <change-id>` against `proposal.md`, `design.md`, and every delta spec in `specrule/changes/<id>/specs/`:
+1. **Completeness**: Every `ADDED` / `MODIFIED` requirement and every `#### Scenario:` is implemented AND tested.
+2. **Removals & Renames**: `REMOVED` behaviors are cleanly removed; `RENAMED` targets stay consistent.
+3. **Scope Discipline**: No unrequested bonus features, unrelated edits, or silent deviations from `design.md`.
+4. **Spec Sync**: Any legitimate divergence is synced back into `design.md` / delta `specs/` with user approval.
 
 ## Stage 2 — Code Quality & Risk Review
 
-Review the full diff critically as a staff engineer:
-- **Correctness & Edge Cases**: null/empty inputs, error paths, concurrency/race conditions, Windows/macOS/Linux path handling.
-- **Security**: injection risks, path traversal, secret exposure, unsafe shell invocation, permission checks.
-- **Architecture & Maintainability**: clean module boundaries, minimal duplication, readable naming, no dead code or commented-out blocks.
-- **Test Quality**: tests assert observable behavior rather than brittle implementation trivia; failure paths are tested too.
-
-Classify findings clearly:
-- **Critical / Blocking**: Must fix before archive.
-- **Important**: Should fix now unless explicitly deferred with user approval.
-- **Minor / Nit**: Optional polish.
+Review the full diff + untracked files critically as a staff engineer:
+- **Correctness & Edge Cases**: null/empty/negative/boundary inputs, rounding/precision, error paths, race conditions, Windows/POSIX path handling.
+- **Security**: injection, path traversal, secret exposure, unsafe shell execution, trust/permission boundaries.
+- **Architecture & Maintainability**: clean module boundaries, minimal duplication, clear types, no dead code.
+- **Test Rigor**: tests assert observable behavior (happy + failure/boundary paths), not brittle mocks.
 
 ## Receiving Review Feedback (Anti-Sycophancy Protocol)
 
-When responding to review feedback from a user or another reviewer/subagent:
-- **Verify technically first** against the codebase and specs before agreeing.
-- Never blindly say "You're right!" to an inaccurate suggestion — explain the concrete technical trade-off calmly.
-- For valid findings: fix with TDD, re-run `specrule verify <change-id>`, and record the review outcome in `specrule/changes/<id>/evidence.md` under `Two-Stage Review Log`.
+- Verify every finding technically against the codebase and specs before agreeing.
+- Never blindly say "You're right!" to an inaccurate critique — explain the concrete technical trade-off calmly.
+- For valid findings: fix with TDD and re-run `specrule verify <change-id>`.
 
-## Record Review Verdict & Next Step
-When Stage 1 and Stage 2 both pass with zero blocking issues:
-1. Record the verified review outcome bound to the current workspace fingerprint:
-   ```bash
-   specrule review <change-id> --stage1 pass --stage2 pass
-   ```
-2. If `workflow.autoPromptFlow` is `true`, run `specrule status <change-id> --banner` and append its 3-line **Chat-UI Flow Banner** inviting the user to preview `specrule diff <change-id>` and proceed to **`specrule-archive`** (`/sr:archive <change-id>`).
+## Record Deterministic Verdict & Next Step
+
+Never rely on hand-written text markers in `evidence.md` — ALWAYS record via the CLI so the verdict is bound to the current workspace fingerprint:
+
+- **`full` mode**:
+  ```bash
+  specrule review <change-id> --stage1 pass --stage2 pass --tier <light|standard|strict> --reviewer <subagent|host|self-fallback> --notes "<concise verdict>"
+  ```
+- **`quick` mode** (light Stage 2 self-review):
+  ```bash
+  specrule review <change-id> --tier light --no-stage1 --stage2 pass --reviewer host --notes "<concise Stage 2 check>"
+  ```
+
+If `workflow.autoPromptFlow` is `true`, run `specrule status <change-id> --banner` and append its 3-line **Chat-UI Flow Banner** guiding the user into **`specrule-archive`**.

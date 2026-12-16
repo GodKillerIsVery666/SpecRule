@@ -25,19 +25,23 @@ const CONFLICTING_PATH_PATTERNS = [
 function readGuardSettings() {
   if (fs.existsSync(protocolPath)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
-      if (parsed && typeof parsed === 'object') {
-        const mode =
-          parsed.guardMode === 'off' ||
-          parsed.guardMode === 'warn' ||
-          parsed.guardMode === 'block'
-            ? parsed.guardMode
-            : 'warn';
-        const message =
-          typeof parsed.guardMessage === 'string' && parsed.guardMessage.trim()
-            ? parsed.guardMessage
-            : '';
-        return { mode, message };
+      const cfgMtime = fs.existsSync(configPath) ? fs.statSync(configPath).mtimeMs : 0;
+      const protoMtime = fs.statSync(protocolPath).mtimeMs;
+      if (cfgMtime <= protoMtime) {
+        const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
+        if (parsed && typeof parsed === 'object') {
+          const mode =
+            parsed.guardMode === 'off' ||
+            parsed.guardMode === 'warn' ||
+            parsed.guardMode === 'block'
+              ? parsed.guardMode
+              : 'warn';
+          const message =
+            typeof parsed.guardMessage === 'string' && parsed.guardMessage.trim()
+              ? parsed.guardMessage
+              : '';
+          return { mode, message };
+        }
       }
     } catch {
       // Fallback to config.yaml

@@ -35,15 +35,15 @@ The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta secti
 - **WHEN** `specrule status` or `specrule archive` evaluates the change
 - **THEN** the evidence is marked `stale` and archival is blocked until `specrule verify <change-id>` is re-run
 
-#### Scenario: Protecting interactive users from untrusted repo verification commands
-- **GIVEN** a newly cloned repository with unreviewed verification commands in `specrule/config.yaml`
-- **WHEN** `specrule verify <change-id>` runs interactively without `--trust`
-- **THEN** the CLI displays the exact commands and requires explicit trust confirmation before executing them
+#### Scenario: Protecting interactive and non-interactive users from untrusted repo verification commands
+- **GIVEN** a newly cloned repository with unreviewed verification commands in `specrule/config.yaml` (or modified `package.json#scripts`)
+- **WHEN** `specrule verify <change-id>` runs without `--trust`
+- **THEN** interactive TTY prompts `[y/N]` (default N) while non-TTY / `--json` runs fail closed with exit code `3` and structured fix instructions
 
-### Requirement: Two-Stage Review Gate and Workspace Overview
-SpecRule SHALL bind Stage 1 (Spec Compliance) and Stage 2 (Code Quality) review verdicts to the current workspace fingerprint via `specrule review`, provide a 3-line Chat-UI flow banner via `specrule status --banner`, and offer a global terminal and offline HTML overview via `specrule view`.
+### Requirement: Tiered Two-Stage Review Gate, Quick Mode Closure, and Workspace Overview
+SpecRule SHALL compute deterministic review tiers (`light` / `standard` / `strict`) including untracked files via `specrule review <change-id> --plan`, bind Stage 1 and Stage 2 verdicts strictly to the current workspace fingerprint (with no unverified text-marker fallback), support one-way `specrule mode <change-id> full` upgrades and light Stage 2 closure for `quick` changes, provide a 3-line Chat-UI flow banner via `specrule status --banner`, and offer a global terminal and offline HTML overview via `specrule view`.
 
-#### Scenario: Recording two-stage review and rendering global overview
+#### Scenario: Recording tiered review, preventing forged pass or silent downgrade, and rendering global overview
 - **GIVEN** a verified active change
-- **WHEN** `specrule review <change-id> --stage1 pass --stage2 pass`, `specrule status <change-id> --banner`, and `specrule view --html` run
-- **THEN** review approval unblocks archival, the 3-line flow banner matches the configured language, and an offline single-file HTML dashboard is exported
+- **WHEN** `specrule review <change-id> --plan`, `specrule review <change-id> --stage1 pass --stage2 pass`, `specrule status <change-id> --banner`, and `specrule view --html` run
+- **THEN** unverified text markers or prior PASS logs cannot override a failing or missing review, downgrading below computed tier requires `--override-tier`, strict `archive` blocks template placeholders, and the 3-line flow banner matches the configured language

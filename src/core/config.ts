@@ -53,6 +53,20 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
         typeof overrides?.workflow?.gitignoreAdapters === 'boolean'
           ? overrides.workflow.gitignoreAdapters
           : DEFAULT_CONFIG.workflow.gitignoreAdapters,
+      ...(Array.isArray(overrides?.workflow?.riskGlobs)
+        ? {
+            riskGlobs: overrides.workflow.riskGlobs.filter(
+              (g): g is string => typeof g === 'string' && Boolean(g.trim())
+            )
+          }
+        : {}),
+      ...(Array.isArray(overrides?.workflow?.quickForbiddenPaths)
+        ? {
+            quickForbiddenPaths: overrides.workflow.quickForbiddenPaths.filter(
+              (g): g is string => typeof g === 'string' && Boolean(g.trim())
+            )
+          }
+        : {}),
       extraArtifacts: Array.isArray(overrides?.workflow?.extraArtifacts)
         ? normalizeExtraArtifacts(overrides.workflow.extraArtifacts)
         : DEFAULT_CONFIG.workflow.extraArtifacts
@@ -104,8 +118,13 @@ export function detectProjectVerificationCommands(projectRoot: string): Verifica
         Boolean(rawTest.trim()) && !/no test specified/i.test(rawTest);
 
       if (hasRealTest) testCommand = runScript('test');
-      if (scripts.lint) lintCommand = runScript('lint');
-      else if (scripts.typecheck) lintCommand = runScript('typecheck');
+      if (scripts.lint && scripts.typecheck) {
+        lintCommand = `${runScript('lint')} && ${runScript('typecheck')}`;
+      } else if (scripts.lint) {
+        lintCommand = runScript('lint');
+      } else if (scripts.typecheck) {
+        lintCommand = runScript('typecheck');
+      }
       if (scripts.build) buildCommand = runScript('build');
     } catch {
       // Ignore malformed package.json

@@ -16,18 +16,26 @@ const plainMode = process.argv.includes('--plain');
 const MAX_CHANGES_SHOWN = 10;
 
 function readProtocol() {
+  let protocolStale = false;
   if (fs.existsSync(protocolPath)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
-      if (parsed && typeof parsed === 'object') {
-        return {
-          language: typeof parsed.language === 'string' ? parsed.language : 'auto',
-          defaultMode: typeof parsed.defaultMode === 'string' ? parsed.defaultMode : 'full',
-          autoPromptFlow:
-            typeof parsed.autoPromptFlow === 'boolean' ? parsed.autoPromptFlow : true,
-          languageDirective:
-            typeof parsed.languageDirective === 'string' ? parsed.languageDirective : ''
-        };
+      const cfgMtime = fs.existsSync(configPath) ? fs.statSync(configPath).mtimeMs : 0;
+      const protoMtime = fs.statSync(protocolPath).mtimeMs;
+      if (cfgMtime > protoMtime) {
+        protocolStale = true;
+      } else {
+        const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
+        if (parsed && typeof parsed === 'object') {
+          return {
+            language: typeof parsed.language === 'string' ? parsed.language : 'auto',
+            defaultMode: typeof parsed.defaultMode === 'string' ? parsed.defaultMode : 'full',
+            autoPromptFlow:
+              typeof parsed.autoPromptFlow === 'boolean' ? parsed.autoPromptFlow : true,
+            languageDirective:
+              typeof parsed.languageDirective === 'string' ? parsed.languageDirective : '',
+            protocolStale: false
+          };
+        }
       }
     } catch {
       // Fallback below
@@ -41,7 +49,8 @@ function readProtocol() {
     language: langMatch ? langMatch[1] : 'auto',
     defaultMode: modeMatch ? modeMatch[1].toLowerCase() : 'full',
     autoPromptFlow: promptMatch ? promptMatch[1].toLowerCase() === 'true' : true,
-    languageDirective: ''
+    languageDirective: '',
+    protocolStale
   };
 }
 
@@ -105,6 +114,11 @@ function buildDynamicCard() {
   if (proto.autoPromptFlow) {
     lines.push(
       '- Chat-UI Auto Flow Prompting: ENABLED — append `specrule status <id> --banner` (3 lines) at phase boundaries.'
+    );
+  }
+  if (proto.protocolStale) {
+    lines.push(
+      '- Notice: `specrule/config.yaml` was edited after `protocol.json` (read live config directly; run `specrule update` to resync).'
     );
   }
 

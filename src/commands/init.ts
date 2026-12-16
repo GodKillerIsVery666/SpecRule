@@ -165,14 +165,35 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
 
   saveConfig(projectRoot, nextConfig);
 
-  // Auto-trust commands explicitly initialized by the user in this repo
+  // Never silently auto-trust repository commands (prevents clone + init supply-chain RCE).
+  // In interactive TTY sessions without --yes, explicitly ask the user [y/N] (default N).
   const initCmds = [
     mergedVerification.testCommand,
     mergedVerification.lintCommand,
     mergedVerification.buildCommand
   ].filter(Boolean);
-  if (initCmds.length > 0) {
-    trustVerificationCommands(projectRoot, initCmds);
+  let trustedOnInit = false;
+  if (initCmds.length > 0 && process.stdin.isTTY && !options.yes) {
+    console.log(ansi.yellow(`\n! ${t(displayLang, 'verifyUntrustedTitle')}`));
+    for (const cmd of initCmds) {
+      console.log(`    $ ${ansi.cyan(cmd)}`);
+    }
+    const trustRl = readline.createInterface({ input, output });
+    try {
+      const trustAns = (
+        await trustRl.question(`${t(displayLang, 'verifyTrustPrompt')} [y/N]: `)
+      )
+        .trim()
+        .toLowerCase();
+      if (trustAns === 'y' || trustAns === 'yes') {
+        trustVerificationCommands(projectRoot, initCmds);
+        trustedOnInit = true;
+      }
+    } catch {
+      // Fail closed if trust store is unwritable
+    } finally {
+      trustRl.close();
+    }
   }
 
   const projectDocPath = getProjectDocPath(projectRoot);
@@ -208,6 +229,9 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     console.log(
       `  ${ansi.bold(t(displayLang, 'detectedVerifyCmds'))}: ${configuredVerifyCmds.join(' | ')}`
     );
+    if (!trustedOnInit) {
+      console.log(`  ${ansi.dim(t(displayLang, 'initTrustHint'))}`);
+    }
   }
 
   for (const warn of installResult.warnings) {

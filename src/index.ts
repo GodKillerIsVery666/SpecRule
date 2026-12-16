@@ -10,6 +10,8 @@ export * from './core/spec-parser.js';
 export * from './core/delta-merger.js';
 export * from './core/diff.js';
 export * from './core/verifier.js';
+export * from './core/review-planner.js';
+export * from './core/atomic-fs.js';
 export * from './core/validator.js';
 export * from './core/change-manager.js';
 export * from './core/templates.js';

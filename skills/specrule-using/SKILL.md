@@ -15,7 +15,7 @@ fresh verification evidence, and two-stage code review) into a single, conflict-
 
 ## Language Protocol (English Commands & Logic Core + User-Language Docs & Chat)
 
-1. **Commands stay in English**: Always keep CLI commands (`specrule ...` / `sr ...`), slash commands (`/sr:explore`, `/sr:propose`, `/sr:execute`, `/sr:verify`, `/sr:review`, `/sr:sync`, `/sr:archive`), and skill/code identifiers in English.
+1. **Commands stay in English**: Always keep CLI commands (`specrule ...` / `sr ...`), slash commands (`/sr:explore`, `/sr:propose`, `/sr:execute`, `/sr:debug`, `/sr:verify`, `/sr:review`, `/sr:sync`, `/sr:archive`), and skill/code identifiers in English.
 2. **Docs, plans & dialogue follow configured language**: Read `specrule/config.yaml` (if present) and inspect `language`:
    - `zh-CN`: Conduct ALL discussions, questions, flow prompts, `proposal.md`, `design.md`, requirement/scenario prose, `tasks.md`, and review summaries in **Simplified Chinese (简体中文)** for effortless human reading.
    - `en`: Conduct all dialogue and documentation in **English**.
@@ -60,8 +60,8 @@ Prefer running `specrule status <change-id> --banner` and pasting its exact 3-li
 Choose the mode by **behavioral contract impact** (not just file count):
 - **`full` mode** (any change that adds or alters durable external behavior, business rules, APIs, or cross-module architecture — even if implemented in a single core file — so `specrule/specs/` never drifts):
   `specrule-explore` → `specrule-propose` → (`specrule-worktree`) → `specrule-execute` + `specrule-tdd` → `specrule-verify` → `specrule-review` → `specrule-archive`
-- **`quick` mode** (localized bug fixes, UI styling tweaks, logging/config/docs chores, or internal refactors that do NOT alter durable behavioral specs):
-  Create a quick change (`specrule new <id> --mode quick`) with lightweight `proposal.md` + `tasks.md` → `specrule-debug` / `specrule-tdd` → `specrule-verify` → `specrule-archive --skip-specs`
+- **`quick` mode** (localized bug fixes, UI styling tweaks, logging/config/docs chores, or internal refactors that do NOT alter durable behavioral specs; `<=3` prod files, `<=150` lines, no sensitive migration/workflow/manifest paths):
+  `specrule new <id> --mode quick` → lightweight `proposal.md` + `tasks.md` → `specrule-debug` / `specrule-tdd` → `specrule-verify` → light Stage 2 self-review (`specrule review <id> --tier light --no-stage1 --stage2 pass --notes "..."`) → `specrule archive <id> --skip-specs` (if scope expands mid-flight, upgrade one-way via `specrule mode <id> full`).
 
 ## Skill Routing Table
 
@@ -83,5 +83,5 @@ Choose the mode by **behavioral contract impact** (not just file count):
 - "This looks simple, I'll skip checking specs and edit directly" → **NO.** Even quick fixes need a clear scope, reproduction/test, and fresh verification.
 - "I already explained the plan in chat, no need to write `specrule/changes/`" → **NO.** Chat history compacts and drifts; repository artifacts survive sessions.
 - "Tests probably pass based on my reading of the code" → **NO.** Read `specrule-verify` — run `specrule verify <change-id>` (or the actual test/build commands) and inspect output first.
-- "I implemented it cleanly, so I can skim my own diff and skip independent review" → **NO.** Read `specrule-review` — dispatch fresh blind reviewer subagents whenever supported.
+- "I implemented it cleanly, so I can skip review or pick my own lighter tier" → **NO.** Always run `specrule review <id> --plan` first and execute the CLI-computed tier (`light` / `standard` / `strict`) per `specrule-review`.
 - "The user knows the workflow, no need to show next-step guidance" → **NO.** Always append the 3-line Chat-UI Flow Banner when `autoPromptFlow` is enabled.

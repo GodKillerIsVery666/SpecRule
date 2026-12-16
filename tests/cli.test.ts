@@ -104,6 +104,12 @@ describe('specrule CLI end-to-end', () => {
       )
     ).toContain('cli-verify-ok');
 
+    const planJson = JSON.parse(
+      runBin(['review', 'add-search-api', '--plan', '--json'], dir)
+    ) as { computedTier: string; outputBudgetLines: number };
+    expect(['light', 'standard', 'strict']).toContain(planJson.computedTier);
+    expect(planJson.outputBudgetLines).toBeGreaterThanOrEqual(40);
+
     const reviewJson = JSON.parse(
       runBin(
         ['review', 'add-search-api', '--stage1', 'pass', '--stage2', 'pass', '--json'],
@@ -112,6 +118,19 @@ describe('specrule CLI end-to-end', () => {
     ) as { review: { stage1: string; stage2: string } };
     expect(reviewJson.review.stage1).toBe('pass');
     expect(reviewJson.review.stage2).toBe('pass');
+
+    // Quick change -> mode upgrade CLI check
+    runBin(['new', 'quick-fix', '--mode', 'quick'], dir);
+    const modeJson = JSON.parse(runBin(['mode', 'quick-fix', 'full', '--json'], dir)) as {
+      previousMode: string;
+      mode: string;
+    };
+    expect(modeJson.previousMode).toBe('quick');
+    expect(modeJson.mode).toBe('full');
+    fs.rmSync(path.join(dir, 'specrule', 'changes', 'quick-fix'), {
+      recursive: true,
+      force: true
+    });
 
     // 5. view (terminal, json, offline HTML), validate --all --json & doctor --json
     const viewTerm = runBin(['view'], dir);
