@@ -1,0 +1,16 @@
+# SpecRule Configuration
+# Spec-Driven Governance (OpenSpec) x Disciplined Agentic Execution (Superpowers)
+version: 1
+language: auto
+defaultMode: full
+tools:
+  - universal
+workflow:
+  requireTdd: true
+  requireWorktree: false
+  requireTwoStageReview: true
+  requireVerificationEvidence: true
+verification:
+  testCommand: npm test
+  lintCommand: npm run typecheck
+  buildCommand: npm run build

@@ -1,0 +1,21 @@
+{
+  "name": "specrule",
+  "version": "0.1.0",
+  "description": "Spec-Driven Governance (OpenSpec) meets Disciplined Agentic Execution (Superpowers) — unified living specs, delta workflows, strict TDD, systematic debugging, fresh verification, and two-stage review.",
+  "author": {
+    "name": "GodKillerIsVery666",
+    "url": "https://github.com/GodKillerIsVery666"
+  },
+  "homepage": "https://github.com/GodKillerIsVery666/SpecRule",
+  "repository": "https://github.com/GodKillerIsVery666/SpecRule",
+  "license": "MIT",
+  "keywords": [
+    "specrule",
+    "spec-driven-development",
+    "tdd",
+    "skills",
+    "openspec",
+    "superpowers",
+    "workflow"
+  ]
+}

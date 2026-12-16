@@ -1,0 +1,20 @@
+{
+  "name": "specrule-marketplace",
+  "owner": {
+    "name": "GodKillerIsVery666",
+    "url": "https://github.com/GodKillerIsVery666"
+  },
+  "metadata": {
+    "description": "Official Claude Code Plugin Marketplace for SpecRule (Spec-Driven Governance x Disciplined Agentic Execution)",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "specrule",
+      "source": "./",
+      "description": "Unified living specs, delta workflows, strict TDD, systematic debugging, automated verification evidence, and two-stage code review.",
+      "version": "0.1.0",
+      "license": "MIT"
+    }
+  ]
+}

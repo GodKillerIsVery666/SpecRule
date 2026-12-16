@@ -1,0 +1,110 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { getPackageRoot } from '../src/core/paths.js';
+
+const tmpDirs: string[] = [];
+const cliBin = path.join(getPackageRoot(), 'bin', 'specrule.js');
+
+function runBin(args: string[], cwd: string): string {
+  return execFileSync(process.execPath, [cliBin, ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, NO_COLOR: '1' }
+  });
+}
+
+afterEach(() => {
+  for (const dir of tmpDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('specrule CLI end-to-end', () => {
+  it('executes init, tools, new, status, list, validate, diff, verify, doctor, update, and uninstall cleanly', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-cli-'));
+    tmpDirs.push(dir);
+
+    // 1. init with flagship trio + ZCode + Trae in Chinese
+    const initOut = runBin(
+      ['init', '--yes', '--tools', 'flagship,zcode,trae', '--lang', 'zh-CN'],
+      dir
+    );
+    expect(initOut).toContain('SpecRule 初始化完成');
+    expect(fs.existsSync(path.join(dir, 'specrule', 'config.yaml'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.agents', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.claude', 'commands', 'sr', 'propose.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.zcode', 'skills', 'specrule-tdd', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.trae', 'rules', 'specrule.md'))).toBe(true);
+
+    // 2. tools --json
+    const toolsJson = JSON.parse(runBin(['tools', '--json'], dir)) as {
+      tools: Array<{ id: string; configured: boolean }>;
+    };
+    expect(toolsJson.tools).toHaveLength(22);
+    const configuredIds = toolsJson.tools.filter((t) => t.configured).map((t) => t.id);
+    expect(configuredIds).toEqual(['claude', 'codex', 'antigravity', 'zcode', 'trae']);
+
+    // 3. new + list --json + status --json + diff --json
+    runBin(['new', 'add-search-api', '--mode', 'full', '--capability', 'search', '--title', 'Add Search API'], dir);
+    const listJson = JSON.parse(runBin(['list', '--json'], dir)) as {
+      activeChanges: Array<{ id: string; mode: string }>;
+    };
+    expect(listJson.activeChanges).toHaveLength(1);
+    expect(listJson.activeChanges[0]?.id).toBe('add-search-api');
+
+    const diffJson = JSON.parse(runBin(['diff', 'add-search-api', '--json'], dir)) as {
+      capabilities: Array<{ capability: string; isNewSpec: boolean }>;
+    };
+    expect(diffJson.capabilities[0]?.capability).toBe('search');
+    expect(diffJson.capabilities[0]?.isNewSpec).toBe(true);
+
+    // 4. verify --json (deterministic command execution + evidence recording)
+    const verifyJson = JSON.parse(
+      runBin(
+        [
+          'verify',
+          'add-search-api',
+          '--test',
+          `"${process.execPath}" -e "console.log('cli-verify-ok')"`,
+          '--json'
+        ],
+        dir
+      )
+    ) as { allPassed: boolean };
+    expect(verifyJson.allPassed).toBe(true);
+    expect(
+      fs.readFileSync(
+        path.join(dir, 'specrule', 'changes', 'add-search-api', 'evidence.md'),
+        'utf8'
+      )
+    ).toContain('cli-verify-ok');
+
+    // 5. validate --all --json & doctor --json
+    const validateJson = JSON.parse(runBin(['validate', '--all', '--json'], dir)) as {
+      valid: boolean;
+    };
+    expect(validateJson.valid).toBe(true);
+
+    const doctorJson = JSON.parse(runBin(['doctor', '--json'], dir)) as {
+      healthy: boolean;
+    };
+    expect(doctorJson.healthy).toBe(true);
+
+    // 6. update
+    const updateOut = runBin(['update'], dir);
+    expect(updateOut).toContain('同步更新');
+
+    // 7. uninstall preserves specrule/ while removing adapters
+    const uninstallJson = JSON.parse(runBin(['uninstall', '--json'], dir)) as {
+      purgedSpecsDir: boolean;
+      removedPaths: string[];
+    };
+    expect(uninstallJson.purgedSpecsDir).toBe(false);
+    expect(uninstallJson.removedPaths.length).toBeGreaterThan(5);
+    expect(fs.existsSync(path.join(dir, 'specrule', 'config.yaml'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.trae', 'rules', 'specrule.md'))).toBe(false);
+  });
+});

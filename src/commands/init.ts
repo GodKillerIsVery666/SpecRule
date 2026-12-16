@@ -1,0 +1,174 @@
+import fs from 'node:fs';
+import readline from 'node:readline/promises';
+import { stdin as input, stdout as output } from 'node:process';
+import type { LanguageCode, ResolvedLanguage, WorkflowMode } from '../types.js';
+import { installToolAdapters } from '../adapters/installer.js';
+import {
+  detectToolsInWorkspace,
+  resolveToolSelection
+} from '../adapters/registry.js';
+import { ansi } from '../core/ansi.js';
+import {
+  configExists,
+  createDefaultConfig,
+  loadConfig,
+  saveConfig
+} from '../core/config.js';
+import {
+  getArchiveDir,
+  getChangesDir,
+  getLivingSpecsDir,
+  getProjectDocPath,
+  getSpecRuleRoot
+} from '../core/paths.js';
+import { renderProjectDocTemplate } from '../core/templates.js';
+import {
+  normalizeLanguageCode,
+  resolveLanguage,
+  t
+} from '../i18n/index.js';
+
+export interface InitCommandOptions {
+  tools?: string;
+  lang?: string;
+  mode?: string;
+  symlink?: boolean;
+  yes?: boolean;
+  cwd?: string;
+}
+
+function expandInteractivePreset(answer: string): string[] {
+  const trimmed = answer.trim();
+  if (trimmed === '1') return ['flagship'];
+  if (trimmed === '2') return ['flagship', 'china'];
+  if (trimmed === '3') return ['all'];
+  return trimmed.split(',').map((s) => s.trim());
+}
+
+export async function runInitCommand(options: InitCommandOptions): Promise<void> {
+  const projectRoot = options.cwd ?? process.cwd();
+  const existing = configExists(projectRoot);
+  const currentConfig = existing ? loadConfig(projectRoot) : createDefaultConfig();
+
+  const initialLang: ResolvedLanguage = resolveLanguage(
+    currentConfig.language,
+    options.lang
+  );
+
+  console.log(
+    `\n${ansi.bold(ansi.cyan('SpecRule'))} ${ansi.dim(`— ${t(initialLang, 'bannerSubtitle')}`)}\n`
+  );
+
+  if (existing) {
+    console.log(ansi.yellow(t(initialLang, 'alreadyInitialized')));
+  }
+
+  let selectedLangCode: LanguageCode = options.lang
+    ? normalizeLanguageCode(options.lang)
+    : existing
+      ? currentConfig.language
+      : 'auto';
+
+  let selectedMode: WorkflowMode =
+    options.mode === 'quick' || options.mode === 'full'
+      ? options.mode
+      : currentConfig.defaultMode;
+
+  const detectedTools = detectToolsInWorkspace(projectRoot);
+  const defaultToolIds = Array.from(
+    new Set(['claude', 'codex', 'antigravity', ...detectedTools])
+  );
+
+  let rawToolTokens: string[];
+  if (options.tools) {
+    rawToolTokens = options.tools.split(',').map((s) => s.trim());
+  } else if (options.yes || !process.stdin.isTTY) {
+    rawToolTokens = existing ? currentConfig.tools : defaultToolIds;
+  } else {
+    const rl = readline.createInterface({ input, output });
+    try {
+      const langAnswer = await rl.question(
+        `${t(initialLang, 'promptSelectLang')} (${selectedLangCode}): `
+      );
+      if (langAnswer.trim()) {
+        selectedLangCode = normalizeLanguageCode(langAnswer);
+      }
+
+      const activeLang = resolveLanguage(selectedLangCode);
+      const modeAnswer = await rl.question(
+        `${t(activeLang, 'promptSelectMode')} (${selectedMode}): `
+      );
+      if (modeAnswer.trim() === 'quick' || modeAnswer.trim() === 'full') {
+        selectedMode = modeAnswer.trim() as WorkflowMode;
+      }
+
+      const defaultDisplay = (existing ? currentConfig.tools : defaultToolIds).join(',');
+      const toolsAnswer = await rl.question(
+        `${t(activeLang, 'promptSelectPreset')} [${defaultDisplay}]: `
+      );
+      rawToolTokens = toolsAnswer.trim()
+        ? expandInteractivePreset(toolsAnswer)
+        : existing
+          ? currentConfig.tools
+          : defaultToolIds;
+    } finally {
+      rl.close();
+    }
+  }
+
+  const { tools, unknown } = resolveToolSelection(rawToolTokens);
+  if (unknown.length > 0) {
+    console.warn(
+      ansi.yellow(`Warning: unknown tool ID(s) ignored: ${unknown.join(', ')}`)
+    );
+  }
+  const finalTools =
+    tools.length > 0 ? tools : resolveToolSelection(['flagship']).tools;
+
+  const displayLang = resolveLanguage(selectedLangCode);
+  const nextConfig = createDefaultConfig({
+    ...currentConfig,
+    language: selectedLangCode,
+    defaultMode: selectedMode,
+    tools: finalTools.map((tool) => tool.id)
+  });
+
+  fs.mkdirSync(getSpecRuleRoot(projectRoot), { recursive: true });
+  fs.mkdirSync(getLivingSpecsDir(projectRoot), { recursive: true });
+  fs.mkdirSync(getChangesDir(projectRoot), { recursive: true });
+  fs.mkdirSync(getArchiveDir(projectRoot), { recursive: true });
+
+  saveConfig(projectRoot, nextConfig);
+
+  const projectDocPath = getProjectDocPath(projectRoot);
+  if (!fs.existsSync(projectDocPath)) {
+    fs.writeFileSync(projectDocPath, renderProjectDocTemplate(displayLang), 'utf8');
+  }
+
+  const installResult = installToolAdapters({
+    projectRoot,
+    config: nextConfig,
+    tools: finalTools,
+    useSymlink: Boolean(options.symlink)
+  });
+
+  console.log(ansi.green(`✔ ${t(displayLang, 'initSuccess')}\n`));
+  console.log(
+    `  ${ansi.bold(t(displayLang, 'createdDirs'))}: specrule/{specs,changes,changes/archive,config.yaml,project.md}`
+  );
+  console.log(
+    `  ${ansi.bold(t(displayLang, 'installedTools'))}: ${finalTools.map((tool) => tool.id).join(', ')}`
+  );
+  console.log(
+    `  ${ansi.bold(t(displayLang, 'syncedFiles'))}: ${installResult.syncedSkillDirs.length} skill dir(s), ${installResult.writtenFiles.length} rule/command/hook file(s), ${installResult.updatedInstructionFiles.length} instruction file(s)`
+  );
+
+  for (const warn of installResult.warnings) {
+    console.warn(ansi.yellow(`  ! ${warn}`));
+  }
+
+  console.log(`\n${ansi.bold(t(displayLang, 'nextStepsTitle'))}:`);
+  console.log(`  1. ${t(displayLang, 'nextStepExplore')}`);
+  console.log(`  2. ${t(displayLang, 'nextStepNew')}`);
+  console.log(`  3. ${t(displayLang, 'nextStepStatus')}\n`);
+}

@@ -1,0 +1,51 @@
+---
+name: specrule-explore
+description: >-
+  Explore the codebase and brainstorm requirements before proposing or writing code.
+  Combines Socratic requirement clarification, living-spec inspection, and architectural
+  trade-off comparison. Use whenever starting a new feature, tackling ambiguous intent,
+  or evaluating design options before calling specrule-propose.
+---
+
+# SpecRule Explore & Brainstorm
+
+Turn ambiguous intent into a crystal-clear, agreed direction **before** writing specs or code.
+
+> Follow the **Language Protocol** from `specrule-using`: converse in the user's configured
+> language (`specrule/config.yaml` → `language`), while enforcing every gate below strictly.
+
+## HARD GATE
+
+**DO NOT modify production source code or create implementation files during Explore.**
+Your only job here is to understand the existing system, surface constraints, clarify requirements,
+and reach explicit alignment on an approach.
+
+## Process
+
+### 1. Ground Yourself in the Codebase & Living Specs
+Before asking the user anything obvious:
+- Read `specrule/config.yaml` and `specrule/project.md` (if present).
+- Check `specrule/specs/` for existing Living Specs touching this area.
+- Check `specrule/changes/` for active changes that might overlap or conflict.
+- Inspect the relevant code files, tests, and recent git history.
+
+### 2. Clarify Ambiguities (One Focused Question at a Time)
+- Never dump a 10-question interrogation wall on the user.
+- Ask **one high-leverage question at a time** (or at most 2–3 tight multiple-choice options) to resolve genuine ambiguity: scope boundaries, edge cases, non-functional constraints, backward compatibility.
+- Propose sensible defaults based on codebase conventions so the user can approve quickly.
+
+### 3. Present 2–3 Concrete Approaches with Trade-offs
+Once requirements are clear, present **2 to 3 distinct architectural options**:
+- Summarize each option concisely: how it works, pros, cons/risks, and blast radius.
+- Explicitly **recommend one option** and state why it best fits the codebase (favor YAGNI, minimal blast radius, testability, and clean boundaries).
+- State whether this change should use **`full` mode** (Proposal + Delta Specs + Design + Tasks) or **`quick` mode** (Proposal + Tasks).
+
+### 4. Capture Alignment & Hand Off
+Wait for the user to confirm the chosen approach and scope.
+- Do NOT write a separate `docs/plans/` design doc.
+- Once confirmed, transition directly into **`specrule-propose`** so the approved direction is persisted into `specrule/changes/<change-id>/` (`proposal.md`, `design.md`, delta `specs/`, `tasks.md`).
+
+## Red Flags (Stop and Re-align)
+- You are tempted to "quickly prototype the code first" before confirming scope → Stop. Stay in Explore.
+- You haven't checked `specrule/specs/` to see existing behavioral contracts → Check them now.
+- You are proposing over-engineered abstractions the user didn't ask for → Trim to YAGNI.

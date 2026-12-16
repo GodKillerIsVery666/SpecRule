@@ -1,0 +1,26 @@
+SpecRule — Third-Party Inspirations & Attributions
+==================================================
+
+SpecRule (https://github.com/GodKillerIsVery666/SpecRule) is an independent,
+unified open-source framework licensed under the MIT License. Its architecture
+synthesizes and unifies ideas from two foundational open-source projects in the
+AI-assisted software engineering ecosystem:
+
+1. OpenSpec (https://github.com/Fission-AI/OpenSpec)
+   - License: MIT License
+   - Inspiration: Spec-Driven Development (SDD), durable living specifications,
+     brownfield-friendly Delta Specs (ADDED / MODIFIED / REMOVED / RENAMED),
+     structured change directories, and multi-tool CLI initialization.
+
+2. Superpowers (https://github.com/obra/superpowers)
+   - Author: Jesse Vincent (obra)
+   - License: MIT License
+   - Inspiration: Modular Agent Skills (SKILL.md), Socratic brainstorming,
+     bite-sized micro-task planning, Git worktree isolation, strict Test-Driven
+     Development (RED-GREEN-REFACTOR), systematic root-cause debugging,
+     Verification Before Completion, and Two-Stage Code Review.
+
+All code, CLI tooling, parsers, mergers, diff previewers, deterministic
+verifiers, validators, adapters, cross-platform hooks, and fused skill
+definitions in SpecRule are newly authored to eliminate cross-framework
+artifact and workflow conflicts.

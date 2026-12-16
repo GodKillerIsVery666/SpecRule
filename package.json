@@ -1,0 +1,82 @@
+{
+  "name": "specrule",
+  "version": "0.1.0",
+  "description": "Spec-Driven Governance meets Disciplined Agentic Execution — fusing OpenSpec and Superpowers into one unified AI engineering framework.",
+  "author": {
+    "name": "GodKillerIsVery666",
+    "url": "https://github.com/GodKillerIsVery666"
+  },
+  "homepage": "https://github.com/GodKillerIsVery666/SpecRule#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GodKillerIsVery666/SpecRule.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GodKillerIsVery666/SpecRule/issues"
+  },
+  "keywords": [
+    "specrule",
+    "ai-coding",
+    "spec-driven-development",
+    "agent-skills",
+    "tdd",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "cursor",
+    "opencode",
+    "devin",
+    "zcode",
+    "openspec",
+    "superpowers"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "specrule": "./bin/specrule.js",
+    "sr": "./bin/specrule.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "skills/",
+    "hooks/",
+    "rules/",
+    "plugin.json",
+    "hooks.json",
+    ".claude-plugin/",
+    "README.md",
+    "README_zh.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "prepublishOnly": "npm run clean && npm run build && npm test"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "typescript": "^5.8.2",
+    "vitest": "^5.1.2"
+  }
+}

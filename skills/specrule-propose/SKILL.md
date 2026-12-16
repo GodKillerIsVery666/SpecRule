@@ -1,0 +1,77 @@
+---
+name: specrule-propose
+description: >-
+  Turn an agreed direction into version-controlled SpecRule change artifacts under
+  specrule/changes/<change-id>/ (proposal.md, delta specs, design.md, bite-sized TDD-ready
+  tasks.md, and evidence.md) and validate them with `specrule validate`. Use after
+  specrule-explore or when the user asks to spec out or plan a concrete change.
+---
+
+# SpecRule Propose & Plan
+
+Convert an agreed direction into a **single, validated change package** under `specrule/changes/<change-id>/`.
+
+> Follow the **Language Protocol** from `specrule-using`: write artifact prose in the configured
+> language (`specrule/config.yaml`), while keeping Delta Spec headings canonical for the CLI parser.
+
+## HARD GATE
+
+**DO NOT write production code yet.** Finish creating and validating the change artifacts,
+present a concise summary, and wait for user approval before entering `specrule-execute`.
+
+## Step 1: Scaffold the Change Directory
+
+Choose a concise kebab-case `<change-id>` (e.g., `add-oauth-login`, `fix-cache-invalidation`) and run:
+```bash
+specrule new <change-id> --mode full --title "<Human Title>"
+```
+(Use `--mode quick` for small, localized bugfixes or chores that do not alter behavioral specs.)
+
+If the CLI is unavailable in the environment, create `specrule/changes/<change-id>/` manually with `.specrule.yaml`, `proposal.md`, `design.md`, `specs/<capability>/spec.md`, `tasks.md`, and `evidence.md`.
+
+## Step 2: Author Cohesive, Non-Redundant Artifacts
+
+1. **`proposal.md`** (Why & Boundaries):
+   - Problem statement and user/system motivation
+   - Explicit **In Scope** and **Out of Scope** lists
+   - Affected modules/capabilities and migration/compatibility impact
+   - Objective **Success Criteria**
+
+2. **`specs/<capability>/spec.md`** (Delta Specs — `full` mode):
+   - Inspect `specrule/specs/<capability>/spec.md` first if modifying an existing capability.
+   - Use ONLY the four canonical delta sections:
+     - `## ADDED Requirements`
+     - `## MODIFIED Requirements` (include the complete updated requirement + all scenarios)
+     - `## REMOVED Requirements` (include reason and migration note)
+     - `## RENAMED Requirements` (`- FROM: ### Requirement: Old` / `- TO: ### Requirement: New`)
+   - Every `ADDED` or `MODIFIED` requirement MUST use `### Requirement: <Name>` and include at least one `#### Scenario: <Name>` with observable `GIVEN / WHEN / THEN` (or `WHEN / THEN`) criteria.
+
+3. **`design.md`** (Architecture & Brainstorm Trade-offs — `full` mode):
+   - Concise comparison table of the approaches considered in `specrule-explore` and why the chosen option won
+   - Exact module boundaries, interfaces/schemas, error handling, and edge cases
+   - TDD & verification strategy
+
+4. **`tasks.md`** (Bite-Sized Execution Plan — Disciplined Micro-Tasks):
+   - Break work into **2–5 minute atomic tasks** using Markdown checkboxes (`- [ ] 1.1 ...`).
+   - Every implementation task MUST name:
+     - Exact file path(s) to create or edit
+     - Explicit TDD step (write failing test first → minimal implementation → refactor)
+     - Exact verification command to prove completion
+   - Group independent tasks clearly so `specrule-execute` can parallelize them when subagents are available.
+
+## Step 3: Deterministic Validation & Diff Preview
+
+Run:
+```bash
+specrule validate <change-id> --strict
+specrule diff <change-id>
+```
+Fix **every error** (missing scenarios, broken `MODIFIED`/`REMOVED` targets, empty tasks, template placeholders) before presenting the proposal to the user.
+
+## Step 4: Present for Approval
+
+Summarize for the user:
+- Change path and mode (`full` / `quick`)
+- Key behavioral deltas and architectural decision
+- Task count and estimated risk areas
+- Ask whether to proceed with execution (and whether to isolate work via `specrule-worktree`).

@@ -1,0 +1,176 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  installToolAdapters,
+  uninstallToolAdapters
+} from '../src/adapters/installer.js';
+import {
+  detectToolsInWorkspace,
+  resolveToolSelection,
+  TOOL_ADAPTERS
+} from '../src/adapters/registry.js';
+import { createDefaultConfig, saveConfig } from '../src/core/config.js';
+import { hasManagedBlock } from '../src/core/managed-block.js';
+
+const tmpDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tmpDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('adapters registry, installer & uninstaller', () => {
+  it('registers all 22 AI coding tools and resolves presets and aliases', () => {
+    expect(TOOL_ADAPTERS).toHaveLength(22);
+
+    const flagship = resolveToolSelection(['flagship']);
+    expect(flagship.tools.map((t) => t.id)).toEqual([
+      'claude',
+      'codex',
+      'antigravity'
+    ]);
+
+    const china = resolveToolSelection(['china']);
+    expect(china.tools.map((t) => t.id)).toEqual([
+      'zcode',
+      'trae',
+      'qoder',
+      'codebuddy',
+      'qwen',
+      'kimi',
+      'lingma',
+      'comate',
+      'iflow'
+    ]);
+
+    const aliased = resolveToolSelection([
+      'claude-code',
+      'agy',
+      'z.ai',
+      'github-copilot',
+      'kimi-cli',
+      'unknown-client'
+    ]);
+    expect(aliased.tools.map((t) => t.id)).toEqual([
+      'claude',
+      'antigravity',
+      'copilot',
+      'zcode',
+      'kimi'
+    ]);
+    expect(aliased.unknown).toEqual(['unknown-client']);
+  });
+
+  it('installs all 22 tools cleanly and uninstalls without clobbering user files or specs', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-adapters-'));
+    tmpDirs.push(dir);
+
+    // Pre-existing user files & specs that MUST be preserved
+    fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Custom Team Rules\nKeep this.\n', 'utf8');
+    fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, '.claude', 'settings.json'),
+      JSON.stringify({ permissions: { allow: ['Bash(npm test)'] } }, null, 2),
+      'utf8'
+    );
+
+    const { tools } = resolveToolSelection(['all']);
+    const config = createDefaultConfig({
+      language: 'zh-CN',
+      tools: tools.map((t) => t.id)
+    });
+    saveConfig(dir, config);
+
+    const first = installToolAdapters({ projectRoot: dir, config, tools });
+    expect(first.syncedSkillDirs).toContain('.agents/skills');
+    expect(first.syncedSkillDirs).toContain('.claude/skills');
+    expect(first.syncedSkillDirs).toContain('.zcode/skills');
+    expect(first.syncedSkillDirs).toContain('.trae/skills');
+    expect(first.syncedSkillDirs).toContain('.qoder/skills');
+    expect(first.syncedSkillDirs).toContain('.codebuddy/skills');
+    expect(first.syncedSkillDirs).toContain('.kimi/skills');
+    expect(first.syncedSkillDirs).toContain('.qwen/skills');
+    expect(first.syncedSkillDirs).toContain('.opencode/skills');
+    expect(first.syncedSkillDirs).toContain('.devin/skills');
+
+    // Claude Code: /sr:* commands + SessionStart + PreToolUse hooks + preserved settings.json
+    expect(fs.existsSync(path.join(dir, '.claude/commands/sr/propose.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.claude/hooks/specrule-session-start.mjs'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.claude/hooks/specrule-pre-tool-guard.mjs'))).toBe(true);
+    const claudeSettings = JSON.parse(
+      fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')
+    ) as {
+      permissions?: { allow?: string[] };
+      hooks?: { SessionStart?: unknown[]; PreToolUse?: unknown[] };
+    };
+    expect(claudeSettings.permissions?.allow).toEqual(['Bash(npm test)']);
+    expect(claudeSettings.hooks?.SessionStart).toHaveLength(1);
+    expect(claudeSettings.hooks?.PreToolUse).toHaveLength(1);
+
+    // Re-running install must NOT duplicate hooks
+    installToolAdapters({ projectRoot: dir, config, tools });
+    const claudeSettingsAfter = JSON.parse(
+      fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')
+    ) as { hooks?: { SessionStart?: unknown[]; PreToolUse?: unknown[] } };
+    expect(claudeSettingsAfter.hooks?.SessionStart).toHaveLength(1);
+    expect(claudeSettingsAfter.hooks?.PreToolUse).toHaveLength(1);
+
+    // Antigravity native plugin structure with both SessionStart & PreToolUse
+    expect(fs.existsSync(path.join(dir, '.agents/plugins/specrule/plugin.json'))).toBe(true);
+    const agyHooks = JSON.parse(
+      fs.readFileSync(path.join(dir, '.agents/plugins/specrule/hooks.json'), 'utf8')
+    ) as Record<string, { SessionStart?: Array<{ command: string }>; PreToolUse?: unknown[] }>;
+    expect(agyHooks['specrule-bootstrap']?.SessionStart?.[0]?.command).toContain(
+      'session-start.mjs --plain'
+    );
+    expect(agyHooks['specrule-bootstrap']?.PreToolUse).toHaveLength(1);
+
+    // Extended commands for Cursor, Trae, Qoder, Windsurf, Copilot, iFlow
+    expect(fs.readFileSync(path.join(dir, '.cursor/rules/specrule.mdc'), 'utf8')).toContain(
+      'alwaysApply: true'
+    );
+    expect(fs.existsSync(path.join(dir, '.cursor/commands/sr-propose.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.trae/commands/sr-execute.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.qoder/commands/sr-verify.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.windsurf/workflows/sr-review.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.github/prompts/sr-verify.prompt.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.lingma/rules/specrule.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.comate/rules/specrule.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.iflow/commands/sr-execute.md'))).toBe(true);
+
+    // Non-destructive uninstall preserves user AGENTS.md, .claude/settings.json permissions, and specrule/
+    const uninstall = uninstallToolAdapters(dir, { purgeSpecs: false });
+    expect(uninstall.purgedSpecsDir).toBe(false);
+    expect(uninstall.removedPaths.length).toBeGreaterThan(20);
+    expect(fs.existsSync(path.join(dir, 'specrule', 'config.yaml'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, '.agents/plugins/specrule'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.cursor/rules/specrule.mdc'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.claude/hooks/specrule-session-start.mjs'))).toBe(false);
+
+    const agentsAfter = fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
+    expect(agentsAfter).toContain('Custom Team Rules');
+    expect(hasManagedBlock(agentsAfter)).toBe(false);
+
+    const settingsAfterUninstall = JSON.parse(
+      fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')
+    ) as { permissions?: { allow?: string[] }; hooks?: unknown };
+    expect(settingsAfterUninstall.permissions?.allow).toEqual(['Bash(npm test)']);
+    expect(settingsAfterUninstall.hooks).toBeUndefined();
+  });
+
+  it('auto-detects existing AI tool directories in workspace', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-detect-'));
+    tmpDirs.push(dir);
+    fs.mkdirSync(path.join(dir, '.zcode'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '.trae'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+
+    const detected = detectToolsInWorkspace(dir);
+    expect(detected).toContain('zcode');
+    expect(detected).toContain('trae');
+    expect(detected).toContain('claude');
+  });
+});

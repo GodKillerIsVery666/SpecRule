@@ -1,0 +1,183 @@
+export type LanguageCode = 'en' | 'zh-CN' | 'auto';
+export type ResolvedLanguage = 'en' | 'zh-CN';
+export type WorkflowMode = 'full' | 'quick';
+export type ChangePhase =
+  | 'explore'
+  | 'propose'
+  | 'execute'
+  | 'verify'
+  | 'review'
+  | 'archive';
+
+export interface WorkflowRulesConfig {
+  requireTdd: boolean;
+  requireWorktree: boolean;
+  requireTwoStageReview: boolean;
+  requireVerificationEvidence: boolean;
+}
+
+export interface VerificationConfig {
+  testCommand?: string;
+  lintCommand?: string;
+  buildCommand?: string;
+}
+
+export interface SpecRuleConfig {
+  version: number;
+  language: LanguageCode;
+  defaultMode: WorkflowMode;
+  tools: string[];
+  workflow: WorkflowRulesConfig;
+  verification: VerificationConfig;
+}
+
+export interface ChangeMetadata {
+  id: string;
+  title: string;
+  mode: WorkflowMode;
+  phase: ChangePhase;
+  createdAt: string;
+  updatedAt: string;
+  branch?: string;
+  worktree?: string;
+}
+
+export interface SpecScenario {
+  name: string;
+  body: string;
+  line: number;
+}
+
+export interface SpecRequirement {
+  name: string;
+  rawHeading: string;
+  body: string;
+  scenarios: SpecScenario[];
+  line: number;
+}
+
+export interface ParsedLivingSpec {
+  preamble: string;
+  requirementsHeading: string;
+  requirements: SpecRequirement[];
+  trailing: string;
+}
+
+export type DeltaSectionType = 'ADDED' | 'MODIFIED' | 'REMOVED' | 'RENAMED';
+
+export interface DeltaRename {
+  from: string;
+  to: string;
+  line: number;
+}
+
+export interface ParsedDeltaSpec {
+  added: SpecRequirement[];
+  modified: SpecRequirement[];
+  removed: SpecRequirement[];
+  renamed: DeltaRename[];
+  unknownSections: string[];
+}
+
+export interface MergeDeltaStats {
+  added: number;
+  modified: number;
+  removed: number;
+  renamed: number;
+}
+
+export interface MergeDeltaResult {
+  mergedMarkdown: string;
+  stats: MergeDeltaStats;
+  warnings: string[];
+  errors: string[];
+}
+
+export type ValidationSeverity = 'error' | 'warning';
+
+export interface ValidationIssue {
+  severity: ValidationSeverity;
+  code: string;
+  file?: string;
+  line?: number;
+  message: string;
+}
+
+export interface ValidationResult {
+  target: string;
+  valid: boolean;
+  issues: ValidationIssue[];
+}
+
+export interface TaskItem {
+  text: string;
+  done: boolean;
+  line: number;
+}
+
+export interface TaskSummary {
+  total: number;
+  completed: number;
+  pending: number;
+  items: TaskItem[];
+}
+
+export interface ArtifactPresence {
+  proposal: boolean;
+  design: boolean;
+  tasks: boolean;
+  evidence: boolean;
+  deltaSpecs: string[];
+}
+
+export interface ChangeSummary {
+  id: string;
+  title: string;
+  mode: WorkflowMode;
+  phase: ChangePhase;
+  createdAt: string;
+  updatedAt: string;
+  artifacts: ArtifactPresence;
+  tasks: TaskSummary;
+  hasVerificationEvidence: boolean;
+  recommendedNext: string;
+}
+
+export type ToolTier = 'flagship' | 'mainstream' | 'china' | 'universal';
+
+export interface ToolAdapterDefinition {
+  id: string;
+  name: string;
+  nameZh: string;
+  tier: ToolTier;
+  description: string;
+  descriptionZh: string;
+  /** Primary directory checked to auto-detect whether the repo already uses this tool */
+  detectPaths: string[];
+  /** Relative skill directory where specrule-* skills are synced (null means universal .agents/skills only) */
+  skillsDir: string | null;
+  /** Optional slash command directory */
+  commandsDir?: string;
+  /** Command file naming pattern */
+  commandStyle?: 'claude-nested' | 'prefixed-md' | 'copilot-prompt';
+  /** Optional dedicated rule file created for this tool */
+  ruleFile?: {
+    path: string;
+    format: 'markdown' | 'cursor-mdc';
+  };
+  /** Optional shared instruction file updated with a managed block */
+  instructionFile?: {
+    path: string;
+    maxBytesHint?: number;
+  };
+  /** Whether to install native hooks or plugin manifest */
+  pluginStyle?: 'claude' | 'antigravity';
+}
+
+export interface SkillDocument {
+  id: string;
+  name: string;
+  description: string;
+  content: string;
+  sourcePath: string;
+}

@@ -1,0 +1,184 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Command } from 'commander';
+import { getPackageRoot } from './core/paths.js';
+import { runArchiveCommand } from './commands/archive.js';
+import { runDiffCommand } from './commands/diff.js';
+import { runDoctorCommand } from './commands/doctor.js';
+import { runInitCommand } from './commands/init.js';
+import { runListCommand } from './commands/list.js';
+import { runMigrateCommand } from './commands/migrate.js';
+import { runNewCommand } from './commands/new.js';
+import { runStatusCommand } from './commands/status.js';
+import { runToolsCommand } from './commands/tools.js';
+import { runUninstallCommand } from './commands/uninstall.js';
+import { runUpdateCommand } from './commands/update.js';
+import { runValidateCommand } from './commands/validate.js';
+import { runVerifyCommand } from './commands/verify.js';
+
+function getPackageVersion(): string {
+  try {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(getPackageRoot(), 'package.json'), 'utf8')
+    ) as { version?: string };
+    return pkg.version ?? '0.1.0';
+  } catch {
+    return '0.1.0';
+  }
+}
+
+export function createProgram(): Command {
+  const program = new Command();
+
+  program
+    .name('specrule')
+    .description(
+      'SpecRule — Spec-Driven Governance (OpenSpec) x Disciplined Agentic Execution (Superpowers)'
+    )
+    .version(getPackageVersion());
+
+  program
+    .command('init')
+    .description('Initialize SpecRule workspace, skills, commands, hooks, and AI tool adapters')
+    .option(
+      '-t, --tools <list>',
+      'Comma-separated tool IDs or presets (flagship, mainstream, china, all)'
+    )
+    .option('-l, --lang <locale>', 'Output & doc language (zh-CN | en | auto)')
+    .option('-m, --mode <mode>', 'Default workflow mode (full | quick)')
+    .option('--symlink', 'Prefer symlinks over copies for mirrored tool skill directories')
+    .option('-y, --yes', 'Skip interactive prompts and use defaults / flags')
+    .action(async (opts) => {
+      await runInitCommand(opts);
+    });
+
+  program
+    .command('update')
+    .description('Refresh SpecRule skills, commands, hooks, and managed rules safely')
+    .option('-t, --tools <list>', 'Override configured tools list')
+    .option('-l, --lang <locale>', 'Override configured language (zh-CN | en | auto)')
+    .option('--symlink', 'Prefer symlinks over copies for mirrored tool skill directories')
+    .action((opts) => {
+      runUpdateCommand(opts);
+    });
+
+  program
+    .command('uninstall')
+    .description('Cleanly remove SpecRule adapters and managed blocks without deleting user rules or specs')
+    .option('--purge-specs', 'Also delete the specrule/ workspace directory')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((opts) => {
+      runUninstallCommand(opts);
+    });
+
+  program
+    .command('new <change-id>')
+    .description('Scaffold a new SpecRule change under specrule/changes/<change-id>/')
+    .option('--title <title>', 'Human-readable change title')
+    .option('-m, --mode <mode>', 'Workflow mode (full | quick)')
+    .option('-c, --capability <name>', 'Initial delta spec capability name (full mode)')
+    .option('-l, --lang <locale>', 'Template language override (zh-CN | en)')
+    .action((changeId, opts) => {
+      runNewCommand(changeId, opts);
+    });
+
+  program
+    .command('list')
+    .description('List active changes, archived changes, and living specs')
+    .option('--archived', 'Show archived changes instead of active changes')
+    .option('--specs', 'Show living specs only')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((opts) => {
+      runListCommand(opts);
+    });
+
+  program
+    .command('status [change-id]')
+    .description('Show change phase, artifact completeness, tasks progress, and next recommended step')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runStatusCommand(changeId, opts);
+    });
+
+  program
+    .command('validate [change-id]')
+    .description('Validate change artifacts, delta specs, and living specs')
+    .option('--all', 'Validate all active changes and living specs')
+    .option('--strict', 'Treat missing design/delta specs and placeholders as errors')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runValidateCommand(changeId, opts);
+    });
+
+  program
+    .command('verify <change-id>')
+    .description('Run deterministic verification commands and append fresh evidence to evidence.md')
+    .option('--strict', 'Run strict spec validation as Gate A')
+    .option('--test <cmd>', 'Override verification test command')
+    .option('--lint <cmd>', 'Override verification lint command')
+    .option('--build <cmd>', 'Override verification build command')
+    .option('--no-write', 'Do not append results to evidence.md')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runVerifyCommand(changeId, opts);
+    });
+
+  program
+    .command('diff <change-id>')
+    .description('Preview colored unified diff of Delta Specs merged against living specs')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runDiffCommand(changeId, opts);
+    });
+
+  program
+    .command('archive <change-id>')
+    .description('Merge delta specs into specrule/specs/ and archive a completed change')
+    .option('--dry-run', 'Preview delta merge and archive target without modifying files')
+    .option('--skip-specs', 'Archive change without merging delta specs into living specs')
+    .option('--force', 'Bypass validation and incomplete task gates')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runArchiveCommand(changeId, opts);
+    });
+
+  program
+    .command('doctor')
+    .description('Diagnose SpecRule workspace health, adapter sync state, and spec validity')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((opts) => {
+      runDoctorCommand(opts);
+    });
+
+  program
+    .command('tools')
+    .description('List all 22 supported AI coding tools by tier and detection status')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((opts) => {
+      runToolsCommand(opts);
+    });
+
+  program
+    .command('migrate-openspec')
+    .description('Import an existing openspec/ repository cleanly into specrule/')
+    .option('--dry-run', 'Preview migration counts without writing files')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((opts) => {
+      runMigrateCommand(opts);
+    });
+
+  return program;
+}
+
+export async function runCli(argv: string[]): Promise<void> {
+  const program = createProgram();
+  await program.parseAsync(argv);
+}
