@@ -26,6 +26,7 @@ export interface WorkflowRulesConfig {
   requireVerificationEvidence: boolean;
   guardMode: GuardMode;
   autoPromptFlow: boolean;
+  gitignoreAdapters?: boolean;
   extraArtifacts: ExtraArtifactRule[];
 }
 
@@ -176,12 +177,14 @@ export interface ChangeSummary {
 }
 
 export type ToolTier = 'flagship' | 'mainstream' | 'china' | 'universal';
+export type ToolMaturity = 'verified' | 'community';
 
 export interface ToolAdapterDefinition {
   id: string;
   name: string;
   nameZh: string;
   tier: ToolTier;
+  maturity: ToolMaturity;
   description: string;
   descriptionZh: string;
   /** Primary directory checked to auto-detect whether the repo already uses this tool */

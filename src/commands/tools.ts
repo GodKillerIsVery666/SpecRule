@@ -44,10 +44,14 @@ export function runToolsCommand(options: ToolsCommandOptions): void {
   for (const { tier, heading } of tiers) {
     console.log(ansi.bold(ansi.cyan(heading)));
     for (const tool of getToolsByTier(tier)) {
-      const tags: string[] = [];
-      if (configured.has(tool.id)) tags.push(ansi.green(t(lang, 'configuredTag')));
+      const maturityTag =
+        tool.maturity === 'verified'
+          ? ansi.green(t(lang, 'verifiedTag'))
+          : ansi.dim(t(lang, 'communityTag'));
+      const tags: string[] = [maturityTag];
+      if (configured.has(tool.id)) tags.push(ansi.cyan(t(lang, 'configuredTag')));
       if (detected.has(tool.id)) tags.push(ansi.yellow(t(lang, 'detectedTag')));
-      const tagStr = tags.length > 0 ? ` [${tags.join(', ')}]` : '';
+      const tagStr = ` [${tags.join(', ')}]`;
       const desc = lang === 'zh-CN' ? tool.descriptionZh : tool.description;
       console.log(`  - ${ansi.bold(tool.id.padEnd(12))} ${desc}${tagStr}`);
     }

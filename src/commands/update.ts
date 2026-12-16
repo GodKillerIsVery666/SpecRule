@@ -8,6 +8,7 @@ export interface UpdateCommandOptions {
   tools?: string;
   lang?: string;
   symlink?: boolean;
+  gitignoreAdapters?: boolean;
   cwd?: string;
 }
 
@@ -38,13 +39,17 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
   const finalTools =
     tools.length > 0 ? tools : resolveToolSelection(['flagship']).tools;
   config.tools = finalTools.map((tool) => tool.id);
+  if (typeof options.gitignoreAdapters === 'boolean') {
+    config.workflow.gitignoreAdapters = options.gitignoreAdapters;
+  }
   saveConfig(projectRoot, config);
 
   const installResult = installToolAdapters({
     projectRoot,
     config,
     tools: finalTools,
-    useSymlink: Boolean(options.symlink)
+    useSymlink: Boolean(options.symlink),
+    gitignoreAdapters: Boolean(config.workflow.gitignoreAdapters)
   });
 
   const lang = resolveLanguage(config.language, options.lang);

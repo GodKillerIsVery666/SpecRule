@@ -23,8 +23,12 @@ afterEach(() => {
 });
 
 describe('adapters registry, installer & uninstaller', () => {
-  it('registers all 22 AI coding tools and resolves presets and aliases', () => {
+  it('registers all 22 AI coding tools with honest maturity badges, presets, and aliases', () => {
     expect(TOOL_ADAPTERS).toHaveLength(22);
+    const verifiedIds = TOOL_ADAPTERS.filter((t) => t.maturity === 'verified').map((t) => t.id);
+    expect(verifiedIds).toEqual(['claude', 'codex', 'antigravity', 'universal']);
+    const communityCount = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').length;
+    expect(communityCount).toBe(18);
 
     const flagship = resolveToolSelection(['flagship']);
     expect(flagship.tools.map((t) => t.id)).toEqual([
@@ -222,5 +226,42 @@ describe('adapters registry, installer & uninstaller', () => {
     ) as Record<string, { SessionStart?: unknown[]; PreToolUse?: unknown[] }>;
     expect(agyHooks['specrule-bootstrap']?.SessionStart).toHaveLength(1);
     expect(agyHooks['specrule-bootstrap']?.PreToolUse).toBeUndefined();
+  });
+
+  it('manages .gitignore adapter entries non-destructively with --gitignore-adapters and cleans up on uninstall', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-gitignore-'));
+    tmpDirs.push(dir);
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n.env\n', 'utf8');
+
+    const { tools } = resolveToolSelection(['claude', 'cursor', 'trae']);
+    const config = createDefaultConfig({
+      language: 'zh-CN',
+      tools: ['claude', 'cursor', 'trae'],
+      workflow: {
+        requireTdd: true,
+        requireWorktree: false,
+        requireTwoStageReview: true,
+        requireVerificationEvidence: true,
+        guardMode: 'warn',
+        autoPromptFlow: true,
+        gitignoreAdapters: true,
+        extraArtifacts: []
+      }
+    });
+    saveConfig(dir, config);
+    installToolAdapters({ projectRoot: dir, config, tools, gitignoreAdapters: true });
+
+    const giAfterInstall = fs.readFileSync(path.join(dir, '.gitignore'), 'utf8');
+    expect(giAfterInstall).toContain('node_modules/');
+    expect(giAfterInstall).toContain('# SPECRULE:ADAPTERS:START');
+    expect(giAfterInstall).toContain('.claude/skills/specrule-*/');
+    expect(giAfterInstall).toContain('.cursor/rules/specrule.mdc');
+    expect(giAfterInstall).toContain('specrule/protocol.json');
+
+    uninstallToolAdapters(dir, { purgeSpecs: false });
+    const giAfterUninstall = fs.readFileSync(path.join(dir, '.gitignore'), 'utf8');
+    expect(giAfterUninstall).toContain('node_modules/');
+    expect(giAfterUninstall).toContain('.env');
+    expect(giAfterUninstall).not.toContain('SPECRULE:ADAPTERS:START');
   });
 });

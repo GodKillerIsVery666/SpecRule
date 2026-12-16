@@ -27,23 +27,26 @@ describe('specrule CLI end-to-end', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-cli-'));
     tmpDirs.push(dir);
 
-    // 1. init with flagship trio + ZCode + Trae in Chinese
+    // 1. init with flagship trio + ZCode + Trae in Chinese + --gitignore-adapters
     const initOut = runBin(
-      ['init', '--yes', '--tools', 'flagship,zcode,trae', '--lang', 'zh-CN'],
+      ['init', '--yes', '--tools', 'flagship,zcode,trae', '--lang', 'zh-CN', '--gitignore-adapters'],
       dir
     );
     expect(initOut).toContain('SpecRule 初始化完成');
     expect(fs.existsSync(path.join(dir, 'specrule', 'config.yaml'))).toBe(true);
+    expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain('# SPECRULE:ADAPTERS:START');
     expect(fs.existsSync(path.join(dir, '.agents', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(dir, '.claude', 'commands', 'sr', 'propose.md'))).toBe(true);
     expect(fs.existsSync(path.join(dir, '.zcode', 'skills', 'specrule-tdd', 'SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(dir, '.trae', 'rules', 'specrule.md'))).toBe(true);
 
-    // 2. tools --json
+    // 2. tools --json includes maturity badges
     const toolsJson = JSON.parse(runBin(['tools', '--json'], dir)) as {
-      tools: Array<{ id: string; configured: boolean }>;
+      tools: Array<{ id: string; configured: boolean; maturity: string }>;
     };
     expect(toolsJson.tools).toHaveLength(22);
+    expect(toolsJson.tools.find((t) => t.id === 'claude')?.maturity).toBe('verified');
+    expect(toolsJson.tools.find((t) => t.id === 'trae')?.maturity).toBe('community');
     const configuredIds = toolsJson.tools.filter((t) => t.configured).map((t) => t.id);
     expect(configuredIds).toEqual(['claude', 'codex', 'antigravity', 'zcode', 'trae']);
 
@@ -110,7 +113,24 @@ describe('specrule CLI end-to-end', () => {
     expect(reviewJson.review.stage1).toBe('pass');
     expect(reviewJson.review.stage2).toBe('pass');
 
-    // 5. validate --all --json & doctor --json
+    // 5. view (terminal, json, offline HTML), validate --all --json & doctor --json
+    const viewTerm = runBin(['view'], dir);
+    expect(viewTerm).toContain('SpecRule 全局工程看板');
+    expect(viewTerm).toContain('add-search-api');
+
+    const viewJson = JSON.parse(runBin(['view', '--json'], dir)) as {
+      activeChanges: Array<{ summary: { id: string } }>;
+      livingSpecs: Array<{ capability: string }>;
+    };
+    expect(viewJson.activeChanges).toHaveLength(1);
+    expect(viewJson.livingSpecs).toHaveLength(1);
+
+    const htmlOut = runBin(['view', '--html'], dir);
+    expect(htmlOut).toContain('specrule/.view.html');
+    const htmlContent = fs.readFileSync(path.join(dir, 'specrule', '.view.html'), 'utf8');
+    expect(htmlContent).toContain('<!doctype html>');
+    expect(htmlContent).toContain('add-search-api');
+
     const validateJson = JSON.parse(runBin(['validate', '--all', '--json'], dir)) as {
       valid: boolean;
     };

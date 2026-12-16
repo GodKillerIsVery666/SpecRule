@@ -28,7 +28,7 @@ SpecRule/
 │   ├── core/                     # Config, paths, protocol single-source, content-tree fingerprint, errors, spec parser, idempotent delta merger, diff, verifier, validator, atomic change manager
 │   ├── adapters/                 # 22-tool adapter registry & idempotent installer/uninstaller (syncs skills + references/)
 │   ├── skills/                   # Skill + reference loader & host-aware slash command renderer
-│   ├── commands/                 # 15 CLI subcommands (including sync, review, and status --banner)
+│   ├── commands/                 # 16 CLI subcommands (including sync, review, view, and status --banner)
 │   └── i18n/                     # Bilingual CLI messages (en / zh-CN) + system locale detection
 └── tests/                        # Unit & end-to-end Vitest suites
 ```

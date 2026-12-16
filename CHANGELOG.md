@@ -19,8 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `workflow.extraArtifacts` custom artifact rules, write-path `CROSS_CHANGE_CONFLICT` detection, and post-hoc Single-Source-of-Truth competing directory audits (`docs/plans/`, `docs/superplans/`, `openspec/changes/`).
 - **Two-Stage Review Gate (`specrule review`)**:
   - Added `specrule review <change-id> --stage1 <pass|fail> --stage2 <pass|fail>` binding review verdicts to the current workspace fingerprint and enforcing `workflow.requireTwoStageReview` on archive.
-- **Auto-Detected Verification Commands**:
+- **Auto-Detected Verification Commands & Trust Gate**:
   - `specrule init` automatically detects `test`, `lint`/`typecheck`, and `build` commands across Node.js, Python, Rust, and Go manifests (including polyglot repositories).
+  - `specrule verify` prompts interactively before running untrusted/modified repository verification commands (with `--trust` / `-y` for CI/automation).
+- **Global Visual Dashboard (`specrule view`) & Adapter Hygiene**:
+  - Added `specrule view [--html [file]] [--json]` providing a zero-dependency terminal progress dashboard and an offline single-file HTML overview of living specs, active changes, progress bars, and conflicts.
+  - Added `--gitignore-adapters` on `init`/`update` (with non-destructive `# SPECRULE:ADAPTERS:START/END` markers automatically stripped on `uninstall`) and honest `verified` / `community` maturity badges on all 22 adapters.
+  - Upgraded `src/core/fingerprint.ts` with cross-process OS temp-dir `size + mtime` disk caching (zero repository clutter).
 
 ### Fixed & Hardened
 - **Content-Tree Workspace Fingerprinting (`src/core/fingerprint.ts`)**:

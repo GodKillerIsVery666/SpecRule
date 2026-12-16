@@ -17,6 +17,7 @@ import { runUninstallCommand } from './commands/uninstall.js';
 import { runUpdateCommand } from './commands/update.js';
 import { runValidateCommand } from './commands/validate.js';
 import { runVerifyCommand } from './commands/verify.js';
+import { runViewCommand } from './commands/view.js';
 
 function getPackageVersion(): string {
   try {
@@ -49,6 +50,10 @@ export function createProgram(): Command {
     .option('-l, --lang <locale>', 'Output & doc language (zh-CN | en | auto)')
     .option('-m, --mode <mode>', 'Default workflow mode (full | quick)')
     .option('--symlink', 'Prefer symlinks over copies for mirrored tool skill directories')
+    .option(
+      '--gitignore-adapters',
+      'Add generated mirrored adapter files into a managed .gitignore block'
+    )
     .option('-y, --yes', 'Skip interactive prompts and use defaults / flags')
     .action(async (opts) => {
       await runInitCommand(opts);
@@ -60,6 +65,10 @@ export function createProgram(): Command {
     .option('-t, --tools <list>', 'Override configured tools list')
     .option('-l, --lang <locale>', 'Override configured language (zh-CN | en | auto)')
     .option('--symlink', 'Prefer symlinks over copies for mirrored tool skill directories')
+    .option(
+      '--gitignore-adapters',
+      'Add generated mirrored adapter files into a managed .gitignore block'
+    )
     .action((opts) => {
       runUpdateCommand(opts);
     });
@@ -125,11 +134,13 @@ export function createProgram(): Command {
     .option('--lint <cmd>', 'Override verification lint command')
     .option('--build <cmd>', 'Override verification build command')
     .option('--timeout <ms>', 'Per-command timeout in milliseconds (default 120000)')
+    .option('--trust', 'Trust configured repository verification commands without prompting')
+    .option('-y, --yes', 'Skip interactive trust prompt')
     .option('--no-write', 'Do not append results to evidence.md')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
-      runVerifyCommand(changeId, opts);
+    .action(async (changeId, opts) => {
+      await runVerifyCommand(changeId, opts);
     });
 
   program
@@ -173,6 +184,16 @@ export function createProgram(): Command {
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((changeId, opts) => {
       runArchiveCommand(changeId, opts);
+    });
+
+  program
+    .command('view')
+    .description('Render a visual dashboard of living specs, active changes, progress, and conflicts')
+    .option('--html [file]', 'Export an offline single-file HTML dashboard (default specrule/.view.html)')
+    .option('--json', 'Output machine-readable JSON snapshot')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((opts) => {
+      runViewCommand(opts);
     });
 
   program

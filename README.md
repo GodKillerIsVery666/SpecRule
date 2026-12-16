@@ -105,8 +105,8 @@ specrule init --yes --tools all
 
 | Command | Description |
 | :--- | :--- |
-| `specrule init` | Initialize `specrule/`, sync skills/commands/hooks/rules for chosen tools |
-| `specrule update` | Safely refresh skills, hooks, and managed instruction blocks |
+| `specrule init [--gitignore-adapters]` | Initialize `specrule/`, auto-detect verification commands, sync tools (optionally ignoring mirrored adapters) |
+| `specrule update [--gitignore-adapters]` | Safely refresh skills, references, hooks, `protocol.json`, and managed blocks |
 | `specrule uninstall [--purge-specs]` | Cleanly remove SpecRule adapters & managed blocks while preserving user rules and specs |
 | `specrule new <id> [--mode full\|quick]` | Scaffold a new change under `specrule/changes/<id>/` |
 | `specrule list [--archived\|--specs\|--json]` | List active/archived changes and living specs |
@@ -117,8 +117,9 @@ specrule init --yes --tools all
 | `specrule diff <id> [--json]` | Preview colored line-level Unified Diff of Delta Specs merged against living specs |
 | `specrule sync <id> [--dry-run]` | Idempotently sync stable Delta Specs into `specrule/specs/` without archiving yet |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | Atomically merge Delta Specs (with rollback backup), verify gates, and archive change |
+| `specrule view [--html [file]] [--json]` | Render terminal progress dashboard or export an offline single-file HTML overview |
 | `specrule doctor [--json]` | Diagnose runtime, adapter sync status, and spec validity |
-| `specrule tools [--json]` | List all 22 supported AI tools with detection & config status |
+| `specrule tools [--json]` | List all 22 supported AI tools with `verified`/`community` maturity, detection & config status |
 | `specrule migrate-openspec [--dry-run]` | Non-destructively import an existing `openspec/` repository into `specrule/` |
 
 ---

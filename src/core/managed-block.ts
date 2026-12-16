@@ -3,6 +3,8 @@ import path from 'node:path';
 
 export const BLOCK_START = '<!-- SPECRULE:START -->';
 export const BLOCK_END = '<!-- SPECRULE:END -->';
+export const GITIGNORE_BLOCK_START = '# SPECRULE:ADAPTERS:START';
+export const GITIGNORE_BLOCK_END = '# SPECRULE:ADAPTERS:END';
 
 export interface UpsertBlockResult {
   action: 'created' | 'updated' | 'unchanged';
@@ -108,4 +110,86 @@ export function hasManagedBlock(content: string): boolean {
   const startIdx = content.indexOf(BLOCK_START);
   const endIdx = content.indexOf(BLOCK_END);
   return startIdx !== -1 && endIdx !== -1 && endIdx > startIdx;
+}
+
+export function applyCustomManagedBlock(
+  existingContent: string | null,
+  blockBody: string,
+  startMarker: string,
+  endMarker: string
+): string {
+  const wrapped = `${startMarker}\n${blockBody.trim()}\n${endMarker}`;
+  if (existingContent === null || existingContent.trim() === '') {
+    return `${wrapped}\n`;
+  }
+  const startIdx = existingContent.indexOf(startMarker);
+  const endIdx = existingContent.indexOf(endMarker);
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    return `${existingContent.slice(0, startIdx)}${wrapped}${existingContent.slice(endIdx + endMarker.length)}`;
+  }
+  const trimmedEnd = existingContent.replace(/\s*$/, '');
+  return `${trimmedEnd}\n\n${wrapped}\n`;
+}
+
+export function stripCustomManagedBlock(
+  existingContent: string,
+  startMarker: string,
+  endMarker: string
+): { changed: boolean; content: string } {
+  const startIdx = existingContent.indexOf(startMarker);
+  const endIdx = existingContent.indexOf(endMarker);
+  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+    return { changed: false, content: existingContent };
+  }
+  const before = existingContent.slice(0, startIdx).replace(/[ \t]*\r?\n?$/, '');
+  const after = existingContent.slice(endIdx + endMarker.length).replace(/^\r?\n?[ \t]*/, '');
+  if (!before.trim() && !after.trim()) return { changed: true, content: '' };
+  if (!before.trim()) return { changed: true, content: `${after.trimStart().replace(/\s*$/, '')}\n` };
+  if (!after.trim()) return { changed: true, content: `${before.replace(/\s*$/, '')}\n` };
+  return {
+    changed: true,
+    content: `${before.replace(/\s*$/, '')}\n\n${after.replace(/^\s*/, '').replace(/\s*$/, '')}\n`
+  };
+}
+
+export function upsertManagedGitignoreBlock(
+  gitignorePath: string,
+  entries: string[]
+): UpsertBlockResult {
+  const unique = Array.from(new Set(entries.map((e) => e.trim()).filter(Boolean))).sort();
+  const body = unique.join('\n');
+  const exists = fs.existsSync(gitignorePath);
+  const existing = exists ? fs.readFileSync(gitignorePath, 'utf8') : null;
+  const next = applyCustomManagedBlock(
+    existing,
+    body,
+    GITIGNORE_BLOCK_START,
+    GITIGNORE_BLOCK_END
+  );
+  if (exists && existing === next) {
+    return { action: 'unchanged', bytes: Buffer.byteLength(next, 'utf8') };
+  }
+  fs.mkdirSync(path.dirname(gitignorePath), { recursive: true });
+  fs.writeFileSync(gitignorePath, next, 'utf8');
+  return {
+    action: exists ? 'updated' : 'created',
+    bytes: Buffer.byteLength(next, 'utf8')
+  };
+}
+
+export function removeManagedGitignoreBlock(gitignorePath: string): RemoveBlockResult {
+  if (!fs.existsSync(gitignorePath)) return { action: 'not-found' };
+  const existing = fs.readFileSync(gitignorePath, 'utf8');
+  const { changed, content } = stripCustomManagedBlock(
+    existing,
+    GITIGNORE_BLOCK_START,
+    GITIGNORE_BLOCK_END
+  );
+  if (!changed) return { action: 'not-found' };
+  if (!content.trim()) {
+    fs.rmSync(gitignorePath, { force: true });
+    return { action: 'deleted-empty' };
+  }
+  fs.writeFileSync(gitignorePath, content, 'utf8');
+  return { action: 'removed' };
 }

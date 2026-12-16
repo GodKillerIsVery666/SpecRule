@@ -23,6 +23,7 @@ export const DEFAULT_CONFIG: SpecRuleConfig = {
     requireVerificationEvidence: true,
     guardMode: 'warn',
     autoPromptFlow: true,
+    gitignoreAdapters: false,
     extraArtifacts: []
   },
   verification: {
@@ -48,6 +49,10 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
         typeof overrides?.workflow?.autoPromptFlow === 'boolean'
           ? overrides.workflow.autoPromptFlow
           : DEFAULT_CONFIG.workflow.autoPromptFlow,
+      gitignoreAdapters:
+        typeof overrides?.workflow?.gitignoreAdapters === 'boolean'
+          ? overrides.workflow.gitignoreAdapters
+          : DEFAULT_CONFIG.workflow.gitignoreAdapters,
       extraArtifacts: Array.isArray(overrides?.workflow?.extraArtifacts)
         ? normalizeExtraArtifacts(overrides.workflow.extraArtifacts)
         : DEFAULT_CONFIG.workflow.extraArtifacts

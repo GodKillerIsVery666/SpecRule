@@ -28,6 +28,11 @@ export const enMessages = {
   verifyPassed: 'All verification gates passed!',
   verifyFailed: 'Verification failed — inspect errors above before claiming completion.',
   verifyNoCommands: 'No verification commands configured in specrule/config.yaml (pass --test / --lint / --build or edit config.yaml).',
+  verifyUntrustedTitle:
+    'Untrusted repository verification commands detected in specrule/config.yaml:',
+  verifyTrustPrompt: 'Trust and execute these verification commands for this workspace?',
+  verifyTrustDeclined:
+    'Verification cancelled. Inspect specrule/config.yaml or re-run with `--trust` once reviewed.',
   verifyEvidenceRecorded: 'Fresh verification evidence appended to',
   diffNoDeltas: 'No delta specs found in this change.',
   diffTitle: 'Delta Spec Merge Preview (Unified Diff)',
@@ -68,6 +73,10 @@ export const enMessages = {
   tierUniversal: 'Universal Standard',
   detectedTag: 'detected',
   configuredTag: 'configured',
+  verifiedTag: 'verified',
+  communityTag: 'community',
+  viewTitle: 'SpecRule Workspace Overview',
+  viewHtmlWritten: 'Exported offline HTML dashboard',
   promptSelectPreset:
     'Select AI tools preset: [1] Flagship Trio (Claude/Codex/Antigravity)  [2] Flagship + ZCode & Chinese Agents  [3] All 22 Tools  or enter comma-separated IDs',
   promptSelectLang: 'Choose interaction & doc output language [zh-CN / en / auto]',

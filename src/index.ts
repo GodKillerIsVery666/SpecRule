@@ -4,6 +4,7 @@ export * from './core/config.js';
 export * from './core/errors.js';
 export * from './core/fingerprint.js';
 export * from './core/protocol.js';
+export * from './core/trust.js';
 export * from './core/managed-block.js';
 export * from './core/spec-parser.js';
 export * from './core/delta-merger.js';

@@ -30,6 +30,11 @@ export const zhMessages: MessageCatalog = {
   verifyPassed: '所有验证门禁均已通过！',
   verifyFailed: '验证未通过——请先排查并修复上述错误，再宣称完成。',
   verifyNoCommands: 'specrule/config.yaml 未配置验证命令（可通过 --test / --lint / --build 指定，或写入 config.yaml）。',
+  verifyUntrustedTitle:
+    '检测到该仓库 specrule/config.yaml 中的验证命令尚未在本机受信任（或已被修改）：',
+  verifyTrustPrompt: '确认信任并在当前工作区执行以上验证命令？',
+  verifyTrustDeclined:
+    '已取消执行。请先检查 specrule/config.yaml，确认安全后可重新运行或追加 `--trust`。',
   verifyEvidenceRecorded: '最新验证取证已自动追加写入',
   diffNoDeltas: '当前变更未包含 Delta Specs。',
   diffTitle: 'Delta Spec 主规范合并预览（Unified Diff）',
@@ -70,6 +75,10 @@ export const zhMessages: MessageCatalog = {
   tierUniversal: '通用开放标准',
   detectedTag: '已检测到',
   configuredTag: '已配置',
+  verifiedTag: '已实测',
+  communityTag: '社区适配',
+  viewTitle: 'SpecRule 全局工程看板',
+  viewHtmlWritten: '已导出离线 HTML 全局看板',
   promptSelectPreset:
     '请选择 AI 工具预设：[1] 御三家（Claude/Codex/Antigravity） [2] 御三家 + ZCode 与国产智能体 [3] 全部 22 个工具，或输入逗号分隔 ID',
   promptSelectLang: '请选择对话与文档输出语言 [zh-CN / en / auto]',

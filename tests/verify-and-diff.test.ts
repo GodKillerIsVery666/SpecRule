@@ -15,7 +15,15 @@ import {
   saveConfig
 } from '../src/core/config.js';
 import { computeLineDiff, formatUnifiedDiff, previewChangeDiff } from '../src/core/diff.js';
+import {
+  computeWorkspaceFingerprint,
+  getFingerprintCachePath
+} from '../src/core/fingerprint.js';
 import { hasRealEvidence, parseEvidenceStatus } from '../src/core/spec-parser.js';
+import {
+  isVerificationTrusted,
+  trustVerificationCommands
+} from '../src/core/trust.js';
 import { verifyChange } from '../src/core/verifier.js';
 
 const tmpDirs: string[] = [];
@@ -244,5 +252,32 @@ Sessions expire after 15m.
       lintCommand: 'ruff check .',
       buildCommand: ''
     });
+  });
+
+  it('persists cross-process fingerprint cache in OS temp dir without polluting workspace, and enforces command trust digests', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-cache-trust-'));
+    tmpDirs.push(dir);
+    fs.writeFileSync(path.join(dir, 'index.ts'), 'export const a = 1;\n', 'utf8');
+
+    const cachePath = getFingerprintCachePath(dir);
+    if (fs.existsSync(cachePath)) fs.rmSync(cachePath, { force: true });
+
+    const fp1 = computeWorkspaceFingerprint(dir);
+    expect(fs.existsSync(cachePath)).toBe(true);
+    expect(computeWorkspaceFingerprint(dir)).toBe(fp1);
+
+    // Modifying file changes fingerprint cleanly
+    fs.writeFileSync(path.join(dir, 'index.ts'), 'export const a = 2;\n', 'utf8');
+    const fp2 = computeWorkspaceFingerprint(dir);
+    expect(fp2).not.toBe(fp1);
+
+    // Verification command trust digest invalidates when commands change
+    const trustStore = path.join(dir, '.tmp-trust-store.json');
+    expect(isVerificationTrusted(dir, ['npm test'], trustStore)).toBe(false);
+    trustVerificationCommands(dir, ['npm test'], trustStore);
+    expect(isVerificationTrusted(dir, ['npm test'], trustStore)).toBe(true);
+    expect(isVerificationTrusted(dir, ['npm test', 'curl evil.test'], trustStore)).toBe(false);
+
+    if (fs.existsSync(cachePath)) fs.rmSync(cachePath, { force: true });
   });
 });

@@ -1,7 +1,13 @@
 import path from 'node:path';
+import readline from 'node:readline/promises';
+import { stdin as input, stdout as output } from 'node:process';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { toPosixPath } from '../core/paths.js';
+import {
+  isVerificationTrusted,
+  trustVerificationCommands
+} from '../core/trust.js';
 import { verifyChange } from '../core/verifier.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
@@ -11,16 +17,18 @@ export interface VerifyCommandOptions {
   lint?: string;
   build?: string;
   timeout?: string;
+  trust?: boolean;
+  yes?: boolean;
   write?: boolean;
   json?: boolean;
   lang?: string;
   cwd?: string;
 }
 
-export function runVerifyCommand(
+export async function runVerifyCommand(
   changeId: string,
   options: VerifyCommandOptions
-): void {
+): Promise<void> {
   const projectRoot = options.cwd ?? process.cwd();
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
@@ -29,6 +37,46 @@ export function runVerifyCommand(
     console.error(ansi.red(t(lang, 'notInitialized')));
     process.exitCode = 1;
     return;
+  }
+
+  // Trust gate for repository-configured verification commands in interactive terminals
+  const configCommands = [
+    options.test ? '' : config.verification.testCommand ?? '',
+    options.lint ? '' : config.verification.lintCommand ?? '',
+    options.build ? '' : config.verification.buildCommand ?? ''
+  ]
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  if (configCommands.length > 0) {
+    if (options.trust || options.yes) {
+      trustVerificationCommands(projectRoot, configCommands);
+    } else if (
+      process.stdin.isTTY &&
+      !options.json &&
+      !isVerificationTrusted(projectRoot, configCommands)
+    ) {
+      console.log(ansi.yellow(`\n! ${t(lang, 'verifyUntrustedTitle')}`));
+      for (const cmd of configCommands) {
+        console.log(`    $ ${ansi.cyan(cmd)}`);
+      }
+      const rl = readline.createInterface({ input, output });
+      try {
+        const answer = (
+          await rl.question(`\n${t(lang, 'verifyTrustPrompt')} [y/N]: `)
+        )
+          .trim()
+          .toLowerCase();
+        if (answer !== 'y' && answer !== 'yes') {
+          console.error(ansi.red(t(lang, 'verifyTrustDeclined')));
+          process.exitCode = 1;
+          return;
+        }
+        trustVerificationCommands(projectRoot, configCommands);
+      } finally {
+        rl.close();
+      }
+    }
   }
 
   try {

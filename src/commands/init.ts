@@ -23,6 +23,7 @@ import {
   getSpecRuleRoot
 } from '../core/paths.js';
 import { renderProjectDocTemplate } from '../core/templates.js';
+import { trustVerificationCommands } from '../core/trust.js';
 import {
   normalizeLanguageCode,
   resolveLanguage,
@@ -34,6 +35,7 @@ export interface InitCommandOptions {
   lang?: string;
   mode?: string;
   symlink?: boolean;
+  gitignoreAdapters?: boolean;
   yes?: boolean;
   cwd?: string;
 }
@@ -148,6 +150,11 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     language: selectedLangCode,
     defaultMode: selectedMode,
     tools: finalTools.map((tool) => tool.id),
+    workflow: {
+      ...currentConfig.workflow,
+      gitignoreAdapters:
+        options.gitignoreAdapters ?? Boolean(currentConfig.workflow.gitignoreAdapters)
+    },
     verification: mergedVerification
   });
 
@@ -158,6 +165,16 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
 
   saveConfig(projectRoot, nextConfig);
 
+  // Auto-trust commands explicitly initialized by the user in this repo
+  const initCmds = [
+    mergedVerification.testCommand,
+    mergedVerification.lintCommand,
+    mergedVerification.buildCommand
+  ].filter(Boolean);
+  if (initCmds.length > 0) {
+    trustVerificationCommands(projectRoot, initCmds);
+  }
+
   const projectDocPath = getProjectDocPath(projectRoot);
   if (!fs.existsSync(projectDocPath)) {
     fs.writeFileSync(projectDocPath, renderProjectDocTemplate(displayLang), 'utf8');
@@ -167,7 +184,8 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     projectRoot,
     config: nextConfig,
     tools: finalTools,
-    useSymlink: Boolean(options.symlink)
+    useSymlink: Boolean(options.symlink),
+    gitignoreAdapters: Boolean(nextConfig.workflow.gitignoreAdapters)
   });
 
   console.log(ansi.green(`✔ ${t(displayLang, 'initSuccess')}\n`));

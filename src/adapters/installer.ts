@@ -8,7 +8,9 @@ import type {
 } from '../types.js';
 import {
   removeManagedBlockFile,
-  upsertManagedBlockFile
+  removeManagedGitignoreBlock,
+  upsertManagedBlockFile,
+  upsertManagedGitignoreBlock
 } from '../core/managed-block.js';
 import {
   getBundledHooksDir,
@@ -34,6 +36,7 @@ export interface InstallAdaptersOptions {
   config: SpecRuleConfig;
   tools: ToolAdapterDefinition[];
   useSymlink?: boolean;
+  gitignoreAdapters?: boolean;
 }
 
 export interface InstallAdaptersResult {
@@ -331,12 +334,23 @@ function writeCommandsForTool(
 }
 
 export function installToolAdapters(options: InstallAdaptersOptions): InstallAdaptersResult {
-  const { projectRoot, config, tools, useSymlink = false } = options;
+  const {
+    projectRoot,
+    config,
+    tools,
+    useSymlink = false,
+    gitignoreAdapters = Boolean(config.workflow.gitignoreAdapters)
+  } = options;
   const skills = loadBundledSkills();
   const syncedSkillDirs: string[] = [];
   const writtenFiles: string[] = [];
   const updatedInstructionFiles: string[] = [];
   const warnings: string[] = [];
+  const gitignoreEntries: string[] = [
+    'specrule/protocol.json',
+    'specrule/.backup/',
+    'specrule/.view.html'
+  ];
 
   const canonicalSkillsDir = path.join(projectRoot, UNIVERSAL_SKILLS_DIR);
   syncSkillsToDirectory(canonicalSkillsDir, skills, null, false, warnings);
@@ -359,6 +373,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         const absDir = path.join(projectRoot, tool.skillsDir);
         syncSkillsToDirectory(absDir, skills, canonicalSkillsDir, useSymlink, warnings);
         syncedSkillDirs.push(posixDir);
+        gitignoreEntries.push(`${posixDir}/specrule-*/`);
       }
     }
 
@@ -369,6 +384,12 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         tool.commandStyle,
         config.language,
         writtenFiles
+      );
+      const posixCmdDir = toPosixPath(tool.commandsDir);
+      gitignoreEntries.push(
+        tool.commandStyle === 'claude-nested'
+          ? `${posixCmdDir}/`
+          : `${posixCmdDir}/sr-*`
       );
     }
 
@@ -384,6 +405,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           'utf8'
         );
         writtenFiles.push(posixRule);
+        gitignoreEntries.push(posixRule);
       }
     }
 
@@ -409,8 +431,23 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
 
     if (tool.pluginStyle === 'claude') {
       installClaudeHookSupport(projectRoot, config, writtenFiles, warnings);
+      gitignoreEntries.push(
+        '.claude/hooks/specrule-session-start.mjs',
+        '.claude/hooks/specrule-pre-tool-guard.mjs'
+      );
     } else if (tool.pluginStyle === 'antigravity') {
       installAntigravityPluginSupport(projectRoot, config, writtenFiles);
+      gitignoreEntries.push('.agents/plugins/specrule/');
+    }
+  }
+
+  if (gitignoreAdapters) {
+    const gitignoreRes = upsertManagedGitignoreBlock(
+      path.join(projectRoot, '.gitignore'),
+      gitignoreEntries
+    );
+    if (gitignoreRes.action !== 'unchanged') {
+      updatedInstructionFiles.push('.gitignore');
     }
   }
 
@@ -569,6 +606,12 @@ export function uninstallToolAdapters(
     fs.rmSync(agyPluginDir, { recursive: true, force: true });
     removedPaths.push('.agents/plugins/specrule');
     removeDirIfEmpty(path.join(projectRoot, '.agents', 'plugins'));
+  }
+
+  // Remove managed adapter block from .gitignore (if present)
+  const giRes = removeManagedGitignoreBlock(path.join(projectRoot, '.gitignore'));
+  if (giRes.action !== 'not-found') {
+    cleanedInstructionFiles.push('.gitignore');
   }
 
   let purgedSpecsDir = false;

@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 
@@ -9,7 +10,7 @@ const EXCLUDED_CHANGE_ARTIFACT_REGEX =
 const CHANGE_META_PATH_REGEX =
   /^specrule\/changes\/[^/]+\/\.specrule\.yaml$/i;
 const EXCLUDED_SPECRULE_INTERNALS =
-  /^specrule\/(?:\.backup\/|protocol\.json$)/i;
+  /^specrule\/(?:\.backup\/|protocol\.json$|\.view\.html$)/i;
 
 const NON_GIT_SKIP_DIRS = new Set([
   '.git',
@@ -30,27 +31,79 @@ interface CachedFileHash {
   sha256: string;
 }
 
-const fileHashCache = new Map<string, CachedFileHash>();
+interface DiskFingerprintCache {
+  version: 1;
+  entries: Record<string, CachedFileHash>;
+}
 
-function hashFileWithCache(absPath: string): string {
+/**
+ * Returns the cross-process disk cache path in the OS temp directory (zero repo clutter).
+ */
+export function getFingerprintCachePath(projectRoot: string): string {
+  const repoKey = crypto
+    .createHash('sha256')
+    .update(path.resolve(projectRoot).toLowerCase())
+    .digest('hex')
+    .slice(0, 16);
+  return path.join(os.tmpdir(), 'specrule-fp-cache', `${repoKey}.json`);
+}
+
+function loadDiskCache(cachePath: string): Record<string, CachedFileHash> {
+  try {
+    if (!fs.existsSync(cachePath)) return {};
+    const parsed = JSON.parse(
+      fs.readFileSync(cachePath, 'utf8')
+    ) as Partial<DiskFingerprintCache>;
+    if (parsed.version === 1 && parsed.entries && typeof parsed.entries === 'object') {
+      return parsed.entries;
+    }
+  } catch {
+    // Ignore corrupt or inaccessible cache
+  }
+  return {};
+}
+
+function saveDiskCache(
+  cachePath: string,
+  entries: Record<string, CachedFileHash>
+): void {
+  try {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const tmpPath = `${cachePath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+    const payload: DiskFingerprintCache = { version: 1, entries };
+    fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
+    fs.renameSync(tmpPath, cachePath);
+  } catch {
+    // Best-effort cache persistence; never fail fingerprinting on temp-dir error
+  }
+}
+
+function hashFileWithCache(
+  relPath: string,
+  absPath: string,
+  cache: Record<string, CachedFileHash>,
+  nextCache: Record<string, CachedFileHash>
+): { digest: string; hit: boolean } {
   const stat = fs.statSync(absPath);
   if (!stat.isFile()) {
-    return `NONFILE:${stat.size}`;
+    return { digest: `NONFILE:${stat.size}`, hit: true };
   }
-  const cached = fileHashCache.get(absPath);
-  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
-    return cached.sha256;
+  const mtimeMs = Math.floor(stat.mtimeMs);
+  const cached = cache[relPath];
+  if (cached && cached.size === stat.size && cached.mtimeMs === mtimeMs) {
+    nextCache[relPath] = cached;
+    return { digest: cached.sha256, hit: true };
   }
   const digest = crypto
     .createHash('sha256')
     .update(fs.readFileSync(absPath))
     .digest('hex');
-  fileHashCache.set(absPath, {
+  nextCache[relPath] = {
     size: stat.size,
-    mtimeMs: stat.mtimeMs,
+    mtimeMs,
     sha256: digest
-  });
-  return digest;
+  };
+  return { digest, hit: false };
 }
 
 function hashStableChangeMeta(absPath: string): string {
@@ -69,7 +122,10 @@ function hashStableChangeMeta(absPath: string): string {
       .update(JSON.stringify(stable))
       .digest('hex');
   } catch {
-    return hashFileWithCache(absPath);
+    return crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(absPath))
+      .digest('hex');
   }
 }
 
@@ -130,6 +186,8 @@ function expandExtraInputs(projectRoot: string, extraInputs: string[]): string[]
 
 export interface FingerprintOptions {
   extraInputs?: string[];
+  /** Disable reading/writing the OS temp-dir cross-process cache (defaults to enabled). */
+  useDiskCache?: boolean;
 }
 
 /**
@@ -137,14 +195,18 @@ export interface FingerprintOptions {
  * - Independent of `git add` (XY codes) and `git commit` (HEAD SHA).
  * - Handles Unicode/Chinese filenames via `core.quotepath=false` + `-z`.
  * - Works identically in non-Git workspaces via deterministic directory walking.
- * - Includes `specrule/specs/**`, `specrule/config.yaml`, delta specs, and optional `verification.inputs`.
- * - Excludes `tasks.md` and `evidence.md` (and volatile metadata fields in `.specrule.yaml`)
- *   so checking off tasks or recording review logs does not falsely mark verified code stale.
+ * - Uses a cross-process `size + mtime` cache in OS temp dir for fast repeat runs on large repos.
  */
 export function computeWorkspaceFingerprint(
   projectRoot: string,
   options: FingerprintOptions = {}
 ): string {
+  const useDiskCache = options.useDiskCache !== false;
+  const cachePath = getFingerprintCachePath(projectRoot);
+  const existingCache = useDiskCache ? loadDiskCache(cachePath) : {};
+  const nextCache: Record<string, CachedFileHash> = {};
+  let cacheDirty = false;
+
   const gitFiles = listFilesViaGit(projectRoot);
   const candidates = new Set<string>();
 
@@ -156,7 +218,6 @@ export function computeWorkspaceFingerprint(
     for (const f of walked) candidates.add(f);
   }
 
-  // Always ensure living specs & config.yaml are included even if gitignored
   for (const mandatory of ['specrule/config.yaml', 'specrule/specs']) {
     for (const f of expandExtraInputs(projectRoot, [mandatory])) {
       candidates.add(f);
@@ -185,12 +246,24 @@ export function computeWorkspaceFingerprint(
       continue;
     }
     try {
-      const digest = CHANGE_META_PATH_REGEX.test(rel)
-        ? hashStableChangeMeta(abs)
-        : hashFileWithCache(abs);
-      treeHash.update(`F:${rel}:${digest}\0`);
+      if (CHANGE_META_PATH_REGEX.test(rel)) {
+        const digest = hashStableChangeMeta(abs);
+        treeHash.update(`F:${rel}:${digest}\0`);
+      } else {
+        const { digest, hit } = hashFileWithCache(rel, abs, existingCache, nextCache);
+        if (!hit) cacheDirty = true;
+        treeHash.update(`F:${rel}:${digest}\0`);
+      }
     } catch {
       treeHash.update(`E:${rel}\0`);
+    }
+  }
+
+  if (useDiskCache) {
+    const oldKeys = Object.keys(existingCache).length;
+    const newKeys = Object.keys(nextCache).length;
+    if (cacheDirty || oldKeys !== newKeys) {
+      saveDiskCache(cachePath, nextCache);
     }
   }
 
