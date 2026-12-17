@@ -43,6 +43,7 @@ export interface InstallAdaptersResult {
   syncedSkillDirs: string[];
   writtenFiles: string[];
   updatedInstructionFiles: string[];
+  prunedPaths: string[];
   warnings: string[];
 }
 
@@ -71,15 +72,52 @@ function renderRuleFileContent(
   return `# SpecRule Rules\n\n${body}\n`;
 }
 
+function pruneStaleReferences(destSkillDir: string, expectedRelPaths: Set<string>): void {
+  const refsRoot = path.join(destSkillDir, 'references');
+  if (!fs.existsSync(refsRoot)) return;
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(abs);
+        removeDirIfEmpty(abs);
+      } else if (entry.isFile()) {
+        const relPosix = toPosixPath(path.relative(destSkillDir, abs));
+        if (!expectedRelPaths.has(relPosix)) {
+          fs.rmSync(abs, { force: true });
+        }
+      }
+    }
+  };
+  walk(refsRoot);
+  removeDirIfEmpty(refsRoot);
+}
+
 function syncSkillsToDirectory(
+  projectRoot: string,
   targetBaseDir: string,
   skills: SkillDocument[],
   canonicalBaseDir: string | null,
   useSymlink: boolean,
+  prunedPaths: string[],
   warnings: string[]
 ): number {
   fs.mkdirSync(targetBaseDir, { recursive: true });
+  const bundledIds = new Set(skills.map((s) => s.id));
   let count = 0;
+
+  // Prune orphaned specrule-* skill directories no longer bundled (never touch non-specrule-* user skills)
+  for (const entry of fs.readdirSync(targetBaseDir, { withFileTypes: true })) {
+    if (
+      (entry.isDirectory() || entry.isSymbolicLink()) &&
+      entry.name.startsWith('specrule-') &&
+      !bundledIds.has(entry.name)
+    ) {
+      const staleDir = path.join(targetBaseDir, entry.name);
+      fs.rmSync(staleDir, { recursive: true, force: true });
+      prunedPaths.push(toPosixPath(path.relative(projectRoot, staleDir)));
+    }
+  }
 
   for (const skill of skills) {
     const destSkillDir = path.join(targetBaseDir, skill.id);
@@ -108,11 +146,14 @@ function syncSkillsToDirectory(
 
     fs.mkdirSync(destSkillDir, { recursive: true });
     fs.writeFileSync(destFile, skill.content, 'utf8');
+    const expectedRefs = new Set<string>();
     for (const ref of skill.references) {
+      expectedRefs.add(toPosixPath(ref.relPath));
       const refDest = path.join(destSkillDir, ...ref.relPath.split('/'));
       fs.mkdirSync(path.dirname(refDest), { recursive: true });
       fs.writeFileSync(refDest, ref.content, 'utf8');
     }
+    pruneStaleReferences(destSkillDir, expectedRefs);
     count++;
   }
 
@@ -345,6 +386,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
   const syncedSkillDirs: string[] = [];
   const writtenFiles: string[] = [];
   const updatedInstructionFiles: string[] = [];
+  const prunedPaths: string[] = [];
   const warnings: string[] = [];
   const gitignoreEntries: string[] = [
     'specrule/protocol.json',
@@ -353,7 +395,15 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
   ];
 
   const canonicalSkillsDir = path.join(projectRoot, UNIVERSAL_SKILLS_DIR);
-  syncSkillsToDirectory(canonicalSkillsDir, skills, null, false, warnings);
+  syncSkillsToDirectory(
+    projectRoot,
+    canonicalSkillsDir,
+    skills,
+    null,
+    false,
+    prunedPaths,
+    warnings
+  );
   syncedSkillDirs.push(toPosixPath(UNIVERSAL_SKILLS_DIR));
 
   // Emit single-source protocol.json consumed directly by zero-dependency hooks
@@ -371,7 +421,15 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
       if (!seenSkillDirs.has(posixDir)) {
         seenSkillDirs.add(posixDir);
         const absDir = path.join(projectRoot, tool.skillsDir);
-        syncSkillsToDirectory(absDir, skills, canonicalSkillsDir, useSymlink, warnings);
+        syncSkillsToDirectory(
+          projectRoot,
+          absDir,
+          skills,
+          canonicalSkillsDir,
+          useSymlink,
+          prunedPaths,
+          warnings
+        );
         syncedSkillDirs.push(posixDir);
         gitignoreEntries.push(`${posixDir}/specrule-*/`);
       }
@@ -455,6 +513,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     syncedSkillDirs,
     writtenFiles,
     updatedInstructionFiles,
+    prunedPaths,
     warnings
   };
 }
@@ -534,12 +593,16 @@ export function uninstallToolAdapters(
     if (tool.skillsDir) skillDirs.add(tool.skillsDir);
   }
 
+  const bundledIds = new Set(skills.map((s) => s.id));
   for (const relDir of skillDirs) {
     const absBase = path.join(projectRoot, relDir);
     if (!fs.existsSync(absBase)) continue;
-    for (const skill of skills) {
-      const target = path.join(absBase, skill.id);
-      if (fs.existsSync(target)) {
+    for (const entry of fs.readdirSync(absBase, { withFileTypes: true })) {
+      if (
+        (entry.isDirectory() || entry.isSymbolicLink()) &&
+        (bundledIds.has(entry.name) || entry.name.startsWith('specrule-'))
+      ) {
+        const target = path.join(absBase, entry.name);
         fs.rmSync(target, { recursive: true, force: true });
         removedPaths.push(toPosixPath(path.relative(projectRoot, target)));
       }

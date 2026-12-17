@@ -5,6 +5,25 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-17
+
+### Added (3-Way Swarm Roundtable `v0.3.0` Architecture & Speed Milestone)
+- **Single-Screen Phase Card (`specrule phase [change-id] --brief` / `--json`)**:
+  - New `src/core/phase-brief.ts` and `src/commands/phase.ts` deliver an instant `<=30`-line localized (`zh-CN` / `en`) phase card tailored to the active change's exact phase (`explore` / `propose` / `execute` / `verify` / `review` / `archive`) — listing batch files to parallel-read, living specs, untracked files, phase-specific Iron Laws, and exact next CLI commands so high-latency models avoid burning 5–8 sequential turns reading full `SKILL.md` files.
+- **Structured Review Deferrals (`--defer <item>` repeatable + `--defer-approved`)**:
+  - Added `REVIEW_DEFER_BLOCKING` and `REVIEW_DEFER_APPROVAL_REQUIRED` error codes (`src/core/errors.ts`) and `deferred` / `deferApproved` fields on `ChangeReviewRecord` (`src/types.ts`).
+  - Strictly rejects `CRITICAL` / `BLOCKING` tags inside `--defer` without ever regex-scanning free-text `--notes`, persists deferred items into `.specrule.yaml` and `evidence.md`, warns on unapproved deferrals (`1..3` items + at archive time), and requires explicit `--defer-approved` sign-off when `>3` items are deferred.
+- **Bounded Single-Packet Review Brief (`specrule review <change-id> --plan --brief`)**:
+  - New `buildReviewBrief()` (`src/core/review-planner.ts`) outputs a `<=200`-line structured review packet combining tier/risk summary, tracked diff stats, production hunk headers, untracked files with line counts, delta spec requirement/scenario outlines, and an explicit `truncated` indicator.
+- **Dual Fingerprint Split (`codeFingerprint` vs `artifactsFingerprint`)**:
+  - `computeWorkspaceFingerprint()` (`src/core/fingerprint.ts`) now excludes `specrule/changes/**` (while continuing to hash all source/test files including Unicode/Chinese paths, `specrule/config.yaml`, `specrule/specs/**`, and `verification.inputs`), eliminating false `verify` staleness when editing change documentation.
+  - Added `computeArtifactsFingerprint(projectRoot, changeId)` hashing `proposal.md`, `design.md`, and delta `specs/**/*.md` and bound it to `meta.review.artifactsFingerprint` alongside `codeFingerprint`, so editing change specs after review properly stales `review` (`REVIEW_STALE`) without falsely staling `verify`.
+- **O(N) Cross-Change Conflict Indexing & Shared Fingerprint Reuse (`src/core/validator.ts`)**:
+  - Added `buildCrossChangeConflictIndex()` and `precomputedConflicts` / `precomputedFingerprint` options so `validateAll()` and `doctor` scan active changes in O(N) instead of O(N²) and compute the workspace fingerprint at most once.
+- **Adapter Orphan Cleanup & Deep SHA-256 Health Checks (`src/adapters/installer.ts`, `src/commands/doctor.ts`)**:
+  - `installToolAdapters()` (`specrule update`) and `uninstallToolAdapters()` now prune orphaned `specrule-*` skill directories and stale reference files across `.agents/skills/` and tool adapters while strictly preserving non-`specrule-*` user skills.
+  - `specrule doctor` now performs normalized SHA-256 content-hash comparisons of installed `SKILL.md` + `references/*` against bundled skills and flags missing, content-drifted, or orphaned `specrule-*` skill directories.
+
 ## [0.2.7] - 2026-12-17
 
 ### Security & Guardrails (Full-Picture 3-Way Roundtable Refinements)

@@ -22,28 +22,28 @@ The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta secti
 - **WHEN** `specrule validate`, `specrule sync`, or `specrule archive` runs
 - **THEN** the engine reports explicit merge errors and blocks the operation
 
-### Requirement: Content-Tree Fingerprinting and Hard Verification Gates
-`specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog with process-tree CPU liveness probing, optional `maxTimeoutMs` ceiling, and graceful process-tree cleanup), record a deterministic content-tree workspace fingerprint (cached across processes via `size + mtime` in OS temp storage), and require fresh trusted verification before `specrule archive`.
+### Requirement: Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates
+`specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog with process-tree CPU liveness probing, optional `maxTimeoutMs` ceiling, and graceful process-tree cleanup), record a deterministic code-tree workspace fingerprint excluding `specrule/changes/**` (cached across processes via `size + mtime` in OS temp storage), and require fresh trusted verification before `specrule archive`. `specrule review <change-id>` SHALL bind verdicts to BOTH the workspace code fingerprint and a dedicated change artifacts fingerprint (`proposal.md`, `design.md`, and delta `specs/**/*.md`).
 
 #### Scenario: Recording passing command evidence with content-tree stability
 - **GIVEN** an active change and configured verification commands
-- **WHEN** `specrule verify <change-id>` passes and the user subsequently runs `git add`, `git commit`, or checks off `tasks.md`
-- **THEN** the workspace fingerprint remains valid and `evidence.md` plus `.specrule.yaml` record fresh verification proof
+- **WHEN** `specrule verify <change-id>` passes and the user subsequently runs `git add`, `git commit`, checks off `tasks.md`, or updates `proposal.md` / `design.md`
+- **THEN** the code workspace fingerprint remains valid and `evidence.md` plus `.specrule.yaml` keep fresh verification proof without falsely staling `verify`
 
-#### Scenario: Detecting stale or untrusted verification
-- **GIVEN** a verified change whose source code, Chinese-named file, `specrule/specs/`, or `specrule/config.yaml` is edited afterward
-- **WHEN** `specrule status` or `specrule archive` evaluates the change
-- **THEN** the evidence is marked `stale` and archival is blocked until `specrule verify <change-id>` is re-run
+#### Scenario: Detecting stale code verification or stale spec-artifact review
+- **GIVEN** a verified and reviewed change
+- **WHEN** source code, a Chinese-named file, `specrule/specs/`, or `specrule/config.yaml` is edited afterward, OR `proposal.md` / `design.md` / delta `specs/` is edited after review
+- **THEN** code/config edits stale both `verify` and `review`, while change-artifact edits stale `review` (`REVIEW_STALE`) without falsely staling `verify`
 
 #### Scenario: Protecting interactive and non-interactive users from untrusted repo verification commands
 - **GIVEN** a newly cloned repository with unreviewed verification commands in `specrule/config.yaml` (or modified `package.json#scripts`)
 - **WHEN** `specrule verify <change-id>` runs without `--trust`
 - **THEN** interactive TTY prompts `[y/N]` (default N) while non-TTY / `--json` runs fail closed with exit code `3` and structured fix instructions
 
-### Requirement: Tiered Two-Stage Review Gate, Quick Mode Closure, and Workspace Overview
-SpecRule SHALL compute deterministic review tiers (`light` / `standard` / `strict`) including untracked files via `specrule review <change-id> --plan`, bind Stage 1 and Stage 2 verdicts strictly to the current workspace fingerprint (with no unverified text-marker fallback), support one-way `specrule mode <change-id> full` upgrades and light Stage 2 closure for `quick` changes, provide a 3-line Chat-UI flow banner via `specrule status --banner`, and offer a global terminal and offline HTML overview via `specrule view`.
+### Requirement: Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene
+SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines) tailored to the active phase, compute deterministic review tiers (`light` / `standard` / `strict`) including untracked files and bounded `<=200`-line review briefs via `specrule review <change-id> --plan --brief`, enforce structured `--defer <item>` (rejecting `CRITICAL`/`BLOCKING` tags and requiring `--defer-approved` when `>3` items without regex-scanning free-text `--notes`), scan cross-change conflicts in O(N), prune orphaned `specrule-*` adapter skill directories while preserving user skills, and verify SHA-256 skill content integrity inside `specrule doctor`.
 
-#### Scenario: Recording tiered review, preventing forged pass or silent downgrade, and rendering global overview
-- **GIVEN** a verified active change
-- **WHEN** `specrule review <change-id> --plan`, `specrule review <change-id> --stage1 pass --stage2 pass`, `specrule status <change-id> --banner`, and `specrule view --html` run
-- **THEN** unverified text markers or prior PASS logs cannot override a failing or missing review, downgrading below computed tier requires `--override-tier`, strict `archive` blocks template placeholders, and the 3-line flow banner matches the configured language
+#### Scenario: Single-screen phase guidance, bounded review brief, and structured non-blocking deferrals
+- **GIVEN** an active verified change
+- **WHEN** `specrule phase <change-id> --brief`, `specrule review <change-id> --plan --brief`, and `specrule review <change-id> --stage1 pass --stage2 pass --defer "<item>"` run
+- **THEN** `phase --brief` stays `<=30` lines, `review --plan --brief` stays `<=200` lines with untracked files and delta outlines, `--defer` rejects `CRITICAL`/`BLOCKING` (`REVIEW_DEFER_BLOCKING`) while allowing free-text `--notes`, and `doctor` flags drifted or orphaned `specrule-*` skills

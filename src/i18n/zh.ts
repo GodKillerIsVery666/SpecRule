@@ -58,7 +58,7 @@ export const zhMessages: MessageCatalog = {
   archiveBlockedReview:
     '归档被阻止：配置要求完成两阶段审查后再归档（请完成 `/sr:review <change-id>` 并运行 `specrule review <change-id> --stage1 pass --stage2 pass`，或传 --force）。',
   archiveBlockedReviewStale:
-    '归档被阻止：两阶段审查后代码已发生改动，请复核并重新运行 `specrule review <change-id> --stage1 pass --stage2 pass`（或传 --force）。',
+    '归档被阻止：两阶段审查后代码或变更规范文档已发生改动，请复核并重新运行 `specrule review <change-id> --stage1 pass --stage2 pass`（或传 --force）。',
   archiveBlockedConflict:
     '归档被阻止：检测到与其他活跃变更修改了同一需求（请协调合并顺序，或传 --force）。',
   archiveBlockedCompeting:

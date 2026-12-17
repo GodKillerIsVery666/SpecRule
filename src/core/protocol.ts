@@ -79,7 +79,7 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     : '- **Git Worktree (`specrule-worktree`)**: Recommended for parallel or risky refactors.';
 
   const reviewLine = config.workflow.requireTwoStageReview
-    ? '- **Tiered Two-Stage Review (`specrule-review`)**: Run `specrule review <id> --plan` first to get the CLI-computed tier (`light` / `standard` / `strict`) and untracked file list; execute Stage 1 before Stage 2 (`quick` mode uses `--tier light --no-stage1 --stage2 pass --notes "..."`), then record via `specrule review <id> ...`.'
+    ? '- **Tiered Two-Stage Review (`specrule-review`)**: Run `specrule review <id> --plan --brief` first to get the CLI-computed tier (`light` / `standard` / `strict`), untracked file list, and bounded diff brief; execute Stage 1 before Stage 2 (`quick` mode uses `--tier light --no-stage1 --stage2 pass --notes "..."`), record deferred non-blocking items via `--defer "<item>"`, and record via `specrule review <id> ...`.'
     : '- **Review (`specrule-review`)**: Review against `specrule diff` before archiving.';
 
   const autoPromptLine = config.workflow.autoPromptFlow
@@ -100,7 +100,7 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     '- **Systematic Debugging (`specrule-debug`)**: Investigate root cause with evidence before applying any fix; escalate after 3 failed attempts.',
     '- **Verification Before Completion (`specrule-verify`)**: Never claim done without running `specrule verify <change-id>` after your final edit and obtaining a fresh passing fingerprint in `evidence.md`.',
     reviewLine,
-    '- **Skills & Subagent Templates**: Load detailed step-by-step skills and independent subagent prompt templates on demand from `.agents/skills/specrule-*/` (start with `specrule-using`).'
+    '- **Single-Screen Phase Card & Skills**: Run `specrule phase [id] --brief` for an instant `<=30`-line phase card (guardrails + batch file paths + next commands), and load detailed skills or subagent templates on demand from `.agents/skills/specrule-*/`.'
   ].join('\n');
 }
 
@@ -159,7 +159,7 @@ function buildChineseNextHint(summary: ChangeSummary): string {
     if (summary.mode === 'quick') {
       return `完成轻档 Stage 2 自查，并运行 \`specrule review ${id} --tier light --no-stage1 --stage2 pass --notes "简述核查结论"\``;
     }
-    return `先运行 \`specrule review ${id} --plan\` 查看分档与文件清单，完成 \`/sr:review ${id}\` 后通过 \`specrule review ${id} --stage1 pass --stage2 pass\` 记录结论`;
+    return `先运行 \`specrule review ${id} --plan --brief\` 查看分档、未跟踪文件与摘要包，完成 \`/sr:review ${id}\` 后通过 \`specrule review ${id} --stage1 pass --stage2 pass\` 记录结论`;
   }
   if (summary.mode === 'quick') {
     return `运行 \`specrule archive ${id} --skip-specs\` 完成 quick 变更归档`;

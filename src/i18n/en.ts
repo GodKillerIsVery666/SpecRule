@@ -56,7 +56,7 @@ export const enMessages = {
   archiveBlockedReview:
     'Archive blocked: Two-Stage Review is required before archive (run `/sr:review <change-id>` and record via `specrule review <change-id> --stage1 pass --stage2 pass`, or pass --force).',
   archiveBlockedReviewStale:
-    'Archive blocked: workspace files changed after Two-Stage Review was recorded (re-review and re-run `specrule review <change-id> --stage1 pass --stage2 pass`, or pass --force).',
+    'Archive blocked: workspace code or change spec artifacts changed after Two-Stage Review was recorded (re-review and re-run `specrule review <change-id> --stage1 pass --stage2 pass`, or pass --force).',
   archiveBlockedConflict:
     'Archive blocked: cross-change requirement conflict detected with another active change (coordinate order or pass --force).',
   archiveBlockedCompeting:

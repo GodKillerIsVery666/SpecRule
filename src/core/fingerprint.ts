@@ -3,12 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import YAML from 'yaml';
 
-const EXCLUDED_CHANGE_ARTIFACT_REGEX =
-  /^specrule\/changes\/[^/]+\/(?:evidence\.md|tasks\.md)$/i;
-const CHANGE_META_PATH_REGEX =
-  /^specrule\/changes\/[^/]+\/\.specrule\.yaml$/i;
+const EXCLUDED_CHANGE_DIR_REGEX = /^specrule\/changes\//i;
 const EXCLUDED_SPECRULE_INTERNALS =
   /^specrule\/(?:\.backup\/|protocol\.json$|\.view\.html$)/i;
 
@@ -104,29 +100,6 @@ function hashFileWithCache(
     sha256: digest
   };
   return { digest, hit: false };
-}
-
-function hashStableChangeMeta(absPath: string): string {
-  try {
-    const raw = fs.readFileSync(absPath, 'utf8');
-    const parsed = (YAML.parse(raw) ?? {}) as Record<string, unknown>;
-    const stable = {
-      id: parsed.id ?? '',
-      title: parsed.title ?? '',
-      mode: parsed.mode ?? 'full',
-      branch: parsed.branch ?? '',
-      worktree: parsed.worktree ?? ''
-    };
-    return crypto
-      .createHash('sha256')
-      .update(JSON.stringify(stable))
-      .digest('hex');
-  } catch {
-    return crypto
-      .createHash('sha256')
-      .update(fs.readFileSync(absPath))
-      .digest('hex');
-  }
 }
 
 function listFilesViaGit(projectRoot: string): string[] | null {
@@ -233,7 +206,7 @@ export function computeWorkspaceFingerprint(
   const sortedPaths = Array.from(candidates)
     .filter(
       (rel) =>
-        !EXCLUDED_CHANGE_ARTIFACT_REGEX.test(rel) &&
+        !EXCLUDED_CHANGE_DIR_REGEX.test(rel) &&
         !EXCLUDED_SPECRULE_INTERNALS.test(rel)
     )
     .sort();
@@ -246,14 +219,9 @@ export function computeWorkspaceFingerprint(
       continue;
     }
     try {
-      if (CHANGE_META_PATH_REGEX.test(rel)) {
-        const digest = hashStableChangeMeta(abs);
-        treeHash.update(`F:${rel}:${digest}\0`);
-      } else {
-        const { digest, hit } = hashFileWithCache(rel, abs, existingCache, nextCache);
-        if (!hit) cacheDirty = true;
-        treeHash.update(`F:${rel}:${digest}\0`);
-      }
+      const { digest, hit } = hashFileWithCache(rel, abs, existingCache, nextCache);
+      if (!hit) cacheDirty = true;
+      treeHash.update(`F:${rel}:${digest}\0`);
     } catch {
       treeHash.update(`E:${rel}\0`);
     }
@@ -268,6 +236,51 @@ export function computeWorkspaceFingerprint(
   }
 
   return treeHash.digest('hex').slice(0, 16);
+}
+
+/**
+ * Computes a deterministic 16-hex fingerprint of a change's specification & planning artifacts
+ * (`proposal.md`, `design.md`, and `specs/**\/*.md`), excluding `tasks.md`, `evidence.md`, and
+ * `.specrule.yaml`. Bound to `review` verdicts so editing change specs after review invalidates
+ * review without falsely staling code `verify` evidence.
+ */
+export function computeArtifactsFingerprint(
+  projectRoot: string,
+  changeId: string
+): string {
+  const changeDir = path.join(projectRoot, 'specrule', 'changes', changeId);
+  const hash = crypto.createHash('sha256');
+  if (!fs.existsSync(changeDir)) {
+    return hash.update(`MISSING:${changeId}`).digest('hex').slice(0, 16);
+  }
+
+  const files: string[] = [];
+  for (const topFile of ['proposal.md', 'design.md']) {
+    if (fs.existsSync(path.join(changeDir, topFile))) {
+      files.push(topFile);
+    }
+  }
+  const specsDir = path.join(changeDir, 'specs');
+  if (fs.existsSync(specsDir)) {
+    const walkedSpecs: string[] = [];
+    walkNonGitFiles(changeDir, specsDir, walkedSpecs);
+    for (const rel of walkedSpecs) {
+      if (rel.toLowerCase().endsWith('.md')) files.push(rel);
+    }
+  }
+
+  for (const rel of files.sort()) {
+    const abs = path.join(changeDir, ...rel.split('/'));
+    try {
+      const normalized = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
+      const digest = crypto.createHash('sha256').update(normalized).digest('hex');
+      hash.update(`A:${rel}:${digest}\0`);
+    } catch {
+      hash.update(`E:${rel}\0`);
+    }
+  }
+
+  return hash.digest('hex').slice(0, 16);
 }
 
 /**

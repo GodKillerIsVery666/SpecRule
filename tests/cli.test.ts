@@ -64,13 +64,23 @@ describe('specrule CLI end-to-end', () => {
     expect(diffJson.capabilities[0]?.capability).toBe('search');
     expect(diffJson.capabilities[0]?.isNewSpec).toBe(true);
 
-    // 3b. status --banner outputs concise 3-line Chinese Chat-UI flow prompt
+    // 3b. status --banner & phase --brief / --json
     const bannerOut = runBin(['status', 'add-search-api', '--banner'], dir).trim();
     const bannerLines = bannerOut.split(/\r?\n/);
     expect(bannerLines).toHaveLength(3);
     expect(bannerLines[0]).toContain('SpecRule 流程');
     expect(bannerLines[1]).toContain('进度：');
     expect(bannerLines[2]).toContain('下一步：');
+
+    const phaseOut = runBin(['phase', 'add-search-api', '--brief'], dir).trim();
+    expect(phaseOut).toContain('SpecRule 单屏阶段卡');
+    expect(phaseOut.split(/\r?\n/).length).toBeLessThanOrEqual(30);
+    const phaseJson = JSON.parse(runBin(['phase', 'add-search-api', '--brief', '--json'], dir)) as {
+      changeId: string;
+      phase: string;
+    };
+    expect(phaseJson.changeId).toBe('add-search-api');
+    expect(phaseJson.phase).toBe('execute');
 
     // 3c. idempotent sync (twice in a row with exit 0)
     const sync1 = JSON.parse(runBin(['sync', 'add-search-api', '--json'], dir)) as {
@@ -110,14 +120,41 @@ describe('specrule CLI end-to-end', () => {
     expect(['light', 'standard', 'strict']).toContain(planJson.computedTier);
     expect(planJson.outputBudgetLines).toBeGreaterThanOrEqual(40);
 
+    const briefJson = JSON.parse(
+      runBin(['review', 'add-search-api', '--plan', '--brief', '--json'], dir)
+    ) as { maxLines: number; truncated: boolean; text: string };
+    expect(briefJson.maxLines).toBe(200);
+    expect(briefJson.text).toContain('SpecRule Review Brief');
+
     const reviewJson = JSON.parse(
       runBin(
-        ['review', 'add-search-api', '--stage1', 'pass', '--stage2', 'pass', '--json'],
+        [
+          'review',
+          'add-search-api',
+          '--stage1',
+          'pass',
+          '--stage2',
+          'pass',
+          '--defer',
+          'minor: extract query helper',
+          '--notes',
+          '0 CRITICAL/BLOCKING findings',
+          '--json'
+        ],
         dir
       )
-    ) as { review: { stage1: string; stage2: string } };
+    ) as {
+      review: {
+        stage1: string;
+        stage2: string;
+        artifactsFingerprint?: string;
+        deferred?: string[];
+      };
+    };
     expect(reviewJson.review.stage1).toBe('pass');
     expect(reviewJson.review.stage2).toBe('pass');
+    expect(reviewJson.review.artifactsFingerprint).toBeTruthy();
+    expect(reviewJson.review.deferred).toEqual(['minor: extract query helper']);
 
     // Quick change -> mode upgrade CLI check
     runBin(['new', 'quick-fix', '--mode', 'quick'], dir);

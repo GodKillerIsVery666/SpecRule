@@ -114,20 +114,21 @@ specrule init --yes --tools all
 | Command | Description |
 | :--- | :--- |
 | `specrule init [--gitignore-adapters]` | Initialize `specrule/`, auto-detect verification commands, sync tools (optionally ignoring mirrored adapters) |
-| `specrule update [--gitignore-adapters]` | Safely refresh skills, references, hooks, `protocol.json`, and managed blocks |
+| `specrule update [--gitignore-adapters]` | Safely refresh skills, references, prune orphan `specrule-*` dirs, hooks, and managed blocks |
 | `specrule uninstall [--purge-specs]` | Cleanly remove SpecRule adapters & managed blocks while preserving user rules and specs |
 | `specrule new <id> [--mode full\|quick]` | Scaffold a new change under `specrule/changes/<id>/` |
 | `specrule mode <id> full` | One-way upgrade an active `quick` change to `full` mode (scaffolds `design.md` + delta spec) |
 | `specrule list [--archived\|--specs\|--json]` | List active/archived changes and living specs |
 | `specrule status [id] [--banner] [--json]` | Show 6-stage flow bar, artifact/evidence/review status, or concise 3-line Chat-UI banner |
-| `specrule validate [id] [--all] [--strict]` | Validate delta specs, custom artifacts, cross-change conflicts, and competing dirs |
-| `specrule verify <id> [--idle-timeout ms] [--max-timeout ms] [--trust]` | Run deterministic verification with streaming hang detection (idle + CPU probe) & fingerprint |
-| `specrule review <id> [--plan] --stage1 <pass\|fail> --stage2 <pass\|fail>` | Compute deterministic review tier (incl. untracked files) and record fingerprint-bound verdicts |
+| `specrule phase [id] [--brief] [--json]` | Output a single-screen `<=30`-line phase card (parallel read batch, iron laws, next commands) |
+| `specrule validate [id] [--all] [--strict]` | O(N) validate delta specs, custom artifacts, cross-change conflicts, and competing dirs |
+| `specrule verify <id> [--idle-timeout ms] [--max-timeout ms] [--trust]` | Run deterministic verification with streaming hang detection (idle + CPU probe) & code fingerprint |
+| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | Compute review tier, emit `<=200`-line review brief, bind dual fingerprints & structured `--defer` |
 | `specrule diff <id> [--json]` | Preview colored line-level Unified Diff of Delta Specs merged against living specs |
 | `specrule sync <id> [--dry-run]` | Idempotently sync stable Delta Specs into `specrule/specs/` without archiving yet |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | Atomically merge Delta Specs (with rollback backup), verify gates, and archive change |
 | `specrule view [--html [file]] [--json]` | Render terminal progress dashboard or export an offline single-file HTML overview |
-| `specrule doctor [--json]` | Diagnose runtime, adapter sync status, and spec validity |
+| `specrule doctor [--json]` | Diagnose runtime, SHA-256 skill sync integrity, orphan dirs, conflicts, and spec validity |
 | `specrule tools [--json]` | List all 22 supported AI tools with `verified`/`community` maturity, detection & config status |
 | `specrule migrate-openspec [--dry-run]` | Non-destructively import an existing `openspec/` repository into `specrule/` |
 

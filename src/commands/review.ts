@@ -4,11 +4,12 @@ import { ansi } from '../core/ansi.js';
 import { recordChangeReview } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { toPosixPath } from '../core/paths.js';
-import { computeReviewPlan } from '../core/review-planner.js';
+import { buildReviewBrief, computeReviewPlan } from '../core/review-planner.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface ReviewCommandOptions {
   plan?: boolean;
+  brief?: boolean;
   stage1?: string;
   stage2?: string;
   noStage1?: boolean;
@@ -17,6 +18,8 @@ export interface ReviewCommandOptions {
   reviewer?: string;
   allowDegraded?: boolean;
   notes?: string;
+  defer?: string[];
+  deferApproved?: boolean;
   json?: boolean;
   lang?: string;
   cwd?: string;
@@ -73,6 +76,16 @@ export function runReviewCommand(
   }
 
   try {
+    if (options.brief) {
+      const brief = buildReviewBrief(projectRoot, changeId, 200);
+      if (options.json) {
+        console.log(JSON.stringify(brief, null, 2));
+        return;
+      }
+      console.log(`\n${brief.text}\n`);
+      return;
+    }
+
     if (options.plan) {
       const plan = computeReviewPlan(projectRoot, changeId);
       if (options.json) {
@@ -115,7 +128,7 @@ export function runReviewCommand(
 
     if (!stage1 && !stage2 && !options.noStage1) {
       throw new Error(
-        'Provide --plan to compute review tier, or at least one verdict: --stage1 <pass|fail> and/or --stage2 <pass|fail>.'
+        'Provide --plan (or --plan --brief) to compute review tier, or at least one verdict: --stage1 <pass|fail> and/or --stage2 <pass|fail>.'
       );
     }
 
@@ -127,7 +140,9 @@ export function runReviewCommand(
       overrideTier: options.overrideTier,
       reviewer,
       allowDegraded: Boolean(options.allowDegraded),
-      notes: options.notes
+      notes: options.notes,
+      defer: options.defer,
+      deferApproved: options.deferApproved
     });
 
     if (options.json) {
@@ -146,8 +161,16 @@ export function runReviewCommand(
     console.log(`  Tier: ${tierTag} (computed: ${result.computedTier}) | Reviewer: ${result.review.reviewer ?? 'subagent'}`);
     console.log(`  Stage 1 (Spec Compliance): ${s1}`);
     console.log(`  Stage 2 (Code Quality):    ${s2}`);
+    if (result.review.deferred && result.review.deferred.length > 0) {
+      console.log(
+        `  Deferred (${result.review.deferred.length}, ${result.review.deferApproved ? 'APPROVED' : 'UNAPPROVED'}): ${result.review.deferred.join(' | ')}`
+      );
+    }
+    for (const warn of result.warnings) {
+      console.warn(ansi.yellow(`  ! ${warn}`));
+    }
     console.log(
-      `  ${ansi.dim(`Fingerprint: ${result.review.fingerprint ?? 'n/a'} | Evidence: ${toPosixPath(path.relative(projectRoot, result.evidencePath))}`)}`
+      `  ${ansi.dim(`Code FP: ${result.review.fingerprint ?? 'n/a'} | Artifacts FP: ${result.review.artifactsFingerprint ?? 'n/a'} | Evidence: ${toPosixPath(path.relative(projectRoot, result.evidencePath))}`)}`
     );
   } catch (err) {
     console.error(ansi.red(err instanceof Error ? err.message : String(err)));

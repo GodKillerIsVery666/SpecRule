@@ -19,7 +19,10 @@ import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
 import { SpecRuleError } from './errors.js';
-import { computeWorkspaceFingerprint } from './fingerprint.js';
+import {
+  computeArtifactsFingerprint,
+  computeWorkspaceFingerprint
+} from './fingerprint.js';
 import {
   CHANGE_META_FILE,
   getArchiveDir,
@@ -210,7 +213,8 @@ export function listLivingSpecs(projectRoot: string): LivingSpecSummary[] {
 
 function evaluateReviewStatus(
   meta: ChangeMetadata,
-  currentFingerprint: string
+  currentFingerprint: string,
+  currentArtifactsFingerprint: string
 ): { passed: boolean; stale: boolean; degraded: boolean } {
   const rec = meta.review;
   if (!rec) {
@@ -232,6 +236,13 @@ function evaluateReviewStatus(
   }
 
   if (!rec.fingerprint || rec.fingerprint !== currentFingerprint) {
+    return { passed: false, stale: true, degraded };
+  }
+
+  if (
+    rec.artifactsFingerprint &&
+    rec.artifactsFingerprint !== currentArtifactsFingerprint
+  ) {
     return { passed: false, stale: true, degraded };
   }
 
@@ -259,6 +270,7 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
   const currentFingerprint = computeWorkspaceFingerprint(projectRoot, {
     extraInputs: config.verification.inputs
   });
+  const currentArtifactsFingerprint = computeArtifactsFingerprint(projectRoot, changeId);
   const evidenceRaw = evidenceExists
     ? fs.readFileSync(path.join(changeDir, 'evidence.md'), 'utf8')
     : '';
@@ -269,7 +281,11 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
       }).status
     : 'missing';
   const hasVerificationEvidence = evidenceStatus === 'valid';
-  const reviewEval = evaluateReviewStatus(meta, currentFingerprint);
+  const reviewEval = evaluateReviewStatus(
+    meta,
+    currentFingerprint,
+    currentArtifactsFingerprint
+  );
 
   const derived = inferPhaseAndNextStep({
     changeId,
@@ -385,6 +401,8 @@ export interface RecordReviewOptions {
   reviewer?: ReviewerKind;
   allowDegraded?: boolean;
   notes?: string;
+  defer?: string[];
+  deferApproved?: boolean;
 }
 
 export interface RecordReviewResult {
@@ -392,7 +410,11 @@ export interface RecordReviewResult {
   review: ChangeReviewRecord;
   computedTier: ReviewTier;
   evidencePath: string;
+  warnings: string[];
 }
+
+const DEFER_BLOCKING_PATTERN = /\b(?:critical|blocking)\b/i;
+const MAX_UNAPPROVED_DEFERRALS = 3;
 
 const REVIEW_BLOCK_START = '<!-- SPECRULE:REVIEW:START -->';
 const REVIEW_BLOCK_END = '<!-- SPECRULE:REVIEW:END -->';
@@ -429,8 +451,10 @@ export function recordChangeReview(
   const fingerprint = computeWorkspaceFingerprint(projectRoot, {
     extraInputs: config.verification.inputs
   });
+  const artifactsFingerprint = computeArtifactsFingerprint(projectRoot, changeId);
   const plan = computeReviewPlan(projectRoot, changeId);
   const now = new Date().toISOString();
+  const warnings: string[] = [];
 
   // Enforce Stage 1 gate rules by mode
   if (options.noStage1) {
@@ -455,7 +479,50 @@ export function recordChangeReview(
   }
 
   const sameFpPrev =
-    meta.review?.fingerprint === fingerprint ? meta.review : undefined;
+    meta.review?.fingerprint === fingerprint &&
+    (!meta.review?.artifactsFingerprint ||
+      meta.review.artifactsFingerprint === artifactsFingerprint)
+      ? meta.review
+      : undefined;
+
+  // Structured --defer handling (never regex-scans free-text --notes)
+  const rawDeferred =
+    options.defer !== undefined
+      ? options.defer
+      : (sameFpPrev?.deferred ?? []);
+  const deferred: string[] = [];
+  const seenDefer = new Set<string>();
+  for (const item of rawDeferred) {
+    const cleaned = item.trim();
+    if (!cleaned || seenDefer.has(cleaned)) continue;
+    if (DEFER_BLOCKING_PATTERN.test(cleaned)) {
+      throw new SpecRuleError(
+        'REVIEW_DEFER_BLOCKING',
+        `REVIEW_DEFER_BLOCKING: Cannot defer CRITICAL/BLOCKING item "${cleaned}". Fix blocking defects before recording a passing review.`
+      );
+    }
+    seenDefer.add(cleaned);
+    deferred.push(cleaned);
+  }
+
+  const deferApproved =
+    options.deferApproved !== undefined
+      ? Boolean(options.deferApproved)
+      : options.defer === undefined
+        ? Boolean(sameFpPrev?.deferApproved)
+        : false;
+
+  if (deferred.length > MAX_UNAPPROVED_DEFERRALS && !deferApproved) {
+    throw new SpecRuleError(
+      'REVIEW_DEFER_APPROVAL_REQUIRED',
+      `REVIEW_DEFER_APPROVAL_REQUIRED: ${deferred.length} deferred review item(s) exceed the unapproved limit (${MAX_UNAPPROVED_DEFERRALS}). Resolve items or re-run with --defer-approved after explicit human sign-off.`
+    );
+  }
+  if (deferred.length > 0 && !deferApproved) {
+    warnings.push(
+      `Unapproved deferred review item(s) (${deferred.length}): ${deferred.join('; ')}. Pass --defer-approved after human sign-off.`
+    );
+  }
 
   const resolvedStage1: ReviewStage1Status | undefined = options.noStage1
     ? 'skipped'
@@ -515,12 +582,15 @@ export function recordChangeReview(
     ...(degraded ? { degraded: true } : {}),
     ...(options.overrideTier?.trim() ? { overrideReason: options.overrideTier.trim() } : {}),
     fingerprint,
+    artifactsFingerprint,
     updatedAt: now,
     ...(options.notes?.trim()
       ? { notes: options.notes.trim() }
       : sameFpPrev?.notes
         ? { notes: sameFpPrev.notes }
-        : {})
+        : {}),
+    ...(deferred.length > 0 ? { deferred } : {}),
+    ...(deferred.length > 0 && deferApproved ? { deferApproved: true } : {})
   };
 
   // Re-read metadata immediately before atomic write to preserve concurrent verify fields
@@ -536,12 +606,18 @@ export function recordChangeReview(
   const lines = [
     `### Two-Stage Review Record — ${now}`,
     `- Workspace Fingerprint: \`${fingerprint}\``,
+    `- Artifacts Fingerprint: \`${artifactsFingerprint}\``,
     `- Review Tier: \`${effectiveTier}\` (computed: \`${plan.computedTier}\`, reviewer: \`${reviewer}\`${degraded ? ', DEGRADED: single-context' : ''})`,
     `- Stage 1 Spec Compliance: ${nextReview.stage1 ? nextReview.stage1.toUpperCase() : 'PENDING'}`,
     `- Stage 2 Code Quality: ${nextReview.stage2 ? nextReview.stage2.toUpperCase() : 'PENDING'}`
   ];
   if (nextReview.overrideReason) {
     lines.push(`- Tier Override Reason: ${nextReview.overrideReason}`);
+  }
+  if (nextReview.deferred && nextReview.deferred.length > 0) {
+    lines.push(
+      `- Deferred Items (${nextReview.deferred.length}, ${nextReview.deferApproved ? 'APPROVED' : 'UNAPPROVED'}): ${nextReview.deferred.join(' | ')}`
+    );
   }
   if (nextReview.notes) {
     lines.push(`- Notes: ${nextReview.notes}`);
@@ -558,7 +634,13 @@ export function recordChangeReview(
     );
   }
 
-  return { changeId, review: nextReview, computedTier: plan.computedTier, evidencePath };
+  return {
+    changeId,
+    review: nextReview,
+    computedTier: plan.computedTier,
+    evidencePath,
+    warnings
+  };
 }
 
 export interface UpgradeModeResult {
@@ -847,7 +929,12 @@ export function archiveChange(
     const currentFingerprint = computeWorkspaceFingerprint(projectRoot, {
       extraInputs: config.verification.inputs
     });
-    const reviewEval = evaluateReviewStatus(meta, currentFingerprint);
+    const currentArtifactsFingerprint = computeArtifactsFingerprint(projectRoot, changeId);
+    const reviewEval = evaluateReviewStatus(
+      meta,
+      currentFingerprint,
+      currentArtifactsFingerprint
+    );
     if (!reviewEval.passed) {
       if (reviewEval.stale) {
         throw new SpecRuleError('REVIEW_STALE', 'REVIEW_STALE');
@@ -857,6 +944,11 @@ export function archiveChange(
     if (reviewEval.degraded) {
       warnings.push(
         `DEGRADED REVIEW: "${changeId}" was reviewed in single-context/quick mode (${meta.review?.reviewer ?? 'host'}, tier=${meta.review?.tier ?? 'light'}).`
+      );
+    }
+    if (meta.review?.deferred && meta.review.deferred.length > 0 && !meta.review.deferApproved) {
+      warnings.push(
+        `DEFERRED REVIEW ITEMS (${meta.review.deferred.length}, unapproved): ${meta.review.deferred.join('; ')}`
       );
     }
   }

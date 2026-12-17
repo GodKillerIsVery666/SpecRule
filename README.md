@@ -119,20 +119,21 @@ specrule init --yes --tools all --lang zh-CN
 | 命令 | 说明 |
 | :--- | :--- |
 | `specrule init [--gitignore-adapters]` | 初始化 `specrule/`、自动探测验证命令并同步工具（可选将镜像适配器写入 `.gitignore`） |
-| `specrule update [--gitignore-adapters]` | 安全刷新技能、`references/` 模板、钩子、`protocol.json` 与托管规则块 |
+| `specrule update [--gitignore-adapters]` | 安全刷新技能、`references/` 模板、清理孤儿 `specrule-*` 目录、钩子与托管规则块 |
 | `specrule uninstall [--purge-specs]` | 无损清理 SpecRule 适配器与托管块（默认保留用户规则与 `specrule/` 规范） |
 | `specrule new <id> [--mode full\|quick]` | 创建新变更骨架（支持 `full` 完整模式与 `quick` 轻量模式） |
 | `specrule mode <id> full` | 将活跃中的 `quick` 变更单向升级为 `full` 模式（自动补齐设计稿与 Delta Spec 骨架） |
 | `specrule list [--archived\|--specs\|--json]` | 查看进行中变更、已归档变更与主规范库 |
 | `specrule status [id] [--banner] [--json]` | 查看 6 阶段进度条、产物/取证/审查状态，或输出 3 行对话界面自动提示条 |
-| `specrule validate [id] [--all] [--strict]` | 确定性校验 Delta Specs、扩展产物、跨变更冲突与竞争目录 |
-| `specrule verify <id> [--idle-timeout ms] [--max-timeout ms] [--trust]` | 流式挂死检测（无输出 + CPU 活跃探测）与内容树指纹取证，防误杀长测试并防伪造 |
-| `specrule review <id> [--plan] --stage1 <pass\|fail> --stage2 <pass\|fail>` | 确定性算档（含未跟踪文件清单）并记录绑定当前代码指纹的两阶段审查结论 |
+| `specrule phase [id] [--brief] [--json]` | 输出针对当前阶段的单屏阶段卡（`<=30` 行：并行读取清单、阶段铁律与下一步命令） |
+| `specrule validate [id] [--all] [--strict]` | O(N) 确定性校验 Delta Specs、扩展产物、跨变更冲突与竞争目录 |
+| `specrule verify <id> [--idle-timeout ms] [--max-timeout ms] [--trust]` | 流式挂死检测（无输出 + CPU 活跃探测）与代码指纹取证（改文档不误伤 verify） |
+| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | 确定性算档、输出 `<=200` 行审查简报包、绑定代码与产物双指纹并结构化记录 `--defer` |
 | `specrule diff <id> [--json]` | 彩色行级 Unified Diff 预览 Delta Spec 归档合并后的主规范变化 |
 | `specrule sync <id> [--dry-run]` | 幂等地将稳定 Delta Specs 中途同步到主规范库 `specrule/specs/`（保留活跃变更） |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | 校验取证/审查/冲突门禁，先备份并原子合并回 `specrule/specs/` 再安全归档 |
 | `specrule view [--html [file]] [--json]` | 渲染终端全局看板，或导出零依赖离线单文件 HTML 工程总览报表 |
-| `specrule doctor [--json]` | 诊断 Node/Git 环境、多端同步健康度、跨变更冲突与竞争目录 |
+| `specrule doctor [--json]` | 诊断 Node/Git 环境、SHA-256 技能内容一致性、孤儿目录、跨变更冲突与竞争目录 |
 | `specrule tools [--json]` | 查看全部 22 个支持工具清单（含 `已实测`/`社区适配` 成熟度、检测与配置状态） |
 | `specrule migrate-openspec [--dry-run]` | 无损将已有 `openspec/` 仓库平滑迁移至 `specrule/`（保留原目录） |
 

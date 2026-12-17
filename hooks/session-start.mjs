@@ -108,7 +108,7 @@ function buildDynamicCard() {
   const lines = [
     `[SpecRule Active] lang=${langHint} | defaultMode=${proto.defaultMode}`,
     `- Active changes: ${changesText}`,
-    '- Next check: run `specrule status` (or `specrule status <id> --banner`) before editing; keep plans in `specrule/changes/<id>/`.'
+    '- Next check: run `specrule phase [id] --brief` for an instant <=30-line phase card (or `specrule status`); keep plans in `specrule/changes/<id>/`.'
   ];
 
   if (proto.autoPromptFlow) {

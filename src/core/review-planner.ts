@@ -19,6 +19,16 @@ export interface ReviewRiskHit {
   reason: string;
 }
 
+export interface ReviewBrief {
+  changeId: string;
+  plan: ReviewPlan;
+  maxLines: number;
+  totalLines: number;
+  truncated: boolean;
+  lines: string[];
+  text: string;
+}
+
 export interface ReviewPlan {
   changeId: string;
   mode: WorkflowMode;
@@ -521,5 +531,224 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
     forbiddenQuickPathsHit,
     noTestRerunDirective:
       'Reviewer subagents MUST NOT re-run test/lint/build commands; inspect existing fresh verification logs in evidence.md instead.'
+  };
+}
+
+function collectGitDiffSummary(projectRoot: string): {
+  statLines: string[];
+  hunkLines: string[];
+} {
+  const statLines: string[] = [];
+  const hunkLines: string[] = [];
+
+  let hasHead = false;
+  try {
+    const top = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
+    if (top !== 'true') return { statLines, hunkLines };
+    try {
+      execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
+        cwd: projectRoot,
+        stdio: ['ignore', 'ignore', 'ignore']
+      });
+      hasHead = true;
+    } catch {
+      hasHead = false;
+    }
+  } catch {
+    return { statLines, hunkLines };
+  }
+
+  try {
+    const statArgs = hasHead
+      ? ['-c', 'core.quotepath=false', 'diff', '--stat', 'HEAD']
+      : ['-c', 'core.quotepath=false', 'diff', '--stat'];
+    const rawStat = execFileSync('git', statArgs, {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 5 * 1024 * 1024
+    });
+    for (const line of rawStat.split(/\r?\n/)) {
+      if (line.trim()) statLines.push(line);
+    }
+    if (!hasHead) {
+      const cachedStat = execFileSync(
+        'git',
+        ['-c', 'core.quotepath=false', 'diff', '--cached', '--stat'],
+        {
+          cwd: projectRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          maxBuffer: 5 * 1024 * 1024
+        }
+      );
+      for (const line of cachedStat.split(/\r?\n/)) {
+        if (line.trim()) statLines.push(`[staged] ${line}`);
+      }
+    }
+  } catch {
+    // Ignore git diff stat error
+  }
+
+  try {
+    const hunkArgSets = hasHead
+      ? [['-c', 'core.quotepath=false', 'diff', '-U0', 'HEAD']]
+      : [
+          ['-c', 'core.quotepath=false', 'diff', '-U0'],
+          ['-c', 'core.quotepath=false', 'diff', '--cached', '-U0']
+        ];
+
+    const MAX_HUNKS_PER_FILE = 8;
+    const seenHeaders = new Set<string>();
+
+    for (const hunkArgs of hunkArgSets) {
+      const rawDiff = execFileSync('git', hunkArgs, {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        maxBuffer: 10 * 1024 * 1024
+      });
+
+      let currentFile: string | null = null;
+      let hunksInFile = 0;
+
+      for (const line of rawDiff.split(/\r?\n/)) {
+        if (line.startsWith('+++ b/')) {
+          currentFile = toPosixPath(line.slice(6).trim());
+          hunksInFile = 0;
+          if (isProductionSourcePath(currentFile)) {
+            if (!seenHeaders.has(currentFile)) {
+              seenHeaders.add(currentFile);
+              hunkLines.push(`  [${currentFile}]`);
+            }
+          } else {
+            currentFile = null;
+          }
+        } else if (line.startsWith('+++ /dev/null')) {
+          currentFile = null;
+        } else if (currentFile && line.startsWith('@@ ')) {
+          hunksInFile++;
+          if (hunksInFile <= MAX_HUNKS_PER_FILE) {
+            hunkLines.push(`    ${line}`);
+          } else if (hunksInFile === MAX_HUNKS_PER_FILE + 1) {
+            hunkLines.push('    ... (more hunks omitted)');
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore git diff hunk error
+  }
+
+  return { statLines, hunkLines };
+}
+
+function collectDeltaSpecOutline(changeDir: string): string[] {
+  const outline: string[] = [];
+  for (const cap of listDeltaSpecCapabilities(changeDir)) {
+    const specPath = path.join(changeDir, 'specs', cap, 'spec.md');
+    if (!fs.existsSync(specPath)) continue;
+    const parsed = parseDeltaSpec(fs.readFileSync(specPath, 'utf8'));
+    outline.push(`  [${cap}]`);
+    for (const req of parsed.added) {
+      const scNames = req.scenarios.map((s) => s.name).join('; ');
+      outline.push(`    + ADDED: ${req.name} (${req.scenarios.length} scenario(s)${scNames ? `: ${scNames}` : ''})`);
+    }
+    for (const req of parsed.modified) {
+      const scNames = req.scenarios.map((s) => s.name).join('; ');
+      outline.push(`    ~ MODIFIED: ${req.name} (${req.scenarios.length} scenario(s)${scNames ? `: ${scNames}` : ''})`);
+    }
+    for (const req of parsed.removed) {
+      outline.push(`    - REMOVED: ${req.name}`);
+    }
+    for (const ren of parsed.renamed) {
+      outline.push(`    > RENAMED: ${ren.from} -> ${ren.to}`);
+    }
+  }
+  return outline;
+}
+
+/**
+ * Builds a bounded single-packet review brief (`<= maxLines`, default 200) combining the
+ * deterministic review plan, git diff stat, production hunk headers, untracked files with line
+ * counts, and delta spec requirement/scenario outline.
+ */
+export function buildReviewBrief(
+  projectRoot: string,
+  changeId: string,
+  maxLines = 200
+): ReviewBrief {
+  const limit = Math.max(20, maxLines);
+  const plan = computeReviewPlan(projectRoot, changeId);
+  const changeDir = getChangeDir(projectRoot, changeId);
+  const { statLines, hunkLines } = collectGitDiffSummary(projectRoot);
+  const deltaOutline = collectDeltaSpecOutline(changeDir);
+
+  const rawLines: string[] = [
+    `=== SpecRule Review Brief — ${changeId} ===`,
+    `Tier: ${plan.computedTier.toUpperCase()} | Mode: ${plan.mode} | Execution: ${plan.recommendedExecution} | Output Budget: <=${plan.outputBudgetLines} lines`,
+    `Floors: risk=${plan.riskFloor} | size=${plan.sizeFloor} (${plan.productionFiles.length} prod file(s), ${plan.changedProductionLines} line(s), ${plan.scenarioCount} scenario(s))`
+  ];
+
+  if (plan.tierReasons.length > 0) {
+    rawLines.push('Tier Reasons:');
+    for (const r of plan.tierReasons) {
+      rawLines.push(`  - ${r}`);
+    }
+  }
+
+  for (const w of plan.quickScopeWarnings) {
+    rawLines.push(`! ${w}`);
+  }
+
+  if (deltaOutline.length > 0) {
+    rawLines.push('Delta Spec Outline:');
+    rawLines.push(...deltaOutline);
+  }
+
+  if (plan.untrackedFiles.length > 0) {
+    rawLines.push('Untracked Files (NOT in git diff — MUST inspect directly):');
+    for (const rel of plan.untrackedFiles) {
+      const lineCount = countFileLines(path.join(projectRoot, ...rel.split('/')));
+      const tag = isProductionSourcePath(rel) ? 'prod' : 'non-prod';
+      rawLines.push(`  - ${rel} (${lineCount} lines, ${tag})`);
+    }
+  }
+
+  if (statLines.length > 0) {
+    rawLines.push('Tracked Diff Stat:');
+    for (const s of statLines) {
+      rawLines.push(`  ${s}`);
+    }
+  }
+
+  if (hunkLines.length > 0) {
+    rawLines.push('Production Diff Hunks:');
+    rawLines.push(...hunkLines);
+  }
+
+  rawLines.push(`Rule: ${plan.noTestRerunDirective}`);
+
+  const totalLines = rawLines.length;
+  const truncated = totalLines > limit;
+  const boundedLines = truncated
+    ? [
+        ...rawLines.slice(0, limit - 1),
+        `... [truncated: showing ${limit - 1}/${totalLines} lines; inspect full files directly]`
+      ]
+    : rawLines;
+
+  return {
+    changeId,
+    plan,
+    maxLines: limit,
+    totalLines,
+    truncated,
+    lines: boundedLines,
+    text: boundedLines.join('\n')
   };
 }

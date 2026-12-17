@@ -31,12 +31,21 @@ export interface ValidateOptions {
   strict?: boolean;
   /** Skip checking existing evidence.md status (used internally while `specrule verify` is running). */
   ignoreEvidenceState?: boolean;
+  /** Optional precomputed cross-change conflicts to avoid O(N^2) rescans across validateAll. */
+  precomputedConflicts?: CrossChangeConflict[];
+  /** Optional precomputed workspace code fingerprint to avoid repeated hashing across changes. */
+  precomputedFingerprint?: string;
 }
 
 export interface CrossChangeConflict {
   capability: string;
   requirement: string;
   changeIds: string[];
+}
+
+export interface CrossChangeConflictIndex {
+  all: CrossChangeConflict[];
+  byChangeId: Map<string, CrossChangeConflict[]>;
 }
 
 const PLACEHOLDER_PATTERNS = [
@@ -131,8 +140,18 @@ function normalizeReviewRecord(raw: unknown): ChangeReviewRecord | undefined {
   const overrideReason =
     typeof r.overrideReason === 'string' ? r.overrideReason : undefined;
   const fingerprint = typeof r.fingerprint === 'string' ? r.fingerprint : undefined;
+  const artifactsFingerprint =
+    typeof r.artifactsFingerprint === 'string' ? r.artifactsFingerprint : undefined;
   const updatedAt = typeof r.updatedAt === 'string' ? r.updatedAt : undefined;
   const notes = typeof r.notes === 'string' ? r.notes : undefined;
+  const deferred = Array.isArray(r.deferred)
+    ? r.deferred
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter(Boolean)
+    : undefined;
+  const deferApproved =
+    typeof r.deferApproved === 'boolean' ? r.deferApproved : undefined;
   if (!stage1 && !stage2 && !fingerprint && !notes) return undefined;
   return {
     ...(stage1 ? { stage1 } : {}),
@@ -143,8 +162,11 @@ function normalizeReviewRecord(raw: unknown): ChangeReviewRecord | undefined {
     ...(degraded !== undefined ? { degraded } : {}),
     ...(overrideReason ? { overrideReason } : {}),
     ...(fingerprint ? { fingerprint } : {}),
+    ...(artifactsFingerprint ? { artifactsFingerprint } : {}),
     ...(updatedAt ? { updatedAt } : {}),
-    ...(notes ? { notes } : {})
+    ...(notes ? { notes } : {}),
+    ...(deferred && deferred.length > 0 ? { deferred } : {}),
+    ...(deferApproved !== undefined ? { deferApproved } : {})
   };
 }
 
@@ -183,15 +205,17 @@ export function auditCompetingPlanDirs(projectRoot: string): string[] {
 }
 
 /**
- * Finds cross-change requirement conflicts across all active changes (optionally filtered
- * to conflicts involving `targetChangeId`).
+ * Builds an O(N) index of all cross-change requirement conflicts across active changes
+ * in a single pass so callers like `validateAll` and `doctor` never rescan O(N^2).
  */
-export function findCrossChangeConflicts(
-  projectRoot: string,
-  targetChangeId?: string
-): CrossChangeConflict[] {
+export function buildCrossChangeConflictIndex(
+  projectRoot: string
+): CrossChangeConflictIndex {
+  const byChangeId = new Map<string, CrossChangeConflict[]>();
   const changesDir = getChangesDir(projectRoot);
-  if (!fs.existsSync(changesDir)) return [];
+  if (!fs.existsSync(changesDir)) {
+    return { all: [], byChangeId };
+  }
 
   const activeIds = fs
     .readdirSync(changesDir, { withFileTypes: true })
@@ -199,7 +223,9 @@ export function findCrossChangeConflicts(
     .map((e) => e.name)
     .sort();
 
-  if (activeIds.length < 2) return [];
+  if (activeIds.length < 2) {
+    return { all: [], byChangeId };
+  }
 
   const touchedMap = new Map<
     string,
@@ -236,17 +262,39 @@ export function findCrossChangeConflicts(
     }
   }
 
-  const conflicts: CrossChangeConflict[] = [];
+  const all: CrossChangeConflict[] = [];
   for (const entry of touchedMap.values()) {
     if (entry.changeIds.length < 2) continue;
-    if (targetChangeId && !entry.changeIds.includes(targetChangeId)) continue;
-    conflicts.push({
+    const conflict: CrossChangeConflict = {
       capability: entry.capability,
       requirement: entry.reqName,
       changeIds: entry.changeIds
-    });
+    };
+    all.push(conflict);
+    for (const id of entry.changeIds) {
+      const list = byChangeId.get(id);
+      if (list) {
+        list.push(conflict);
+      } else {
+        byChangeId.set(id, [conflict]);
+      }
+    }
   }
-  return conflicts;
+
+  return { all, byChangeId };
+}
+
+/**
+ * Finds cross-change requirement conflicts across all active changes (optionally filtered
+ * to conflicts involving `targetChangeId`).
+ */
+export function findCrossChangeConflicts(
+  projectRoot: string,
+  targetChangeId?: string
+): CrossChangeConflict[] {
+  const index = buildCrossChangeConflictIndex(projectRoot);
+  if (!targetChangeId) return index.all;
+  return index.byChangeId.get(targetChangeId) ?? [];
 }
 
 export function validateChange(
@@ -399,7 +447,10 @@ export function validateChange(
   }
 
   // Cross-change conflict detection directly inside single-change validation
-  const conflicts = findCrossChangeConflicts(projectRoot, changeId);
+  const conflicts =
+    options.precomputedConflicts !== undefined
+      ? options.precomputedConflicts.filter((c) => c.changeIds.includes(changeId))
+      : findCrossChangeConflicts(projectRoot, changeId);
   for (const conflict of conflicts) {
     const others = conflict.changeIds.filter((id) => id !== changeId);
     issues.push({
@@ -427,9 +478,11 @@ export function validateChange(
   if (!options.ignoreEvidenceState) {
     if (fs.existsSync(evidencePath)) {
       const evidenceRaw = fs.readFileSync(evidencePath, 'utf8');
-      const fingerprint = computeWorkspaceFingerprint(projectRoot, {
-        extraInputs: config.verification.inputs
-      });
+      const fingerprint =
+        options.precomputedFingerprint ??
+        computeWorkspaceFingerprint(projectRoot, {
+          extraInputs: config.verification.inputs
+        });
       const ev = parseEvidenceStatus(evidenceRaw, fingerprint, {
         strictFingerprint: strict,
         metaVerifiedFingerprint: meta.verifiedFingerprint
@@ -542,13 +595,50 @@ export function validateAll(
   options: ValidateOptions = {}
 ): ValidationResult[] {
   const results: ValidationResult[] = [];
+  const config = loadConfig(projectRoot);
 
   const changesDir = getChangesDir(projectRoot);
   if (fs.existsSync(changesDir)) {
-    const entries = fs.readdirSync(changesDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.isDirectory() && entry.name !== 'archive') {
-        results.push(validateChange(projectRoot, entry.name, options));
+    const activeEntries = fs
+      .readdirSync(changesDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'archive')
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    if (activeEntries.length > 0) {
+      // Single O(N) conflict pass across all active changes
+      const conflictIndex =
+        options.precomputedConflicts !== undefined
+          ? null
+          : buildCrossChangeConflictIndex(projectRoot);
+
+      // Compute workspace code fingerprint at most once across all active changes
+      let sharedFingerprint = options.precomputedFingerprint;
+      if (
+        !options.ignoreEvidenceState &&
+        sharedFingerprint === undefined &&
+        activeEntries.some((entry) =>
+          fs.existsSync(path.join(changesDir, entry.name, 'evidence.md'))
+        )
+      ) {
+        sharedFingerprint = computeWorkspaceFingerprint(projectRoot, {
+          extraInputs: config.verification.inputs
+        });
+      }
+
+      for (const entry of activeEntries) {
+        const changeConflicts =
+          options.precomputedConflicts !== undefined
+            ? options.precomputedConflicts.filter((c) =>
+                c.changeIds.includes(entry.name)
+              )
+            : (conflictIndex?.byChangeId.get(entry.name) ?? []);
+        results.push(
+          validateChange(projectRoot, entry.name, {
+            ...options,
+            precomputedConflicts: changeConflicts,
+            precomputedFingerprint: sharedFingerprint
+          })
+        );
       }
     }
   }
@@ -568,7 +658,6 @@ export function validateAll(
 
   const competingFiles = auditCompetingPlanDirs(projectRoot);
   if (competingFiles.length > 0) {
-    const config = loadConfig(projectRoot);
     const isBlocking = config.workflow.guardMode === 'block' || Boolean(options.strict);
     results.push({
       target: 'workspace:single-source-of-truth',

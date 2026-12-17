@@ -14,15 +14,16 @@ Never polish code style while spec requirements are still missing or wrong.
 
 > Follow the **Language Protocol** from `specrule-using`.
 
-## Step 0: Compute Deterministic Review Plan (Mandatory First Step)
+## Step 0: Compute Deterministic Review Plan & Bounded Brief (Mandatory First Step)
 
 Before deciding how to review, ALWAYS run:
 ```bash
-specrule review <change-id> --plan
+specrule review <change-id> --plan --brief
 ```
-This deterministically computes:
+(Or `specrule review <change-id> --plan` for plan metadata only.) This deterministically computes:
 - **`computedTier`**: `light` | `standard` | `strict` via `tier = max(riskFloor, sizeFloor)`
 - **Exact changed production files AND untracked files** (critical: `git diff` alone misses newly created untracked TDD files!)
+- **Bounded `<=200`-line Review Brief** (`--brief`): diff stats, production hunk headers, untracked file line counts, and delta spec requirement/scenario outline in one packet
 - **Output budget** (`<=40` / `<=60` / `<=80` lines)
 - **Quick-mode scope locks** (alerts if a `quick` change should upgrade via `specrule mode <change-id> full`)
 
@@ -42,7 +43,7 @@ This deterministically computes:
    - **Objective `CRITICAL / BLOCKING` Criterion**: ANY violated `#### Scenario:`, wrong runtime output, precision/rounding bug, persistence/data-loss flaw, state-machine/concurrency defect, or permission/security gap MUST be classified **`CRITICAL / BLOCKING`** (NEVER downgraded to `IMPORTANT`). `IMPORTANT` is strictly for non-blocking maintainability or secondary enhancements when all primary scenarios already pass.
    - Re-dispatching a blind reviewer subagent is permitted **ONLY for `CRITICAL / BLOCKING` findings**, capped at **at most 1 blind re-review pass**. If blocking issues still remain after 1 re-review, STOP and escalate to the user for decision rather than looping indefinitely.
    - **`IMPORTANT` findings are non-blocking**: if fixing multiple `IMPORTANT` items in-session, **batch all edits together and run `specrule verify <change-id>` ONLY ONCE** afterward, then verify the diff directly in the host session — **NEVER spawn another blind reviewer subagent for `IMPORTANT` or `MINOR` findings**.
-   - **Human-Audited Trail**: Record every `IMPORTANT` disposition inside `specrule review <change-id> --notes` using structured tags (`FIXED: <item> (<file:line>)` or `DEFERRED: <item> (<reason>)`) for clear human visibility (human-audited text; do NOT create separate defer-ledger files).
+   - **Structured Non-Blocking Deferrals**: Record any deferred non-blocking `IMPORTANT` items via repeatable `--defer "<item>"` (CLI strictly rejects `CRITICAL` / `BLOCKING` tags inside `--defer`, persists them into `.specrule.yaml` & `evidence.md`, warns on unapproved deferrals, and requires `--defer-approved` after human sign-off if `>3` items are deferred). Keep free-text `--notes` concise (`FIXED: <item> (<file:line>)`).
 5. **Honest Single-Context Fallback (Hosts Without Subagents)**:
    - On hosts without subagent support, execute Stage 1 then Stage 2 in-session, then perform an explicit **`SECOND-PASS`** re-read of the raw diff + untracked files (`SECOND-PASS: <new findings or clean>`).
    - Record with `--reviewer self-fallback` (and `--allow-degraded` only if user explicitly approves a degraded `strict`-tier review).
@@ -73,12 +74,13 @@ Review the full diff + untracked files critically as a staff engineer:
 
 ## Record Deterministic Verdict & Next Step
 
-Never rely on hand-written text markers in `evidence.md` — ALWAYS record via the CLI so the verdict is bound to the current workspace fingerprint:
+Never rely on hand-written text markers in `evidence.md` — ALWAYS record via the CLI so the verdict is bound to both the current workspace code fingerprint AND change spec artifacts fingerprint:
 
 - **`full` mode**:
   ```bash
   specrule review <change-id> --stage1 pass --stage2 pass --tier <light|standard|strict> --reviewer <subagent|host|self-fallback> --notes "<concise verdict>"
   ```
+  *(Append repeatable `--defer "<non-blocking item>"` and `--defer-approved` when human-approved deferrals apply.)*
 - **`quick` mode** (light Stage 2 self-review):
   ```bash
   specrule review <change-id> --tier light --no-stage1 --stage2 pass --reviewer host --notes "<concise Stage 2 check>"

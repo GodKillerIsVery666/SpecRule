@@ -65,7 +65,10 @@ export interface ChangeReviewRecord {
   reviewer?: ReviewerKind;
   degraded?: boolean;
   overrideReason?: string;
+  deferred?: string[];
+  deferApproved?: boolean;
   fingerprint?: string;
+  artifactsFingerprint?: string;
   updatedAt?: string;
   notes?: string;
 }

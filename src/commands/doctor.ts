@@ -1,5 +1,7 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { SkillDocument } from '../types.js';
 import { getToolById } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfigSafe } from '../core/config.js';
@@ -23,6 +25,97 @@ export interface DoctorCommandOptions {
   json?: boolean;
   lang?: string;
   cwd?: string;
+}
+
+interface SkillDirHealth {
+  missing: string[];
+  drifted: string[];
+  orphaned: string[];
+}
+
+function sha256Normalized(content: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(content.replace(/\r\n/g, '\n'))
+    .digest('hex');
+}
+
+function inspectSkillDirHealth(
+  absBaseDir: string,
+  bundledSkills: SkillDocument[]
+): SkillDirHealth {
+  const missing: string[] = [];
+  const drifted: string[] = [];
+  const orphaned: string[] = [];
+  const bundledIds = new Set(bundledSkills.map((s) => s.id));
+
+  for (const skill of bundledSkills) {
+    const skillDir = path.join(absBaseDir, skill.id);
+    const skillMdPath = path.join(skillDir, 'SKILL.md');
+    if (!fs.existsSync(skillMdPath)) {
+      missing.push(skill.id);
+      continue;
+    }
+
+    let isDrifted = false;
+    try {
+      const installedMd = fs.readFileSync(skillMdPath, 'utf8');
+      if (sha256Normalized(installedMd) !== sha256Normalized(skill.content)) {
+        isDrifted = true;
+      } else {
+        for (const ref of skill.references) {
+          const refPath = path.join(skillDir, ...ref.relPath.split('/'));
+          if (!fs.existsSync(refPath)) {
+            isDrifted = true;
+            break;
+          }
+          const installedRef = fs.readFileSync(refPath, 'utf8');
+          if (sha256Normalized(installedRef) !== sha256Normalized(ref.content)) {
+            isDrifted = true;
+            break;
+          }
+        }
+      }
+    } catch {
+      isDrifted = true;
+    }
+
+    if (isDrifted) {
+      drifted.push(skill.id);
+    }
+  }
+
+  if (fs.existsSync(absBaseDir)) {
+    try {
+      for (const entry of fs.readdirSync(absBaseDir, { withFileTypes: true })) {
+        if (
+          (entry.isDirectory() || entry.isSymbolicLink()) &&
+          entry.name.startsWith('specrule-') &&
+          !bundledIds.has(entry.name)
+        ) {
+          orphaned.push(entry.name);
+        }
+      }
+    } catch {
+      // Ignore unreadable directory
+    }
+  }
+
+  return { missing, drifted, orphaned: orphaned.sort() };
+}
+
+function formatSkillHealthProblems(health: SkillDirHealth): string[] {
+  const parts: string[] = [];
+  if (health.missing.length > 0) {
+    parts.push(`missing ${health.missing.length}: ${health.missing.join(', ')}`);
+  }
+  if (health.drifted.length > 0) {
+    parts.push(`drifted ${health.drifted.length}: ${health.drifted.join(', ')}`);
+  }
+  if (health.orphaned.length > 0) {
+    parts.push(`orphaned ${health.orphaned.length}: ${health.orphaned.join(', ')}`);
+  }
+  return parts;
 }
 
 export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
@@ -64,16 +157,18 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
   if (parseError) return checks;
   const bundledSkills = loadBundledSkills();
 
-  const missingCanonical = bundledSkills.filter(
-    (s) => !fs.existsSync(path.join(projectRoot, UNIVERSAL_SKILLS_DIR, s.id, 'SKILL.md'))
+  const canonicalHealth = inspectSkillDirHealth(
+    path.join(projectRoot, UNIVERSAL_SKILLS_DIR),
+    bundledSkills
   );
+  const canonicalProblems = formatSkillHealthProblems(canonicalHealth);
   checks.push({
     name: 'Universal skills (.agents/skills)',
-    status: missingCanonical.length === 0 ? 'ok' : 'warn',
+    status: canonicalProblems.length === 0 ? 'ok' : 'warn',
     detail:
-      missingCanonical.length === 0
-        ? `${bundledSkills.length}/${bundledSkills.length} SpecRule skills synced`
-        : `Missing ${missingCanonical.length} skill(s): ${missingCanonical.map((s) => s.id).join(', ')} — run \`specrule update\``
+      canonicalProblems.length === 0
+        ? `${bundledSkills.length}/${bundledSkills.length} SpecRule skills synced (SHA-256 verified)`
+        : `${canonicalProblems.join('; ')} — run \`specrule update\``
   });
 
   for (const toolId of config.tools) {
@@ -89,9 +184,13 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
 
     const missingParts: string[] = [];
     if (adapter.skillsDir) {
-      const checkSkill = path.join(projectRoot, adapter.skillsDir, 'specrule-using', 'SKILL.md');
-      if (!fs.existsSync(checkSkill)) {
-        missingParts.push(adapter.skillsDir);
+      const skillHealth = inspectSkillDirHealth(
+        path.join(projectRoot, adapter.skillsDir),
+        bundledSkills
+      );
+      const problems = formatSkillHealthProblems(skillHealth);
+      if (problems.length > 0) {
+        missingParts.push(`${adapter.skillsDir} (${problems.join('; ')})`);
       }
     }
     if (adapter.ruleFile && !fs.existsSync(path.join(projectRoot, adapter.ruleFile.path))) {
@@ -112,12 +211,15 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
       status: missingParts.length === 0 ? 'ok' : 'warn',
       detail:
         missingParts.length === 0
-          ? 'Synced'
+          ? 'Synced (SHA-256 verified)'
           : `Out of sync (${missingParts.join(', ')}) — run \`specrule update\``
     });
   }
 
-  const validationResults = validateAll(projectRoot);
+  const conflicts = findCrossChangeConflicts(projectRoot);
+  const validationResults = validateAll(projectRoot, {
+    precomputedConflicts: conflicts
+  });
   const failedTargets = validationResults.filter((r) => !r.valid);
   const warningCount = validationResults.reduce(
     (sum, r) => sum + r.issues.filter((i) => i.severity === 'warning').length,
@@ -134,7 +236,6 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
           : `${validationResults.length} target(s) valid`
   });
 
-  const conflicts = findCrossChangeConflicts(projectRoot);
   checks.push({
     name: 'Cross-change requirement conflicts',
     status: conflicts.length === 0 ? 'ok' : 'warn',

@@ -10,6 +10,7 @@ import { runListCommand } from './commands/list.js';
 import { runMigrateCommand } from './commands/migrate.js';
 import { runModeCommand } from './commands/mode.js';
 import { runNewCommand } from './commands/new.js';
+import { runPhaseCommand } from './commands/phase.js';
 import { runReviewCommand } from './commands/review.js';
 import { runStatusCommand } from './commands/status.js';
 import { runSyncCommand } from './commands/sync.js';
@@ -117,6 +118,16 @@ export function createProgram(): Command {
     });
 
   program
+    .command('phase [change-id]')
+    .description('Output a single-screen phase card (<=30 lines) with active guardrails and next commands')
+    .option('--brief', 'Render concise single-screen phase card (default format)')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runPhaseCommand(changeId, opts);
+    });
+
+  program
     .command('validate [change-id]')
     .description('Validate change artifacts, delta specs, and living specs')
     .option('--all', 'Validate all active changes and living specs')
@@ -147,8 +158,9 @@ export function createProgram(): Command {
 
   program
     .command('review <change-id>')
-    .description('Compute tiered review plan or record Two-Stage Review verdicts')
+    .description('Compute tiered review plan / bounded brief or record Two-Stage Review verdicts')
     .option('--plan', 'Compute deterministic review tier, changed/untracked file scope, and output budget')
+    .option('--brief', 'Output bounded <=200-line single-packet review brief (diff stat, hunks, untracked files, delta outline)')
     .option('--stage1 <status>', 'Stage 1 Spec Compliance verdict (pass | fail)')
     .option('--stage2 <status>', 'Stage 2 Code Quality verdict (pass | fail)')
     .option('--no-stage1', 'Quick mode only: mark Stage 1 skipped and record light Stage 2 review')
@@ -157,6 +169,16 @@ export function createProgram(): Command {
     .option('--reviewer <kind>', 'Reviewer execution kind (subagent | host | self-fallback)')
     .option('--allow-degraded', 'Acknowledge degraded single-context review on strict-tier changes')
     .option('--notes <text>', 'Review summary notes (required with --no-stage1)')
+    .option(
+      '--defer <item>',
+      'Record a non-blocking deferred review item (repeatable; rejects CRITICAL/BLOCKING)',
+      (val: string, prev?: string[]) => [...(prev ?? []), val],
+      undefined
+    )
+    .option(
+      '--defer-approved',
+      'Explicit human sign-off for deferred review items (required when >3 items)'
+    )
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((changeId, opts) => {
@@ -164,7 +186,9 @@ export function createProgram(): Command {
         ...opts,
         // Commander sets opts.stage1 = false when --no-stage1 is passed without --stage1
         noStage1: opts.stage1 === false,
-        stage1: typeof opts.stage1 === 'string' ? opts.stage1 : undefined
+        stage1: typeof opts.stage1 === 'string' ? opts.stage1 : undefined,
+        defer: Array.isArray(opts.defer) ? (opts.defer as string[]) : undefined,
+        deferApproved: opts.deferApproved ? true : undefined
       });
     });
 

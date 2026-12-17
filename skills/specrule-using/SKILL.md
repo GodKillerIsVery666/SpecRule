@@ -81,7 +81,8 @@ Choose the mode by **behavioral contract impact** (not just file count):
 ## Turn-Efficiency & Batch Skill Loading
 
 Keep round-trip turns lean (especially important on higher-latency models) without weakening any discipline:
-- **Load skills in one parallel batch** for the active phase and **avoid re-reading an already-loaded `SKILL.md`** in the same session (exception: ALWAYS re-read after context compaction or if the skill file changed).
+- **Start with the single-screen Phase Card**: Run `specrule phase [change-id] --brief` to receive a concise `<=30`-line card tailored to the active change's exact phase (files to parallel-read, living specs, untracked files, phase iron laws, and exact next CLI commands) instead of sequentially opening every `SKILL.md`.
+- **Load full skills on demand in one parallel batch** and **avoid re-reading an already-loaded `SKILL.md`** in the same session (exception: ALWAYS re-read after context compaction or if the skill file changed).
 - **Batch independent file reads and artifact writes in parallel** instead of spending 6–10 sequential turns reading/writing one file per turn.
 
 ## Anti-Rationalization Rules
