@@ -12,6 +12,7 @@ import { runMigrateCommand } from './commands/migrate.js';
 import { runModeCommand } from './commands/mode.js';
 import { runNewCommand } from './commands/new.js';
 import { runPhaseCommand } from './commands/phase.js';
+import { runProbeCommand } from './commands/probe.js';
 import { runReviewCommand } from './commands/review.js';
 import { runStatusCommand } from './commands/status.js';
 import { runSyncCommand } from './commands/sync.js';
@@ -160,14 +161,28 @@ export function createProgram(): Command {
     .option('--max-timeout <ms>', 'Optional hard total wall-clock ceiling in ms (default 0 = unlimited)')
     .option('--timeout <ms>', 'Deprecated alias for --max-timeout')
     .option('--trust', 'Explicitly trust configured repository verification commands on this machine')
-    .option('--close', 'Quick mode only: verify + light review + archive --skip-specs in 1 command (exits 4 & auto-upgrades to full on risk/forbidden paths)')
-    .option('--notes <text>', 'Concise audit summary (required with --close)')
+    .option('--red', 'Record a mechanically verifiable TDD RED receipt before implementing production code')
+    .option('--allow-no-red <reason>', 'Explicitly waive RED receipt on strict changes with permanent audit reason')
+    .option('--close', 'Quick mode only: verify + boundary/trace check + light review + archive --skip-specs in 1 command (exit 2 once on missing boundaries, exit 4 on high-risk escalation)')
+    .option('--notes <text>', 'Concise boundary audit summary (required with --close, >=15 chars)')
     .option('--refresh-review', 'Non-strict only: re-bind prior passing review after bounded IMPORTANT fix (<=2 prod files, <=40 lines, <=1x, no deleted tests)')
     .option('--no-write', 'Do not append results to evidence.md')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action(async (changeId, opts) => {
       await runVerifyCommand(changeId, opts);
+    });
+
+  program
+    .command('probe <change-id>')
+    .description('Run isolated adversarial probe tests (.probes/__sr_probe_*.test.*) and write tamper-evident receipt')
+    .option('--promote', 'Promote .probes/ tests into permanent tests/ regression files')
+    .option('--cmd <command>', 'Custom command to run probe files')
+    .option('--timeout <ms>', 'Maximum probe execution timeout in ms (default 60000)')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action(async (changeId, opts) => {
+      await runProbeCommand(changeId, opts);
     });
 
   program

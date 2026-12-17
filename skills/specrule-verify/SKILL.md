@@ -1,43 +1,42 @@
 ---
 name: specrule-verify
 description: >-
-  Enforce Verification Before Completion by running `specrule verify <change-id>` (fresh
-  test, lint, and build commands), automatically writing `.review-brief.md`, supporting
-  1-command quick closure (`--close`), and bounded post-review fix re-binding (`--refresh-review`).
+  Enforce Verification Before Completion via `specrule verify <change-id>`: records TDD
+  `--red` receipts, verifies RED->GREEN conservation, scans explicit [Sn] scenario
+  traceability and Diff-to-Test negative coverage, guards bound living-spec contract tests,
+  auto-writes `.review-brief.md`, and closes clean `quick` changes via `--close`.
 ---
 
-# SpecRule Verification Gate
+# SpecRule Verification Gate (`v0.5.0`)
 
 ## THE IRON LAW
 
 ```text
-NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE.
+NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE, INTACT CONTRACTS, AND CONSERVED RED TESTS.
 ```
 
-## Run Deterministic Verification
+## Key Verification Modes
 
-- **`quick` mode (1-step verify + light review + archive)**:
+- **Record TDD RED Receipt (Before Production Code)**:
   ```bash
-  specrule verify <change-id> --close --notes "<concise summary of fix & check>"
+  specrule verify <change-id> --red --test "<targeted test command>"
   ```
-  - Runs all configured test/lint/build gates, records light Stage 2 review, archives `--skip-specs`, and emits the final 3-line Flow Banner.
-  - **Exit code `4` (`QUICK_ESCALATION_REQUIRED`)**: Change touched a risk/forbidden path — CLI automatically upgraded `.specrule.yaml` to `mode: full` and wrote `.review-brief.md`. Author delta specs and complete the escalated review before archiving.
-- **`full` mode**:
+- **`quick` Mode Closure (1-Step SDD+TDD Gate)**:
+  ```bash
+  specrule verify <change-id> --close --notes "<explicitly state verified boundaries, >=15 chars>"
+  ```
+  - **Exit `2` (`QUICK_BOUNDARY_CHECK_REQUIRED`)**: One-time boundary/traceability gate fired because `[S1]`/`[S2]` micro-spec scenarios were unmapped or negative tests were missing for `parsing-boundary`/`numeric`/error-guard code. Add the missing negative tests and re-run `--close`.
+  - **Exit `4` (`QUICK_ESCALATION_REQUIRED`)**: High-risk or forbidden path detected; CLI auto-upgraded to `full`.
+- **`full` Mode Verification**:
   ```bash
   specrule verify <change-id>
   ```
-  - Runs Gate A (spec validation) + Gate B (test/lint/build with streaming hang detection & CPU liveness probing), writes a content-tree workspace fingerprint into `evidence.md`, **auto-writes `.review-brief.md`**, flags any `UNCOVERED_SPEC_REQUIREMENT` living-spec hints, and prints the next review tier + inline 3-line Flow Banner.
-- **Post-review bounded `IMPORTANT` fix re-bind (non-`strict` only, max 1x)**:
+  - Verifies Gate A (spec validation), Gate B (test/lint/build with hang detection), RED→GREEN block conservation, explicit `[Sn]` traceability, 3-line Diff-to-Test X-Ray, and bound living-spec contract integrity (`CONTRACT_TEST_SHRINK`), and auto-writes `.review-brief.md` + inline 3-line Flow Banner.
+- **Bounded Post-Review IMPORTANT Fix Refresh (non-`strict`, max 1x)**:
   ```bash
   specrule verify <change-id> --refresh-review
   ```
-  - CLI enforces all 6 hard rules: prior passing review, non-`strict` tier, `<=2` prod files & `<=40` prod lines changed since review, zero strict risk hits, zero deleted/shrunk tests, and fresh passing verification.
 
 ## Exit Codes
 
-- `0`: All gates passed.
-- `1`: Spec validation or command failed (or `--refresh-review` rejected).
-- `3` (`VERIFY_COMMANDS_UNTRUSTED`): Ask the user to review `specrule/config.yaml` and run once with `--trust`.
-- `4` (`QUICK_ESCALATION_REQUIRED`): `quick --close` hit high-risk/forbidden path and auto-upgraded to `full`.
-- `124` (`HUNG: IDLE_TIMEOUT`): Zero output + zero CPU growth — switch immediately to `specrule-debug` (do NOT blindly retry).
-- `125` (`MAX_TIMEOUT`): Exceeded explicit `--max-timeout` ceiling.
+- `0`: Passed. | `1`: Failed / `CONTRACT_TEST_SHRINK` / generic notes. | `2`: One-time `quick` boundary/traceability gate. | `3`: Untrusted repo commands (`--trust`). | `4`: `quick` high-risk escalation to `full`. | `124`/`125`: Hung / max-timeout.

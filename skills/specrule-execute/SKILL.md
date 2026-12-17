@@ -1,45 +1,29 @@
 ---
 name: specrule-execute
 description: >-
-  Execute an approved SpecRule change by implementing tasks.md via Module-Batched TDD,
-  updating task checkboxes at module boundaries, and handing off to specrule-verify.
-  Use after a change proposal has been validated via specrule-propose.
+  Execute an approved SpecRule change using mechanically verified Module-Batched TDD
+  ([S1]/[S2]-tagged tests -> `specrule verify --red` -> implement preserving RED blocks ->
+  `specrule verify`), updating task checkboxes at module boundaries.
 ---
 
-# SpecRule Execute
+# SpecRule Execute (`v0.5.0`)
 
-Implement `specrule/changes/<change-id>/tasks.md` using **Module-Batched TDD** — full test rigor with minimal command round-trips.
+Implement `specrule/changes/<change-id>/tasks.md` via **Mechanically Verified Module-Batched TDD**.
 
 > Follow the **Language Protocol** from `specrule-using`.
 
-## Pre-Flight
-
-1. If you have not already read `proposal.md`, delta `specs/*/spec.md`, and `tasks.md` in this session, read them in **1 parallel batch** (plus optional `design.md` if present).
-2. If `workflow.requireWorktree: true`, invoke `specrule-worktree` first.
-
-## Execution Loop (Module-Batched TDD — 1–3 Groups)
+## Execution Loop (1–3 Module Groups)
 
 For each unchecked module group (`- [ ]`) in `tasks.md`:
 
-1. **RED (Once per Group)**:
-   - Write ALL failing tests covering every `#### Scenario:` and boundary/edge-case table for this module group together (no artificial test-count cap; assert real observable behavior).
-   - Run the targeted test file **ONCE** (e.g. `npx vitest run tests/<module>.test.ts`) and verify the new tests fail for the expected missing-behavior reason (not an import/syntax typo).
-2. **GREEN & REFACTOR (Once per Group)**:
-   - Batch-implement the clean, minimal production code for the entire group.
-   - Run the targeted test file **ONCE** to confirm GREEN, refactor if needed, and **NEVER delete or weaken tests after GREEN**.
-   - **Do NOT run full `specrule verify` inside module groups** — reserve full `specrule verify <change-id>` for **ONE run** after all groups finish.
-3. **Unexpected Failures**:
-   - Switch immediately to `specrule-debug` (root-cause evidence before fixing; escalate after 3 failed attempts).
-4. **Update `tasks.md` Once**:
-   - Check off `- [x]` at module boundaries (or all at once when finishing a single-group change). Never hand-write command logs into `evidence.md`.
-
-## Scale-Gated Subagents
-
-- **Default (`<=4` prod files or cohesive modules)**: Execute directly in-session (zero subagent cold-start tax).
-- **Large strictly disjoint multi-module work (`>4` prod files)**: Optionally dispatch isolated implementers using `references/implementer-prompt.md` and inspect actual diffs before checking off `tasks.md`.
+1. **RED + CLI Receipt (Once per Group)**:
+   - Write ALL failing tests covering every `[S1]`/`[S2]` scenario and failure-class boundary for this group, tagging test declarations with `[S1]`/`[S2]` (or `@spec S1` on the comment line immediately above).
+   - Run **`specrule verify <change-id> --red --test "<targeted test command>"`** once (`<=60s`) to record the tamper-evident RED receipt (verifying real assertion failure or missing new module, never syntax/TODO fakes).
+2. **GREEN & REFACTOR (Preserve RED Blocks)**:
+   - Batch-implement clean production code WITHOUT deleting, skipping (`.skip`), or weakening any RED-recorded test block (appending extra boundary tests is welcome).
+   - Confirm targeted tests pass, check off `- [x]` in `tasks.md`, and run **`specrule verify <change-id>`** ONCE after all groups complete.
+3. **Unexpected Failures**: Switch immediately to `specrule-debug` (root-cause evidence before patching).
 
 ## Completion Handoff
 
-When all tasks in `tasks.md` are checked `- [x]`:
-1. Run `specrule verify <change-id>` **once** (automatically verifies all gates, writes `evidence.md`, generates `.review-brief.md`, and prints the next review tier + inline 3-line Flow Banner).
-2. Proceed into `specrule-review` (following `.review-brief.md`) and `specrule-archive`.
+After `specrule verify <change-id>` passes (auto-checking RED→GREEN conservation, `[Sn]` scenario traceability, Diff-to-Test X-Ray, and living-spec contract integrity, and writing `.review-brief.md`), proceed directly into `specrule-review` (running `specrule probe <change-id>` if `strict`) and `specrule-archive`.

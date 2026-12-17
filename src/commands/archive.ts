@@ -116,6 +116,10 @@ export function runArchiveCommand(
         case 'COMPETING_PLANS_DETECTED':
           console.error(ansi.red(`${t(lang, 'archiveBlockedCompeting')}: ${err.details ?? ''}`));
           break;
+        case 'CONTRACT_TEST_SHRINK':
+          console.error(ansi.red('Archive blocked: bound living-spec contract test(s) were deleted or shrank below baseline:'));
+          if (err.details) console.error(err.details);
+          break;
         default:
           console.error(ansi.red(err.message));
       }

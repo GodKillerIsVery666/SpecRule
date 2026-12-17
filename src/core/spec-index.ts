@@ -10,8 +10,9 @@ import {
   getSpecRuleRoot,
   toPosixPath
 } from './paths.js';
-import { isProductionSourcePath } from './review-planner.js';
+import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
 import { parseLivingSpec } from './spec-parser.js';
+import { extractInvariantsFromMarkdown } from './traceability.js';
 import { listDeltaSpecCapabilities } from './validator.js';
 
 export const SPEC_INDEX_FILE = 'spec-index.json';
@@ -22,6 +23,11 @@ export interface SpecDecisionEntry {
   updatedAt: string;
 }
 
+export interface ContractTestBaseline {
+  file: string;
+  baselineTestCount: number;
+}
+
 export interface SpecIndexEntry {
   capability: string;
   specPath: string;
@@ -30,6 +36,7 @@ export interface SpecIndexEntry {
   aliases: string[];
   invariants: string[];
   keywords: string[];
+  contractTests?: ContractTestBaseline[];
   recentDecisions: SpecDecisionEntry[];
   updatedAt: string;
 }
@@ -45,6 +52,7 @@ export interface MatchedSpecContext {
   specPath: string;
   matchReason: string;
   invariants: string[];
+  contractTests: ContractTestBaseline[];
   recentDecisions: SpecDecisionEntry[];
   indexedPaths: string[];
 }
@@ -62,6 +70,20 @@ export interface SpecContextQueryResult {
   totalLivingSpecs: number;
   renderedLines: string[];
   renderedText: string;
+}
+
+export interface LivingContractViolation {
+  capability: string;
+  file: string;
+  code: 'CONTRACT_TEST_SHRINK';
+  message: string;
+}
+
+export interface LivingContractIntegrityResult {
+  ok: boolean;
+  checkedContracts: number;
+  violations: LivingContractViolation[];
+  matchedInvariants: string[];
 }
 
 export function getSpecIndexPath(projectRoot: string): string {
@@ -101,12 +123,46 @@ export function loadSpecIndex(projectRoot: string): SpecIndexFile {
   };
 }
 
+function countTestsInFile(absPath: string): number {
+  try {
+    const content = fs.readFileSync(absPath, 'utf8');
+    const matches = content.match(
+      /(?:^|[^\w.])(?:it|test)(?:\.(?:only|each))?\s*\(|\bdef\s+test_[a-zA-Z0-9_]+\s*\(|\bfunc\s+Test[a-zA-Z0-9_]+\s*\(|#\[test\]/gm
+    );
+    return matches ? matches.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function extractDeclaredContractsFromSpec(markdown: string): string[] {
+  const found = new Set<string>();
+  // 1. HTML comment binding: <!-- specrule-contracts: tests/a.test.ts, tests/b.test.ts -->
+  for (const m of markdown.matchAll(/<!--\s*specrule-contracts\s*:\s*([^>]+)-->/gi)) {
+    for (const part of m[1]!.split(/[,\s]+/)) {
+      const cleaned = toPosixPath(part.trim().replace(/^`|`$/g, ''));
+      if (cleaned && isTestSourcePath(cleaned)) found.add(cleaned);
+    }
+  }
+  // 2. `## Contracts` section bullet paths
+  const secMatch = markdown.match(/^##\s+Contracts\b([\s\S]*?)(?=^##\s+|\Z)/im);
+  if (secMatch) {
+    for (const m of secMatch[1]!.matchAll(/`?([a-zA-Z0-9_./-]+\.(?:test|spec)\.[a-z0-9]+|tests?\/[a-zA-Z0-9_./-]+)`?/gi)) {
+      const cleaned = toPosixPath(m[1]!.trim());
+      if (cleaned && isTestSourcePath(cleaned)) found.add(cleaned);
+    }
+  }
+  return Array.from(found).sort();
+}
+
 function extractInvariantsAndKeywords(
   capability: string,
   markdown: string
 ): { invariants: string[]; keywords: string[] } {
   const parsed = parseLivingSpec(markdown);
-  const invariants: string[] = [];
+  const explicitInvs = extractInvariantsFromMarkdown(markdown);
+  const invariants: string[] = [...explicitInvs];
+  const seenInv = new Set(explicitInvs.map((s) => s.toLowerCase()));
   const kwSet = new Set<string>();
 
   for (const part of capability.toLowerCase().split(/[-_./]+/)) {
@@ -123,7 +179,11 @@ function extractInvariantsAndKeywords(
         ? `${firstNonEmpty.slice(0, 137)}...`
         : firstNonEmpty
       : '';
-    invariants.push(compact ? `${req.name}: ${compact}` : req.name);
+    const line = compact ? `${req.name}: ${compact}` : req.name;
+    if (!seenInv.has(line.toLowerCase())) {
+      invariants.push(line);
+      seenInv.add(line.toLowerCase());
+    }
 
     for (const token of req.name.toLowerCase().split(/[^a-z0-9\u4e00-\u9fff]+/)) {
       if (token.length >= 3) kwSet.add(token);
@@ -138,7 +198,6 @@ function extractInvariantsAndKeywords(
     }
   }
 
-  // Also scan spec markdown for explicit repo-relative paths like `src/tax/tax-calculator.ts`
   for (const m of markdown.matchAll(/`((?:src|lib|app|packages?)\/[a-zA-Z0-9_./-]+)`/g)) {
     kwSet.add(m[1]!.toLowerCase());
   }
@@ -160,12 +219,14 @@ function extractMentionedPathsFromText(text: string): string[] {
   return Array.from(found).sort();
 }
 
-function collectGitTouchedProductionFiles(projectRoot: string): {
+function collectGitTouchedFiles(projectRoot: string): {
   paths: string[];
   aliases: string[];
+  testFiles: string[];
 } {
   const paths = new Set<string>();
   const aliases = new Set<string>();
+  const testFiles = new Set<string>();
 
   let isGit = false;
   let hasHead = false;
@@ -192,10 +253,9 @@ function collectGitTouchedProductionFiles(projectRoot: string): {
   }
 
   if (!isGit) {
-    return { paths: [], aliases: [] };
+    return { paths: [], aliases: [], testFiles: [] };
   }
 
-  // 1. Tracked diffs with rename detection (-M)
   const diffArgSets = hasHead
     ? [['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', 'HEAD']]
     : [
@@ -221,11 +281,15 @@ function collectGitTouchedProductionFiles(projectRoot: string): {
           if (isProductionSourcePath(newPath)) {
             paths.add(newPath);
             aliases.add(oldPath);
+          } else if (isTestSourcePath(newPath)) {
+            testFiles.add(newPath);
           }
         } else if (parts.length >= 2) {
           const filePath = toPosixPath(parts[1]!.trim());
           if (isProductionSourcePath(filePath)) {
             paths.add(filePath);
+          } else if (isTestSourcePath(filePath) && !status.startsWith('D')) {
+            testFiles.add(filePath);
           }
         }
       }
@@ -234,7 +298,6 @@ function collectGitTouchedProductionFiles(projectRoot: string): {
     }
   }
 
-  // 2. Untracked production files
   try {
     const raw = execFileSync(
       'git',
@@ -249,6 +312,7 @@ function collectGitTouchedProductionFiles(projectRoot: string): {
     for (const rel of raw.split('\0').filter(Boolean)) {
       const posix = toPosixPath(rel);
       if (isProductionSourcePath(posix)) paths.add(posix);
+      else if (isTestSourcePath(posix)) testFiles.add(posix);
     }
   } catch {
     // Ignore
@@ -256,7 +320,8 @@ function collectGitTouchedProductionFiles(projectRoot: string): {
 
   return {
     paths: Array.from(paths).sort(),
-    aliases: Array.from(aliases).sort()
+    aliases: Array.from(aliases).sort(),
+    testFiles: Array.from(testFiles).sort()
   };
 }
 
@@ -281,8 +346,9 @@ export interface UpdateSpecIndexOptions {
 
 /**
  * Atomically updates `specrule/spec-index.json` when specs are synced or archived.
- * Automatically tracks git-changed production files, renames (`-M` aliases), directory prefixes,
- * extracted Requirement invariants, and the latest <=3 change decisions per capability.
+ * Tracks git-changed production files, renames (`-M` aliases), directory prefixes,
+ * extracted Invariants, cross-language bound `contractTests` with case-count baselines,
+ * and the latest <=3 change decisions per capability.
  */
 export function updateSpecIndex(
   projectRoot: string,
@@ -290,19 +356,16 @@ export function updateSpecIndex(
 ): SpecIndexFile {
   const index = loadSpecIndex(projectRoot);
   const now = new Date().toISOString();
-  const gitTouched = collectGitTouchedProductionFiles(projectRoot);
+  const gitTouched = collectGitTouchedFiles(projectRoot);
 
-  // Fallback for non-git workspaces or post-commit archive: scan proposal/tasks for explicit paths
   const docPaths: string[] = [];
   if (options.changeDir && fs.existsSync(options.changeDir)) {
-    for (const doc of ['proposal.md', 'tasks.md', 'design.md']) {
+    for (const doc of ['proposal.md', 'tasks.md', 'design.md', 'spec.md']) {
       const abs = path.join(options.changeDir, doc);
       if (fs.existsSync(abs)) {
         try {
           docPaths.push(...extractMentionedPathsFromText(fs.readFileSync(abs, 'utf8')));
-        } catch {
-          // Ignore unreadable doc
-        }
+        } catch {}
       }
     }
   }
@@ -322,6 +385,7 @@ export function updateSpecIndex(
     const markdown = fs.readFileSync(livingPath, 'utf8');
     const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
     const specMentioned = extractMentionedPathsFromText(markdown);
+    const declaredContracts = extractDeclaredContractsFromSpec(markdown);
 
     const existing = index.capabilities[cap];
     const mergedPaths = Array.from(
@@ -331,6 +395,24 @@ export function updateSpecIndex(
       new Set([...(existing?.aliases ?? []), ...gitTouched.aliases])
     ).sort();
     const dirPrefixes = computeDirPrefixes(mergedPaths);
+
+    // Merge contract test baselines (preserve highest observed non-zero baseline per bound test file)
+    const contractMap = new Map<string, number>();
+    for (const c of existing?.contractTests ?? []) {
+      contractMap.set(c.file, c.baselineTestCount);
+    }
+    for (const testRel of [...declaredContracts, ...gitTouched.testFiles]) {
+      const absTest = path.join(projectRoot, ...testRel.split('/'));
+      if (!fs.existsSync(absTest)) continue;
+      const count = countTestsInFile(absTest);
+      if (count > 0) {
+        const prev = contractMap.get(testRel) ?? 0;
+        contractMap.set(testRel, Math.max(prev, count));
+      }
+    }
+    const contractTests: ContractTestBaseline[] = Array.from(contractMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([file, baselineTestCount]) => ({ file, baselineTestCount }));
 
     const priorDecisions = (existing?.recentDecisions ?? []).filter(
       (d) => d.changeId !== options.changeId
@@ -352,6 +434,7 @@ export function updateSpecIndex(
       aliases: mergedAliases,
       invariants,
       keywords,
+      contractTests,
       recentDecisions,
       updatedAt: now
     };
@@ -377,7 +460,6 @@ function buildEffectiveEntries(projectRoot: string): SpecIndexEntry[] {
     }
   }
 
-  // Always include live `specrule/specs/*/spec.md` even before first v0.4.0 archive!
   if (fs.existsSync(livingDir)) {
     for (const entry of fs.readdirSync(livingDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
@@ -387,13 +469,27 @@ function buildEffectiveEntries(projectRoot: string): SpecIndexEntry[] {
       const markdown = fs.readFileSync(abs, 'utf8');
       const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
       const specMentioned = extractMentionedPathsFromText(markdown);
+      const declaredContracts = extractDeclaredContractsFromSpec(markdown)
+        .filter((f) => fs.existsSync(path.join(projectRoot, ...f.split('/'))))
+        .map((file) => ({
+          file,
+          baselineTestCount: countTestsInFile(path.join(projectRoot, ...file.split('/')))
+        }));
 
       const existing = map.get(cap);
       if (existing) {
+        const mergedContracts = new Map<string, number>();
+        for (const c of [...(existing.contractTests ?? []), ...declaredContracts]) {
+          mergedContracts.set(c.file, Math.max(mergedContracts.get(c.file) ?? 0, c.baselineTestCount));
+        }
         map.set(cap, {
           ...existing,
           invariants: invariants.length > 0 ? invariants : existing.invariants,
-          keywords: Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort()
+          keywords: Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort(),
+          contractTests: Array.from(mergedContracts.entries()).map(([file, baselineTestCount]) => ({
+            file,
+            baselineTestCount
+          }))
         });
       } else {
         map.set(cap, {
@@ -404,6 +500,7 @@ function buildEffectiveEntries(projectRoot: string): SpecIndexEntry[] {
           aliases: [],
           invariants,
           keywords,
+          contractTests: declaredContracts,
           recentDecisions: [],
           updatedAt: new Date(fs.statSync(abs).mtimeMs).toISOString()
         });
@@ -447,7 +544,6 @@ function matchEntryAgainstTargets(
     }
   }
 
-  // Keyword/identifier match on path segments OR exported symbols inside existing target files
   const capParts = entry.capability.toLowerCase().split(/[-_./]+/).filter((p) => p.length >= 3);
   for (const cp of capParts) {
     if (targetTokens.has(cp)) {
@@ -462,7 +558,6 @@ function matchEntryAgainstTargets(
     }
   }
 
-  // Inspect small target files for direct symbol mentions from living spec (e.g. `roundBankersCents`)
   for (const target of normalizedTargets) {
     const abs = path.join(projectRoot, ...target.split('/'));
     if (!fs.existsSync(abs)) continue;
@@ -475,9 +570,7 @@ function matchEntryAgainstTargets(
           return `symbol reference (\`${kw}\` in ${target})`;
         }
       }
-    } catch {
-      // Ignore unreadable file
-    }
+    } catch {}
   }
 
   return null;
@@ -501,11 +594,6 @@ function collectActiveChangeOverlaps(
   return overlaps.sort((a, b) => a.changeId.localeCompare(b.changeId));
 }
 
-/**
- * Queries relevant living specs, historical invariants, recent decisions, and active change overlaps
- * for given paths (or auto-detected dirty git files / full overview when omitted).
- * Output is strictly bounded to `<= maxLines` (default 80).
- */
 export function querySpecContext(
   projectRoot: string,
   rawPaths: string[] = [],
@@ -521,7 +609,7 @@ export function querySpecContext(
   let autoDetectedFromGit = false;
 
   if (queryPaths.length === 0) {
-    const touched = collectGitTouchedProductionFiles(projectRoot).paths;
+    const touched = collectGitTouchedFiles(projectRoot).paths;
     if (touched.length > 0) {
       queryPaths = touched;
       autoDetectedFromGit = true;
@@ -536,6 +624,7 @@ export function querySpecContext(
         specPath: entry.specPath,
         matchReason: 'workspace overview',
         invariants: entry.invariants,
+        contractTests: entry.contractTests ?? [],
         recentDecisions: entry.recentDecisions,
         indexedPaths: entry.paths
       });
@@ -560,6 +649,7 @@ export function querySpecContext(
           specPath: entry.specPath,
           matchReason: reason,
           invariants: entry.invariants,
+          contractTests: entry.contractTests ?? [],
           recentDecisions: entry.recentDecisions,
           indexedPaths: entry.paths
         });
@@ -593,7 +683,11 @@ export function querySpecContext(
     );
   } else {
     for (const m of matchedSpecs) {
-      lines.push(`- [${m.capability}] ${m.specPath} (${m.matchReason})`);
+      const contractsTag =
+        m.contractTests.length > 0
+          ? ` | contracts: ${m.contractTests.map((c) => `${c.file}(>=${c.baselineTestCount})`).join(', ')}`
+          : '';
+      lines.push(`- [${m.capability}] ${m.specPath} (${m.matchReason}${contractsTag})`);
       for (const inv of m.invariants.slice(0, 5)) {
         lines.push(`    * ${inv}`);
       }
@@ -640,10 +734,88 @@ export function querySpecContext(
 }
 
 /**
- * Checks whether changed production files hit indexed living specs that are NOT covered
- * by the active change's delta specs (or mentioned in proposal.md). Returns non-blocking
- * `UNCOVERED_SPEC_REQUIREMENT` hints for `specrule verify`.
+ * Verifies that bound living-spec contract test files intersecting changed production files
+ * have NOT been silently deleted or reduced below their indexed case baseline (`CONTRACT_TEST_SHRINK`).
+ * Also returns verbatim invariant strings for immediate top-of-screen injection.
  */
+export function checkLivingContractIntegrity(
+  projectRoot: string,
+  changedProdFiles: string[]
+): LivingContractIntegrityResult {
+  const ctx =
+    changedProdFiles.length > 0
+      ? querySpecContext(projectRoot, changedProdFiles)
+      : querySpecContext(projectRoot, []);
+
+  const violations: LivingContractViolation[] = [];
+  const matchedInvariants: string[] = [];
+  let checkedContracts = 0;
+
+  for (const spec of ctx.matchedSpecs) {
+    for (const inv of spec.invariants.slice(0, 3)) {
+      matchedInvariants.push(`[${spec.capability}] ${inv}`);
+    }
+    for (const contract of spec.contractTests) {
+      checkedContracts++;
+      const abs = path.join(projectRoot, ...contract.file.split('/'));
+      if (!fs.existsSync(abs)) {
+        violations.push({
+          capability: spec.capability,
+          file: contract.file,
+          code: 'CONTRACT_TEST_SHRINK',
+          message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" was DELETED (expected >= ${contract.baselineTestCount} test(s)).`
+        });
+        continue;
+      }
+      const currentCount = countTestsInFile(abs);
+      if (currentCount < contract.baselineTestCount) {
+        violations.push({
+          capability: spec.capability,
+          file: contract.file,
+          code: 'CONTRACT_TEST_SHRINK',
+          message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" shrank (${contract.baselineTestCount} -> ${currentCount} test(s)). Restoring or explicitly migrating the spec is required.`
+        });
+      }
+    }
+  }
+
+  return {
+    ok: violations.length === 0,
+    checkedContracts,
+    violations,
+    matchedInvariants
+  };
+}
+
+/**
+ * Renders a compact <=maxLines top-of-screen banner of living-spec invariants & contract tests
+ * for proactive auto-injection into `new`, `verify`, `.review-brief.md`, and `session-start`.
+ */
+export function renderTopInvariantsBanner(
+  projectRoot: string,
+  targetPaths: string[] = [],
+  lang: ResolvedLanguage = 'en',
+  maxLines = 8
+): string[] {
+  const ctx = querySpecContext(projectRoot, targetPaths, { lang, maxLines: 40 });
+  if (ctx.matchedSpecs.length === 0) return [];
+  const lines: string[] = [
+    lang === 'zh-CN'
+      ? `[活规范不变量提醒] 命中 ${ctx.matchedSpecs.length} 项既有契约（禁止静默破坏）：`
+      : `[Living-Spec Invariants] Matched ${ctx.matchedSpecs.length} existing contract(s) (MUST preserve):`
+  ];
+  for (const m of ctx.matchedSpecs) {
+    if (lines.length >= maxLines) break;
+    const inv = m.invariants[0] ?? m.specPath;
+    const cTag =
+      m.contractTests.length > 0
+        ? ` [contracts: ${m.contractTests.map((c) => c.file).join(', ')}]`
+        : '';
+    lines.push(`  - [${m.capability}] ${inv}${cTag}`);
+  }
+  return lines.slice(0, maxLines);
+}
+
 export function findUncoveredSpecWarnings(
   projectRoot: string,
   changeId: string,
@@ -656,16 +828,20 @@ export function findUncoveredSpecWarnings(
   const changeDir = getChangeDir(projectRoot, changeId);
   const deltaCaps = new Set(listDeltaSpecCapabilities(changeDir));
   const proposalPath = path.join(changeDir, 'proposal.md');
-  const proposalText = fs.existsSync(proposalPath)
-    ? fs.readFileSync(proposalPath, 'utf8').toLowerCase()
-    : '';
+  const microPath = path.join(changeDir, 'spec.md');
+  const docText = [proposalPath, microPath]
+    .filter((p) => fs.existsSync(p))
+    .map((p) => fs.readFileSync(p, 'utf8'))
+    .join('\n')
+    .toLowerCase();
 
   const warnings: string[] = [];
   for (const matched of ctx.matchedSpecs) {
     if (deltaCaps.has(matched.capability)) continue;
-    if (proposalText && proposalText.includes(matched.capability.toLowerCase())) continue;
+    if (docText && docText.includes(matched.capability.toLowerCase())) continue;
+    const topInv = matched.invariants[0] ? ` | Invariant: ${matched.invariants[0]}` : '';
     warnings.push(
-      `UNCOVERED_SPEC_REQUIREMENT: touched files match living spec "${matched.capability}" (${matched.specPath}, via ${matched.matchReason}) with ${matched.invariants.length} invariant(s). Run \`specrule context\` to verify no existing contract was broken.`
+      `UNCOVERED_SPEC_REQUIREMENT: touched files match living spec "${matched.capability}" (${matched.specPath}, via ${matched.matchReason})${topInv}`
     );
   }
   return warnings;

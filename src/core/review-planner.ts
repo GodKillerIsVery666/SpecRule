@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ReviewTier, WorkflowMode } from '../types.js';
+import type { BehaviorDomain, ReviewTier, WorkflowMode } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
@@ -49,6 +49,8 @@ export interface ReviewPlan {
   untrackedFiles: string[];
   quickScopeWarnings: string[];
   forbiddenQuickPathsHit: string[];
+  behaviorDomains: BehaviorDomain[];
+  failureClassChecklist: string[];
   noTestRerunDirective: string;
 }
 
@@ -100,6 +102,76 @@ const STANDARD_PATH_REGEX =
 
 const STANDARD_CONTENT_REGEX =
   /\b(?:Math\.round|toFixed|Intl\.NumberFormat|currency|exchangeRate|idempoten\w*|transaction)\b/i;
+
+const PARSING_BOUNDARY_PATH_REGEX =
+  /(?:^|\/)(?:csv|tsv|ini|toml|yaml|yml|json|xml|url|uri|regex|lexer|token|tokenizer|codec|decode|decoder|encode|encoder|parse|parser|format|formatter|normalize|validator|validate|template|cron|semver)(?:[./_-]|$)/i;
+
+const PARSING_BOUNDARY_CONTENT_REGEX =
+  /\b(?:delimiter|separator|unescape|escapeQuote|parseCsv|stringifyCsv|JSON\.parse)\b|\\r\\n|\\uFEFF|\.(?:split|matchAll)\(/i;
+
+const NUMERIC_DOMAIN_REGEX =
+  /\b(?:currency|money|price|tax|discount|round|decimal|cents|rate|prorate|banker|Math\.round|toFixed|MAX_SAFE_INTEGER)\b/i;
+
+const CONCURRENCY_DOMAIN_REGEX =
+  /\b(?:lock|mutex|queue|semaphore|idempoten\w*|transaction|Promise\.all|atomic|rollback|refund|payment|store)\b/i;
+
+const DOMAIN_FAILURE_CLASSES: Record<BehaviorDomain, string[]> = {
+  'parsing-boundary': [
+    'empty input & single trailing newline (LF vs CRLF)',
+    'quoted delimiters, escaped quotes (""), embedded newlines, and trailing empty fields',
+    'unclosed quotes & trailing garbage after closing quote',
+    'invalid/illegal delimiter or control characters (empty, multi-char, quote ", \\n, \\r)',
+    'UTF-8 BOM (\\uFEFF) and leading/trailing whitespace handling'
+  ],
+  numeric: [
+    'zero, -0, negative numbers, and empty/zero-amount inputs',
+    'NaN, Infinity, non-integer, and MAX_SAFE_INTEGER boundary inputs',
+    'midpoint rounding semantics (half-up vs banker round-half-to-even)',
+    'zero-decimal currencies (JPY/KRW) vs 2-decimal currencies & integer minor units'
+  ],
+  auth: [
+    'missing, malformed, expired, or forged credentials/tokens',
+    'cross-tenant / IDOR resource access attempts',
+    'secret, token, and PCI PAN redaction in logs and error messages'
+  ],
+  concurrency: [
+    'N-way parallel calls racing against balance/refund/quota cap',
+    'idempotency retry (same key + same payload) vs conflict (same key + different payload)',
+    'mid-write crash / persistence failure atomicity and safe retry'
+  ]
+};
+
+export function detectBehaviorDomains(
+  productionFiles: string[],
+  addedTextByFile: Map<string, string>
+): { behaviorDomains: BehaviorDomain[]; failureClassChecklist: string[] } {
+  const domains = new Set<BehaviorDomain>();
+  for (const rel of productionFiles) {
+    const added = addedTextByFile.get(rel) ?? '';
+    if (PARSING_BOUNDARY_PATH_REGEX.test(rel) || (added && PARSING_BOUNDARY_CONTENT_REGEX.test(added))) {
+      domains.add('parsing-boundary');
+    }
+    if (NUMERIC_DOMAIN_REGEX.test(rel) || (added && NUMERIC_DOMAIN_REGEX.test(added))) {
+      domains.add('numeric');
+    }
+    if (STRICT_PATH_REGEX.test(rel) && /(?:auth|oauth|jwt|rbac|acl|permission|security|crypto|secret|credential|token)/i.test(rel)) {
+      domains.add('auth');
+    } else if (added && /\b(?:timingSafeEqual|createHmac|verifyAuth|jwt\.verify|UNAUTHORIZED|FORBIDDEN)\b/i.test(added)) {
+      domains.add('auth');
+    }
+    if (CONCURRENCY_DOMAIN_REGEX.test(rel) || (added && CONCURRENCY_DOMAIN_REGEX.test(added))) {
+      domains.add('concurrency');
+    }
+  }
+  const behaviorDomains = Array.from(domains);
+  const checklist: string[] = [];
+  for (const d of behaviorDomains) {
+    for (const item of DOMAIN_FAILURE_CLASSES[d]) {
+      checklist.push(`[${d}] ${item}`);
+    }
+  }
+  return { behaviorDomains, failureClassChecklist: checklist };
+}
 
 export function matchesSimpleGlob(relPosixPath: string, pattern: string): boolean {
   const normalizedPath = relPosixPath.replace(/\\/g, '/').replace(/^\.\//, '');
@@ -537,6 +609,11 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
       ? 'Blind subagent MUST NOT read design.md, run git commands, or re-run existing test suites; inspect .review-brief.md + truncated files and run ONLY 2-3 executable adversarial probes in specrule/changes/<id>/.probes/ (<=60s, no prod edits).'
       : 'Do NOT run git diff/log or re-run the test suite; perform Stage 1 + adversarial SECOND-PASS directly from .review-brief.md, evidence.md, and any truncated files.';
 
+  const { behaviorDomains, failureClassChecklist } = detectBehaviorDomains(
+    productionFiles,
+    snapshot.addedTextByFile
+  );
+
   return {
     changeId,
     mode: meta.mode,
@@ -555,6 +632,8 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
     untrackedFiles: snapshot.untrackedFiles,
     quickScopeWarnings,
     forbiddenQuickPathsHit,
+    behaviorDomains,
+    failureClassChecklist,
     noTestRerunDirective
   };
 }
@@ -750,9 +829,16 @@ export function buildReviewBrief(
     rawLines.push(`! ${w}`);
   }
 
+  if (plan.failureClassChecklist.length > 0) {
+    rawLines.push(`Required Failure-Class Checks (${plan.behaviorDomains.join(', ')}):`);
+    for (const fc of plan.failureClassChecklist.slice(0, 8)) {
+      rawLines.push(`  - ${fc}`);
+    }
+  }
+
   if (extraContextLines.length > 0) {
-    rawLines.push('Matched Living Spec Invariants:');
-    for (const cl of extraContextLines.slice(0, 15)) {
+    rawLines.push('Quality & Living-Spec Signals:');
+    for (const cl of extraContextLines.slice(0, 18)) {
       rawLines.push(`  ${cl}`);
     }
   }

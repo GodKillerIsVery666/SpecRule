@@ -71,7 +71,7 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
   const langRule = renderLanguageProtocol(config.language);
 
   const tddLine = config.workflow.requireTdd
-    ? '- **Module-Batched TDD (`specrule-tdd`)**: Write all failing tests for 1–3 module groups → run targeted test ONCE verifying RED → batch-implement → run ONCE GREEN (never delete tests after GREEN).'
+    ? '- **Mechanically Verified TDD (`specrule-tdd`)**: Write `[S1]`/`[S2]`-tagged failing tests FIRST → record RED via `specrule verify <id> --red --test "<cmd>"` → implement production code WITHOUT deleting/weakening RED test blocks → run `specrule verify <id>` once GREEN.'
     : '- **Testing**: Write automated tests covering all spec scenarios.';
 
   const worktreeLine = config.workflow.requireWorktree
@@ -79,7 +79,7 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     : '- **Git Worktree (`specrule-worktree`)**: Recommended for parallel or risky refactors.';
 
   const reviewLine = config.workflow.requireTwoStageReview
-    ? '- **Tiered Review (`specrule-review`)**: `verify` writes `.review-brief.md` automatically. `quick+light` closes in 1 command (`specrule verify <id> --close --notes "..."`); `standard` runs Stage 1 + adversarial `SECOND-PASS` in-session (NO subagent); `strict` dispatches 1 fresh blind subagent (NO `design.md`) with 2–3 executable probes under `.probes/`. Record via `specrule review` (or bounded post-review IMPORTANT fix via `specrule verify <id> --refresh-review`).'
+    ? '- **Tiered SDD+TDD Verification & Review (`specrule-review`)**: `verify` checks RED→GREEN conservation, explicit `[Sn]` scenario traceability, Diff-to-Test negative coverage, and living-spec contract test integrity, and auto-writes `.review-brief.md`. `quick` closes via `verify <id> --close --notes "<verified boundaries>"` (exit 2 once on missing boundaries, exit 4 on high-risk); `standard` runs in-session Stage 1 + `SECOND-PASS`; `strict` dispatches 1 fresh blind subagent (NO `design.md` / `tests/`) to write >=2 probes in `.probes/` and run `specrule probe <id>` (hard gate `PROBE_EVIDENCE_REQUIRED`).'
     : '- **Review (`specrule-review`)**: Review against `specrule diff` before archiving.';
 
   const autoPromptLine = config.workflow.autoPromptFlow
@@ -89,12 +89,12 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
   return [
     '## SpecRule Engineering Protocol',
     '',
-    'This repository uses **SpecRule** (Spec-Driven Governance × Disciplined Agentic Execution).',
+    'This repository uses **SpecRule** (SDD Spec-Driven Governance × Disciplined TDD Execution).',
     '',
     `- **Language Protocol**: ${langRule}`,
-    '- **Single Source of Truth**: Keep active change artifacts strictly in `specrule/changes/<change-id>/` (`proposal.md`, optional `design.md`, delta `specs/`, `tasks.md`, `evidence.md`) and durable behavior in `specrule/specs/`. Never create `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.',
-    '- **Living Spec Radar (`specrule context`)**: Run `specrule context [paths...]` before editing existing modules to surface matched living-spec invariants and recent decisions (`<=80` lines).',
-    '- **Workflow Modes**: `quick` (`specrule new <id> --mode quick` → TDD → `specrule verify <id> --close --notes "..."`; ZERO SKILL.md reads, auto-escalates to `full` with exit 4 on risk/forbidden paths) or `full` (`propose` → `execute` → `verify` → `review` → `archive`; `design.md` is optional; `archive` auto-validates living specs).',
+    '- **Single Source of Truth**: Keep active change artifacts strictly in `specrule/changes/<change-id>/` and durable behavior + bound contract tests in `specrule/specs/`. Never create `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.',
+    '- **Living Spec Contracts & Radar (`specrule context`)**: Living-spec `Invariant`s are auto-injected at session start, `new`, `verify`, and `.review-brief.md`; `archive`/`sync` auto-binds `contractTests` into `spec-index.json` and blocks deletion/shrinkage (`CONTRACT_TEST_SHRINK`).',
+    '- **Workflow Modes**: `quick` (`specrule new <id> --mode quick` → fill 10-line micro `spec.md` with `[S1]`/`[S2]` & `Invariant` → TDD → `specrule verify <id> --close --notes "<verified boundaries>"`) or `full` (`propose` with `[S1]` happy + `[S2]` negative/boundary & `Invariant` → TDD `verify --red` → `verify` → tiered `review`/`probe` → `archive`).',
     ...(autoPromptLine ? [autoPromptLine] : []),
     tddLine,
     worktreeLine,

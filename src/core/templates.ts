@@ -121,6 +121,44 @@ export function renderDesignTemplate(
 `;
 }
 
+export function renderQuickMicroSpecTemplate(
+  changeId: string,
+  title: string,
+  lang: ResolvedLanguage
+): string {
+  if (lang === 'zh-CN') {
+    return `# Quick 微规格：${title}
+
+- **变更 ID**: \`${changeId}\` | **目标**: <!-- 1 句话描述本次修复或改动目标 -->
+
+#### 场景 [S1]: 正常路径行为
+- **WHEN** 合法输入触发核心行为
+- **THEN** 返回预期结果
+
+#### 场景 [S2]: 负向 / 非法输入与边界保护
+- **WHEN** 传入空值、非法字符、越界或畸形输入
+- **THEN** 按契约抛出预期错误或安全处理
+
+### 不变量: <!-- 不可破坏的 1 条核心业务/安全约束 -->
+`;
+  }
+
+  return `# Quick Micro-Spec: ${title}
+
+- **Change ID**: \`${changeId}\` | **Goal**: <!-- 1-line summary of the fix or change -->
+
+#### Scenario [S1]: Primary happy-path behavior
+- **WHEN** valid input triggers the target behavior
+- **THEN** it produces the expected observable outcome
+
+#### Scenario [S2]: Negative / invalid input & boundary guard
+- **WHEN** empty, malformed, illegal, or out-of-range input is supplied
+- **THEN** it rejects cleanly with the expected error or boundary behavior
+
+### Invariant: <!-- 1 non-negotiable behavioral or safety invariant -->
+`;
+}
+
 export function renderDeltaSpecTemplate(
   capability: string,
   lang: ResolvedLanguage
@@ -133,10 +171,17 @@ export function renderDeltaSpecTemplate(
 ### Requirement: 示例能力需求
 系统 MUST（必须）满足该核心行为约束。
 
-#### Scenario: 正常路径验收场景
+#### Scenario [S1]: 正常路径验收场景
 - **GIVEN** 前置条件
 - **WHEN** 用户或系统触发关键操作
 - **THEN** 系统返回预期结果且状态一致
+
+#### Scenario [S2]: 负向与非法输入边界场景
+- **GIVEN** 异常或非法边界输入
+- **WHEN** 用户或系统触发该操作
+- **THEN** 系统拒绝非法输入并抛出预期错误，不污染状态
+
+### Invariant: <!-- 本能力不可破坏的核心不变量 -->
 `;
   }
 
@@ -147,10 +192,17 @@ export function renderDeltaSpecTemplate(
 ### Requirement: Example Capability Behavior
 The system SHALL satisfy this observable behavioral requirement.
 
-#### Scenario: Happy path verification
+#### Scenario [S1]: Happy path verification
 - **GIVEN** the required precondition holds
 - **WHEN** the actor triggers the target operation
 - **THEN** the system produces the expected observable outcome
+
+#### Scenario [S2]: Negative & boundary error handling
+- **GIVEN** invalid, empty, or out-of-bounds input
+- **WHEN** the actor triggers the target operation
+- **THEN** the system rejects the input with the expected error without corrupting state
+
+### Invariant: <!-- Non-negotiable invariant preserved across future changes -->
 `;
 }
 

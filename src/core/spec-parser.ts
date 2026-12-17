@@ -12,7 +12,9 @@ import type {
 
 const LIVING_REQUIREMENTS_HEADING = /^##\s+(?:Requirements|需求规范|需求)\s*$/i;
 const REQUIREMENT_HEADING = /^###\s+(?:Requirement|需求)\s*[:：]\s*(.+?)\s*$/i;
-const SCENARIO_HEADING = /^####\s+(?:Scenario|场景)\s*[:：]\s*(.+?)\s*$/i;
+const SCENARIO_HEADING =
+  /^####\s+(?:Scenario|场景)\s*(?:(\[[A-Za-z][A-Za-z0-9_-]*\])\s*)?[:：]\s*(.+?)\s*$/i;
+const ANY_H3_HEADING = /^###\s+/;
 const DELTA_SECTION_HEADING =
   /^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+(?:Requirements|需求)\s*$/i;
 const ANY_H2_HEADING = /^##\s+(.+?)\s*$/;
@@ -40,11 +42,22 @@ export function parseScenarios(body: string, startLine: number): SpecScenario[] 
           line: current.line
         });
       }
+      const idTag = match[1]?.trim();
+      const title = (match[2] ?? '').trim();
       current = {
-        name: (match[1] ?? '').trim(),
+        name: idTag ? `${idTag} ${title}` : title,
         lines: [],
         line: startLine + i
       };
+    } else if (ANY_H3_HEADING.test(line)) {
+      if (current) {
+        scenarios.push({
+          name: current.name,
+          body: current.lines.join('\n').trim(),
+          line: current.line
+        });
+        current = null;
+      }
     } else if (current) {
       current.lines.push(line);
     }

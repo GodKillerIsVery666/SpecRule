@@ -4,6 +4,8 @@ import YAML from 'yaml';
 import type {
   ChangeMetadata,
   ChangeReviewRecord,
+  ProbeReceiptSummary,
+  RedEvidenceSummary,
   ValidationIssue,
   ValidationResult,
   WorkflowMode
@@ -101,6 +103,8 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
         syncedCapabilities: Array.isArray(parsed.syncedCapabilities)
           ? parsed.syncedCapabilities.filter((c): c is string => typeof c === 'string')
           : undefined,
+        redEvidence: normalizeRedEvidence(parsed.redEvidence),
+        probe: normalizeProbeReceipt(parsed.probe),
         review: normalizeReviewRecord(parsed.review)
       };
     } catch {
@@ -114,6 +118,49 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
     phase: 'propose',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
+  };
+}
+
+function normalizeRedEvidence(raw: unknown): RedEvidenceSummary | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const quality = r.quality === 'strong' || r.quality === 'weak' ? r.quality : undefined;
+  if (!quality || typeof r.recordedAt !== 'string' || typeof r.prodFingerprintAtRed !== 'string') {
+    return undefined;
+  }
+  return {
+    quality,
+    recordedAt: r.recordedAt,
+    prodFingerprintAtRed: r.prodFingerprintAtRed,
+    testFiles: Array.isArray(r.testFiles)
+      ? r.testFiles.filter((f): f is string => typeof f === 'string')
+      : [],
+    failedCount: typeof r.failedCount === 'number' ? r.failedCount : 0,
+    ...(typeof r.allowNoRedReason === 'string' ? { allowNoRedReason: r.allowNoRedReason } : {})
+  };
+}
+
+function normalizeProbeReceipt(raw: unknown): ProbeReceiptSummary | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.probeHash !== 'string' ||
+    typeof r.codeFingerprint !== 'string' ||
+    typeof r.exitCode !== 'number'
+  ) {
+    return undefined;
+  }
+  return {
+    probeHash: r.probeHash,
+    codeFingerprint: r.codeFingerprint,
+    exitCode: r.exitCode,
+    caseCount: typeof r.caseCount === 'number' ? r.caseCount : 0,
+    assertionCount: typeof r.assertionCount === 'number' ? r.assertionCount : 0,
+    durationMs: typeof r.durationMs === 'number' ? r.durationMs : 0,
+    updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date().toISOString(),
+    probeFiles: Array.isArray(r.probeFiles)
+      ? r.probeFiles.filter((f): f is string => typeof f === 'string')
+      : []
   };
 }
 
@@ -384,6 +431,39 @@ export function validateChange(
     }
   }
 
+  // Quick mode: validate optional 10-line micro spec.md (tolerates omitted proposal.md & tasks.md)
+  const microSpecPath = path.join(changeDir, 'spec.md');
+  if (mode === 'quick' && fs.existsSync(microSpecPath)) {
+    const relMicro = toPosixPath(path.relative(projectRoot, microSpecPath));
+    const microRaw = fs.readFileSync(microSpecPath, 'utf8');
+    const microLines = microRaw.split(/\r?\n/);
+    if (strict && /<!--\s*(?:1 句话|1-line|不可破坏|1 non-negotiable)/i.test(microRaw)) {
+      issues.push({
+        severity: 'warning',
+        code: 'PLACEHOLDER_MICRO_SPEC',
+        file: relMicro,
+        message: 'Quick micro spec.md still contains template placeholder comments; fill in your goal & invariant.'
+      });
+    }
+    if (microLines.length > 30) {
+      issues.push({
+        severity: 'warning',
+        code: 'BLOATED_QUICK_SPEC',
+        file: relMicro,
+        message: `Quick micro spec.md is ${microLines.length} lines (guideline <= 15 lines). Consider \`specrule mode ${changeId} full\` if scope grew.`
+      });
+    }
+    const scenarioHeadings = microRaw.match(/^####\s+(?:Scenario|场景)\b.+$/gim) ?? [];
+    if (scenarioHeadings.length === 0) {
+      issues.push({
+        severity: 'warning',
+        code: 'MISSING_SCENARIO',
+        file: relMicro,
+        message: 'Quick micro spec.md should define at least [S1] happy and [S2] negative/boundary scenarios.'
+      });
+    }
+  }
+
   const deltaCaps = listDeltaSpecCapabilities(changeDir);
   if (mode === 'full' && deltaCaps.length === 0) {
     issues.push({
@@ -410,6 +490,10 @@ export function validateChange(
       });
     }
 
+    let capHasNegativeScenario = false;
+    const negRe =
+      /\b(?:error|invalid|reject|rejects|throw|throws|fail|fails|failure|empty|null|undefined|negative|overflow|unclosed|malformed|illegal|forbidden|unauthorized|conflict|duplicate|timeout|crash|race|concurrent|exceed|missing|boundary|edge|zero|nan|infinity|idor|leak|redact|tamper|deny|block|rollback|corrupt)\b|(?:非法|无效|错误|异常|拒绝|抛出|失败|空串|空值|负数|越界|边界|未闭合|并发|冲突|重复|越权|崩溃|脱敏|超额|回滚|伪造|拦截|阻断|畸形)/i;
+
     for (const req of [...parsedDelta.added, ...parsedDelta.modified]) {
       if (req.scenarios.length === 0) {
         issues.push({
@@ -420,6 +504,24 @@ export function validateChange(
           message: `Requirement "${req.name}" must define at least one "#### Scenario: ..." block.`
         });
       }
+      for (const sc of req.scenarios) {
+        if (negRe.test(`${sc.name}\n${sc.body}`)) {
+          capHasNegativeScenario = true;
+        }
+      }
+    }
+
+    if (
+      strict &&
+      parsedDelta.added.length + parsedDelta.modified.length > 0 &&
+      !capHasNegativeScenario
+    ) {
+      issues.push({
+        severity: 'warning',
+        code: 'MISSING_NEGATIVE_SCENARIO',
+        file: relDeltaPath,
+        message: `Delta spec "${cap}" only defines happy-path scenario(s). Add at least one negative/boundary/error scenario (e.g. #### Scenario [S2]: ...) so edge cases are specified before TDD.`
+      });
     }
 
     const livingPath = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');

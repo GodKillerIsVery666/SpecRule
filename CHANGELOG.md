@@ -5,6 +5,30 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-17
+
+### Added & Overhauled (Pure SDD × TDD Deterministic Causal Loop)
+- **Mechanically Verifiable TDD `RED` Receipt (`src/core/red-receipt.ts`, `specrule verify <id> --red`)**:
+  - Records a tamper-evident `.red-receipt.json` before production implementation, classifying real assertion failures (`strong`), legitimate missing-module compile failures (`weak`), and rejecting passing runs, syntax errors, zero-test runs, or `TODO`/`not implemented` fake assertions (`RED_RECEIPT_INVALID`).
+  - Snapshots target test file SHA-256 and normalized per-test block bodies alongside a comment/whitespace-stripped production token fingerprint (`EMPTY_PROD_TREE` supported for pure greenfield TDD).
+  - Mechanically verifies at GREEN `verify` that production source tokens meaningfully changed and every RED-recorded test block is preserved verbatim (allowing additive tests while invalidating deleted, skipped, or weakened RED blocks).
+- **Zero-YAML Explicit `Scenario ↔ Test` Traceability & Diff-to-Test 3-Line X-Ray (`src/core/traceability.ts`, `src/core/validator.ts`)**:
+  - Millisecond cross-language source scan (JS/TS, Python, Go, Rust) mapping explicit `[S1]` / `@spec S1` tags strictly on test declaration lines (or immediate preceding comments), rejecting `.skip`/`xit`/`t.Skip` declarations.
+  - Added `MISSING_NEGATIVE_SCENARIO` warning in `validate --strict` when delta specs only cover happy paths, and updated scaffold templates to include `[S1]` happy + `[S2]` negative/boundary + `### Invariant:` out of the box.
+  - Added deterministic 3-line **Diff-to-Test X-Ray** (changed exports referenced in tests, added `throw`/guard lines vs negative assertions, test additions/deletions/shrinkage) echoed in `verify` and `.review-brief.md`.
+- **`quick` Mode Pure SDD+TDD Floor (`src/core/templates.ts`, `src/core/review-planner.ts`, `src/commands/verify.ts`)**:
+  - `specrule new <id> --mode quick` now scaffolds `.specrule.yaml` + a concise 10-line micro `spec.md` (`Goal`, `[S1]` happy, `[S2]` negative/boundary, `Invariant`) while keeping `proposal.md`/`design.md`/`tasks.md` omitted.
+  - Added dual path + diff behavior-domain detection (`parsing-boundary`, `numeric`, `auth`, `concurrency`) with domain failure-class checklists.
+  - Upgraded `verify --close` with non-generic `--notes` enforcement (`>=15` chars, rejecting `"ok"`/`"done"`) and a one-time **exit code `2`** boundary/traceability check whenever micro-spec `[S1]`/`[S2]` mappings or negative boundary tests are missing (fixing `CSV7`-class silent skips without adding subagent overhead).
+- **Executable Living-Spec Contracts (2A) & 4-Point Proactive Invariant Injection (`src/core/spec-index.ts`, `hooks/session-start.mjs`, `src/commands/new.ts`)**:
+  - `archive` and `sync` automatically record bound `contractTests` with case-count baselines into `specrule/spec-index.json` (and parse explicit `<!-- specrule-contracts: ... -->` / `## Contracts` bindings).
+  - `verify` and `archive` enforce `CONTRACT_TEST_SHRINK` if any historical bound contract test is deleted or reduced below baseline.
+  - Automatically injects top matched living-spec `Invariant`s into `session-start`, `specrule new`, `specrule verify`, and `.review-brief.md`.
+- **CLI First-Class `specrule probe <id>` (`src/core/probe-runner.ts`, `src/commands/probe.ts`, `src/core/change-manager.ts`)**:
+  - Runs isolated `.probes/__sr_probe_*.test.*` files (`<=60s`, auto-generating ephemeral probe-only Vitest config when needed), statically forbids `tests/` imports, enforces anti-empty checks (`>=2` cases, `>=2` real assertions, public API import, no tautology-only files), verifies production fingerprint unchanged before/after execution, and writes `.probes/receipt.json` + `.specrule.yaml` + `evidence.md`.
+  - `specrule review --tier strict --stage2 pass` with `--reviewer subagent` now hard-enforces a fresh matching probe receipt (`PROBE_EVIDENCE_REQUIRED`).
+  - Added `specrule probe <id> --promote` to graduate bug-catching probes into permanent `tests/` regression suites.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added & Overhauled (Zero-Ceremony Turn Reduction + Living Spec Radar + Strict Adversarial Probes)

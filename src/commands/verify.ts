@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
+import YAML from 'yaml';
 import { ansi } from '../core/ansi.js';
+import { writeFileAtomically } from '../core/atomic-fs.js';
 import {
   archiveChange,
   findArchivedChangeDir,
@@ -13,10 +15,22 @@ import {
 } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { isSpecRuleError } from '../core/errors.js';
-import { getChangeDir, toPosixPath } from '../core/paths.js';
+import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../core/paths.js';
 import { renderArchivedFlowBanner, renderFlowBanner } from '../core/protocol.js';
+import {
+  recordRedReceipt,
+  verifyRedReceiptAtGreen
+} from '../core/red-receipt.js';
 import { computeReviewPlan, writeReviewBriefFile } from '../core/review-planner.js';
-import { findUncoveredSpecWarnings, querySpecContext } from '../core/spec-index.js';
+import {
+  checkLivingContractIntegrity,
+  findUncoveredSpecWarnings,
+  renderTopInvariantsBanner
+} from '../core/spec-index.js';
+import {
+  computeDiffToTestAudit,
+  scanScenarioTraceability
+} from '../core/traceability.js';
 import {
   isVerificationTrusted,
   trustVerificationCommands
@@ -35,12 +49,23 @@ export interface VerifyCommandOptions {
   timeout?: string;
   trust?: boolean;
   write?: boolean;
+  red?: boolean;
+  allowNoRed?: string;
   close?: boolean;
   notes?: string;
   refreshReview?: boolean;
   json?: boolean;
   lang?: string;
   cwd?: string;
+}
+
+const GENERIC_NOTES_REGEX =
+  /^(?:ok|okay|done|pass|passed|good|lgtm|tested|fixed|looks good|all pass|tests pass|完成|已完成|通过|测试通过|已检查|没问题|已修复)[.!]?$/i;
+
+function isNotesTooGeneric(notes: string): boolean {
+  const cleaned = notes.trim();
+  if (cleaned.length < 15) return true;
+  return GENERIC_NOTES_REGEX.test(cleaned);
 }
 
 export async function runVerifyCommand(
@@ -57,8 +82,45 @@ export async function runVerifyCommand(
     return;
   }
 
-  // Idempotency guard for `--close`: if already archived cleanly, exit 0 without error
   const changeDir = getChangeDir(projectRoot, changeId);
+
+  // 0. TDD RED receipt mode (`specrule verify <id> --red`)
+  if (options.red) {
+    try {
+      const receipt = await recordRedReceipt(projectRoot, changeId, {
+        testCommand: options.test
+      });
+      if (options.json) {
+        console.log(JSON.stringify(receipt, null, 2));
+        return;
+      }
+      console.log(
+        ansi.green(
+          `\n✔ Recorded TDD RED receipt (${receipt.quality.toUpperCase()}) — ${changeId}`
+        )
+      );
+      console.log(`  Reason: ${receipt.classificationReason}`);
+      console.log(
+        `  Test files snapshotted (${receipt.testFiles.length}): ${receipt.testFiles.map((f) => `${f.relPath}(${f.blocks.length} cases)`).join(', ')}`
+      );
+      console.log(
+        `  Prod FP at RED: ${receipt.prodFingerprintAtRed} | Next: implement production code WITHOUT deleting/weakening RED tests, then run \`specrule verify ${changeId}\`.\n`
+      );
+      return;
+    } catch (err) {
+      const code = isSpecRuleError(err) ? err.code : 'RED_RECEIPT_INVALID';
+      const msg = err instanceof Error ? err.message : String(err);
+      if (options.json) {
+        console.log(JSON.stringify({ error: { code, message: msg } }, null, 2));
+      } else {
+        console.error(ansi.red(`✖ ${msg}`));
+      }
+      process.exitCode = 1;
+      return;
+    }
+  }
+
+  // Idempotency guard for `--close`: if already archived cleanly, exit 0 without error
   if (options.close && !fs.existsSync(changeDir)) {
     const existingArchive = findArchivedChangeDir(projectRoot, changeId);
     if (existingArchive) {
@@ -115,7 +177,7 @@ export async function runVerifyCommand(
       return;
     }
     if (!options.notes?.trim()) {
-      const msg = 'Quick closure (`verify --close`) requires non-empty --notes "<summary>" for auditability.';
+      const msg = 'Quick closure (`verify --close`) requires non-empty --notes "<summary>" stating verified boundaries.';
       if (options.json) {
         console.log(JSON.stringify({ error: { code: 'REVIEW_STAGE1_REQUIRED', message: msg } }, null, 2));
       } else {
@@ -171,7 +233,6 @@ export async function runVerifyCommand(
           rl.close();
         }
       } else {
-        // Non-TTY / AI agent / CI / --json MUST fail closed with distinct exit code 3
         const fixCmd = `specrule verify ${changeId} --trust`;
         if (options.json) {
           console.log(
@@ -245,23 +306,80 @@ export async function runVerifyCommand(
       return;
     }
 
-    // All verification gates passed! Compute review plan & living-spec radar warnings.
+    // Deterministic SDD + TDD Quality X-Ray signals
     const plan = computeReviewPlan(projectRoot, changeId);
+    const diffAudit = computeDiffToTestAudit(projectRoot);
+    const traceability = scanScenarioTraceability(projectRoot, changeId);
+    const redCheck = verifyRedReceiptAtGreen(projectRoot, changeId);
+    const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles);
     const uncoveredSpecWarnings = findUncoveredSpecWarnings(
       projectRoot,
       changeId,
       plan.productionFiles
     );
-    const contextLines =
-      plan.productionFiles.length > 0
-        ? querySpecContext(projectRoot, plan.productionFiles, { lang, maxLines: 20 })
-            .matchedSpecs.flatMap((m) => [
-              `[${m.capability}] ${m.specPath} (${m.matchReason})`,
-              ...m.invariants.slice(0, 3).map((inv) => `  * ${inv}`)
-            ])
-        : [];
+    const invariantBannerLines = renderTopInvariantsBanner(
+      projectRoot,
+      plan.productionFiles,
+      lang,
+      8
+    );
 
-    // 1. `--close` single-command closure for `quick` + `light` (with hard exit-4 escalation!)
+    // Record explicit `--allow-no-red` waiver into metadata + evidence.md if provided
+    if (options.allowNoRed?.trim()) {
+      const meta = readChangeMetadata(changeDir, changeId);
+      meta.redEvidence = {
+        quality: 'weak',
+        recordedAt: new Date().toISOString(),
+        prodFingerprintAtRed: 'WAIVED',
+        testFiles: [],
+        failedCount: 0,
+        allowNoRedReason: options.allowNoRed.trim()
+      };
+      writeFileAtomically(
+        path.join(changeDir, CHANGE_META_FILE),
+        YAML.stringify(meta, { indent: 2 })
+      );
+    }
+
+    // Hard Gate: Living-spec bound contract tests MUST NOT be deleted or shrunk
+    if (!contractIntegrity.ok) {
+      const detail = contractIntegrity.violations.map((v) => v.message).join(' | ');
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ...result,
+              error: { code: 'CONTRACT_TEST_SHRINK', message: detail, violations: contractIntegrity.violations }
+            },
+            null,
+            2
+          )
+        );
+      } else {
+        printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
+        console.error(ansi.red('\n✖ [CONTRACT_TEST_SHRINK] Living-spec contract test protection failed:'));
+        for (const v of contractIntegrity.violations) {
+          console.error(ansi.red(`  - ${v.message}`));
+        }
+        console.error('');
+      }
+      process.exitCode = 1;
+      return;
+    }
+
+    // Build high-signal extra lines embedded into `.review-brief.md`
+    const briefExtraLines: string[] = [
+      ...diffAudit.summaryLines,
+      `TDD RED Receipt: ${redCheck.valid ? `VALID (${redCheck.quality})` : redCheck.present ? `INVALID (${redCheck.reason})` : 'not recorded'}`,
+      ...(traceability.explicitIds.length > 0
+        ? [
+            `Scenario Traceability: ${traceability.explicitIds.length - traceability.unmappedIds.length - traceability.skippedIds.length}/${traceability.explicitIds.length} mapped${traceability.unmappedIds.length > 0 ? ` | UNMAPPED: ${traceability.unmappedIds.join(', ')}` : ''}${traceability.skippedIds.length > 0 ? ` | SKIPPED: ${traceability.skippedIds.join(', ')}` : ''}`
+          ]
+        : []),
+      ...contractIntegrity.matchedInvariants.slice(0, 6).map((inv) => `Invariant: ${inv}`)
+    ];
+
+    // 1. `--close` single-command closure for `quick` + `light`
     if (options.close) {
       const mustEscalate =
         plan.riskFloor !== 'light' || plan.forbiddenQuickPathsHit.length > 0;
@@ -269,7 +387,7 @@ export async function runVerifyCommand(
       if (mustEscalate) {
         const upgrade = upgradeChangeMode(projectRoot, changeId, 'full', { lang });
         const { briefPath } = writeReviewBriefFile(projectRoot, changeId, {
-          extraContextLines: contextLines
+          extraContextLines: briefExtraLines
         });
         const relBrief = toPosixPath(path.relative(projectRoot, briefPath));
 
@@ -315,6 +433,94 @@ export async function runVerifyCommand(
         return;
       }
 
+      if (isNotesTooGeneric(options.notes ?? '')) {
+        const msg =
+          'Quick closure `--notes` is too generic (<15 chars or filler like "ok"/"done"). Explicitly state the boundaries/edge cases verified (e.g. "checked empty, CRLF, quotes, invalid delimiters").';
+        if (options.json) {
+          console.log(
+            JSON.stringify(
+              { ...result, error: { code: 'QUICK_BOUNDARY_CHECK_REQUIRED', message: msg } },
+              null,
+              2
+            )
+          );
+        } else {
+          printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
+          console.error(ansi.red(`\n✖ [QUICK_BOUNDARY_CHECK_REQUIRED] ${msg}\n`));
+        }
+        process.exitCode = 1;
+        return;
+      }
+
+      // One-time exit-2 boundary & traceability gate for quick --close (prevents CSV7-class silent skips!)
+      const warnedMarker = path.join(changeDir, '.close-warned');
+      const alreadyWarnedOnce = fs.existsSync(warnedMarker);
+      const hasUnmappedQuickScenarios =
+        traceability.explicitIds.length > 0 &&
+        (traceability.unmappedIds.length > 0 || traceability.skippedIds.length > 0);
+      const needsNegativeTests =
+        (plan.behaviorDomains.includes('parsing-boundary') ||
+          plan.behaviorDomains.includes('numeric') ||
+          diffAudit.addedThrowOrGuardLines > 0) &&
+        diffAudit.addedNegativeAssertions === 0;
+
+      if (!alreadyWarnedOnce && (hasUnmappedQuickScenarios || needsNegativeTests)) {
+        writeFileAtomically(warnedMarker, `${new Date().toISOString()}\n`);
+        const reasons: string[] = [];
+        if (hasUnmappedQuickScenarios) {
+          reasons.push(
+            `Unmapped micro-spec scenario(s): ${[...traceability.unmappedIds, ...traceability.skippedIds].join(', ')} (tag tests with [S1]/[S2] or @spec S1)`
+          );
+        }
+        if (needsNegativeTests) {
+          reasons.push(
+            `Detected ${plan.behaviorDomains.join(', ') || 'error-guard'} changes with 0 negative/error test assertions`
+          );
+        }
+
+        if (options.json) {
+          console.log(
+            JSON.stringify(
+              {
+                ...result,
+                boundaryCheckRequired: true,
+                code: 'QUICK_BOUNDARY_CHECK_REQUIRED',
+                exitCode: 2,
+                reasons,
+                failureClassChecklist: plan.failureClassChecklist,
+                diffAudit,
+                traceability
+              },
+              null,
+              2
+            )
+          );
+        } else {
+          printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
+          console.error(
+            ansi.yellow(
+              `\n! [QUICK_BOUNDARY_CHECK_REQUIRED] One-time boundary & traceability check triggered (exit 2):`
+            )
+          );
+          for (const r of reasons) {
+            console.error(ansi.yellow(`  - ${r}`));
+          }
+          if (plan.failureClassChecklist.length > 0) {
+            console.error(ansi.cyan('  Required Domain Failure Classes to verify & test:'));
+            for (const item of plan.failureClassChecklist) {
+              console.error(`    * ${item}`);
+            }
+          }
+          console.error(
+            ansi.cyan(
+              `  Fix: Add 2–3 negative/boundary tests (tagged [S2] if using micro spec.md), then re-run \`specrule verify ${changeId} --close --notes "<verified boundaries>"\`.\n`
+            )
+          );
+        }
+        process.exitCode = 2;
+        return;
+      }
+
       // Clean quick + light -> record light Stage 2 review + archive --skip-specs in one step!
       const reviewRes = recordChangeReview(projectRoot, changeId, {
         noStage1: true,
@@ -338,6 +544,9 @@ export async function runVerifyCommand(
                 skippedSpecs: archiveRes.skippedSpecs,
                 warnings: archiveRes.warnings
               },
+              diffAudit,
+              traceability,
+              redCheck,
               uncoveredSpecWarnings
             },
             null,
@@ -348,6 +557,9 @@ export async function runVerifyCommand(
       }
 
       printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
+      for (const line of diffAudit.summaryLines) {
+        console.log(`  ${ansi.dim(line)}`);
+      }
       for (const w of uncoveredSpecWarnings) {
         console.warn(ansi.yellow(`  ! ${w}`));
       }
@@ -409,11 +621,11 @@ export async function runVerifyCommand(
       }
     }
 
-    // 3. Standard passing `verify`: auto-write `.review-brief.md` + emit tier, warnings & inline banner
+    // 3. Standard passing `verify`: auto-write `.review-brief.md` + emit tier, X-Ray, invariants & inline banner
     let relBrief: string | null = null;
     try {
       const { briefPath } = writeReviewBriefFile(projectRoot, changeId, {
-        extraContextLines: contextLines
+        extraContextLines: briefExtraLines
       });
       relBrief = toPosixPath(path.relative(projectRoot, briefPath));
     } catch {
@@ -426,6 +638,9 @@ export async function runVerifyCommand(
           {
             ...result,
             ...(relBrief ? { reviewBriefPath: relBrief } : {}),
+            diffAudit,
+            traceability,
+            redCheck,
             ...(uncoveredSpecWarnings.length > 0 ? { uncoveredSpecWarnings } : {})
           },
           null,
@@ -443,10 +658,41 @@ export async function runVerifyCommand(
     if (relBrief) {
       console.log(`  ${ansi.bold('Review Brief')}: ${ansi.cyan(relBrief)} (pre-written; no --plan --brief needed)`);
     }
+    // Diff-to-Test 3-line X-Ray
+    for (const line of diffAudit.summaryLines) {
+      console.log(`  ${ansi.dim(line)}`);
+    }
+    // TDD RED receipt & Scenario traceability signals
+    if (redCheck.present) {
+      const redColor = redCheck.valid ? ansi.green : ansi.yellow;
+      console.log(`  ${redColor(`TDD RED Receipt: ${redCheck.reason}`)}`);
+    } else if (plan.computedTier === 'strict' || plan.computedTier === 'standard') {
+      console.log(
+        ansi.yellow(
+          `  ! TDD RED Receipt: not recorded yet (recommended: \`specrule verify ${changeId} --red --test "<targeted>"\` before coding).`
+        )
+      );
+    }
+    if (traceability.explicitIds.length > 0) {
+      const mappedOk =
+        traceability.explicitIds.length -
+        traceability.unmappedIds.length -
+        traceability.skippedIds.length;
+      const traceColor =
+        traceability.unmappedIds.length === 0 && traceability.skippedIds.length === 0
+          ? ansi.green
+          : ansi.yellow;
+      console.log(
+        `  ${traceColor(`Scenario Traceability: ${mappedOk}/${traceability.explicitIds.length} mapped`)}${traceability.unmappedIds.length > 0 ? ansi.yellow(` | UNMAPPED: ${traceability.unmappedIds.join(', ')}`) : ''}`
+      );
+    }
     if (plan.untrackedFiles.length > 0) {
       console.log(
         `  ${ansi.yellow('Untracked (MUST inspect)')}: ${plan.untrackedFiles.join(', ')}`
       );
+    }
+    for (const invLine of invariantBannerLines) {
+      console.log(`  ${ansi.cyan(invLine)}`);
     }
     for (const warn of uncoveredSpecWarnings) {
       console.warn(ansi.yellow(`  ! ${warn}`));
@@ -457,8 +703,10 @@ export async function runVerifyCommand(
     const reviewerFlag = plan.computedTier === 'strict' ? 'subagent' : 'host';
     const nextReviewCmd =
       plan.mode === 'quick' && plan.computedTier === 'light'
-        ? `specrule verify ${changeId} --close --notes "<summary>"`
-        : `specrule review ${changeId} --stage1 pass --stage2 pass --tier ${plan.computedTier} --reviewer ${reviewerFlag} --notes "<summary>"`;
+        ? `specrule verify ${changeId} --close --notes "<verified boundaries>"`
+        : plan.computedTier === 'strict'
+          ? `1) blind subagent writes .probes/__sr_probe_*.test.* & runs \`specrule probe ${changeId}\`  2) specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --notes "<summary>"`
+          : `specrule review ${changeId} --stage1 pass --stage2 pass --tier ${plan.computedTier} --reviewer ${reviewerFlag} --notes "<summary>"`;
     console.log(`  ${ansi.cyan('Next')}: ${nextReviewCmd}`);
 
     if (config.workflow.autoPromptFlow) {

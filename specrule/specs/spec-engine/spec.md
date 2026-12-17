@@ -55,3 +55,16 @@ SpecRule SHALL scaffold only `.specrule.yaml` for `quick` mode, keep `design.md`
 - **GIVEN** a SpecRule workspace with indexed living specs and active changes
 - **WHEN** `specrule verify <id> --close --notes "<summary>"`, `specrule context <paths...>`, and `specrule verify <id> --refresh-review` execute
 - **THEN** clean `quick` changes archive in one command while risky `quick` changes fail closed with exit code `4` and auto-upgrade to `full`, `context` surfaces matched living-spec invariants within `<=80` lines, and `--refresh-review` succeeds once for bounded non-`strict` fixes while rejecting `strict`, oversized, repeat, or test-shrinking edits
+
+### Requirement: Mechanically Verified TDD RED Receipts, Explicit Scenario Traceability, Living Contract Guards, and CLI Probe Receipts
+SpecRule SHALL record tamper-evident TDD RED receipts (`specrule verify <id> --red`) capturing normalized test blocks and production token fingerprints and mechanically verifying RED-to-GREEN block preservation and production code change, scan explicit `[Sn]` / `@spec Sn` scenario tags on test declaration lines alongside a 3-line Diff-to-Test X-Ray, scaffold a 10-line micro `spec.md` (`[S1]`/`[S2]`/`Invariant`) in `quick` mode with a one-time exit-2 boundary gate and non-generic `--notes` enforcement on `verify --close`, bind historical `contractTests` with case-count baselines into `spec-index.json` blocking silent deletion or shrinkage (`CONTRACT_TEST_SHRINK`) while proactively injecting top `Invariant`s at session start, `new`, `verify`, and `.review-brief.md`, and execute isolated adversarial probes via `specrule probe <id>` (enforcing anti-empty checks, banning `tests/` imports, confirming production fingerprint immutability, writing `.probes/receipt.json`, gating `strict` subagent reviews with `PROBE_EVIDENCE_REQUIRED`, and supporting `--promote` into `tests/`).
+
+#### Scenario [S1]: End-to-end SDD and TDD causal verification passes cleanly
+- **GIVEN** a change with explicit `[S1]`/`[S2]` scenarios, a recorded RED receipt, matching test tags, intact bound living-spec contracts, and (for `strict`) a fresh passing `specrule probe` receipt
+- **WHEN** `specrule verify <id>`, `specrule probe <id>`, `specrule review <id>`, and `specrule archive <id>` run
+- **THEN** RED-to-GREEN conservation, traceability, contract integrity, and probe receipts all validate and the change archives cleanly with updated `spec-index.json` contract baselines
+
+#### Scenario [S2]: Tampered RED assertions, shrunk living contracts, missing boundaries, or missing strict probes fail closed
+- **GIVEN** an attempt to weaken a RED test block, shrink a bound historical contract test, close a `parsing-boundary` quick change without negative tests, or pass a `strict` subagent review without running `specrule probe`
+- **WHEN** the corresponding CLI gate executes
+- **THEN** the engine deterministically blocks with `RED_RECEIPT_INVALID`, `CONTRACT_TEST_SHRINK`, `QUICK_BOUNDARY_CHECK_REQUIRED` (exit `2`), or `PROBE_EVIDENCE_REQUIRED`

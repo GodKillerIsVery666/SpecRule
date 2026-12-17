@@ -6,6 +6,7 @@ import { configExists, loadConfig } from '../core/config.js';
 import { toPosixPath } from '../core/paths.js';
 import { buildPhaseBrief } from '../core/phase-brief.js';
 import { renderFlowBanner } from '../core/protocol.js';
+import { renderTopInvariantsBanner } from '../core/spec-index.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface NewCommandOptions {
@@ -50,6 +51,13 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
       console.log(`  - ${toPosixPath(path.relative(projectRoot, file))}`);
     }
     try {
+      const invLines = renderTopInvariantsBanner(projectRoot, [], lang, 6);
+      if (invLines.length > 0) {
+        console.log('');
+        for (const l of invLines) {
+          console.log(ansi.cyan(l));
+        }
+      }
       const card = buildPhaseBrief(projectRoot, result.changeId, lang);
       console.log(`\n${card.renderedText}`);
       if (config.workflow.autoPromptFlow) {

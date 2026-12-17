@@ -1,35 +1,27 @@
 ---
 name: specrule-tdd
 description: >-
-  Enforce Module-Batched Test-Driven Development (RED -> GREEN -> REFACTOR) when implementing
-  any feature, requirement scenario, or bug fix. Use during specrule-execute or whenever
-  writing or changing executable behavior.
+  Enforce mechanically verified Module-Batched Test-Driven Development (RED receipt -> GREEN
+  conservation -> REFACTOR) tied to explicit Spec Scenarios ([S1]/[S2]).
 ---
 
-# SpecRule Module-Batched TDD
+# SpecRule Mechanically Verified TDD
 
 ## THE IRON LAW
 
 ```text
-NO PRODUCTION CODE WITHOUT FAILING TESTS FIRST — NEVER DELETE TESTS AFTER GREEN.
+NO PRODUCTION CODE WITHOUT FAILING TESTS FIRST — RECORD RED, PRESERVE EVERY RED TEST BLOCK TO GREEN.
 ```
 
 ## Module-Batched RED → GREEN → REFACTOR
 
-Group related scenarios into **1–3 cohesive module groups** (avoid burning 10+ separate test runs on single assertions while preserving 100% test-first discipline):
+Group work into **1–3 cohesive module groups**:
 
-1. **RED (Batch per Module Group)**:
-   - Write ALL failing tests covering every `#### Scenario:` plus boundary, error, concurrency, and security edge cases for the module group (zero artificial test-count cap; test real collaborators over brittle mocks).
-   - Run the targeted test file **ONCE** and confirm new tests fail for the expected behavioral reason (not a syntax/import error).
-2. **GREEN (Batch Implementation)**:
-   - Write clean, minimal production code satisfying every test in the group.
-   - Run the targeted test file **ONCE** and confirm 100% pass with zero skipped assertions.
+1. **RED (Batch per Group + CLI Receipt)**:
+   - Write ALL failing tests covering every `#### Scenario [Sn]:` (happy + negative/boundary/error/security) and tag each test declaration with `[S1]`/`[S2]` (or `@spec S1` on the comment line immediately above).
+   - Run **`specrule verify <change-id> --red --test "<targeted test command>"`** once (`<=60s`): CLI verifies real behavioral assertion failure (`strong`) or missing new module (`weak`), rejects syntax/TODO fakes, and snapshots every test block + production token hash in `.red-receipt.json`.
+2. **GREEN (Batch Implementation + Conservation Check)**:
+   - Implement clean production code WITHOUT deleting, skipping (`.skip`), or weakening any test block recorded at RED (you MAY append extra edge-case tests).
+   - Run targeted tests to confirm GREEN, then run **`specrule verify <change-id>`** once after all groups complete — CLI mechanically checks RED→GREEN conservation, explicit `[Sn]` scenario traceability, Diff-to-Test negative coverage, and living-spec contract integrity.
 3. **REFACTOR (Under Green Protection)**:
-   - Tighten types, remove duplication, and re-run targeted tests if logic changed.
-   - **Never delete or weaken a test to make broken code pass.**
-
-## Invalid Rationalizations
-
-- "I'll write tests after coding" → **NO.** Post-hoc tests rationalize bugs instead of proving test sensitivity.
-- "One-line fixes don't need tests" → **NO.** Regression tests for small fixes prevent repeat incidents.
-- "The test passed on the first run before coding" → **NO.** A test that never failed proves nothing.
+   - Tighten types and remove duplication while keeping every test green and intact.

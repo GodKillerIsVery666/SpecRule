@@ -15,6 +15,8 @@ export type ReviewStageStatus = 'pass' | 'fail';
 export type ReviewStage1Status = ReviewStageStatus | 'skipped';
 export type ReviewTier = 'light' | 'standard' | 'strict';
 export type ReviewerKind = 'subagent' | 'host' | 'self-fallback';
+export type BehaviorDomain = 'parsing-boundary' | 'numeric' | 'auth' | 'concurrency';
+export type RedReceiptQuality = 'strong' | 'weak' | 'invalid';
 
 export interface ExtraArtifactRule {
   file: string;
@@ -75,6 +77,26 @@ export interface ChangeReviewRecord {
   notes?: string;
 }
 
+export interface RedEvidenceSummary {
+  quality: 'strong' | 'weak';
+  recordedAt: string;
+  prodFingerprintAtRed: string;
+  testFiles: string[];
+  failedCount: number;
+  allowNoRedReason?: string;
+}
+
+export interface ProbeReceiptSummary {
+  probeHash: string;
+  codeFingerprint: string;
+  exitCode: number;
+  caseCount: number;
+  assertionCount: number;
+  durationMs: number;
+  updatedAt: string;
+  probeFiles: string[];
+}
+
 export interface ChangeMetadata {
   id: string;
   title: string;
@@ -90,6 +112,8 @@ export interface ChangeMetadata {
   verifiedTasksSnapshot?: string;
   syncedAt?: string;
   syncedCapabilities?: string[];
+  redEvidence?: RedEvidenceSummary;
+  probe?: ProbeReceiptSummary;
   review?: ChangeReviewRecord;
 }
 

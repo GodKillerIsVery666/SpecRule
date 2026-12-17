@@ -42,7 +42,10 @@ import {
   isProductionSourcePath,
   isTestSourcePath
 } from './review-planner.js';
-import { updateSpecIndex } from './spec-index.js';
+import {
+  checkLivingContractIntegrity,
+  updateSpecIndex
+} from './spec-index.js';
 import {
   parseEvidenceStatus,
   parseLivingSpec,
@@ -51,6 +54,7 @@ import {
 import {
   renderDeltaSpecTemplate,
   renderProposalTemplate,
+  renderQuickMicroSpecTemplate,
   renderTasksTemplate
 } from './templates.js';
 import {
@@ -111,6 +115,16 @@ export function createChange(
   const metaPath = path.join(changeDir, CHANGE_META_FILE);
   fs.writeFileSync(metaPath, YAML.stringify(meta, { indent: 2 }), 'utf8');
   createdFiles.push(metaPath);
+
+  if (mode === 'quick') {
+    const microSpecPath = path.join(changeDir, 'spec.md');
+    fs.writeFileSync(
+      microSpecPath,
+      renderQuickMicroSpecTemplate(changeId, title, options.lang),
+      'utf8'
+    );
+    createdFiles.push(microSpecPath);
+  }
 
   if (mode === 'full') {
     const proposalPath = path.join(changeDir, 'proposal.md');
@@ -585,6 +599,28 @@ export function recordChangeReview(
       'REVIEW_DEGRADED_BLOCKED',
       `REVIEW_DEGRADED_BLOCKED: Strict-tier change "${changeId}" cannot be signed off with --reviewer self-fallback without explicit --allow-degraded acknowledgment.`
     );
+  }
+
+  // Strict tier with subagent requires a fresh passing `specrule probe <id>` receipt matching current codeFingerprint
+  if (
+    effectiveTier === 'strict' &&
+    options.stage2 === 'pass' &&
+    reviewer === 'subagent' &&
+    !options.allowDegraded
+  ) {
+    const probe = meta.probe;
+    const probeFresh =
+      Boolean(probe) &&
+      probe?.codeFingerprint === fingerprint &&
+      probe.exitCode === 0 &&
+      probe.caseCount >= 2 &&
+      probe.assertionCount >= 2;
+    if (!probeFresh) {
+      throw new SpecRuleError(
+        'PROBE_EVIDENCE_REQUIRED',
+        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing >=2 probe cases under .probes/__sr_probe_*.test.*).`
+      );
+    }
   }
 
   const degraded =
@@ -1285,6 +1321,23 @@ export function archiveChange(
     }
   }
 
+  // Living-spec executable contract integrity check (prevent silent deletion/shrinkage of historical contract tests)
+  if (!options.force) {
+    const planForContracts = computeReviewPlan(projectRoot, changeId);
+    const contractCheck = checkLivingContractIntegrity(
+      projectRoot,
+      planForContracts.productionFiles
+    );
+    if (!contractCheck.ok) {
+      const detail = contractCheck.violations.map((v) => `  - ${v.message}`).join('\n');
+      throw new SpecRuleError(
+        'CONTRACT_TEST_SHRINK',
+        `CONTRACT_TEST_SHRINK\n${detail}`,
+        detail
+      );
+    }
+  }
+
   const plannedWrites = options.skipSpecs
     ? []
     : planDeltaMerges(projectRoot, changeId, { force: options.force });
@@ -1349,14 +1402,16 @@ export function archiveChange(
         }
       }
 
-      // Clean up ephemeral review helpers (.probes/ and .reviewed-snapshot.json) before archiving
+      // Clean up ephemeral review helpers (.probes/, .reviewed-snapshot.json, .close-warned) before archiving
       const probesDir = path.join(changeDir, '.probes');
       if (fs.existsSync(probesDir)) {
         fs.rmSync(probesDir, { recursive: true, force: true });
       }
-      const snapFile = path.join(changeDir, REVIEWED_SNAPSHOT_FILE);
-      if (fs.existsSync(snapFile)) {
-        fs.rmSync(snapFile, { force: true });
+      for (const tempFile of [REVIEWED_SNAPSHOT_FILE, '.close-warned']) {
+        const absTemp = path.join(changeDir, tempFile);
+        if (fs.existsSync(absTemp)) {
+          fs.rmSync(absTemp, { force: true });
+        }
       }
 
       fs.mkdirSync(archiveRoot, { recursive: true });

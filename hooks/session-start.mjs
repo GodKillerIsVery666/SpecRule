@@ -86,6 +86,40 @@ function summarizeActiveChanges(dir) {
   return { shown, overflow: Math.max(0, dirs.length - MAX_CHANGES_SHOWN) };
 }
 
+function summarizeTopInvariants(rootDir) {
+  const indexPath = path.join(rootDir, 'specrule', 'spec-index.json');
+  const invs = [];
+  if (fs.existsSync(indexPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+      const caps = parsed && parsed.capabilities ? Object.values(parsed.capabilities) : [];
+      for (const entry of caps) {
+        if (entry && Array.isArray(entry.invariants) && entry.invariants[0]) {
+          invs.push(`[${entry.capability}] ${String(entry.invariants[0]).slice(0, 90)}`);
+        }
+        if (invs.length >= 4) break;
+      }
+    } catch {}
+  }
+  if (invs.length === 0) {
+    const specsDir = path.join(rootDir, 'specrule', 'specs');
+    if (fs.existsSync(specsDir)) {
+      try {
+        for (const e of fs.readdirSync(specsDir, { withFileTypes: true })) {
+          if (!e.isDirectory()) continue;
+          const sp = path.join(specsDir, e.name, 'spec.md');
+          if (!fs.existsSync(sp)) continue;
+          const raw = fs.readFileSync(sp, 'utf8');
+          const m = raw.match(/^###\s+(?:Invariant|不变量|Requirement|需求)\s*[:：]?\s*(.+)$/im);
+          if (m) invs.push(`[${e.name}] ${m[1].trim().slice(0, 90)}`);
+          if (invs.length >= 4) break;
+        }
+      } catch {}
+    }
+  }
+  return invs;
+}
+
 function buildDynamicCard() {
   if (!fs.existsSync(configPath)) {
     return '[SpecRule] Skills available. Run `specrule init` to enable in this repo, or load `specrule-using`.';
@@ -105,11 +139,15 @@ function buildDynamicCard() {
         ? 'en (English commands & docs)'
         : 'auto (English commands, mirror user language)';
 
+  const topInvs = summarizeTopInvariants(cwd);
   const lines = [
     `[SpecRule Active] lang=${langHint} | defaultMode=${proto.defaultMode}`,
     `- Active changes: ${changesText}`,
-    '- Fast start: run `specrule context` if living specs exist, or `specrule new <id> --mode quick|full` (quick needs ZERO SKILL.md reads and closes via `specrule verify <id> --close --notes "..."`). Keep plans in `specrule/changes/<id>/`.'
+    '- SDD+TDD flow: `specrule new <id> --mode quick|full` -> write `[S1]/[S2]` spec & failing tests (`verify --red`) -> implement -> `verify` (+ `probe` on strict) -> `archive`.'
   ];
+  if (topInvs.length > 0) {
+    lines.push(`- Living Invariants (MUST preserve): ${topInvs.join(' | ')}`);
+  }
 
   if (proto.autoPromptFlow) {
     lines.push(

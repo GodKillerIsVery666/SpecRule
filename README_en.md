@@ -116,15 +116,16 @@ specrule init --yes --tools all
 | `specrule init [--gitignore-adapters]` | Initialize `specrule/`, auto-detect verification commands, sync tools (optionally ignoring mirrored adapters) |
 | `specrule update [--gitignore-adapters]` | Safely refresh skills, references, prune orphan `specrule-*` dirs, hooks, and managed blocks |
 | `specrule uninstall [--purge-specs]` | Cleanly remove SpecRule adapters & managed blocks while preserving user rules and specs |
-| `specrule new <id> [--mode full\|quick]` | Scaffold a new change (`quick` writes `.specrule.yaml` only; `full` keeps `design.md` optional) |
-| `specrule context [paths...] [--json]` | Active living-spec radar: surface matched invariants, recent decisions, and overlaps (`<=80` lines) |
+| `specrule new <id> [--mode full\|quick]` | Scaffold a new change (`quick` creates `.specrule.yaml` + 10-line micro `spec.md`; auto-injects top living invariants) |
+| `specrule context [paths...] [--json]` | Active living-spec radar: surface matched invariants, bound `contractTests`, and recent decisions (`<=80` lines) |
 | `specrule mode <id> full` | One-way upgrade an active `quick` change to `full` mode (scaffolds proposal, tasks & delta spec) |
 | `specrule list [--archived\|--specs\|--json]` | List active/archived changes and living specs |
 | `specrule status [id] [--banner] [--json]` | Show 6-stage flow bar & gate status (`new`/`verify`/`review`/`archive` now inline the 3-line banner) |
 | `specrule phase [id] [--brief] [--json]` | Output a compact `<=12`-line phase card (batch files, iron laws, next commands) |
-| `specrule validate [id] [--all] [--strict]` | O(N) validate delta specs, custom artifacts, cross-change conflicts, and competing dirs |
-| `specrule verify <id> [--close --notes "..."] [--refresh-review] [--trust]` | Verify with hang detection, auto-write `.review-brief.md`, 1-step `quick --close` (exit 4 on risk), or bounded `--refresh-review` |
-| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | Risk-tiered review (`standard` in-session `SECOND-PASS`; `strict` 1 blind subagent + `.probes/` executable tests) |
+| `specrule validate [id] [--all] [--strict]` | O(N) validate delta specs, negative/boundary scenarios, custom artifacts, conflicts, and competing dirs |
+| `specrule verify <id> [--red] [--close --notes "..."] [--refresh-review] [--trust]` | Mechanically verify TDD `--red`→GREEN receipts, `[Sn]` scenario traceability, Diff-to-Test X-Ray, living contract tests, and 1-step `quick --close` |
+| `specrule probe <id> [--promote] [--cmd "..."]` | CLI-owned isolated adversarial probe runner (bans `tests/` imports, anti-empty check, tamper-evident receipt, `--promote` into `tests/`) |
+| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | Risk-tiered review (`standard` in-session `SECOND-PASS`; `strict` hard-enforces fresh `specrule probe` receipt via `PROBE_EVIDENCE_REQUIRED`) |
 | `specrule diff <id> [--json]` | Preview colored line-level Unified Diff of Delta Specs merged against living specs |
 | `specrule sync <id> [--dry-run]` | Idempotently sync stable Delta Specs into `specrule/specs/` and update `spec-index.json` |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | Atomically merge Delta Specs, update `spec-index.json`, clean `.probes/`, auto-validate `--all`, and archive |

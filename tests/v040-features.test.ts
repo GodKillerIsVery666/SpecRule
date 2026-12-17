@@ -92,9 +92,17 @@ describe('v0.4.0: Ultra-Fast Quick Mode & verify --close Hard Escalation (exit 4
 
     const changeDir = path.join(dir, 'specrule', 'changes', 'fix-add');
     expect(fs.existsSync(path.join(changeDir, '.specrule.yaml'))).toBe(true);
+    expect(fs.existsSync(path.join(changeDir, 'spec.md'))).toBe(true);
     expect(fs.existsSync(path.join(changeDir, 'proposal.md'))).toBe(false);
     expect(fs.existsSync(path.join(changeDir, 'tasks.md'))).toBe(false);
     expect(fs.existsSync(path.join(changeDir, 'evidence.md'))).toBe(false);
+
+    // Tag tests with [S1]/[S2] so micro-spec traceability passes cleanly on first --close
+    fs.writeFileSync(
+      path.join(dir, 'tests', 'math.test.ts'),
+      `import { describe, it, expect } from 'vitest';\ndescribe('math', () => {\n  it('[S1] adds numbers', () => { expect(1+1).toBe(2); });\n  it('[S2] handles invalid boundary', () => { expect(() => { throw new RangeError('bad'); }).toThrow(RangeError); });\n});\n`,
+      'utf8'
+    );
 
     // Quick mode passes strict validation with lazy-omitted proposal & tasks
     expect(validateChange(dir, 'fix-add', { strict: true }).valid).toBe(true);
@@ -344,7 +352,14 @@ describe('v0.4.0: Bounded Post-Review Fix Refresh (`verify --refresh-review`)', 
     fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'src', 'auth', 'guard.ts'), 'export const ok = true;\n', 'utf8');
     await verifyChange(dir, 'auth-strict');
-    recordChangeReview(dir, 'auth-strict', { stage1: 'pass', stage2: 'pass', tier: 'strict', reviewer: 'subagent' });
+    recordChangeReview(dir, 'auth-strict', {
+      stage1: 'pass',
+      stage2: 'pass',
+      tier: 'strict',
+      reviewer: 'self-fallback',
+      allowDegraded: true,
+      notes: 'Strict degraded review for refresh-review denial test'
+    });
     fs.appendFileSync(path.join(dir, 'src', 'auth', 'guard.ts'), '// 1 line tweak\n', 'utf8');
     const vStrict = await verifyChange(dir, 'auth-strict');
     try {

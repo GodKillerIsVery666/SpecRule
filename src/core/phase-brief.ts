@@ -27,12 +27,12 @@ function getPhaseGuardrails(
   if (mode === 'quick') {
     return lang === 'zh-CN'
       ? [
-          'quick 极速通道：禁止展开阅读任何 SKILL.md，无需创建 proposal.md/tasks.md。',
-          '直接模块批处理 TDD 写测试并实现；完成后 1 条命令 `verify --close --notes "..."` 一步闭环（命中高风险将自动 exit 4 升级 full）。'
+          'quick 极速 SDD+TDD：先填极简 10 行 `spec.md`（目标 + `[S1]` 正向 + `[S2]` 负向/非法边界 + 1 条 `Invariant`），无需展开 SKILL.md 或创建 proposal/tasks。',
+          '先写带 `[S1]`/`[S2]` 标签的失败测试（可选 `verify <id> --red`）→ 实现 → 1 条命令 `verify <id> --close --notes "<具体核查的边界>"` 闭环（漏负向测 exit 2 一次，高风险 exit 4 自动升 full）。'
         ]
       : [
-          'Quick fast-path: read ZERO SKILL.md files and skip proposal.md/tasks.md.',
-          'Implement directly with TDD, then close in 1 command: `verify --close --notes "..."` (risk/forbidden paths auto-escalate to full with exit 4).'
+          'Quick SDD+TDD fast-path: fill the 10-line micro `spec.md` (Goal + `[S1]` happy + `[S2]` negative/boundary + `Invariant`), skip SKILL.md & proposal/tasks.',
+          'Write `[S1]`/`[S2]`-tagged failing tests (optional `verify <id> --red`) → implement → close via `verify <id> --close --notes "<verified boundaries>"` (exit 2 once if negative tests missing, exit 4 on high-risk).'
         ];
   }
 
@@ -45,28 +45,28 @@ function getPhaseGuardrails(
         ];
       case 'propose':
         return [
-          '1 个并行回合写齐 `proposal.md`（含精简 `## 设计`）、`specs/*/spec.md`、`tasks.md`（1–3 个模块 TDD 组）；`design.md` 可选不强制。',
-          '严禁把 `verify`/`review`/`archive` 写入 `tasks.md` 复选框；写完跑 1 次 `specrule validate <id> --strict`。'
+          '1 个并行回合写齐 `proposal.md`（含精简设计）、`specs/*/spec.md`（每需求必含 `[S1]` 正向 + `[S2]` 负向/边界与 `Invariant`）、`tasks.md`（1–3 个模块 TDD 组）；`design.md` 可选。',
+          '严禁把 `verify`/`review`/`archive` 写入复选框；写完跑 1 次 `specrule validate <id> --strict`。'
         ];
       case 'execute':
         return [
-          '模块批处理 TDD（1–3 组）：每组一次性写齐失败测试 → 跑 1 次局部单测确认行为 RED → 批量实现 → 跑 1 次确认 GREEN（禁止转绿后删测试）。',
-          '全部模块组完成后统一勾选 `tasks.md` 并仅跑 1 次全量 `specrule verify <id>`（不要每组跑全量 verify）。'
+          '模块批处理 TDD（1–3 组）：写齐带 `[S1]`/`[S2]` 标签的失败测试 → 跑 `specrule verify <id> --red --test "<单测命令>"` 录 RED 回执 → 批量实现（严禁删改 RED 测试块）→ 全绿后跑 1 次 `specrule verify <id>`。',
+          '勾选 `tasks.md` 后直接看 `verify` 输出的 Diff-to-Test 透视、Scenario 追溯与历史活规范契约。'
         ];
       case 'verify':
         return [
-          '最后一次改动后跑 1 次 `specrule verify <id>`，自动写取证并生成 `.review-brief.md`（无需再跑 `--plan --brief`）。',
+          '最后一次改动后跑 1 次 `specrule verify <id>`，自动校验 RED→GREEN 守恒、Scenario 追溯、活规范契约测试并生成 `.review-brief.md`。',
           '遇到 exit `124` 切入 `specrule-debug`；遇到 exit `3` 请用户 `--trust`。'
         ];
       case 'review': {
         const tierLine = plan
           ? plan.computedTier === 'strict'
-            ? `STRICT 档：派 1 名盲审子代理读 \`.review-brief.md\`（禁读 design.md），在 \`.probes/\` 写 2–3 条对抗探针单测（<=60s），严禁重跑全量套。`
-            : `${plan.computedTier.toUpperCase()} 档：直接读 \`.review-brief.md\` 本会话完成 Stage 1 + 对抗 \`SECOND-PASS\` 自查（不派子代理）。`
-          : '直接读 `.review-brief.md`（已由 verify 生成）执行对应分档审查。';
+            ? `STRICT 档：派 1 名盲审子代理读 \`.review-brief.md\`（禁读 design.md / tests/），在 \`.probes/\` 写 >=2 条对抗探针并跑 \`specrule probe <id>\` 拿硬回执。`
+            : `${plan.computedTier.toUpperCase()} 档：直接读 \`.review-brief.md\`（含 Diff-to-Test 与未映射场景）本会话完成 Stage 1 + 对抗 \`SECOND-PASS\` 自查（无缺口不派子代理）。`
+          : '直接读 `.review-brief.md` 执行对应分档审查。';
         return [
           tierLine,
-          '仅 `CRITICAL/BLOCKING` 才重审（最多 1 次）；非 strict 档若仅做小修 IMPORTANT（<=2 文件 <=40 行），可用 `verify <id> --refresh-review` 免重审。'
+          '仅 `CRITICAL/BLOCKING` 才重审（最多 1 次）；非 strict 小修 IMPORTANT（<=2 文件 <=40 行）可用 `verify <id> --refresh-review`。'
         ];
       }
       case 'archive':
@@ -84,24 +84,24 @@ function getPhaseGuardrails(
       ];
     case 'propose':
       return [
-        'Write `proposal.md` (with compact `## Design`), `specs/*/spec.md`, and `tasks.md` (1–3 module TDD groups) in 1 parallel batch (`design.md` is optional).',
+        'Write `proposal.md` (compact `## Design`), `specs/*/spec.md` (`[S1]` happy + `[S2]` negative/boundary + `Invariant`), and `tasks.md` (1–3 TDD groups) in 1 batch.',
         'Never put `verify`/`review`/`archive` checkboxes in `tasks.md`; run `specrule validate <id> --strict` once.'
       ];
     case 'execute':
       return [
-        'Module-Batched TDD (1–3 groups): write all failing tests for the group → run targeted test ONCE verifying RED → batch-implement → run ONCE GREEN (never delete tests).',
-        'Check off `tasks.md` once groups pass and run full `specrule verify <id>` ONCE at the end.'
+        'Module-Batched TDD (1–3 groups): write `[S1]`/`[S2]`-tagged failing tests → run `specrule verify <id> --red --test "<cmd>"` → batch-implement (preserve RED blocks) → run `specrule verify <id>` once.',
+        'Check off `tasks.md` and inspect Diff-to-Test X-Ray, Scenario traceability, and bound living contracts.'
       ];
     case 'verify':
       return [
-        'Run `specrule verify <id>` once after final edits (records fresh fingerprint AND writes `.review-brief.md` automatically).',
+        'Run `specrule verify <id>` once (checks RED->GREEN conservation, Scenario traceability, living contracts, and writes `.review-brief.md`).',
         'On exit `124` switch to `specrule-debug`; on exit `3` ask user to authorize `--trust`.'
       ];
     case 'review': {
       const tierLine = plan
         ? plan.computedTier === 'strict'
-          ? 'STRICT tier: dispatch 1 fresh blind subagent on `.review-brief.md` (NO `design.md`) to write & run 2–3 executable probes in `.probes/` (<=60s; do NOT rerun full suite).'
-          : `${plan.computedTier.toUpperCase()} tier: read \`.review-brief.md\` and complete Stage 1 + adversarial \`SECOND-PASS\` in-session (NO subagent spawn).`
+          ? 'STRICT tier: dispatch 1 fresh blind subagent on `.review-brief.md` (NO `design.md`/`tests/`) to write >=2 probes in `.probes/` & run `specrule probe <id>`.'
+          : `${plan.computedTier.toUpperCase()} tier: read \`.review-brief.md\` (Diff-to-Test & unmapped scenarios) and run Stage 1 + adversarial \`SECOND-PASS\` in-session.`
         : 'Read `.review-brief.md` (written by `verify`) and run tiered review.';
       return [
         tierLine,

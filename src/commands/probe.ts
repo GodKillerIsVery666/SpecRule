@@ -1,0 +1,97 @@
+import path from 'node:path';
+import { ansi } from '../core/ansi.js';
+import { configExists, loadConfig } from '../core/config.js';
+import { toPosixPath } from '../core/paths.js';
+import { promoteChangeProbes, runChangeProbes } from '../core/probe-runner.js';
+import { resolveLanguage, t } from '../i18n/index.js';
+
+export interface ProbeCommandOptions {
+  promote?: boolean;
+  cmd?: string;
+  timeout?: string;
+  json?: boolean;
+  lang?: string;
+  cwd?: string;
+}
+
+export async function runProbeCommand(
+  changeId: string,
+  options: ProbeCommandOptions
+): Promise<void> {
+  const projectRoot = options.cwd ?? process.cwd();
+  const config = loadConfig(projectRoot);
+  const lang = resolveLanguage(config.language, options.lang);
+
+  if (!configExists(projectRoot)) {
+    console.error(ansi.red(t(lang, 'notInitialized')));
+    process.exitCode = 1;
+    return;
+  }
+
+  try {
+    if (options.promote) {
+      const res = promoteChangeProbes(projectRoot, changeId);
+      if (options.json) {
+        console.log(JSON.stringify(res, null, 2));
+        return;
+      }
+      console.log(
+        ansi.green(`✔ Promoted ${res.promotedFiles.length} adversarial probe(s) into tests/:`)
+      );
+      for (const p of res.promotedFiles) {
+        console.log(`  - ${p.from} -> ${ansi.cyan(p.to)}`);
+      }
+      console.log(
+        ansi.dim(`  Next: re-run \`specrule verify ${changeId}\` to verify promoted regression tests.\n`)
+      );
+      return;
+    }
+
+    const parsedTimeout = options.timeout ? Number(options.timeout) : undefined;
+    const timeoutMs =
+      parsedTimeout !== undefined && Number.isFinite(parsedTimeout) && parsedTimeout > 0
+        ? parsedTimeout
+        : 60_000;
+
+    const result = await runChangeProbes(projectRoot, changeId, {
+      command: options.cmd,
+      timeoutMs
+    });
+
+    if (options.json) {
+      console.log(JSON.stringify(result, null, 2));
+      if (!result.passed) process.exitCode = result.receipt.exitCode || 1;
+      return;
+    }
+
+    const icon = result.passed ? ansi.green('✔') : ansi.red('✖');
+    console.log(
+      `\n${icon} ${ansi.bold('SpecRule Adversarial Probe')} — ${changeId} (${result.passed ? 'PASS' : 'FAIL'}, exit ${result.receipt.exitCode} in ${result.receipt.durationMs}ms)`
+    );
+    console.log(
+      `  Cases: ${result.receipt.caseCount} | Assertions: ${result.receipt.assertionCount} | Probe Hash: ${result.receipt.probeHash} | Code FP: ${result.receipt.codeFingerprint} (unchanged)`
+    );
+    console.log(
+      `  Receipt: ${ansi.dim(toPosixPath(path.relative(projectRoot, result.receiptPath)))}`
+    );
+    if (!result.passed) {
+      console.log(ansi.dim(result.outputTail.split('\n').map((l) => `  ${l}`).join('\n')));
+      console.log(
+        ansi.yellow(
+          `\n  ! Adversarial probe exposed a defect! Promote repro via \`specrule probe ${changeId} --promote\`, fix via TDD, then re-verify.\n`
+        )
+      );
+      process.exitCode = result.receipt.exitCode || 1;
+    } else {
+      console.log('');
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      console.log(JSON.stringify({ error: { message: msg } }, null, 2));
+    } else {
+      console.error(ansi.red(`✖ ${msg}`));
+    }
+    process.exitCode = 1;
+  }
+}
