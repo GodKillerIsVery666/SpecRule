@@ -14,7 +14,8 @@ Hard output budget: **<= 80 lines total** (max 2 lines per finding, zero filler)
 3. **Include Untracked Files**: Inspect BOTH `git diff` AND every untracked file listed below.
 4. **Language Protocol**: `<language-directive>` (keep commands, status tags, and code paths in English).
 
-## Inputs to Inspect Directly
+## Inputs to Inspect Directly (Read in 1 Parallel Batch)
+Read all required inputs below in **one parallel tool-call batch** (do not re-read already-loaded diffs):
 1. Full `git diff` + **Untracked files**: `<untracked-file-list-from-review-plan>`
 2. `specrule/changes/<change-id>/design.md` (architectural boundaries)
 3. `specrule/changes/<change-id>/evidence.md` (fresh verification proof from `specrule verify`)
@@ -30,8 +31,8 @@ Hard output budget: **<= 80 lines total** (max 2 lines per finding, zero filler)
    - Tests assert real observable behavior (not tautological mocks); happy, boundary, and failure paths are all covered.
 
 ## Severity Classification
-- **CRITICAL / BLOCKING**: Bugs, data loss, security flaws, broken cross-platform handling, or tautological tests. Must fix via TDD before `specrule archive`.
-- **IMPORTANT (Non-Blocking)**: Architectural smell, missing secondary edge-case test, or maintainability risk. Parent may fix in-session + re-verify (NO extra blind subagent round) or log `DEFERRED: <item> (<reason>)` in `specrule review --notes`.
+- **CRITICAL / BLOCKING**: ANY violated `#### Scenario:`, wrong runtime output, rounding/precision bug, persistence/data-loss flaw, state-machine/concurrency defect, broken cross-platform handling, security/permission flaw, or tautological test. Must fix via TDD before `specrule archive` — **NEVER downgrade these to `IMPORTANT`**.
+- **IMPORTANT (Non-Blocking)**: Pure maintainability/architecture smell or secondary edge-case enhancement when primary scenarios already pass. Parent may batch-fix in-session + run `specrule verify` once (NO extra blind subagent round) or log `DEFERRED: <item> (<reason>)` in `specrule review --notes`.
 - **MINOR / NIT (Non-Blocking)**: Optional readability polish — record concisely; NEVER mark `CHANGES_REQUESTED (BLOCKING)` for nits or doc wording.
 
 ## Output Format

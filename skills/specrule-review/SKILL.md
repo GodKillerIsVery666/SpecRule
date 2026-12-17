@@ -31,17 +31,18 @@ This deterministically computes:
 | Tier | CLI-Computed Scope & Risk | Execution Mode | Budget |
 | :--- | :--- | :--- | :---: |
 | **`light`** | Low-risk localized change (`<=3` prod files, `<=150` lines), or `quick` mode | **In-session structured review** (zero subagents). In `quick` mode, skip Stage 1 (`--no-stage1`) and execute Stage 2 checklist directly. | `<=40` lines |
-| **`standard`** *(Default)* | Normal features, general APIs, multi-scenario specs (`>=6` scenarios), or domain-sensitive small diffs (e.g. rounding/currency/workflow) | **Mode C — 1 Fresh Blind Subagent**: Dispatch ONE isolated subagent using `references/spec-reviewer-prompt.md` (Mode C). It MUST output `STAGE1: PASS` or `STAGE1: FAIL (BLOCKING)` first; if FAIL, STOP immediately and skip Stage 2; if PASS, immediately perform Stage 2 in the same fresh blind context. | `<=60` lines |
+| **`standard`** *(Default)* | Normal features, general APIs, multi-scenario specs (`>=6` scenarios), or domain-sensitive small diffs (e.g. rounding/currency/workflow) | **Mode C — 1 Fresh Blind Subagent**: Dispatch ONE isolated subagent using `references/spec-reviewer-prompt.md` (Mode C; parallel-read all inputs once without re-reading diffs). It MUST output `STAGE1: PASS` or `STAGE1: FAIL (BLOCKING)` first; if FAIL, STOP immediately and skip Stage 2; if PASS, immediately perform Stage 2 in the same fresh blind context. | `<=60` lines |
 | **`strict`** | High-risk domains (auth/security/crypto/migrations/payment tx/shell exec/`workflow.riskGlobs`), `>=400` prod lines, or user `--strict` | **Mode A — 2 Serial Fresh Blind Subagents**: Dispatch Stage 1 (`references/spec-reviewer-prompt.md`, Stage 1 only); only after Stage 1 returns `PASS`, dispatch Stage 2 (`references/quality-reviewer-prompt.md`, without feeding Stage 1 prose). | `<=80` lines |
 
 ### Mandatory Speed & Integrity Guardrails
 1. **No Redundant Test Re-runs Inside Reviewers**: Blind reviewer subagents MUST NOT re-run `npm test` / build / lint commands — inspect the fresh fingerprint-bound logs already in `evidence.md`.
 2. **Always Include Untracked Files**: Pass BOTH `git diff` AND every untracked file listed by `specrule review <change-id> --plan` to reviewers.
 3. **Never Bias Reviewers**: Pass ONLY change artifacts, `specrule diff <change-id>`, `git diff`, and untracked files — never pass implementer excuses or chat history.
-4. **Strict Re-Review Cap & Non-Blocking Handling (Zero Nit Loops)**:
+4. **Strict Re-Review Cap & Objective Blocking Line (Zero Nit Loops)**:
+   - **Objective `CRITICAL / BLOCKING` Criterion**: ANY violated `#### Scenario:`, wrong runtime output, precision/rounding bug, persistence/data-loss flaw, state-machine/concurrency defect, or permission/security gap MUST be classified **`CRITICAL / BLOCKING`** (NEVER downgraded to `IMPORTANT`). `IMPORTANT` is strictly for non-blocking maintainability or secondary enhancements when all primary scenarios already pass.
    - Re-dispatching a blind reviewer subagent is permitted **ONLY for `CRITICAL / BLOCKING` findings**, capped at **at most 1 blind re-review pass**. If blocking issues still remain after 1 re-review, STOP and escalate to the user for decision rather than looping indefinitely.
-   - **`IMPORTANT` findings are non-blocking**: fix in-session if low-risk & self-contained, then run `specrule verify <change-id>` and verify the diff directly in the host session — **NEVER spawn another blind reviewer subagent for `IMPORTANT` or `MINOR` findings**.
-   - **Anti-Corner-Cutting Audit Trail**: To prevent silently dropping findings, record every `IMPORTANT` item explicitly inside `specrule review <change-id> --notes` using structured tags (`FIXED: <item> (<file:line>)` or `DEFERRED: <item> (<reason>)`) — do NOT create separate defer-ledger files.
+   - **`IMPORTANT` findings are non-blocking**: if fixing multiple `IMPORTANT` items in-session, **batch all edits together and run `specrule verify <change-id>` ONLY ONCE** afterward, then verify the diff directly in the host session — **NEVER spawn another blind reviewer subagent for `IMPORTANT` or `MINOR` findings**.
+   - **Human-Audited Trail**: Record every `IMPORTANT` disposition inside `specrule review <change-id> --notes` using structured tags (`FIXED: <item> (<file:line>)` or `DEFERRED: <item> (<reason>)`) for clear human visibility (human-audited text; do NOT create separate defer-ledger files).
 5. **Honest Single-Context Fallback (Hosts Without Subagents)**:
    - On hosts without subagent support, execute Stage 1 then Stage 2 in-session, then perform an explicit **`SECOND-PASS`** re-read of the raw diff + untracked files (`SECOND-PASS: <new findings or clean>`).
    - Record with `--reviewer self-fallback` (and `--allow-degraded` only if user explicitly approves a degraded `strict`-tier review).
@@ -68,7 +69,7 @@ Review the full diff + untracked files critically as a staff engineer:
 
 - Verify every finding technically against the codebase and specs before agreeing.
 - Never blindly say "You're right!" to an inaccurate critique — explain the concrete technical trade-off calmly.
-- For valid findings: fix with TDD and re-run `specrule verify <change-id>`.
+- For valid `CRITICAL / BLOCKING` findings: fix via TDD, run `specrule verify <change-id>`, and re-verify (max 1 blind re-review). For valid `IMPORTANT` findings you choose to fix in-session: batch all edits first and run `specrule verify <change-id>` **once** (no extra blind subagent round). Completion requires zero `CRITICAL / BLOCKING` findings and a fresh passing `verify` fingerprint.
 
 ## Record Deterministic Verdict & Next Step
 

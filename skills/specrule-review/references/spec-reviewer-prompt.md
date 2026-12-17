@@ -15,7 +15,8 @@ Hard output budget: **<= `<60 | 80>` lines total** (concise, evidence-backed, ze
 3. **Include Untracked Files**: Inspect BOTH `git diff` AND every untracked file listed below (new TDD files do not appear in `git diff`).
 4. **Language Protocol**: `<language-directive>` (keep commands, status tags, and code paths in English).
 
-## Inputs to Inspect Directly
+## Inputs to Inspect Directly (Read in 1 Parallel Batch)
+Read all required files below in **one parallel tool-call batch** (do not spend 5+ sequential turns reading one file at a time, and do not re-read already-loaded diffs):
 1. `specrule/changes/<change-id>/proposal.md` (In Scope, Out of Scope, Success Criteria)
 2. `specrule/changes/<change-id>/design.md` (if `full` mode)
 3. Every delta spec under `specrule/changes/<change-id>/specs/*/spec.md`
@@ -44,7 +45,7 @@ Switch hats to a skeptical staff engineer and audit the full diff + untracked fi
 3. **Maintainability & Test Rigor**: clean boundaries, no dead code, tests assert real behavior (happy + failure paths).
 
 Output format for Section 2:
-- **STAGE2**: `APPROVED` or `CHANGES_REQUESTED (BLOCKING)` *(ONLY mark `CHANGES_REQUESTED` for real `CRITICAL / BLOCKING` bugs, security flaws, or missing mandatory behavior — NEVER block on `IMPORTANT` suggestions or `MINOR` style nits!)*
+- **STAGE2**: `APPROVED` or `CHANGES_REQUESTED (BLOCKING)` *(Objective rule: mark `CHANGES_REQUESTED` for ANY violated `#### Scenario:`, wrong output, rounding/precision, persistence, state-machine/concurrency, or permission/security bug; NEVER downgrade those to `IMPORTANT`, and NEVER block on non-blocking `IMPORTANT` maintainability enhancements or `MINOR` nits!)*
 - **FINDINGS BY SEVERITY** (`CRITICAL/BLOCKING`, `IMPORTANT`, `MINOR`): max 2 lines each (`file:line` — issue & exact fix), or `None`.
 - **VERIFICATION CHECK**: Confirm `evidence.md` shows fresh passing verification logs.
 ```

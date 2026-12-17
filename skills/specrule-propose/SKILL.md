@@ -32,7 +32,7 @@ If the CLI is unavailable in the environment, create `specrule/changes/<change-i
 ## Step 2: Author Cohesive, Concise, High-Density Artifacts (Parallel Write Batch)
 
 > **Turn-Efficiency Rule (Parallel Authoring)**:
-> Write `proposal.md`, `design.md`, `specs/<capability>/spec.md`, and `tasks.md` in **one parallel tool-call batch** rather than 4–8 sequential single-file turns!
+> First run `specrule new` and parallel-read any existing Living Specs under `specrule/specs/` that this change touches; then write `proposal.md`, `design.md`, `specs/<capability>/spec.md`, and `tasks.md` in **one parallel tool-call batch** rather than 4–8 sequential single-file turns!
 
 > **Anti-Bloat Conciseness Guideline (Soft Target, Never Drop Scenarios)**:
 > Keep artifacts crisp and information-dense — no filler prose or redundant code dumps.
@@ -69,9 +69,10 @@ If the CLI is unavailable in the environment, create `specrule/changes/<change-i
 
 ## Step 3: Deterministic Validation & Diff Preview
 
-Run validation and diff preview in a **single command**:
+Run validation and diff preview (cross-shell safe — avoid `&&` which fails on Windows PowerShell 5.1; run both commands in the same turn or sequentially):
 ```bash
-specrule validate <change-id> --strict && specrule diff <change-id>
+specrule validate <change-id> --strict
+specrule diff <change-id>
 ```
 Fix **every error** (missing scenarios, broken `MODIFIED`/`REMOVED` targets, empty tasks, template placeholders) before presenting the proposal to the user.
 

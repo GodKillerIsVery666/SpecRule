@@ -189,6 +189,46 @@ The system SHALL round half away from zero.
     expect(scaffoldedTasks).not.toMatch(/-\s+\[\s*\]\s+.*specrule verify/i);
     expect(scaffoldedTasks).not.toMatch(/-\s+\[\s*\]\s+.*Two-Stage Review/i);
 
+    // Quick mode MUST NEVER bypass riskFloor (auth -> strict, currency -> standard, workflow -> >= standard)
+    const quickRisk = createChange(dir, { id: 'quick-risk-check', mode: 'quick', lang: 'en' });
+    fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'auth', 'jwt.ts'), 'export const verifyJwt = () => true;\n', 'utf8');
+    const quickAuthPlan = computeReviewPlan(dir, 'quick-risk-check');
+    expect(quickAuthPlan.computedTier).toBe('strict');
+    expect(quickAuthPlan.quickScopeWarnings.some((w) => w.includes('QUICK_RISK_EXCEEDED'))).toBe(true);
+    expect(() =>
+      recordChangeReview(dir, 'quick-risk-check', {
+        noStage1: true,
+        stage2: 'pass',
+        tier: 'light',
+        notes: 'attempted light bypass on auth'
+      })
+    ).toThrow(/REVIEW_TIER_DOWNGRADE/);
+
+    // Removing auth & adding currency.ts -> quick escalates to standard (not light)
+    fs.rmSync(path.join(dir, 'src', 'auth'), { recursive: true, force: true });
+    for (let i = 1; i <= 6; i++) fs.rmSync(path.join(dir, 'src', `util${i}.ts`), { force: true });
+    fs.writeFileSync(
+      path.join(dir, 'src', 'currency.ts'),
+      'export const roundCny = (v: number) => Math.round(v * 100) / 100;\n',
+      'utf8'
+    );
+    const quickCurrencyPlan = computeReviewPlan(dir, 'quick-risk-check');
+    expect(quickCurrencyPlan.computedTier).toBe('standard');
+
+    // Removing currency & touching forbidden workflow path -> quick escalates to >= standard
+    fs.rmSync(path.join(dir, 'src', 'currency.ts'), { force: true });
+    fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), 'name: ci\n', 'utf8');
+    const quickWorkflowPlan = computeReviewPlan(dir, 'quick-risk-check');
+    expect(quickWorkflowPlan.computedTier).toBe('standard');
+    expect(quickWorkflowPlan.forbiddenQuickPathsHit).toContain('.github/workflows/ci.yml');
+    fs.rmSync(path.join(dir, '.github'), { recursive: true, force: true });
+    fs.rmSync(quickRisk.changeDir, { recursive: true, force: true });
+    for (let i = 1; i <= 6; i++) {
+      fs.writeFileSync(path.join(dir, 'src', `util${i}.ts`), `export const a${i} = 1;\nexport const b${i} = 2;\n`, 'utf8');
+    }
+
     // Auth/security domain file -> STRICT tier (Mode A), blocks unapproved downgrade & degraded self-fallback
     fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'src', 'auth', 'jwt.ts'), 'export const verifyJwt = () => true;\n', 'utf8');

@@ -465,6 +465,11 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
 
   const quickScopeWarnings: string[] = [];
   if (meta.mode === 'quick') {
+    if (riskFloor !== 'light') {
+      quickScopeWarnings.push(
+        `QUICK_RISK_EXCEEDED: quick change touches ${riskFloor}-risk domain (${riskHits.map((h) => h.file).join(', ')}). Review tier automatically escalated to "${riskFloor}"; consider upgrading via \`specrule mode ${changeId} full\`.`
+      );
+    }
     if (changedProductionLines > 150 || productionFiles.length > 3) {
       quickScopeWarnings.push(
         `QUICK_SCOPE_EXCEEDED: ${productionFiles.length} prod file(s) / ${changedProductionLines} line(s) exceed quick-mode guideline (<=3 files, <=150 lines). Consider upgrading via \`specrule mode ${changeId} full\`.`
@@ -472,14 +477,19 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
     }
     if (forbiddenQuickPathsHit.length > 0) {
       quickScopeWarnings.push(
-        `QUICK_FORBIDDEN_PATH: sensitive file(s) touched (${forbiddenQuickPathsHit.join(', ')}). Upgrade to full mode via \`specrule mode ${changeId} full\`.`
+        `QUICK_FORBIDDEN_PATH: sensitive file(s) touched (${forbiddenQuickPathsHit.join(', ')}). Review tier escalated to at least "standard"; consider upgrading via \`specrule mode ${changeId} full\`.`
       );
     }
   }
 
   const rawComputed = maxReviewTier(riskFloor, sizeFloor);
+  // Quick mode NEVER bypasses riskFloor (e.g. auth/payment/currency); forbidden paths escalate to >= standard
   const computedTier: ReviewTier =
-    meta.mode === 'quick' && forbiddenQuickPathsHit.length === 0 ? 'light' : rawComputed;
+    meta.mode === 'quick'
+      ? forbiddenQuickPathsHit.length === 0
+        ? riskFloor
+        : maxReviewTier(rawComputed, 'standard')
+      : rawComputed;
 
   const recommendedExecution: ReviewExecutionMode =
     computedTier === 'strict'

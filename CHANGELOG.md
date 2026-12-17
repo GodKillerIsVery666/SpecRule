@@ -5,6 +5,16 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.7] - 2026-12-17
+
+### Security & Guardrails (Full-Picture 3-Way Roundtable Refinements)
+- **Close `quick`-Mode Risk Bypass (`src/core/review-planner.ts`)**: `quick` mode no longer overwrites `riskFloor` to `light` — touching high-risk domains (`auth`/`payment` → `strict`, `currency`/rounding → `standard`) or forbidden manifest/workflow paths (`>= standard`) now escalates `computedTier` automatically, emits `QUICK_RISK_EXCEEDED`, and enforces `REVIEW_TIER_DOWNGRADE`.
+- **Fix Windows PowerShell 5.1 Syntax Error (`skills/specrule-propose/SKILL.md`)**: Replaced `validate && diff` (invalid in PowerShell 5.1) with shell-agnostic separate commands, and clarified parallel authoring happens after `specrule new` + parallel-reading existing living specs.
+- **Tighten Anti-Regression Guardrails Across Skills & Prompts**:
+  - `skills/specrule-explore/SKILL.md`: Fast-Track Explore now explicitly mandates 1 read-only runtime probe (`node -e`) on bugfixes and numeric/date/encoding/concurrency boundaries (explicitly permitted by HARD GATE) plus mode/approach declaration.
+  - `skills/specrule-review/SKILL.md` & `references/{spec,quality}-reviewer-prompt.md`: Added objective `CRITICAL / BLOCKING` criterion (any violated `Scenario`, wrong output, rounding/persistence/state-machine/permission defect cannot be downgraded to `IMPORTANT`), required batching all `IMPORTANT` fixes before a single `specrule verify`, and instructed blind reviewers to read all inputs in one parallel batch.
+  - `skills/specrule-using/SKILL.md` & `skills/specrule-execute/SKILL.md`: Added context-compaction exception for skill re-reading, bounded TDD slices to one top-level `tasks.md` group (`<=1` test file) with per-test RED failure reason verification, and unified completion gate wording.
+
 ## [0.2.6] - 2026-12-17
 
 ### Improved (Cross-Model Full-Mode Latency Optimization — Zero CLI Breaking Changes)

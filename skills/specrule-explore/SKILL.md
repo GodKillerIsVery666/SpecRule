@@ -16,7 +16,7 @@ Turn ambiguous intent into a crystal-clear, agreed direction **before** writing 
 
 ## HARD GATE
 
-**DO NOT modify production source code or create implementation files during Explore.**
+**DO NOT modify production source code or create implementation files during Explore.** *(Read-only runtime probes like `node -e "..."` to inspect language/library boundary behavior do NOT count as modifying implementation files.)*
 Your only job here is to understand the existing system, surface constraints, clarify requirements,
 and reach explicit alignment on an approach.
 
@@ -28,7 +28,7 @@ Before asking the user anything obvious, read the relevant files in **one parall
 - Existing Living Specs under `specrule/specs/` touching this area and active changes under `specrule/changes/`.
 - Directly relevant source files and tests.
 
-> **Fast-Track Explore (Clear / Explicit Requirements)**: When the user has already provided concrete API signatures, exact behaviors, edge cases, and constraints with no real ambiguity, do NOT waste multiple turns on redundant exploration or interrogation. List at most 0–3 brief assumptions (if any) and move straight into **`specrule-propose`** after 1 grounded read batch.
+> **Fast-Track Explore (Clear / Explicit Requirements)**: When the user has already provided concrete API signatures, exact behaviors, edge cases, and constraints with no real ambiguity, do NOT waste multiple turns on redundant exploration or interrogation. After 1 grounded parallel read batch, explicitly state the selected mode (`full` / `quick`) and chosen approach (plus 0–3 brief assumptions if any) and move straight into **`specrule-propose`**. **Mandatory Boundary Probe**: whenever the task involves a bugfix or numeric/rounding, date/timezone, encoding/Unicode, parser, or concurrency edge cases, you MUST still run 1 quick read-only runtime probe (e.g. `node -e "..."`) even on Fast-Track to verify actual runtime behavior before designing.
 
 ### 2. Clarify Ambiguities (One Focused Question at a Time)
 - Never dump a 10-question interrogation wall on the user.

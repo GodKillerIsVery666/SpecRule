@@ -27,10 +27,10 @@ Implement an approved change in `specrule/changes/<change-id>/tasks.md` with str
 
 ## Execution Loop (Slice-Batched TDD)
 
-For each cohesive unchecked slice (`- [ ]`) in `tasks.md`:
+Define one **slice** as a single top-level task group in `tasks.md` (covering `<=1` test file per slice). For each unchecked slice (`- [ ]`):
 
 1. **Apply Slice-Batched Strict TDD (`specrule-tdd`)**:
-   - Write all failing tests for the current slice together (**RED**), run the targeted test file **once** (e.g. `npx vitest run tests/<slice>.test.ts`), and confirm the expected failure.
+   - Write the failing tests for the current slice together (**RED**), run the targeted test file **once** (e.g. `npx vitest run tests/<slice>.test.ts`), and confirm **each new test name fails for the expected behavioral reason** (not a syntax/import typo masking assertions).
    - Implement the minimal production code to make the slice pass (**GREEN**), then refactor cleanly (**REFACTOR**).
    - **Do NOT run full `specrule verify` after every individual task slice** — run targeted unit tests inside slices, and reserve full `specrule verify <change-id>` (all tests + lint/typecheck + build + workspace fingerprint) for **one final run** after all slices complete!
 2. **If Something Fails Unexpectedly**:
@@ -57,4 +57,4 @@ When every item in `tasks.md` is checked `- [x]`:
 1. Invoke **`specrule-verify`** (and run `specrule verify <change-id>`) to capture fresh fingerprint-verified evidence in `evidence.md`.
 2. Run `specrule review <change-id> --plan` and invoke **`specrule-review`** according to the CLI-computed tier.
 3. If `workflow.autoPromptFlow` is `true`, run `specrule status <change-id> --banner` and append its 3-line **Chat-UI Flow Banner** guiding the user into `Verify` / `Review`.
-4. Do NOT claim the change is done until both gates pass.
+4. Do NOT claim the change is done until **zero `CRITICAL / BLOCKING` review findings remain AND `specrule verify <change-id>` holds a fresh passing fingerprint**.
