@@ -38,11 +38,15 @@ This deterministically computes:
 1. **No Redundant Test Re-runs Inside Reviewers**: Blind reviewer subagents MUST NOT re-run `npm test` / build / lint commands — inspect the fresh fingerprint-bound logs already in `evidence.md`.
 2. **Always Include Untracked Files**: Pass BOTH `git diff` AND every untracked file listed by `specrule review <change-id> --plan` to reviewers.
 3. **Never Bias Reviewers**: Pass ONLY change artifacts, `specrule diff <change-id>`, `git diff`, and untracked files — never pass implementer excuses or chat history.
-4. **Honest Single-Context Fallback (Hosts Without Subagents)**:
+4. **Strict Re-Review Cap & Non-Blocking Handling (Zero Nit Loops)**:
+   - Re-dispatching a blind reviewer subagent is permitted **ONLY for `CRITICAL / BLOCKING` findings**, capped at **at most 1 blind re-review pass**. If blocking issues still remain after 1 re-review, STOP and escalate to the user for decision rather than looping indefinitely.
+   - **`IMPORTANT` findings are non-blocking**: fix in-session if low-risk & self-contained, then run `specrule verify <change-id>` and verify the diff directly in the host session — **NEVER spawn another blind reviewer subagent for `IMPORTANT` or `MINOR` findings**.
+   - **Anti-Corner-Cutting Audit Trail**: To prevent silently dropping findings, record every `IMPORTANT` item explicitly inside `specrule review <change-id> --notes` using structured tags (`FIXED: <item> (<file:line>)` or `DEFERRED: <item> (<reason>)`) — do NOT create separate defer-ledger files.
+5. **Honest Single-Context Fallback (Hosts Without Subagents)**:
    - On hosts without subagent support, execute Stage 1 then Stage 2 in-session, then perform an explicit **`SECOND-PASS`** re-read of the raw diff + untracked files (`SECOND-PASS: <new findings or clean>`).
    - Record with `--reviewer self-fallback` (and `--allow-degraded` only if user explicitly approves a degraded `strict`-tier review).
 
-If ANY blocking issue is found in any tier: fix it via TDD, re-run `specrule verify <change-id>`, and re-verify the failing stage until clean.
+If ANY `CRITICAL / BLOCKING` issue is found in any tier: fix it via TDD, re-run `specrule verify <change-id>`, and run at most 1 targeted re-verification of the failing stage (escalate to user if still blocked).
 
 ## Stage 1 — Spec Compliance Review (Mandatory in `full` Mode)
 

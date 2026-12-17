@@ -29,7 +29,10 @@ specrule new <change-id> --mode full --title "<Human Title>"
 
 If the CLI is unavailable in the environment, create `specrule/changes/<change-id>/` manually with `.specrule.yaml`, `proposal.md`, `design.md`, `specs/<capability>/spec.md`, `tasks.md`, and `evidence.md`.
 
-## Step 2: Author Cohesive, Concise, High-Density Artifacts
+## Step 2: Author Cohesive, Concise, High-Density Artifacts (Parallel Write Batch)
+
+> **Turn-Efficiency Rule (Parallel Authoring)**:
+> Write `proposal.md`, `design.md`, `specs/<capability>/spec.md`, and `tasks.md` in **one parallel tool-call batch** rather than 4–8 sequential single-file turns!
 
 > **Anti-Bloat Conciseness Guideline (Soft Target, Never Drop Scenarios)**:
 > Keep artifacts crisp and information-dense — no filler prose or redundant code dumps.
@@ -66,10 +69,9 @@ If the CLI is unavailable in the environment, create `specrule/changes/<change-i
 
 ## Step 3: Deterministic Validation & Diff Preview
 
-Run:
+Run validation and diff preview in a **single command**:
 ```bash
-specrule validate <change-id> --strict
-specrule diff <change-id>
+specrule validate <change-id> --strict && specrule diff <change-id>
 ```
 Fix **every error** (missing scenarios, broken `MODIFIED`/`REMOVED` targets, empty tasks, template placeholders) before presenting the proposal to the user.
 

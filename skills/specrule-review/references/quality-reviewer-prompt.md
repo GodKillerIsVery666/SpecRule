@@ -31,8 +31,8 @@ Hard output budget: **<= 80 lines total** (max 2 lines per finding, zero filler)
 
 ## Severity Classification
 - **CRITICAL / BLOCKING**: Bugs, data loss, security flaws, broken cross-platform handling, or tautological tests. Must fix via TDD before `specrule archive`.
-- **IMPORTANT**: Architectural smell, missing edge-case test, or maintainability risk. Fix now unless user explicitly defers.
-- **MINOR / NIT**: Optional readability polish.
+- **IMPORTANT (Non-Blocking)**: Architectural smell, missing secondary edge-case test, or maintainability risk. Parent may fix in-session + re-verify (NO extra blind subagent round) or log `DEFERRED: <item> (<reason>)` in `specrule review --notes`.
+- **MINOR / NIT (Non-Blocking)**: Optional readability polish — record concisely; NEVER mark `CHANGES_REQUESTED (BLOCKING)` for nits or doc wording.
 
 ## Output Format
 - **STAGE2**: `APPROVED` | `CHANGES_REQUESTED (BLOCKING)`

@@ -5,6 +5,18 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.6] - 2026-12-17
+
+### Improved (Cross-Model Full-Mode Latency Optimization — Zero CLI Breaking Changes)
+- **Eliminate Blind Review Nit Loops (`skills/specrule-review/SKILL.md`, `references/{spec,quality}-reviewer-prompt.md`)**:
+  - Capped blind reviewer subagent re-dispatches to **`CRITICAL / BLOCKING` findings only (max 1 blind re-review pass)**; escalate to the user if blocking issues remain.
+  - Clarified `IMPORTANT` findings as non-blocking (remove the `"Fix now"` prompt trigger that caused 2–3 redundant subagent loops): fix in-session + run `specrule verify` + host diff check (NO extra blind subagent round), and record every `IMPORTANT` disposition structurally in `specrule review --notes` (`FIXED:` / `DEFERRED:`) to prevent silent corner-cutting without adding extra ledger files.
+- **Cut Full-Mode Round-Trip Turns for Slower/Proxy Models (`skills/specrule-{using,explore,propose,execute}/SKILL.md`)**:
+  - Added **Batch Skill Loading** (read phase skills in one parallel batch; never re-read loaded skills in-session).
+  - Added **Fast-Track Explore** when user requirements are already explicit and unambiguous (1 parallel grounded read batch straight into `specrule-propose`).
+  - Added **Parallel Artifact Authoring** in `specrule-propose` (write `proposal.md`, `design.md`, delta `specs/`, and `tasks.md` in one parallel batch + combined `validate --strict && diff`).
+  - Clarified **Slice-Batched TDD** in `specrule-execute` (run targeted unit tests per slice; run full `specrule verify` once after all slices complete).
+
 ## [0.2.5] - 2026-12-17
 
 ### Added & Improved

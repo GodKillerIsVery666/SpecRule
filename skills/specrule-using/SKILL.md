@@ -78,6 +78,12 @@ Choose the mode by **behavioral contract impact** (not just file count):
 | Promoting stable Delta Specs mid-flight without archiving yet | `specrule sync <change-id>` (`/sr:sync`) |
 | Previewing spec diff, merging deltas, archiving, and finishing branch | `specrule-archive` |
 
+## Turn-Efficiency & Batch Skill Loading
+
+Keep round-trip turns lean (especially important on higher-latency models) without weakening any discipline:
+- **Load skills in one parallel batch** for the active phase and **never re-read an already-loaded `SKILL.md`** in the same session.
+- **Batch independent file reads and artifact writes in parallel** instead of spending 6–10 sequential turns reading/writing one file per turn.
+
 ## Anti-Rationalization Rules
 
 - "This looks simple, I'll skip checking specs and edit directly" → **NO.** Even quick fixes need a clear scope, reproduction/test, and fresh verification.

@@ -25,20 +25,18 @@ Implement an approved change in `specrule/changes/<change-id>/tasks.md` with str
    - If `workflow.requireWorktree: true` (or the user requested isolation), invoke **`specrule-worktree`** first.
 4. Run baseline verification tests before making edits (keep baseline output in chat/working notes — do NOT hand-write manual command logs into `evidence.md`, which is owned by `specrule verify`).
 
-## Execution Loop
+## Execution Loop (Slice-Batched TDD)
 
-For each unchecked task (`- [ ]`) in `tasks.md`:
+For each cohesive unchecked slice (`- [ ]`) in `tasks.md`:
 
-1. **Apply Strict TDD (`specrule-tdd`)**:
-   - Write or update the failing test covering the task's spec scenario first (**RED**).
-   - Run the test and confirm it fails for the expected reason.
-   - Write the minimal production code to pass (**GREEN**).
-   - Refactor cleanly while keeping tests green (**REFACTOR**).
+1. **Apply Slice-Batched Strict TDD (`specrule-tdd`)**:
+   - Write all failing tests for the current slice together (**RED**), run the targeted test file **once** (e.g. `npx vitest run tests/<slice>.test.ts`), and confirm the expected failure.
+   - Implement the minimal production code to make the slice pass (**GREEN**), then refactor cleanly (**REFACTOR**).
+   - **Do NOT run full `specrule verify` after every individual task slice** — run targeted unit tests inside slices, and reserve full `specrule verify <change-id>` (all tests + lint/typecheck + build + workspace fingerprint) for **one final run** after all slices complete!
 2. **If Something Fails Unexpectedly**:
    - Immediately switch to **`specrule-debug`** (root-cause investigation). NEVER guess or patch blindly.
-3. **Update State Immediately**:
-   - Check off `- [x]` in `tasks.md` **only after** the task's verification command actually passes.
-   - Keep progress state clear in `tasks.md` so work survives session restarts or context compaction; let `specrule verify` own verification logs in `evidence.md`.
+3. **Update State at Slice Boundaries**:
+   - Check off `- [x]` in `tasks.md` at the end of each passing slice (batch checkbox updates instead of micro-editing after every single assertion); let `specrule verify` own verification logs in `evidence.md`.
 4. **Keep Changes Scoped**:
    - If you discover a requirement mismatch or unexpected architectural flaw mid-execution, **STOP**, report the conflict to the user, and update `proposal.md` / `design.md` / delta `specs/` before writing divergent code. Never let specs silently drift from code.
 

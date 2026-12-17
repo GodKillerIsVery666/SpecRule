@@ -44,7 +44,7 @@ Switch hats to a skeptical staff engineer and audit the full diff + untracked fi
 3. **Maintainability & Test Rigor**: clean boundaries, no dead code, tests assert real behavior (happy + failure paths).
 
 Output format for Section 2:
-- **STAGE2**: `APPROVED` or `CHANGES_REQUESTED (BLOCKING)`
+- **STAGE2**: `APPROVED` or `CHANGES_REQUESTED (BLOCKING)` *(ONLY mark `CHANGES_REQUESTED` for real `CRITICAL / BLOCKING` bugs, security flaws, or missing mandatory behavior — NEVER block on `IMPORTANT` suggestions or `MINOR` style nits!)*
 - **FINDINGS BY SEVERITY** (`CRITICAL/BLOCKING`, `IMPORTANT`, `MINOR`): max 2 lines each (`file:line` — issue & exact fix), or `None`.
 - **VERIFICATION CHECK**: Confirm `evidence.md` shows fresh passing verification logs.
 ```

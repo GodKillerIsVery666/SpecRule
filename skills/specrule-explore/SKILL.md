@@ -22,12 +22,13 @@ and reach explicit alignment on an approach.
 
 ## Process
 
-### 1. Ground Yourself in the Codebase & Living Specs
-Before asking the user anything obvious:
-- Read `specrule/config.yaml` and `specrule/project.md` (if present).
-- Check `specrule/specs/` for existing Living Specs touching this area.
-- Check `specrule/changes/` for active changes that might overlap or conflict.
-- Inspect the relevant code files, tests, and recent git history.
+### 1. Ground Yourself in the Codebase & Living Specs (Parallel Read Batch)
+Before asking the user anything obvious, read the relevant files in **one parallel batch** (capped to affected modules):
+- `specrule/config.yaml` and `specrule/project.md` (if present).
+- Existing Living Specs under `specrule/specs/` touching this area and active changes under `specrule/changes/`.
+- Directly relevant source files and tests.
+
+> **Fast-Track Explore (Clear / Explicit Requirements)**: When the user has already provided concrete API signatures, exact behaviors, edge cases, and constraints with no real ambiguity, do NOT waste multiple turns on redundant exploration or interrogation. List at most 0–3 brief assumptions (if any) and move straight into **`specrule-propose`** after 1 grounded read batch.
 
 ### 2. Clarify Ambiguities (One Focused Question at a Time)
 - Never dump a 10-question interrogation wall on the user.

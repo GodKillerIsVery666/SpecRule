@@ -164,10 +164,10 @@ Sessions expire after 15m.
     // 3. Silent-but-CPU-active command (tsc/cargo simulation) extends via CPU probe instead of false-killing
     const heartbeats: string[] = [];
     const cpuBusyRes = await verifyChange(dir, 'add-metrics', {
-      testCommand: `"${process.execPath}" -e "const end=Date.now()+2200; let x=0; while(Date.now()<end){ x=(x+1)%1000003; } console.log('compiled '+x)"`,
+      testCommand: `"${process.execPath}" -e "const end=Date.now()+4000; let x=0; while(Date.now()<end){ x=(x+1)%1000003; } console.log('compiled '+x)"`,
       idleTimeoutMs: 250,
       cpuProbeWindowMs: 250,
-      maxIdleExtensions: 4,
+      maxIdleExtensions: 6,
       maxTimeoutMs: 0,
       onHeartbeat: (m) => heartbeats.push(m),
       writeEvidence: false
