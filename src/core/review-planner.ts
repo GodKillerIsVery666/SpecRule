@@ -25,6 +25,7 @@ export interface ReviewBrief {
   maxLines: number;
   totalLines: number;
   truncated: boolean;
+  truncatedFiles: string[];
   lines: string[];
   text: string;
 }
@@ -88,13 +89,13 @@ const NON_PRODUCTION_PATTERNS: RegExp[] = [
 ];
 
 const STRICT_PATH_REGEX =
-  /(?:^|\/)(?:auth|oauth|jwt|rbac|acl|permission|permissions|security|crypto|cipher|secret|secrets|credential|credentials|migration|migrations|payment|payments|billing|checkout|refund|refunds|ledger|wallet)(?:[./_-]|$)/i;
+  /(?:^|\/)(?:auth|oauth|jwt|rbac|acl|permission|permissions|security|crypto|cipher|secret|secrets|credential|credentials|migration|migrations|payment|payments|billing|checkout|refund|refunds)(?:[./_-]|$)/i;
 
 const STRICT_CONTENT_REGEX =
   /\b(?:child_process|spawnSync|execSync|execFileSync|eval|createCipheriv|createDecipheriv|pbkdf2|scrypt|bcrypt|argon2)\b|jwt\.(?:sign|verify)|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
 
 const STANDARD_PATH_REGEX =
-  /(?:^|\/)(?:currency|money|price|pricing|decimal|tax|prorate|exchange|discount|coupon|workflow|state[-_]?machine|lock|mutex|queue|store|storage|parser|protocol)(?:[./_-]|$)/i;
+  /(?:^|\/)(?:ledger|wallet|currency|money|price|pricing|decimal|tax|prorate|exchange|discount|coupon|workflow|state[-_]?machine|lock|mutex|queue|store|storage|parser|protocol)(?:[./_-]|$)/i;
 
 const STANDARD_CONTENT_REGEX =
   /\b(?:Math\.round|toFixed|Intl\.NumberFormat|currency|exchangeRate|idempoten\w*|transaction)\b/i;
@@ -530,16 +531,21 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
     quickScopeWarnings,
     forbiddenQuickPathsHit,
     noTestRerunDirective:
-      'Reviewer subagents MUST NOT re-run test/lint/build commands; inspect existing fresh verification logs in evidence.md instead.'
+      'Reviewer subagents MUST NOT run git status/diff/log or test/lint/build commands; inspect this inline brief, evidence.md, and any truncated files directly in <=2 tool turns.'
   };
+}
+
+interface ProductionFileDiff {
+  file: string;
+  lines: string[];
 }
 
 function collectGitDiffSummary(projectRoot: string): {
   statLines: string[];
-  hunkLines: string[];
+  prodDiffs: ProductionFileDiff[];
 } {
   const statLines: string[] = [];
-  const hunkLines: string[] = [];
+  const prodDiffs: ProductionFileDiff[] = [];
 
   let hasHead = false;
   try {
@@ -548,7 +554,7 @@ function collectGitDiffSummary(projectRoot: string): {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
-    if (top !== 'true') return { statLines, hunkLines };
+    if (top !== 'true') return { statLines, prodDiffs };
     try {
       execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
         cwd: projectRoot,
@@ -559,7 +565,7 @@ function collectGitDiffSummary(projectRoot: string): {
       hasHead = false;
     }
   } catch {
-    return { statLines, hunkLines };
+    return { statLines, prodDiffs };
   }
 
   try {
@@ -595,18 +601,17 @@ function collectGitDiffSummary(projectRoot: string): {
   }
 
   try {
-    const hunkArgSets = hasHead
-      ? [['-c', 'core.quotepath=false', 'diff', '-U0', 'HEAD']]
+    const diffArgSets = hasHead
+      ? [['-c', 'core.quotepath=false', 'diff', '-U3', 'HEAD']]
       : [
-          ['-c', 'core.quotepath=false', 'diff', '-U0'],
-          ['-c', 'core.quotepath=false', 'diff', '--cached', '-U0']
+          ['-c', 'core.quotepath=false', 'diff', '-U3'],
+          ['-c', 'core.quotepath=false', 'diff', '--cached', '-U3']
         ];
 
-    const MAX_HUNKS_PER_FILE = 8;
-    const seenHeaders = new Set<string>();
+    const diffMap = new Map<string, string[]>();
 
-    for (const hunkArgs of hunkArgSets) {
-      const rawDiff = execFileSync('git', hunkArgs, {
+    for (const diffArgs of diffArgSets) {
+      const rawDiff = execFileSync('git', diffArgs, {
         cwd: projectRoot,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
@@ -614,37 +619,50 @@ function collectGitDiffSummary(projectRoot: string): {
       });
 
       let currentFile: string | null = null;
-      let hunksInFile = 0;
+      let capturing = false;
 
       for (const line of rawDiff.split(/\r?\n/)) {
-        if (line.startsWith('+++ b/')) {
-          currentFile = toPosixPath(line.slice(6).trim());
-          hunksInFile = 0;
-          if (isProductionSourcePath(currentFile)) {
-            if (!seenHeaders.has(currentFile)) {
-              seenHeaders.add(currentFile);
-              hunkLines.push(`  [${currentFile}]`);
+        if (line.startsWith('diff --git ')) {
+          currentFile = null;
+          capturing = false;
+        } else if (line.startsWith('+++ b/')) {
+          const candidate = toPosixPath(line.slice(6).trim());
+          if (isProductionSourcePath(candidate)) {
+            currentFile = candidate;
+            capturing = true;
+            if (!diffMap.has(currentFile)) {
+              diffMap.set(currentFile, []);
             }
           } else {
             currentFile = null;
+            capturing = false;
           }
         } else if (line.startsWith('+++ /dev/null')) {
           currentFile = null;
-        } else if (currentFile && line.startsWith('@@ ')) {
-          hunksInFile++;
-          if (hunksInFile <= MAX_HUNKS_PER_FILE) {
-            hunkLines.push(`    ${line}`);
-          } else if (hunksInFile === MAX_HUNKS_PER_FILE + 1) {
-            hunkLines.push('    ... (more hunks omitted)');
+          capturing = false;
+        } else if (capturing && currentFile) {
+          if (
+            line.startsWith('@@ ') ||
+            line.startsWith('+') ||
+            line.startsWith('-') ||
+            line.startsWith(' ')
+          ) {
+            diffMap.get(currentFile)!.push(line);
           }
         }
       }
     }
+
+    for (const [file, lines] of diffMap.entries()) {
+      if (lines.length > 0) {
+        prodDiffs.push({ file, lines });
+      }
+    }
   } catch {
-    // Ignore git diff hunk error
+    // Ignore git diff error
   }
 
-  return { statLines, hunkLines };
+  return { statLines, prodDiffs };
 }
 
 function collectDeltaSpecOutline(changeDir: string): string[] {
@@ -673,20 +691,22 @@ function collectDeltaSpecOutline(changeDir: string): string[] {
 }
 
 /**
- * Builds a bounded single-packet review brief (`<= maxLines`, default 200) combining the
- * deterministic review plan, git diff stat, production hunk headers, untracked files with line
- * counts, and delta spec requirement/scenario outline.
+ * Builds a bounded single-packet review brief (`<= maxLines`, default 250) combining the
+ * deterministic review plan, delta spec outline, untracked files with line counts, tracked
+ * diff stats, and inline `-U3` production diffs / short untracked production files (prioritizing
+ * production code and explicitly listing any truncated files as MUST read directly).
  */
 export function buildReviewBrief(
   projectRoot: string,
   changeId: string,
-  maxLines = 200
+  maxLines = 250
 ): ReviewBrief {
   const limit = Math.max(20, maxLines);
   const plan = computeReviewPlan(projectRoot, changeId);
   const changeDir = getChangeDir(projectRoot, changeId);
-  const { statLines, hunkLines } = collectGitDiffSummary(projectRoot);
+  const { statLines, prodDiffs } = collectGitDiffSummary(projectRoot);
   const deltaOutline = collectDeltaSpecOutline(changeDir);
+  const truncatedFilesSet = new Set<string>();
 
   const rawLines: string[] = [
     `=== SpecRule Review Brief — ${changeId} ===`,
@@ -726,19 +746,88 @@ export function buildReviewBrief(
     }
   }
 
-  if (hunkLines.length > 0) {
-    rawLines.push('Production Diff Hunks:');
-    rawLines.push(...hunkLines);
+  // Reserve room for inline production diffs & short untracked production files within budget
+  const reserveFooterLines = 4;
+  const maxPerTrackedFile = 80;
+  const maxPerUntrackedFile = 60;
+
+  if (prodDiffs.length > 0) {
+    rawLines.push('Production Diff (-U3 inline):');
+    for (const entry of prodDiffs) {
+      const remaining = limit - rawLines.length - reserveFooterLines;
+      if (remaining < 4) {
+        truncatedFilesSet.add(entry.file);
+        rawLines.push(`  [${entry.file}] (omitted due to line budget — MUST read directly)`);
+        continue;
+      }
+      rawLines.push(`  [${entry.file}]`);
+      const allowed = Math.min(maxPerTrackedFile, Math.max(0, remaining - 2));
+      if (entry.lines.length <= allowed) {
+        for (const dl of entry.lines) {
+          rawLines.push(`    ${dl}`);
+        }
+      } else {
+        truncatedFilesSet.add(entry.file);
+        for (const dl of entry.lines.slice(0, allowed)) {
+          rawLines.push(`    ${dl}`);
+        }
+        rawLines.push(
+          `    ... (${entry.lines.length - allowed} more diff lines truncated — MUST read ${entry.file} directly)`
+        );
+      }
+    }
   }
 
+  if (plan.untrackedProductionFiles.length > 0) {
+    rawLines.push('Untracked Production Files (inline preview):');
+    for (const rel of plan.untrackedProductionFiles) {
+      const abs = path.join(projectRoot, ...rel.split('/'));
+      let contentLines: string[] = [];
+      try {
+        contentLines = fs.readFileSync(abs, 'utf8').split(/\r?\n/);
+      } catch {
+        truncatedFilesSet.add(rel);
+        rawLines.push(`  [${rel}] (unreadable — MUST read directly)`);
+        continue;
+      }
+      const remaining = limit - rawLines.length - reserveFooterLines;
+      if (remaining < 4) {
+        truncatedFilesSet.add(rel);
+        rawLines.push(`  [${rel}] (${contentLines.length} lines omitted — MUST read directly)`);
+        continue;
+      }
+      rawLines.push(`  [${rel}] (${contentLines.length} lines)`);
+      const allowed = Math.min(maxPerUntrackedFile, Math.max(0, remaining - 2));
+      if (contentLines.length <= allowed) {
+        for (let i = 0; i < contentLines.length; i++) {
+          rawLines.push(`    L${i + 1}: ${contentLines[i]}`);
+        }
+      } else {
+        truncatedFilesSet.add(rel);
+        for (let i = 0; i < allowed; i++) {
+          rawLines.push(`    L${i + 1}: ${contentLines[i]}`);
+        }
+        rawLines.push(
+          `    ... (${contentLines.length - allowed} more lines truncated — MUST read ${rel} directly)`
+        );
+      }
+    }
+  }
+
+  const truncatedFiles = Array.from(truncatedFilesSet).sort();
+  if (truncatedFiles.length > 0) {
+    rawLines.push(
+      `Truncated/Omitted Files (MUST read directly in 1 parallel batch): ${truncatedFiles.join(', ')}`
+    );
+  }
   rawLines.push(`Rule: ${plan.noTestRerunDirective}`);
 
   const totalLines = rawLines.length;
-  const truncated = totalLines > limit;
-  const boundedLines = truncated
+  const budgetOverflow = totalLines > limit;
+  const boundedLines = budgetOverflow
     ? [
         ...rawLines.slice(0, limit - 1),
-        `... [truncated: showing ${limit - 1}/${totalLines} lines; inspect full files directly]`
+        `... [truncated: showing ${limit - 1}/${totalLines} lines; MUST read listed files directly]`
       ]
     : rawLines;
 
@@ -747,7 +836,8 @@ export function buildReviewBrief(
     plan,
     maxLines: limit,
     totalLines,
-    truncated,
+    truncated: budgetOverflow || truncatedFiles.length > 0,
+    truncatedFiles,
     lines: boundedLines,
     text: boundedLines.join('\n')
   };

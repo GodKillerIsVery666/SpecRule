@@ -505,6 +505,13 @@ export function recordChangeReview(
     deferred.push(cleaned);
   }
 
+  if (options.deferApproved && deferred.length === 0) {
+    throw new SpecRuleError(
+      'REVIEW_DEFER_APPROVAL_REQUIRED',
+      'REVIEW_DEFER_APPROVAL_REQUIRED: --defer-approved requires at least one --defer "<item>" entry.'
+    );
+  }
+
   const deferApproved =
     options.deferApproved !== undefined
       ? Boolean(options.deferApproved)
@@ -515,12 +522,12 @@ export function recordChangeReview(
   if (deferred.length > MAX_UNAPPROVED_DEFERRALS && !deferApproved) {
     throw new SpecRuleError(
       'REVIEW_DEFER_APPROVAL_REQUIRED',
-      `REVIEW_DEFER_APPROVAL_REQUIRED: ${deferred.length} deferred review item(s) exceed the unapproved limit (${MAX_UNAPPROVED_DEFERRALS}). Resolve items or re-run with --defer-approved after explicit human sign-off.`
+      `REVIEW_DEFER_APPROVAL_REQUIRED: ${deferred.length} deferred review item(s) exceed the unapproved limit (${MAX_UNAPPROVED_DEFERRALS}). Resolve items or ask a human to confirm in an interactive terminal.`
     );
   }
   if (deferred.length > 0 && !deferApproved) {
     warnings.push(
-      `Unapproved deferred review item(s) (${deferred.length}): ${deferred.join('; ')}. Pass --defer-approved after human sign-off.`
+      `Unapproved deferred review item(s) (${deferred.length}): ${deferred.join('; ')}. Human confirmation required before final sign-off.`
     );
   }
 

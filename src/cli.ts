@@ -160,7 +160,7 @@ export function createProgram(): Command {
     .command('review <change-id>')
     .description('Compute tiered review plan / bounded brief or record Two-Stage Review verdicts')
     .option('--plan', 'Compute deterministic review tier, changed/untracked file scope, and output budget')
-    .option('--brief', 'Output bounded <=200-line single-packet review brief (diff stat, hunks, untracked files, delta outline)')
+    .option('--brief', 'Output bounded <=250-line single-packet review brief (inline -U3 prod diff, untracked preview, delta outline)')
     .option('--stage1 <status>', 'Stage 1 Spec Compliance verdict (pass | fail)')
     .option('--stage2 <status>', 'Stage 2 Code Quality verdict (pass | fail)')
     .option('--no-stage1', 'Quick mode only: mark Stage 1 skipped and record light Stage 2 review')
@@ -177,7 +177,7 @@ export function createProgram(): Command {
     )
     .option(
       '--defer-approved',
-      'Explicit human sign-off for deferred review items (required when >3 items)'
+      'Human-only interactive confirmation for deferred review items (blocked in non-TTY agent sessions)'
     )
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')

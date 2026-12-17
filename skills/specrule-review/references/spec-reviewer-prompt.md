@@ -10,18 +10,21 @@ Review mode: `<MODE_C_COMBINED | MODE_A_STAGE1_ONLY>`
 Hard output budget: **<= `<60 | 80>` lines total** (concise, evidence-backed, zero filler).
 
 ## Hard Rules
-1. **Critical Skepticism**: DO NOT trust any implementer summary or claim. Verify directly against repository files.
-2. **NO Command Re-runs**: DO NOT run test, lint, or build commands (they already ran in `specrule verify`). Inspect `evidence.md` instead.
-3. **Include Untracked Files**: Inspect BOTH `git diff` AND every untracked file listed below (new TDD files do not appear in `git diff`).
+1. **Critical Skepticism**: DO NOT trust any implementer summary or claim. Verify directly against the injected Review Brief and repository files.
+2. **NO Shell / Git / Test Commands**: DO NOT run `git status`, `git diff`, `git log`, or any test/lint/build commands (fresh `specrule verify` results are already in `evidence.md`, and inline `-U3` production diffs + untracked previews are in the injected Review Brief).
+3. **Hard Tool-Turn Cap (`<= 2` tool turns)**: Read ONLY missing spec artifacts (`proposal.md`, `design.md`, delta `specs/*/spec.md`, `evidence.md`) plus any files marked `truncated/omitted — MUST read directly` in the injected Review Brief in **1 single parallel read batch**, then output your final verdict immediately on the next turn.
 4. **Language Protocol**: `<language-directive>` (keep commands, status tags, and code paths in English).
 
-## Inputs to Inspect Directly (Read in 1 Parallel Batch)
-Read all required files below in **one parallel tool-call batch** (do not spend 5+ sequential turns reading one file at a time, and do not re-read already-loaded diffs):
+## Inputs to Inspect (Injected Brief + 1 Parallel Read Batch)
+Injected packet from parent (`specrule review <change-id> --plan --brief` — includes inline `-U3` diffs, untracked file previews, and truncated-file list):
+`<paste-review-brief-output-here>`
+
+Read ONLY what is not already inline in **one parallel tool-call batch** (zero extra exploration turns):
 1. `specrule/changes/<change-id>/proposal.md` (In Scope, Out of Scope, Success Criteria)
 2. `specrule/changes/<change-id>/design.md` (if `full` mode)
 3. Every delta spec under `specrule/changes/<change-id>/specs/*/spec.md`
 4. `specrule/changes/<change-id>/evidence.md` (fresh `specrule verify` output only)
-5. `git diff` + `specrule diff <change-id>` + **Untracked files**: `<untracked-file-list-from-review-plan>`
+5. Any files listed under `Truncated/Omitted Files (MUST read directly)` (plus test files needed to verify Scenario coverage)
 
 ## Section 1 — Stage 1: Spec Compliance Audit (ALWAYS FIRST)
 Check strictly:

@@ -4,6 +4,7 @@ import { stdin as input, stdout as output } from 'node:process';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { toPosixPath } from '../core/paths.js';
+import { computeReviewPlan } from '../core/review-planner.js';
 import {
   isVerificationTrusted,
   trustVerificationCommands
@@ -197,7 +198,29 @@ export async function runVerifyCommand(
     }
 
     if (result.allPassed) {
-      console.log(ansi.green(`\n✔ ${t(lang, 'verifyPassed')}\n`));
+      console.log(ansi.green(`\n✔ ${t(lang, 'verifyPassed')}`));
+      try {
+        const plan = computeReviewPlan(projectRoot, changeId);
+        console.log(
+          `  ${ansi.bold('Next Review Tier')}: ${ansi.magenta(plan.computedTier.toUpperCase())} (${plan.recommendedExecution}, budget <=${plan.outputBudgetLines} lines | ${plan.productionFiles.length} prod file(s), ${plan.changedProductionLines} line(s))`
+        );
+        if (plan.untrackedFiles.length > 0) {
+          console.log(
+            `  ${ansi.yellow('Untracked (MUST inspect)')}: ${plan.untrackedFiles.join(', ')}`
+          );
+        }
+        // Emit full verbatim risk/scope warnings so agents never miss QUICK_RISK_EXCEEDED
+        for (const warn of plan.quickScopeWarnings) {
+          console.warn(ansi.yellow(`  ! ${warn}`));
+        }
+        const nextReviewCmd =
+          plan.mode === 'quick' && plan.computedTier === 'light'
+            ? `specrule review ${changeId} --tier light --no-stage1 --stage2 pass --reviewer host --notes "<summary>"`
+            : `specrule review ${changeId} --plan --brief`;
+        console.log(`  ${ansi.cyan('Next')}: ${nextReviewCmd}\n`);
+      } catch {
+        console.log('');
+      }
     } else {
       console.error(ansi.red(`\n✖ ${t(lang, 'verifyFailed')}\n`));
       process.exitCode = resolveExitCode();

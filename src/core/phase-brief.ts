@@ -36,7 +36,7 @@ function getPhaseGuardrails(
         return [
           mode === 'full'
             ? '先 `specrule new <id> --mode full` 并并行读齐相关活规范，再 1 个并行回合写齐 `proposal.md`、`design.md`、`specs/*/spec.md`、`tasks.md`。'
-            : 'quick 模式写精简 `proposal.md` + `tasks.md`，打印 `QUICK MODE — approval skipped, scope auto-asserted` 直接进入执行。',
+            : 'quick 模式直接按本阶段卡推进（无需展开重读 explore/propose/review 全文 SKILL.md），写精简 `proposal.md` + `tasks.md` 并打印 `QUICK MODE — approval skipped, scope auto-asserted` 直接执行。',
           '`tasks.md` 拆为 4–8 个高内聚 TDD 切片（每切片 ≤1 个测试文件），严禁把 `verify`/`review`/`archive` 写入复选框。',
           '校验与预览分两条独立命令运行（禁止 PowerShell 5.1 不支持的 `&&`）。'
         ];
@@ -58,8 +58,8 @@ function getPhaseGuardrails(
           : '先运行 `specrule review <id> --plan --brief` 获取算档、未跟踪文件与摘要包。';
         return [
           tierLine,
-          '违反任一 Scenario、错误输出、精度/持久化/状态机/并发/权限漏洞一律判 `CRITICAL/BLOCKING`（严禁降级为 `IMPORTANT`）；盲审子代理禁止重跑测试且首批并行读齐输入。',
-          '仅 `CRITICAL/BLOCKING` 允许重派盲审（最多 1 次，超限升级人工）；多条 `IMPORTANT` 合并修改后只跑 1 次 `verify`（绝不再派盲审），未修项用 `--defer "<item>"` 结构化留痕。'
+          '违反任一 Scenario、错误输出、精度/持久化/状态机/并发/权限漏洞一律判 `CRITICAL/BLOCKING`；盲审子代理直接接收 `--plan --brief` 内联包，严禁跑 `git`/测试命令，硬限 `<=2` 轮工具调用。',
+          '仅 `CRITICAL/BLOCKING` 允许重派盲审（最多 1 次）；无阻断项时将所有 `IMPORTANT` 修改与 spec 同步合并为 1 批 + 仅跑 1 次最终 `verify`，未修项用 `--defer "<item>"`（严禁 Agent 自传 `--defer-approved`）。'
         ];
       }
       case 'archive':
@@ -84,7 +84,7 @@ function getPhaseGuardrails(
       return [
         mode === 'full'
           ? 'Run `specrule new <id> --mode full` and read touched living specs first, then write `proposal.md`, `design.md`, `specs/*/spec.md`, `tasks.md` in 1 parallel batch.'
-          : 'Quick mode: write concise `proposal.md` + `tasks.md`, log `QUICK MODE — approval skipped, scope auto-asserted`, and proceed directly to execution.',
+          : 'Quick mode: stay self-contained on this Phase Card (no need to open full explore/propose/review SKILL.md); write concise `proposal.md` + `tasks.md`, log `QUICK MODE — approval skipped, scope auto-asserted`, and execute.',
         'Structure `tasks.md` as 4–8 cohesive TDD slices (<=1 test file/slice); NEVER put `verify`/`review`/`archive` checkboxes in `tasks.md`.',
         'Run `specrule validate <id> --strict` and `specrule diff <id>` as separate cross-shell commands (no `&&`).'
       ];
@@ -106,8 +106,8 @@ function getPhaseGuardrails(
         : 'Run `specrule review <id> --plan --brief` first to get tier, untracked files, and bounded brief.';
       return [
         tierLine,
-        'Objective BLOCKING line: any violated Scenario, wrong output, precision/persistence/state-machine/concurrency/permission bug MUST be CRITICAL/BLOCKING; reviewers read all inputs in 1 parallel batch and NEVER re-run tests.',
-        'Max 1 blind re-review for BLOCKING only (escalate if still blocked). Batch all IMPORTANT edits + run `verify` once (NO extra blind subagent); record deferred non-blocking items via `--defer "<item>"`.'
+        'Objective BLOCKING line: any violated Scenario, wrong output, precision/persistence/state-machine/concurrency/permission bug MUST be CRITICAL/BLOCKING; feed `--plan --brief` inline to reviewers, ban git/test commands, cap <=2 tool turns.',
+        'Max 1 blind re-review for BLOCKING only. Batch ALL IMPORTANT code edits + spec sync into 1 edit batch + 1 final `verify` (NO extra subagent); record deferred items via `--defer "<item>"` (NEVER pass `--defer-approved` autonomously).'
       ];
     }
     case 'archive':
@@ -247,7 +247,6 @@ function buildNextCommands(
     case 'review':
       if (summary.mode === 'quick' && (!plan || plan.computedTier === 'light')) {
         return [
-          `specrule review ${id} --plan --brief`,
           `specrule review ${id} --tier light --no-stage1 --stage2 pass --reviewer host --notes "<summary>"`
         ];
       }

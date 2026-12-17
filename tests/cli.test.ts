@@ -50,8 +50,12 @@ describe('specrule CLI end-to-end', () => {
     const configuredIds = toolsJson.tools.filter((t) => t.configured).map((t) => t.id);
     expect(configuredIds).toEqual(['claude', 'codex', 'antigravity', 'zcode', 'trae']);
 
-    // 3. new + list --json + status --json + diff --json
-    runBin(['new', 'add-search-api', '--mode', 'full', '--capability', 'search', '--title', 'Add Search API'], dir);
+    // 3. new (echoes single-screen Phase Card) + list --json + status --json + diff --json
+    const newOut = runBin(
+      ['new', 'add-search-api', '--mode', 'full', '--capability', 'search', '--title', 'Add Search API'],
+      dir
+    );
+    expect(newOut).toContain('SpecRule 单屏阶段卡');
     const listJson = JSON.parse(runBin(['list', '--json'], dir)) as {
       activeChanges: Array<{ id: string; mode: string }>;
     };
@@ -93,7 +97,19 @@ describe('specrule CLI end-to-end', () => {
     expect(sync2.mergedCapabilities[0]?.stats.added).toBe(0);
     expect(sync2.mergedCapabilities[0]?.stats.unchanged).toBe(1);
 
-    // 4. verify --json & review --json
+    // 4. verify (text echoes Next Review Tier) + verify --json & review --json
+    const verifyTextOut = runBin(
+      [
+        'verify',
+        'add-search-api',
+        '--test',
+        `"${process.execPath}" -e "console.log('cli-verify-ok')"`
+      ],
+      dir
+    );
+    expect(verifyTextOut).toContain('Next Review Tier:');
+    expect(verifyTextOut).toContain('Next: specrule review add-search-api');
+
     const verifyJson = JSON.parse(
       runBin(
         [
@@ -123,7 +139,7 @@ describe('specrule CLI end-to-end', () => {
     const briefJson = JSON.parse(
       runBin(['review', 'add-search-api', '--plan', '--brief', '--json'], dir)
     ) as { maxLines: number; truncated: boolean; text: string };
-    expect(briefJson.maxLines).toBe(200);
+    expect(briefJson.maxLines).toBe(250);
     expect(briefJson.text).toContain('SpecRule Review Brief');
 
     const reviewJson = JSON.parse(

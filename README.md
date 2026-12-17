@@ -128,7 +128,7 @@ specrule init --yes --tools all --lang zh-CN
 | `specrule phase [id] [--brief] [--json]` | 输出针对当前阶段的单屏阶段卡（`<=30` 行：并行读取清单、阶段铁律与下一步命令） |
 | `specrule validate [id] [--all] [--strict]` | O(N) 确定性校验 Delta Specs、扩展产物、跨变更冲突与竞争目录 |
 | `specrule verify <id> [--idle-timeout ms] [--max-timeout ms] [--trust]` | 流式挂死检测（无输出 + CPU 活跃探测）与代码指纹取证（改文档不误伤 verify） |
-| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | 确定性算档、输出 `<=200` 行审查简报包、绑定代码与产物双指纹并结构化记录 `--defer` |
+| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | 确定性算档、输出 `<=250` 行内联 `-U3` 审查简报包、绑定双指纹并结构化记录 `--defer` |
 | `specrule diff <id> [--json]` | 彩色行级 Unified Diff 预览 Delta Spec 归档合并后的主规范变化 |
 | `specrule sync <id> [--dry-run]` | 幂等地将稳定 Delta Specs 中途同步到主规范库 `specrule/specs/`（保留活跃变更） |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | 校验取证/审查/冲突门禁，先备份并原子合并回 `specrule/specs/` 再安全归档 |

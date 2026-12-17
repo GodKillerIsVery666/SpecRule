@@ -5,6 +5,21 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-17
+
+### Improved & Hardened (Driven by 5-Model / 30-Arm Benchmark & 3-Way Roundtable)
+- **Eliminate Blind Review Tail Timeouts (`src/core/review-planner.ts`, `skills/specrule-review/references/*.md`)**:
+  - Upgraded `buildReviewBrief()` default budget to `<=250` lines and **inlined bounded `-U3` production diffs plus short untracked production file previews**, prioritizing production code and listing any truncated/omitted files explicitly (`truncatedFiles: string[]`, `"MUST read directly"`).
+  - Hardened both blind reviewer prompt templates (`spec-reviewer-prompt.md`, `quality-reviewer-prompt.md`) to **prohibit `git status/diff/log` and test/lint/build commands** and cap blind reviewers at **`<=2` tool turns** (1 parallel read batch for missing/truncated files + verdict).
+  - Calibrated `STRICT_PATH_REGEX` (`1A`): moved domain-general `ledger|wallet` to `STANDARD_PATH_REGEX` (`standard` Mode C single blind review), while keeping `auth|oauth|jwt|rbac|permission|security|crypto|secret|migration|payment|billing|checkout|refund`, `STRICT_CONTENT_REGEX`, `workflow.riskGlobs`, and `>=400`-line diffs strictly guarded under `strict` (Mode A serial dual blind review).
+- **Close Autonomous `--defer-approved` Self-Approval Bypass (`src/commands/review.ts`, `src/core/change-manager.ts`, `skills/specrule-review/SKILL.md`)**:
+  - Reject `--defer-approved` when `--defer` is empty (`REVIEW_DEFER_APPROVAL_REQUIRED`).
+  - Fail closed in non-TTY CLI sessions when `--defer-approved` is passed (requires interactive TTY or explicit human env approval without leaking the env var name in error text), and removed `--defer-approved` from agent-facing copy-paste examples.
+- **Cut `quick`-Mode & Startup Round-Trips Without Losing Risk Gates (`src/commands/verify.ts`, `src/commands/new.ts`, `src/core/phase-brief.ts`, `skills/specrule-using/SKILL.md`)**:
+  - Passing `specrule verify <id>` now prints a single-source `Next Review Tier` summary (including full verbatim `QUICK_RISK_EXCEEDED` / `QUICK_FORBIDDEN_PATH` warnings and the exact next `specrule review` command), letting clean `quick + light` changes skip a redundant `--plan` round-trip.
+  - `specrule new <id>` now automatically echoes the single-screen Phase Card right after scaffolding files.
+  - Reinforced single-batch `IMPORTANT` fix + single final `specrule verify` discipline to prevent multi-verify post-review loops.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added (3-Way Swarm Roundtable `v0.3.0` Architecture & Speed Milestone)

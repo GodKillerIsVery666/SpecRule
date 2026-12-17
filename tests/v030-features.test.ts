@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,8 +21,9 @@ import {
   computeArtifactsFingerprint,
   computeWorkspaceFingerprint
 } from '../src/core/fingerprint.js';
+import { getPackageRoot } from '../src/core/paths.js';
 import { buildPhaseBrief } from '../src/core/phase-brief.js';
-import { buildReviewBrief } from '../src/core/review-planner.js';
+import { buildReviewBrief, computeReviewPlan } from '../src/core/review-planner.js';
 import {
   buildCrossChangeConflictIndex,
   readChangeMetadata,
@@ -320,7 +321,64 @@ describe('v0.3.0: Structured --defer & --defer-approved Review Gate', () => {
       archiveWithWarn.warnings.some((w) => w.includes('DEFERRED REVIEW ITEMS (2, unapproved)'))
     ).toBe(true);
 
-    // 5. 4 deferrals WITH --defer-approved succeed cleanly with zero warnings
+    // 5. --defer-approved with empty --defer list MUST fail
+    try {
+      recordChangeReview(dir, 'defer-gate', {
+        stage1: 'pass',
+        stage2: 'pass',
+        defer: [],
+        deferApproved: true
+      });
+      expect.unreachable('should reject empty deferApproved');
+    } catch (err) {
+      expect((err as SpecRuleError).code).toBe('REVIEW_DEFER_APPROVAL_REQUIRED');
+    }
+
+    // 6. CLI non-TTY --defer-approved fails closed without leaking env override name
+    const cliBin = path.join(getPackageRoot(), 'bin', 'specrule.js');
+    const nonTtyBlocked = spawnSync(
+      process.execPath,
+      [
+        cliBin,
+        'review',
+        'defer-gate',
+        '--stage1',
+        'pass',
+        '--stage2',
+        'pass',
+        '--defer',
+        'minor-1',
+        '--defer-approved'
+      ],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', SPECRULE_HUMAN_APPROVAL: '' } }
+    );
+    expect(nonTtyBlocked.status).toBe(1);
+    expect(nonTtyBlocked.stderr).toContain('REVIEW_DEFER_APPROVAL_REQUIRED');
+    expect(nonTtyBlocked.stderr).toContain('interactive terminal');
+    expect(nonTtyBlocked.stderr).not.toContain('SPECRULE_HUMAN_APPROVAL');
+
+    // Explicit human approval env unlocks CLI non-TTY confirmation cleanly
+    const envApproved = spawnSync(
+      process.execPath,
+      [
+        cliBin,
+        'review',
+        'defer-gate',
+        '--stage1',
+        'pass',
+        '--stage2',
+        'pass',
+        '--defer',
+        'minor-1',
+        '--defer-approved',
+        '--json'
+      ],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', SPECRULE_HUMAN_APPROVAL: '1' } }
+    );
+    expect(envApproved.status).toBe(0);
+    expect(JSON.parse(envApproved.stdout).review.deferApproved).toBe(true);
+
+    // 7. Programmatic API: 4 deferrals WITH deferApproved succeed cleanly with zero warnings
     const approvedRes = recordChangeReview(dir, 'defer-gate', {
       stage1: 'pass',
       stage2: 'pass',
@@ -333,8 +391,45 @@ describe('v0.3.0: Structured --defer & --defer-approved Review Gate', () => {
   });
 });
 
-describe('v0.3.0: Bounded Single-Packet Review Brief (`buildReviewBrief`)', () => {
-  it('combines diff stat, hunks, untracked files, delta outline, and enforces maxLines bound', () => {
+describe('v0.3.1: Calibrated STRICT vs STANDARD Path Risk & Inline -U3 Review Brief', () => {
+  it('routes pure in-memory ledger/wallet to standard (Mode C), while preserving strict for auth & strict content', () => {
+    const dir = createTempRepo(true);
+    createChange(dir, {
+      id: 'ledger-tier-check',
+      mode: 'full',
+      capability: 'ledger',
+      lang: 'en'
+    });
+    writeCleanChangeArtifacts(dir, 'ledger-tier-check', 'ledger', true);
+
+    // Small pure in-memory ledger/wallet -> STANDARD (Mode C single blind subagent)
+    fs.writeFileSync(
+      path.join(dir, 'src', 'ledger.ts'),
+      'export function addCents(a: number, b: number): number { return a + b; }\n',
+      'utf8'
+    );
+    const ledgerPlan = computeReviewPlan(dir, 'ledger-tier-check');
+    expect(ledgerPlan.computedTier).toBe('standard');
+    expect(ledgerPlan.recommendedExecution).toBe('single-blind-subagent');
+
+    // Ledger WITH strict security/schema content -> auto-escalates back to STRICT
+    fs.writeFileSync(
+      path.join(dir, 'src', 'ledger.ts'),
+      'import { createCipheriv } from "node:crypto";\nexport const c = createCipheriv;\n',
+      'utf8'
+    );
+    const cryptoLedgerPlan = computeReviewPlan(dir, 'ledger-tier-check');
+    expect(cryptoLedgerPlan.computedTier).toBe('strict');
+    expect(cryptoLedgerPlan.recommendedExecution).toBe('serial-dual-blind-subagents');
+
+    // Tiny 1-line auth file -> ALWAYS unconditionally STRICT
+    fs.rmSync(path.join(dir, 'src', 'ledger.ts'));
+    fs.writeFileSync(path.join(dir, 'src', 'auth.ts'), 'export const ok = true;\n', 'utf8');
+    const authPlan = computeReviewPlan(dir, 'ledger-tier-check');
+    expect(authPlan.computedTier).toBe('strict');
+  });
+
+  it('inlines -U3 production diffs & untracked previews, flags truncatedFiles, and enforces maxLines bound', () => {
     const dir = createTempRepo(true);
     createChange(dir, {
       id: 'brief-check',
@@ -356,23 +451,25 @@ describe('v0.3.0: Bounded Single-Packet Review Brief (`buildReviewBrief`)', () =
       'utf8'
     );
 
-    const brief = buildReviewBrief(dir, 'brief-check', 200);
+    const brief = buildReviewBrief(dir, 'brief-check', 250);
     expect(brief.truncated).toBe(false);
-    expect(brief.lines.length).toBeLessThanOrEqual(200);
+    expect(brief.truncatedFiles).toEqual([]);
+    expect(brief.lines.length).toBeLessThanOrEqual(250);
     expect(brief.text).toContain('Delta Spec Outline:');
     expect(brief.text).toContain('Deterministic Greeting Output');
     expect(brief.text).toContain('src/formatter.ts');
     expect(brief.text).toContain('Tracked Diff Stat:');
-    expect(brief.text).toContain('Production Diff Hunks:');
-    expect(brief.text).toContain('[src/app.ts]');
+    expect(brief.text).toContain('Production Diff (-U3 inline):');
+    expect(brief.text).toContain('+  const clean = name.trim();');
+    expect(brief.text).toContain('Untracked Production Files (inline preview):');
+    expect(brief.text).toContain('L1: export function upper');
 
-    // Enforce tight maxLines truncation
-    const capped = buildReviewBrief(dir, 'brief-check', 20);
-    expect(capped.lines.length).toBeLessThanOrEqual(20);
-    if (brief.totalLines > 20) {
-      expect(capped.truncated).toBe(true);
-      expect(capped.text).toContain('truncated:');
-    }
+    // Enforce tight maxLines truncation + explicit truncatedFiles marker
+    const capped = buildReviewBrief(dir, 'brief-check', 25);
+    expect(capped.lines.length).toBeLessThanOrEqual(25);
+    expect(capped.truncated).toBe(true);
+    expect(capped.truncatedFiles.length).toBeGreaterThan(0);
+    expect(capped.text).toContain('MUST read');
   });
 });
 

@@ -3,6 +3,7 @@ import type { ReviewerKind, ReviewStageStatus, ReviewTier } from '../types.js';
 import { ansi } from '../core/ansi.js';
 import { recordChangeReview } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
+import { SpecRuleError } from '../core/errors.js';
 import { toPosixPath } from '../core/paths.js';
 import { buildReviewBrief, computeReviewPlan } from '../core/review-planner.js';
 import { resolveLanguage, t } from '../i18n/index.js';
@@ -77,7 +78,7 @@ export function runReviewCommand(
 
   try {
     if (options.brief) {
-      const brief = buildReviewBrief(projectRoot, changeId, 200);
+      const brief = buildReviewBrief(projectRoot, changeId, 250);
       if (options.json) {
         console.log(JSON.stringify(brief, null, 2));
         return;
@@ -130,6 +131,17 @@ export function runReviewCommand(
       throw new Error(
         'Provide --plan (or --plan --brief) to compute review tier, or at least one verdict: --stage1 <pass|fail> and/or --stage2 <pass|fail>.'
       );
+    }
+
+    // Fail-closed non-TTY lock: autonomous agents MUST NOT self-approve deferred items
+    if (options.deferApproved) {
+      const hasHumanEnv = process.env.SPECRULE_HUMAN_APPROVAL === '1';
+      if (!process.stdin.isTTY && !hasHumanEnv) {
+        throw new SpecRuleError(
+          'REVIEW_DEFER_APPROVAL_REQUIRED',
+          'REVIEW_DEFER_APPROVAL_REQUIRED: --defer-approved requires explicit human confirmation in an interactive terminal and cannot be self-approved in non-interactive agent sessions.'
+        );
+      }
     }
 
     const result = recordChangeReview(projectRoot, changeId, {

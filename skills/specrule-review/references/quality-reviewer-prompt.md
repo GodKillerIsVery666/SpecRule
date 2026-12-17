@@ -10,13 +10,16 @@ Hard output budget: **<= 80 lines total** (max 2 lines per finding, zero filler)
 
 ## Hard Rules
 1. **Zero Bias**: Evaluate the code independently from first principles — do not assume any prior check caught logic or edge-case defects.
-2. **NO Command Re-runs**: DO NOT run test, lint, or build commands; verify fresh results in `evidence.md`.
-3. **Include Untracked Files**: Inspect BOTH `git diff` AND every untracked file listed below.
+2. **NO Shell / Git / Test Commands**: DO NOT run `git status`, `git diff`, `git log`, or any test/lint/build commands; inspect the injected Review Brief and fresh results in `evidence.md`.
+3. **Hard Tool-Turn Cap (`<= 2` tool turns)**: Read ONLY missing files (`design.md`, `evidence.md`, and any files marked `truncated/omitted — MUST read directly` in the injected Review Brief) in **1 single parallel read batch**, then output your final verdict immediately on the next turn.
 4. **Language Protocol**: `<language-directive>` (keep commands, status tags, and code paths in English).
 
-## Inputs to Inspect Directly (Read in 1 Parallel Batch)
-Read all required inputs below in **one parallel tool-call batch** (do not re-read already-loaded diffs):
-1. Full `git diff` + **Untracked files**: `<untracked-file-list-from-review-plan>`
+## Inputs to Inspect (Injected Brief + 1 Parallel Read Batch)
+Injected packet from parent (`specrule review <change-id> --plan --brief` — includes inline `-U3` diffs, untracked file previews, and truncated-file list):
+`<paste-review-brief-output-here>`
+
+Read ONLY what is not already inline in **one parallel tool-call batch** (zero extra exploration turns):
+1. Any files listed under `Truncated/Omitted Files (MUST read directly)`
 2. `specrule/changes/<change-id>/design.md` (architectural boundaries)
 3. `specrule/changes/<change-id>/evidence.md` (fresh verification proof from `specrule verify`)
 
@@ -32,7 +35,7 @@ Read all required inputs below in **one parallel tool-call batch** (do not re-re
 
 ## Severity Classification
 - **CRITICAL / BLOCKING**: ANY violated `#### Scenario:`, wrong runtime output, rounding/precision bug, persistence/data-loss flaw, state-machine/concurrency defect, broken cross-platform handling, security/permission flaw, or tautological test. Must fix via TDD before `specrule archive` — **NEVER downgrade these to `IMPORTANT`**.
-- **IMPORTANT (Non-Blocking)**: Pure maintainability/architecture smell or secondary edge-case enhancement when primary scenarios already pass. Parent may batch-fix in-session + run `specrule verify` once (NO extra blind subagent round) or log `DEFERRED: <item> (<reason>)` in `specrule review --notes`.
+- **IMPORTANT (Non-Blocking)**: Pure maintainability/architecture smell or secondary edge-case enhancement when primary scenarios already pass. Parent may batch ALL chosen `IMPORTANT` fixes + any spec sync into **1 single edit batch + 1 final `specrule verify`** (NO extra blind subagent round), or record deferred items via repeatable `--defer "<item>"` (NEVER pass `--defer-approved` autonomously).
 - **MINOR / NIT (Non-Blocking)**: Optional readability polish — record concisely; NEVER mark `CHANGES_REQUESTED (BLOCKING)` for nits or doc wording.
 
 ## Output Format

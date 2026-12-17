@@ -4,6 +4,7 @@ import { ansi } from '../core/ansi.js';
 import { createChange } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { toPosixPath } from '../core/paths.js';
+import { buildPhaseBrief } from '../core/phase-brief.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface NewCommandOptions {
@@ -46,6 +47,12 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
     );
     for (const file of result.createdFiles) {
       console.log(`  - ${toPosixPath(path.relative(projectRoot, file))}`);
+    }
+    try {
+      const card = buildPhaseBrief(projectRoot, result.changeId, lang);
+      console.log(`\n${card.renderedText}\n`);
+    } catch {
+      // Best-effort Phase Card echo
     }
   } catch (err) {
     console.error(ansi.red(err instanceof Error ? err.message : String(err)));
