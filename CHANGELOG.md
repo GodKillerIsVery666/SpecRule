@@ -5,6 +5,18 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-12-17
+
+### Added & Improved
+- **Streaming Hang Detection & CPU Liveness Probing (`src/core/verifier.ts`, `src/core/process-monitor.ts`)**:
+  - Replaced fixed blocking `spawnSync` wall-clock timeout with async streaming `spawn` (`stdio: ['ignore', 'pipe', 'pipe']`, continuous bounded tail draining to prevent pipe backpressure deadlocks and log OOM).
+  - Introduced dual watchdogs: `verification.idleTimeoutMs` (default `300000ms` / 5 min, `0` disables) resets automatically on every stdout/stderr chunk so healthy 30-min–2-hour test suites never get falsely killed; optional `verification.maxTimeoutMs` (default `0` = unlimited) guards against infinite stdout spam loops. Legacy `verification.timeoutMs` and `--timeout` cleanly map to `maxTimeoutMs`.
+  - **Zero-False-Positive CPU Probe**: Before declaring a silent command hung (e.g., silent `tsc`, `cargo build`, or buffered `pytest`), SpecRule samples full process-tree CPU delta (Linux `/proc`, macOS `ps`, Windows CIM `UserModeTime + KernelModeTime`); if actively using CPU, it emits a live heartbeat and extends wait automatically instead of false-killing.
+  - **Graceful Process-Tree Cleanup & Diagnostics**: Terminates the full process tree (POSIX `-pid` `SIGTERM` → `SIGKILL`; Windows `taskkill /PID /T` → `/T /F`), distinguishes exit codes `124` (`HUNG: IDLE_TIMEOUT`), `125` (`MAX_TIMEOUT`), `3` (`UNTRUSTED`), and `1` (`FAIL`), and records actionable diagnostic hints into `evidence.md` without breaking canonical `PASS`/`FAIL` parsing.
+
+### Breaking (Programmatic API)
+- `verifyChange()` in `src/core/verifier.ts` is now `async` and returns `Promise<VerifyChangeResult>`.
+
 ## [0.2.4] - 2026-12-16
 
 ### Fixed (Driven by Multi-Scenario v0.2.3 A/B Benchmark)

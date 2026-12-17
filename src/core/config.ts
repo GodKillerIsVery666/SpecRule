@@ -30,7 +30,8 @@ export const DEFAULT_CONFIG: SpecRuleConfig = {
     testCommand: '',
     lintCommand: '',
     buildCommand: '',
-    timeoutMs: 120000,
+    idleTimeoutMs: 300000,
+    maxTimeoutMs: 0,
     inputs: []
   }
 };
@@ -74,11 +75,22 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
     verification: {
       ...DEFAULT_CONFIG.verification,
       ...(overrides?.verification ?? {}),
-      timeoutMs:
-        typeof overrides?.verification?.timeoutMs === 'number' &&
-        overrides.verification.timeoutMs > 0
-          ? overrides.verification.timeoutMs
-          : DEFAULT_CONFIG.verification.timeoutMs,
+      idleTimeoutMs:
+        typeof overrides?.verification?.idleTimeoutMs === 'number' &&
+        Number.isFinite(overrides.verification.idleTimeoutMs) &&
+        overrides.verification.idleTimeoutMs >= 0
+          ? overrides.verification.idleTimeoutMs
+          : DEFAULT_CONFIG.verification.idleTimeoutMs,
+      maxTimeoutMs:
+        typeof overrides?.verification?.maxTimeoutMs === 'number' &&
+        Number.isFinite(overrides.verification.maxTimeoutMs) &&
+        overrides.verification.maxTimeoutMs >= 0
+          ? overrides.verification.maxTimeoutMs
+          : typeof overrides?.verification?.timeoutMs === 'number' &&
+              Number.isFinite(overrides.verification.timeoutMs) &&
+              overrides.verification.timeoutMs > 0
+            ? overrides.verification.timeoutMs
+            : DEFAULT_CONFIG.verification.maxTimeoutMs,
       inputs: Array.isArray(overrides?.verification?.inputs)
         ? overrides.verification.inputs.filter((p): p is string => typeof p === 'string' && Boolean(p.trim()))
         : DEFAULT_CONFIG.verification.inputs

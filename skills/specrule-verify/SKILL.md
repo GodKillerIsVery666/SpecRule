@@ -35,10 +35,12 @@ specrule verify <change-id>
 ```
 (Or pass explicit overrides: `specrule verify <change-id> --test "npm test" --build "npm run build"`.)
 
-`specrule verify` executes configured verification commands, inspects exit codes and complete outputs, records a **Git workspace fingerprint**, and appends a timestamped verification entry automatically to `specrule/changes/<change-id>/evidence.md`.
+`specrule verify` executes configured verification commands via **streaming hang detection** (idle silence watchdog with process-tree CPU liveness probing so long healthy suites never get false-killed, plus optional `--max-timeout` ceiling), records a **content-tree workspace fingerprint**, and appends a timestamped verification entry automatically to `specrule/changes/<change-id>/evidence.md`.
 Any code edit after verification automatically marks the previous run as **STALE** and blocks `specrule archive` until `specrule verify` is re-run!
 
-If running commands manually without `specrule verify`, read the complete output, confirm exit code `0`, and append the exact command, exit code, and pass summary to `evidence.md`.
+- **Exit code `124` (`HUNG: IDLE_TIMEOUT`)**: Command produced zero output AND zero CPU growth — do NOT blindly retry; inspect the captured tail output and switch immediately to **`specrule-debug`** (check for open DB/server handles, unresolved promises, waiting prompts, or deadlocks). For legitimately silent long builds, pass `--idle-timeout 0` (or tune `verification.idleTimeoutMs` in `specrule/config.yaml`).
+- **Exit code `125` (`MAX_TIMEOUT`)**: Exceeded explicit `maxTimeoutMs` / `--max-timeout` ceiling (check for infinite stdout loops or raise `maxTimeoutMs` / set `0`).
+- **Exit code `3` (`VERIFY_COMMANDS_UNTRUSTED`)**: Ask the user to review `specrule/config.yaml` and authorize once via `specrule verify <change-id> --trust`.
 
 ## Common Rationalizations (All Invalid)
 | Excuse | Reality |

@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe('v0.2.3 security hardening, tiered review planning & quick-mode closure', () => {
-  it('blocks forged evidence.md review markers, prevents old PASS overriding newer FAIL, and enforces Stage 1 before Stage 2 in full mode', () => {
+  it('blocks forged evidence.md review markers, prevents old PASS overriding newer FAIL, and enforces Stage 1 before Stage 2 in full mode', async () => {
     const dir = makeTempDir('specrule-review-hardening-');
     saveConfig(
       dir,
@@ -78,7 +78,7 @@ The system SHALL record immutable entries.
       'utf8'
     );
     fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [x] 1.1 Implement ledger\n', 'utf8');
-    expect(verifyChange(dir, 'add-ledger').allPassed).toBe(true);
+    expect((await verifyChange(dir, 'add-ledger')).allPassed).toBe(true);
 
     // 1. Forged hand-written markers in evidence.md MUST NOT satisfy review gate
     fs.appendFileSync(
@@ -226,7 +226,7 @@ The system SHALL round half away from zero.
     expect(getChangeSummary(dir, 'fix-currency-rounding').reviewDegraded).toBe(true);
   });
 
-  it('completes quick mode cleanly without --force via light Stage 2 review, and supports one-way upgrade to full mode', () => {
+  it('completes quick mode cleanly without --force via light Stage 2 review, and supports one-way upgrade to full mode', async () => {
     const dir = makeTempDir('specrule-quick-closure-');
     saveConfig(
       dir,
@@ -238,7 +238,7 @@ The system SHALL round half away from zero.
 
     const quick = createChange(dir, { id: 'fix-label', mode: 'quick', lang: 'en' });
     fs.writeFileSync(path.join(quick.changeDir, 'tasks.md'), '- [x] 1.1 Fix label\n', 'utf8');
-    expect(verifyChange(dir, 'fix-label').allPassed).toBe(true);
+    expect((await verifyChange(dir, 'fix-label')).allPassed).toBe(true);
 
     // Quick mode requires notes when using --no-stage1
     expect(() =>
@@ -271,7 +271,7 @@ The system SHALL round half away from zero.
     );
   });
 
-  it('blocks template placeholders on strict archive, clears stale verifiedFingerprint on zero-command verify, and detects both lint and typecheck', () => {
+  it('blocks template placeholders on strict archive, clears stale verifiedFingerprint on zero-command verify, and detects both lint and typecheck', async () => {
     const dir = makeTempDir('specrule-strict-archive-');
     saveConfig(
       dir,
@@ -288,7 +288,7 @@ The system SHALL round half away from zero.
       lang: 'zh-CN'
     });
     fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [x] 1.1 Done\n', 'utf8');
-    expect(verifyChange(dir, 'placeholder-leak').allPassed).toBe(true);
+    expect((await verifyChange(dir, 'placeholder-leak')).allPassed).toBe(true);
     recordChangeReview(dir, 'placeholder-leak', { stage1: 'pass', stage2: 'pass' });
 
     // Archive MUST block template placeholder spec even when verify + review passed
@@ -302,7 +302,7 @@ The system SHALL round half away from zero.
         verification: { testCommand: '', lintCommand: '', buildCommand: '' }
       })
     );
-    const zeroAfterPass = verifyChange(dir, 'placeholder-leak');
+    const zeroAfterPass = await verifyChange(dir, 'placeholder-leak');
     expect(zeroAfterPass.noCommandsConfigured).toBe(true);
     expect(zeroAfterPass.allPassed).toBe(false);
     expect(getChangeSummary(dir, 'placeholder-leak').evidenceStatus).toBe('failed');

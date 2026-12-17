@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 describe('change lifecycle, sync idempotency & hard gates', () => {
-  it('runs full 6-stage lifecycle: create -> validate -> execute -> verify -> review -> dry-run -> archive -> second delta modify', () => {
+  it('runs full 6-stage lifecycle: create -> validate -> execute -> verify -> review -> dry-run -> archive -> second delta modify', async () => {
     const dir = createWorkspace();
 
     const created = createChange(dir, {
@@ -110,7 +110,7 @@ describe('change lifecycle, sync idempotency & hard gates', () => {
     expect(() => archiveChange(dir, 'add-oauth-login')).toThrow(/EVIDENCE_UNVERIFIED/);
 
     // Deterministic `verifyChange` passes and transitions to 'review' stage
-    const verified = verifyChange(dir, 'add-oauth-login');
+    const verified = await verifyChange(dir, 'add-oauth-login');
     expect(verified.allPassed).toBe(true);
     expect(getChangeSummary(dir, 'add-oauth-login').phase).toBe('review');
     expect(() => archiveChange(dir, 'add-oauth-login')).toThrow(/REVIEW_REQUIRED/);
@@ -165,7 +165,7 @@ The system SHALL enforce single-use state tokens expiring in 5 minutes.
 
     expect(() => archiveChange(dir, 'tighten-oauth-state')).toThrow(/EVIDENCE_REQUIRED/);
 
-    verifyChange(dir, 'tighten-oauth-state');
+    await verifyChange(dir, 'tighten-oauth-state');
     recordChangeReview(dir, 'tighten-oauth-state', { stage1: 'pass', stage2: 'pass' });
 
     const secondArchive = archiveChange(dir, 'tighten-oauth-state');
@@ -179,7 +179,7 @@ The system SHALL enforce single-use state tokens expiring in 5 minutes.
     expect(validateAll(dir).every((r) => r.valid)).toBe(true);
   });
 
-  it('supports idempotent sync -> sync -> archive flow cleanly without duplicate ADD failures', () => {
+  it('supports idempotent sync -> sync -> archive flow cleanly without duplicate ADD failures', async () => {
     const dir = createWorkspace();
     const c = createChange(dir, {
       id: 'add-token-rotation',
@@ -214,7 +214,7 @@ The system SHALL enforce single-use state tokens expiring in 5 minutes.
     expect(sync2.mergedCapabilities[0]?.stats.unchanged).toBe(1);
 
     // Subsequent verify + review + archive succeeds cleanly without DELTA_MERGE_FAILED
-    expect(verifyChange(dir, 'add-token-rotation').allPassed).toBe(true);
+    expect((await verifyChange(dir, 'add-token-rotation')).allPassed).toBe(true);
     recordChangeReview(dir, 'add-token-rotation', { stage1: 'pass', stage2: 'pass' });
     const archived = archiveChange(dir, 'add-token-rotation');
     expect(archived.mergedCapabilities[0]?.stats.unchanged).toBe(1);
@@ -241,7 +241,7 @@ The system SHALL enforce single-use state tokens expiring in 5 minutes.
     expect(listArchivedChangeIds(dir)).toHaveLength(1);
   });
 
-  it('blocks write-path cross-change conflicts, competing docs/plans in block mode, and missing extraArtifacts', () => {
+  it('blocks write-path cross-change conflicts, competing docs/plans in block mode, and missing extraArtifacts', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-sync-conflict-'));
     tmpDirs.push(dir);
     saveConfig(
@@ -294,7 +294,7 @@ The system SHALL enforce single-use state tokens expiring in 5 minutes.
     fs.rmSync(c2.changeDir, { recursive: true, force: true });
     fs.mkdirSync(path.join(dir, 'docs', 'plans'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'docs', 'plans', 'rogue.md'), '# Rogue plan\n', 'utf8');
-    verifyChange(dir, 'feat-auth-a');
+    await verifyChange(dir, 'feat-auth-a');
     expect(() => archiveChange(dir, 'feat-auth-a')).toThrow(/COMPETING_PLANS_DETECTED/);
 
     // Deleting configured extraArtifact triggers MISSING_EXTRA_ARTIFACT

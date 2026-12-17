@@ -122,11 +122,12 @@ specrule init --yes --tools all --lang zh-CN
 | `specrule update [--gitignore-adapters]` | 安全刷新技能、`references/` 模板、钩子、`protocol.json` 与托管规则块 |
 | `specrule uninstall [--purge-specs]` | 无损清理 SpecRule 适配器与托管块（默认保留用户规则与 `specrule/` 规范） |
 | `specrule new <id> [--mode full\|quick]` | 创建新变更骨架（支持 `full` 完整模式与 `quick` 轻量模式） |
+| `specrule mode <id> full` | 将活跃中的 `quick` 变更单向升级为 `full` 模式（自动补齐设计稿与 Delta Spec 骨架） |
 | `specrule list [--archived\|--specs\|--json]` | 查看进行中变更、已归档变更与主规范库 |
 | `specrule status [id] [--banner] [--json]` | 查看 6 阶段进度条、产物/取证/审查状态，或输出 3 行对话界面自动提示条 |
 | `specrule validate [id] [--all] [--strict]` | 确定性校验 Delta Specs、扩展产物、跨变更冲突与竞争目录 |
-| `specrule verify <id> [--test/--lint/--build] [--timeout ms]` | 带超时与内容树指纹执行验证命令，自动记录防伪造取证到 `evidence.md` |
-| `specrule review <id> --stage1 <pass\|fail> --stage2 <pass\|fail>` | 记录绑定当前代码指纹的两阶段独立审查结论（用于归档门禁） |
+| `specrule verify <id> [--idle-timeout ms] [--max-timeout ms] [--trust]` | 流式挂死检测（无输出 + CPU 活跃探测）与内容树指纹取证，防误杀长测试并防伪造 |
+| `specrule review <id> [--plan] --stage1 <pass\|fail> --stage2 <pass\|fail>` | 确定性算档（含未跟踪文件清单）并记录绑定当前代码指纹的两阶段审查结论 |
 | `specrule diff <id> [--json]` | 彩色行级 Unified Diff 预览 Delta Spec 归档合并后的主规范变化 |
 | `specrule sync <id> [--dry-run]` | 幂等地将稳定 Delta Specs 中途同步到主规范库 `specrule/specs/`（保留活跃变更） |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | 校验取证/审查/冲突门禁，先备份并原子合并回 `specrule/specs/` 再安全归档 |

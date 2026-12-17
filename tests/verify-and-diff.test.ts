@@ -98,7 +98,7 @@ Sessions expire after 15m.
     expect(fs.readFileSync(path.join(livingDir, 'spec.md'), 'utf8')).toContain('30m');
   });
 
-  it('executes verification commands, rejects zero-command runs, and enforces timeouts', () => {
+  it('executes verification commands, rejects zero-command runs, and enforces streaming hang detection + CPU liveness + maxTimeoutMs', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-verify-'));
     tmpDirs.push(dir);
     saveConfig(dir, createDefaultConfig({ language: 'en' }));
@@ -107,13 +107,13 @@ Sessions expire after 15m.
     fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [x] 1.1 Done\n', 'utf8');
 
     // Zero configured commands MUST NOT report fake-green allPassed
-    const zeroRes = verifyChange(dir, 'add-metrics');
+    const zeroRes = await verifyChange(dir, 'add-metrics');
     expect(zeroRes.noCommandsConfigured).toBe(true);
     expect(zeroRes.allPassed).toBe(false);
     expect(zeroRes.evidencePath).toBeNull();
 
     // Passing command writes fingerprint & passes
-    const passRes = verifyChange(dir, 'add-metrics', {
+    const passRes = await verifyChange(dir, 'add-metrics', {
       strict: true,
       testCommand: `"${process.execPath}" -e "console.log('42 passed, 0 failed')"`
     });
@@ -126,7 +126,7 @@ Sessions expire after 15m.
     expect(hasRealEvidence(evidenceText, passRes.fingerprint)).toBe(true);
 
     // Failing command invalidates evidence
-    const failRes = verifyChange(dir, 'add-metrics', {
+    const failRes = await verifyChange(dir, 'add-metrics', {
       testCommand: `"${process.execPath}" -e "console.error('boom'); process.exit(2)"`,
       writeEvidence: true
     });
@@ -136,18 +136,61 @@ Sessions expire after 15m.
     expect(parseEvidenceStatus(afterFailText, failRes.fingerprint).status).toBe('failed');
     expect(hasRealEvidence(afterFailText, failRes.fingerprint)).toBe(false);
 
-    // Hanging command triggers timeout instead of hanging indefinitely
-    const timeoutRes = verifyChange(dir, 'add-metrics', {
-      testCommand: `"${process.execPath}" -e "setTimeout(() => {}, 5000)"`,
-      timeoutMs: 250,
+    // 1. Healthy streaming command outlives idleTimeoutMs with ZERO false kill
+    const streamingRes = await verifyChange(dir, 'add-metrics', {
+      testCommand: `"${process.execPath}" -e "let n=0; const t=setInterval(()=>{ console.log('tick '+ ++n); if(n>=5){ clearInterval(t); } }, 120)"`,
+      idleTimeoutMs: 320,
+      maxTimeoutMs: 0,
       writeEvidence: false
     });
-    expect(timeoutRes.allPassed).toBe(false);
-    expect(timeoutRes.commands[0]?.timedOut).toBe(true);
-    expect(timeoutRes.commands[0]?.passed).toBe(false);
-  });
+    expect(streamingRes.allPassed).toBe(true);
+    expect(streamingRes.commands[0]?.timedOut).toBe(false);
+    expect(streamingRes.commands[0]?.hangReason).toBeNull();
 
-  it('content-tree fingerprint survives git add, git commit, and tasks.md checkoff, yet catches Chinese filename, spec, config, and non-Git edits', () => {
+    // 2. Truly idle/deadlocked command (0 output + 0 CPU) caught fast as IDLE_TIMEOUT (exit 124)
+    const hungRes = await verifyChange(dir, 'add-metrics', {
+      testCommand: `"${process.execPath}" -e "setTimeout(() => {}, 15000)"`,
+      idleTimeoutMs: 250,
+      cpuProbeWindowMs: 200,
+      maxTimeoutMs: 0,
+      writeEvidence: false
+    });
+    expect(hungRes.allPassed).toBe(false);
+    expect(hungRes.commands[0]?.timedOut).toBe(true);
+    expect(hungRes.commands[0]?.hangReason).toBe('idle_timeout');
+    expect(hungRes.commands[0]?.exitCode).toBe(124);
+    expect(hungRes.commands[0]?.diagnosticHint).toContain('specrule-debug');
+
+    // 3. Silent-but-CPU-active command (tsc/cargo simulation) extends via CPU probe instead of false-killing
+    const heartbeats: string[] = [];
+    const cpuBusyRes = await verifyChange(dir, 'add-metrics', {
+      testCommand: `"${process.execPath}" -e "const end=Date.now()+2200; let x=0; while(Date.now()<end){ x=(x+1)%1000003; } console.log('compiled '+x)"`,
+      idleTimeoutMs: 250,
+      cpuProbeWindowMs: 250,
+      maxIdleExtensions: 4,
+      maxTimeoutMs: 0,
+      onHeartbeat: (m) => heartbeats.push(m),
+      writeEvidence: false
+    });
+    expect(cpuBusyRes.allPassed).toBe(true);
+    expect(cpuBusyRes.commands[0]?.timedOut).toBe(false);
+    expect(cpuBusyRes.commands[0]?.cpuExtensions ?? 0).toBeGreaterThanOrEqual(1);
+    expect(heartbeats.length).toBeGreaterThanOrEqual(1);
+
+    // 4. Hard maxTimeoutMs (and legacy timeoutMs) catches infinite stdout spam loop (exit 125)
+    const spamRes = await verifyChange(dir, 'add-metrics', {
+      testCommand: `"${process.execPath}" -e "setInterval(() => console.log('spam'), 40)"`,
+      idleTimeoutMs: 2000,
+      timeoutMs: 300,
+      writeEvidence: false
+    });
+    expect(spamRes.allPassed).toBe(false);
+    expect(spamRes.commands[0]?.timedOut).toBe(true);
+    expect(spamRes.commands[0]?.hangReason).toBe('max_timeout');
+    expect(spamRes.commands[0]?.exitCode).toBe(125);
+  }, 20000);
+
+  it('content-tree fingerprint survives git add, git commit, and tasks.md checkoff, yet catches Chinese filename, spec, config, and non-Git edits', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-fp-git-'));
     tmpDirs.push(dir);
 
@@ -179,7 +222,7 @@ Sessions expire after 15m.
     const created = createChange(dir, { id: 'fp-stability', mode: 'quick', lang: 'zh-CN' });
     fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [ ] 1.1 Verify\n', 'utf8');
 
-    const v1 = verifyChange(dir, 'fp-stability');
+    const v1 = await verifyChange(dir, 'fp-stability');
     expect(v1.allPassed).toBe(true);
     expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('valid');
 
@@ -199,13 +242,13 @@ Sessions expire after 15m.
     expect(() => archiveChange(dir, 'fp-stability', { skipSpecs: true })).toThrow(/EVIDENCE_STALE/);
 
     // 4. Re-verify -> edit specrule/config.yaml -> MUST stale verification
-    expect(verifyChange(dir, 'fp-stability').allPassed).toBe(true);
+    expect((await verifyChange(dir, 'fp-stability')).allPassed).toBe(true);
     expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('valid');
     fs.appendFileSync(path.join(dir, 'specrule', 'config.yaml'), '# comment edit\n', 'utf8');
     expect(getChangeSummary(dir, 'fp-stability').evidenceStatus).toBe('stale');
 
     // 5. Re-verify + record review -> archive succeeds
-    expect(verifyChange(dir, 'fp-stability').allPassed).toBe(true);
+    expect((await verifyChange(dir, 'fp-stability')).allPassed).toBe(true);
     recordChangeReview(dir, 'fp-stability', { stage1: 'pass', stage2: 'pass' });
     expect(archiveChange(dir, 'fp-stability', { skipSpecs: true }).skippedSpecs).toBe(true);
 
@@ -222,7 +265,7 @@ Sessions expire after 15m.
     );
     const ng = createChange(nonGitDir, { id: 'ng-test', mode: 'quick', lang: 'en' });
     fs.writeFileSync(path.join(ng.changeDir, 'tasks.md'), '- [x] 1.1 Done\n', 'utf8');
-    expect(verifyChange(nonGitDir, 'ng-test').allPassed).toBe(true);
+    expect((await verifyChange(nonGitDir, 'ng-test')).allPassed).toBe(true);
     expect(getChangeSummary(nonGitDir, 'ng-test').evidenceStatus).toBe('valid');
     fs.writeFileSync(path.join(nonGitDir, 'main.ts'), 'export const x = 2;\n', 'utf8');
     expect(getChangeSummary(nonGitDir, 'ng-test').evidenceStatus).toBe('stale');

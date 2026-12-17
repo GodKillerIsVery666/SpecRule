@@ -39,6 +39,11 @@ export interface VerificationConfig {
   testCommand?: string;
   lintCommand?: string;
   buildCommand?: string;
+  /** Idle silence hang-detection threshold in ms (default 300000 = 5m; 0 disables). */
+  idleTimeoutMs?: number;
+  /** Optional hard wall-clock ceiling in ms (default 0 = unlimited). */
+  maxTimeoutMs?: number;
+  /** @deprecated Legacy total-timeout alias mapped to maxTimeoutMs when maxTimeoutMs is unset. */
   timeoutMs?: number;
   inputs?: string[];
 }

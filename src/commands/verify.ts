@@ -16,6 +16,8 @@ export interface VerifyCommandOptions {
   test?: string;
   lint?: string;
   build?: string;
+  idleTimeout?: string;
+  maxTimeout?: string;
   timeout?: string;
   trust?: boolean;
   write?: boolean;
@@ -114,22 +116,42 @@ export async function runVerifyCommand(
   }
 
   try {
-    const parsedTimeout = options.timeout ? Number(options.timeout) : undefined;
-    const result = verifyChange(projectRoot, changeId, {
+    const parseNonNegativeMs = (raw?: string): number | undefined => {
+      if (raw === undefined || raw === '') return undefined;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= 0 ? n : undefined;
+    };
+    const parsedIdleTimeout = parseNonNegativeMs(options.idleTimeout);
+    const parsedMaxTimeout = parseNonNegativeMs(options.maxTimeout);
+    const parsedLegacyTimeout = parseNonNegativeMs(options.timeout);
+
+    const result = await verifyChange(projectRoot, changeId, {
       strict: Boolean(options.strict),
       testCommand: options.test,
       lintCommand: options.lint,
       buildCommand: options.build,
-      timeoutMs:
-        parsedTimeout && Number.isFinite(parsedTimeout) && parsedTimeout > 0
-          ? parsedTimeout
-          : undefined,
+      idleTimeoutMs: parsedIdleTimeout,
+      maxTimeoutMs: parsedMaxTimeout,
+      timeoutMs: parsedLegacyTimeout,
+      onHeartbeat: options.json
+        ? undefined
+        : (msg) => {
+            console.error(ansi.yellow(msg));
+          },
       writeEvidence: options.write !== false
     });
 
+    const resolveExitCode = (): number => {
+      if (result.allPassed) return 0;
+      if (result.commands.some((c) => c.hangReason === 'idle_timeout')) return 124;
+      if (result.commands.some((c) => c.hangReason === 'max_timeout')) return 125;
+      return 1;
+    };
+
     if (options.json) {
       console.log(JSON.stringify(result, null, 2));
-      if (!result.allPassed) process.exitCode = 1;
+      const code = resolveExitCode();
+      if (code !== 0) process.exitCode = code;
       return;
     }
 
@@ -149,10 +171,19 @@ export async function runVerifyCommand(
     } else {
       for (const cmd of result.commands) {
         const icon = cmd.passed ? ansi.green('✔') : ansi.red('✖');
-        const timeoutTag = cmd.timedOut ? ' [TIMEOUT]' : '';
+        const timeoutTag =
+          cmd.hangReason === 'idle_timeout'
+            ? ' [HUNG: IDLE_TIMEOUT]'
+            : cmd.hangReason === 'max_timeout'
+              ? ' [TIMEOUT: MAX_TIMEOUT]'
+              : '';
+        const extTag = cmd.cpuExtensions ? ` (+${cmd.cpuExtensions} CPU-active ext)` : '';
         console.log(
-          `  ${icon} ${ansi.bold(`Gate B — ${cmd.label}`)} (${ansi.dim(cmd.command)}): exit ${cmd.exitCode}${timeoutTag} in ${cmd.durationMs}ms`
+          `  ${icon} ${ansi.bold(`Gate B — ${cmd.label}`)} (${ansi.dim(cmd.command)}): exit ${cmd.exitCode}${timeoutTag}${extTag} in ${cmd.durationMs}ms`
         );
+        if (cmd.diagnosticHint) {
+          console.log(ansi.yellow(`    ! ${cmd.diagnosticHint}`));
+        }
         if (!cmd.passed) {
           console.log(ansi.dim(cmd.outputTail.split('\n').map((l) => `    ${l}`).join('\n')));
         }
@@ -169,7 +200,7 @@ export async function runVerifyCommand(
       console.log(ansi.green(`\n✔ ${t(lang, 'verifyPassed')}\n`));
     } else {
       console.error(ansi.red(`\n✖ ${t(lang, 'verifyFailed')}\n`));
-      process.exitCode = 1;
+      process.exitCode = resolveExitCode();
     }
   } catch (err) {
     console.error(ansi.red(err instanceof Error ? err.message : String(err)));

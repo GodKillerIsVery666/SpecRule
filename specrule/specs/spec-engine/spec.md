@@ -23,7 +23,7 @@ The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta secti
 - **THEN** the engine reports explicit merge errors and blocks the operation
 
 ### Requirement: Content-Tree Fingerprinting and Hard Verification Gates
-`specrule verify <change-id>` SHALL execute configured test, lint, and build commands with per-command timeouts, record a deterministic content-tree workspace fingerprint (cached across processes via `size + mtime` in OS temp storage), and require fresh trusted verification before `specrule archive`.
+`specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog with process-tree CPU liveness probing, optional `maxTimeoutMs` ceiling, and graceful process-tree cleanup), record a deterministic content-tree workspace fingerprint (cached across processes via `size + mtime` in OS temp storage), and require fresh trusted verification before `specrule archive`.
 
 #### Scenario: Recording passing command evidence with content-tree stability
 - **GIVEN** an active change and configured verification commands
