@@ -410,7 +410,7 @@ describe('v0.3.1: Calibrated STRICT vs STANDARD Path Risk & Inline -U3 Review Br
     );
     const ledgerPlan = computeReviewPlan(dir, 'ledger-tier-check');
     expect(ledgerPlan.computedTier).toBe('standard');
-    expect(ledgerPlan.recommendedExecution).toBe('single-blind-subagent');
+    expect(ledgerPlan.recommendedExecution).toBe('in-session-second-pass');
 
     // Ledger WITH strict security/schema content -> auto-escalates back to STRICT
     fs.writeFileSync(
@@ -420,7 +420,7 @@ describe('v0.3.1: Calibrated STRICT vs STANDARD Path Risk & Inline -U3 Review Br
     );
     const cryptoLedgerPlan = computeReviewPlan(dir, 'ledger-tier-check');
     expect(cryptoLedgerPlan.computedTier).toBe('strict');
-    expect(cryptoLedgerPlan.recommendedExecution).toBe('serial-dual-blind-subagents');
+    expect(cryptoLedgerPlan.recommendedExecution).toBe('single-blind-probe-subagent');
 
     // Tiny 1-line auth file -> ALWAYS unconditionally STRICT
     fs.rmSync(path.join(dir, 'src', 'ledger.ts'));

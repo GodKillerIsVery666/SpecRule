@@ -85,6 +85,9 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
         updatedAt: parsed.updatedAt ?? new Date().toISOString(),
         branch: parsed.branch,
         worktree: parsed.worktree,
+        affects: Array.isArray(parsed.affects)
+          ? parsed.affects.filter((p): p is string => typeof p === 'string')
+          : undefined,
         verifiedAt: typeof parsed.verifiedAt === 'string' ? parsed.verifiedAt : undefined,
         verifiedFingerprint:
           typeof parsed.verifiedFingerprint === 'string'
@@ -142,6 +145,12 @@ function normalizeReviewRecord(raw: unknown): ChangeReviewRecord | undefined {
   const fingerprint = typeof r.fingerprint === 'string' ? r.fingerprint : undefined;
   const artifactsFingerprint =
     typeof r.artifactsFingerprint === 'string' ? r.artifactsFingerprint : undefined;
+  const refreshCount =
+    typeof r.refreshCount === 'number' && Number.isFinite(r.refreshCount) && r.refreshCount >= 0
+      ? Math.floor(r.refreshCount)
+      : undefined;
+  const postReviewFix =
+    typeof r.postReviewFix === 'boolean' ? r.postReviewFix : undefined;
   const updatedAt = typeof r.updatedAt === 'string' ? r.updatedAt : undefined;
   const notes = typeof r.notes === 'string' ? r.notes : undefined;
   const deferred = Array.isArray(r.deferred)
@@ -163,6 +172,8 @@ function normalizeReviewRecord(raw: unknown): ChangeReviewRecord | undefined {
     ...(overrideReason ? { overrideReason } : {}),
     ...(fingerprint ? { fingerprint } : {}),
     ...(artifactsFingerprint ? { artifactsFingerprint } : {}),
+    ...(refreshCount !== undefined ? { refreshCount } : {}),
+    ...(postReviewFix !== undefined ? { postReviewFix } : {}),
     ...(updatedAt ? { updatedAt } : {}),
     ...(notes ? { notes } : {}),
     ...(deferred && deferred.length > 0 ? { deferred } : {}),
@@ -330,11 +341,11 @@ export function validateChange(
   const syncedCaps = new Set(meta.syncedCapabilities ?? []);
 
   const proposalPath = path.join(changeDir, 'proposal.md');
-  const designPath = path.join(changeDir, 'design.md');
   const tasksPath = path.join(changeDir, 'tasks.md');
   const evidencePath = path.join(changeDir, 'evidence.md');
 
-  if (!fs.existsSync(proposalPath)) {
+  // Quick mode tolerates lazy-omitted proposal.md & tasks.md; full mode requires them (design.md is optional)
+  if (mode === 'full' && !fs.existsSync(proposalPath)) {
     issues.push({
       severity: 'error',
       code: 'MISSING_PROPOSAL',
@@ -343,23 +354,15 @@ export function validateChange(
     });
   }
 
-  if (mode === 'full' && !fs.existsSync(designPath)) {
-    issues.push({
-      severity: strict ? 'error' : 'warning',
-      code: 'MISSING_DESIGN',
-      file: toPosixPath(path.relative(projectRoot, designPath)),
-      message:
-        'Full workflow mode recommends design.md documenting architecture and brainstorm trade-offs.'
-    });
-  }
-
   if (!fs.existsSync(tasksPath)) {
-    issues.push({
-      severity: 'error',
-      code: 'MISSING_TASKS',
-      file: toPosixPath(path.relative(projectRoot, tasksPath)),
-      message: 'Missing required tasks.md artifact.'
-    });
+    if (mode === 'full') {
+      issues.push({
+        severity: 'error',
+        code: 'MISSING_TASKS',
+        file: toPosixPath(path.relative(projectRoot, tasksPath)),
+        message: 'Missing required tasks.md artifact.'
+      });
+    }
   } else {
     const tasksRaw = fs.readFileSync(tasksPath, 'utf8');
     const summary = parseTasks(tasksRaw);
@@ -513,7 +516,7 @@ export function validateChange(
             'evidence.md contains only manual notes without a deterministic `specrule verify` fingerprint.'
         });
       }
-    } else if (strict) {
+    } else if (strict && mode === 'full') {
       issues.push({
         severity: 'warning',
         code: 'MISSING_EVIDENCE_FILE',

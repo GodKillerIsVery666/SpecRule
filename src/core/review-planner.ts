@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ReviewTier, WorkflowMode } from '../types.js';
+import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
 import { getChangeDir, toPosixPath } from './paths.js';
@@ -10,8 +11,8 @@ import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
 
 export type ReviewExecutionMode =
   | 'self-structured'
-  | 'single-blind-subagent'
-  | 'serial-dual-blind-subagents';
+  | 'in-session-second-pass'
+  | 'single-blind-probe-subagent';
 
 export interface ReviewRiskHit {
   file: string;
@@ -137,6 +138,26 @@ export function isProductionSourcePath(relPosixPath: string): boolean {
   const clean = relPosixPath.replace(/\\/g, '/').replace(/^\.\//, '');
   if (!clean) return false;
   return !NON_PRODUCTION_PATTERNS.some((re) => re.test(clean));
+}
+
+export function isTestSourcePath(relPosixPath: string): boolean {
+  const clean = relPosixPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!clean || /^specrule\//i.test(clean)) return false;
+  return (
+    /(?:^|\/)(?:tests?|__tests__)\//i.test(clean) ||
+    /\.(?:test|spec)\.[a-z0-9]+$/i.test(clean)
+  );
+}
+
+export function hasStrictRiskSignal(
+  relPosixPath: string,
+  addedText: string,
+  customRiskGlobs: string[] = []
+): boolean {
+  if (customRiskGlobs.some((g) => matchesSimpleGlob(relPosixPath, g))) return true;
+  if (STRICT_PATH_REGEX.test(relPosixPath)) return true;
+  if (addedText && STRICT_CONTENT_REGEX.test(addedText)) return true;
+  return false;
 }
 
 function countFileLines(absPath: string): number {
@@ -433,23 +454,22 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
     }
   }
 
-  // Evaluate sizeFloor (strictly monotonic: file count & scenario thoroughness never jump straight to strict)
+  // Evaluate sizeFloor (strictly monotonic: never penalize thorough scenarioCount!)
   let sizeFloor: ReviewTier = 'light';
   const tierReasons: string[] = [];
 
-  if (changedProductionLines >= 400) {
+  if (changedProductionLines >= 700 && productionFiles.length >= 5) {
     sizeFloor = 'strict';
-    tierReasons.push(`production diff size ${changedProductionLines} lines (>= 400)`);
-  } else if (changedProductionLines > 150 || productionFiles.length > 3 || scenarioCount >= 6) {
+    tierReasons.push(
+      `large multi-file production diff (${productionFiles.length} files >= 5, ${changedProductionLines} lines >= 700)`
+    );
+  } else if (changedProductionLines > 150 || productionFiles.length > 3) {
     sizeFloor = 'standard';
     if (changedProductionLines > 150) {
       tierReasons.push(`production diff size ${changedProductionLines} lines (> 150)`);
     }
     if (productionFiles.length > 3) {
       tierReasons.push(`${productionFiles.length} production files changed (> 3)`);
-    }
-    if (scenarioCount >= 6) {
-      tierReasons.push(`delta spec defines ${scenarioCount} scenarios (>= 6 -> standard Mode C)`);
     }
   } else {
     tierReasons.push(
@@ -504,13 +524,18 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
 
   const recommendedExecution: ReviewExecutionMode =
     computedTier === 'strict'
-      ? 'serial-dual-blind-subagents'
+      ? 'single-blind-probe-subagent'
       : computedTier === 'standard'
-        ? 'single-blind-subagent'
+        ? 'in-session-second-pass'
         : 'self-structured';
 
   const outputBudgetLines =
     computedTier === 'strict' ? 80 : computedTier === 'standard' ? 60 : 40;
+
+  const noTestRerunDirective =
+    computedTier === 'strict'
+      ? 'Blind subagent MUST NOT read design.md, run git commands, or re-run existing test suites; inspect .review-brief.md + truncated files and run ONLY 2-3 executable adversarial probes in specrule/changes/<id>/.probes/ (<=60s, no prod edits).'
+      : 'Do NOT run git diff/log or re-run the test suite; perform Stage 1 + adversarial SECOND-PASS directly from .review-brief.md, evidence.md, and any truncated files.';
 
   return {
     changeId,
@@ -530,8 +555,7 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
     untrackedFiles: snapshot.untrackedFiles,
     quickScopeWarnings,
     forbiddenQuickPathsHit,
-    noTestRerunDirective:
-      'Reviewer subagents MUST NOT run git status/diff/log or test/lint/build commands; inspect this inline brief, evidence.md, and any truncated files directly in <=2 tool turns.'
+    noTestRerunDirective
   };
 }
 
@@ -699,7 +723,8 @@ function collectDeltaSpecOutline(changeDir: string): string[] {
 export function buildReviewBrief(
   projectRoot: string,
   changeId: string,
-  maxLines = 250
+  maxLines = 250,
+  extraContextLines: string[] = []
 ): ReviewBrief {
   const limit = Math.max(20, maxLines);
   const plan = computeReviewPlan(projectRoot, changeId);
@@ -723,6 +748,13 @@ export function buildReviewBrief(
 
   for (const w of plan.quickScopeWarnings) {
     rawLines.push(`! ${w}`);
+  }
+
+  if (extraContextLines.length > 0) {
+    rawLines.push('Matched Living Spec Invariants:');
+    for (const cl of extraContextLines.slice(0, 15)) {
+      rawLines.push(`  ${cl}`);
+    }
   }
 
   if (deltaOutline.length > 0) {
@@ -841,4 +873,27 @@ export function buildReviewBrief(
     lines: boundedLines,
     text: boundedLines.join('\n')
   };
+}
+
+export const REVIEW_BRIEF_FILE = '.review-brief.md';
+
+/**
+ * Generates and atomically writes `specrule/changes/<changeId>/.review-brief.md`
+ * (excluded from workspace codeFingerprint & artifactsFingerprint) so reviewers
+ * and blind subagents can read it directly without burning an extra CLI round-trip.
+ */
+export function writeReviewBriefFile(
+  projectRoot: string,
+  changeId: string,
+  options: { maxLines?: number; extraContextLines?: string[] } = {}
+): { brief: ReviewBrief; briefPath: string } {
+  const brief = buildReviewBrief(
+    projectRoot,
+    changeId,
+    options.maxLines ?? 250,
+    options.extraContextLines ?? []
+  );
+  const briefPath = path.join(getChangeDir(projectRoot, changeId), REVIEW_BRIEF_FILE);
+  writeFileAtomically(briefPath, `${brief.text}\n`);
+  return { brief, briefPath };
 }

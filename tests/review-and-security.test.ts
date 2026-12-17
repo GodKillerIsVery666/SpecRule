@@ -158,7 +158,7 @@ The system SHALL round half away from zero.
     const currencyPlan = computeReviewPlan(dir, 'fix-currency-rounding');
     expect(currencyPlan.untrackedProductionFiles).toEqual(['src/currency.ts']);
     expect(currencyPlan.computedTier).toBe('standard');
-    expect(currencyPlan.recommendedExecution).toBe('single-blind-subagent');
+    expect(currencyPlan.recommendedExecution).toBe('in-session-second-pass');
     expect(currencyPlan.outputBudgetLines).toBe(60);
 
     // 6 tiny low-risk files (12 lines total) -> STANDARD (never jumps straight to strict on file count alone)
@@ -182,7 +182,7 @@ The system SHALL round half away from zero.
     const thoroughPlan = computeReviewPlan(dir, 'fix-currency-rounding');
     expect(thoroughPlan.scenarioCount).toBe(12);
     expect(thoroughPlan.computedTier).toBe('standard');
-    expect(thoroughPlan.recommendedExecution).toBe('single-blind-subagent');
+    expect(thoroughPlan.recommendedExecution).toBe('in-session-second-pass');
 
     // Scaffolded tasks.md MUST NOT include verify/review checkboxes that trap phase in execute
     const scaffoldedTasks = fs.readFileSync(path.join(created.changeDir, 'tasks.md'), 'utf8');
@@ -229,12 +229,12 @@ The system SHALL round half away from zero.
       fs.writeFileSync(path.join(dir, 'src', `util${i}.ts`), `export const a${i} = 1;\nexport const b${i} = 2;\n`, 'utf8');
     }
 
-    // Auth/security domain file -> STRICT tier (Mode A), blocks unapproved downgrade & degraded self-fallback
+    // Auth/security domain file -> STRICT tier (1 blind probe subagent), blocks unapproved downgrade & degraded self-fallback
     fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'src', 'auth', 'jwt.ts'), 'export const verifyJwt = () => true;\n', 'utf8');
     const authPlan = computeReviewPlan(dir, 'fix-currency-rounding');
     expect(authPlan.computedTier).toBe('strict');
-    expect(authPlan.recommendedExecution).toBe('serial-dual-blind-subagents');
+    expect(authPlan.recommendedExecution).toBe('single-blind-probe-subagent');
     expect(authPlan.outputBudgetLines).toBe(80);
 
     expect(() =>
@@ -296,7 +296,7 @@ The system SHALL round half away from zero.
     const archived = archiveChange(dir, 'fix-label', { skipSpecs: true });
     expect(archived.skippedSpecs).toBe(true);
 
-    // One-way quick -> full upgrade scaffolds design.md + delta spec and rejects downgrade
+    // One-way quick -> full upgrade scaffolds proposal.md, tasks.md & delta spec (design.md optional) and rejects downgrade
     const quick2 = createChange(dir, { id: 'grow-feature', mode: 'quick', lang: 'zh-CN' });
     const upgraded = upgradeChangeMode(dir, 'grow-feature', 'full', {
       capability: 'billing',
@@ -304,7 +304,8 @@ The system SHALL round half away from zero.
     });
     expect(upgraded.previousMode).toBe('quick');
     expect(upgraded.mode).toBe('full');
-    expect(fs.existsSync(path.join(quick2.changeDir, 'design.md'))).toBe(true);
+    expect(fs.existsSync(path.join(quick2.changeDir, 'proposal.md'))).toBe(true);
+    expect(fs.existsSync(path.join(quick2.changeDir, 'tasks.md'))).toBe(true);
     expect(fs.existsSync(path.join(quick2.changeDir, 'specs', 'billing', 'spec.md'))).toBe(true);
     expect(() => upgradeChangeMode(dir, 'grow-feature', 'quick')).toThrow(
       /MODE_DOWNGRADE_UNSUPPORTED/

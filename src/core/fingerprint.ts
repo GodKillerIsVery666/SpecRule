@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const EXCLUDED_CHANGE_DIR_REGEX = /^specrule\/changes\//i;
 const EXCLUDED_SPECRULE_INTERNALS =
-  /^specrule\/(?:\.backup\/|protocol\.json$|\.view\.html$)/i;
+  /^specrule\/(?:\.backup\/|protocol\.json$|\.view\.html$|spec-index\.json$)/i;
 
 const NON_GIT_SKIP_DIRS = new Set([
   '.git',

@@ -71,7 +71,7 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
   const langRule = renderLanguageProtocol(config.language);
 
   const tddLine = config.workflow.requireTdd
-    ? '- **Strict TDD (`specrule-tdd`)**: No production code without a failing test first (RED → GREEN → REFACTOR).'
+    ? '- **Module-Batched TDD (`specrule-tdd`)**: Write all failing tests for 1–3 module groups → run targeted test ONCE verifying RED → batch-implement → run ONCE GREEN (never delete tests after GREEN).'
     : '- **Testing**: Write automated tests covering all spec scenarios.';
 
   const worktreeLine = config.workflow.requireWorktree
@@ -79,11 +79,11 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     : '- **Git Worktree (`specrule-worktree`)**: Recommended for parallel or risky refactors.';
 
   const reviewLine = config.workflow.requireTwoStageReview
-    ? '- **Tiered Two-Stage Review (`specrule-review`)**: Run `specrule review <id> --plan --brief` first to get the CLI-computed tier (`light` / `standard` / `strict`), untracked file list, and bounded diff brief; execute Stage 1 before Stage 2 (`quick` mode uses `--tier light --no-stage1 --stage2 pass --notes "..."`), record deferred non-blocking items via `--defer "<item>"`, and record via `specrule review <id> ...`.'
+    ? '- **Tiered Review (`specrule-review`)**: `verify` writes `.review-brief.md` automatically. `quick+light` closes in 1 command (`specrule verify <id> --close --notes "..."`); `standard` runs Stage 1 + adversarial `SECOND-PASS` in-session (NO subagent); `strict` dispatches 1 fresh blind subagent (NO `design.md`) with 2–3 executable probes under `.probes/`. Record via `specrule review` (or bounded post-review IMPORTANT fix via `specrule verify <id> --refresh-review`).'
     : '- **Review (`specrule-review`)**: Review against `specrule diff` before archiving.';
 
   const autoPromptLine = config.workflow.autoPromptFlow
-    ? '- **Chat-UI Auto Flow Prompting**: At the end of each phase or milestone turn, run `specrule status <id> --banner` (or mirror its exact 3-line banner) to show current progress and clear natural-language + English command next steps.'
+    ? '- **Inline Chat-UI Flow Banner**: `new`, `verify`, `review`, and `archive` print the canonical 3-line Flow Banner automatically (no separate `status --banner` call needed; mirror it in chat replies).'
     : '';
 
   return [
@@ -92,15 +92,16 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     'This repository uses **SpecRule** (Spec-Driven Governance × Disciplined Agentic Execution).',
     '',
     `- **Language Protocol**: ${langRule}`,
-    '- **Single Source of Truth**: Keep active change artifacts strictly in `specrule/changes/<change-id>/` (`proposal.md`, `design.md`, delta `specs/`, `tasks.md`, `evidence.md`) and durable system behavior in `specrule/specs/`. Do NOT create competing `docs/plans/`, `docs/superplans/`, or `openspec/changes/` directories.',
-    '- **Workflow Modes**: Use `full` mode (`specrule-explore` → `specrule-propose` → `specrule-execute` → `specrule-verify` → `specrule-review` → `specrule-archive`), `specrule sync <id>` to promote stable specs mid-flight, or `quick` mode (`specrule new <id> --mode quick`) for small localized fixes.',
+    '- **Single Source of Truth**: Keep active change artifacts strictly in `specrule/changes/<change-id>/` (`proposal.md`, optional `design.md`, delta `specs/`, `tasks.md`, `evidence.md`) and durable behavior in `specrule/specs/`. Never create `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.',
+    '- **Living Spec Radar (`specrule context`)**: Run `specrule context [paths...]` before editing existing modules to surface matched living-spec invariants and recent decisions (`<=80` lines).',
+    '- **Workflow Modes**: `quick` (`specrule new <id> --mode quick` → TDD → `specrule verify <id> --close --notes "..."`; ZERO SKILL.md reads, auto-escalates to `full` with exit 4 on risk/forbidden paths) or `full` (`propose` → `execute` → `verify` → `review` → `archive`; `design.md` is optional; `archive` auto-validates living specs).',
     ...(autoPromptLine ? [autoPromptLine] : []),
     tddLine,
     worktreeLine,
-    '- **Systematic Debugging (`specrule-debug`)**: Investigate root cause with evidence before applying any fix; escalate after 3 failed attempts.',
-    '- **Verification Before Completion (`specrule-verify`)**: Never claim done without running `specrule verify <change-id>` after your final edit and obtaining a fresh passing fingerprint in `evidence.md`.',
+    '- **Systematic Debugging (`specrule-debug`)**: Investigate root cause with evidence before fixing; escalate after 3 failed attempts.',
+    '- **Verification Before Completion (`specrule-verify`)**: Never claim done without running `specrule verify <id>` after your final edit.',
     reviewLine,
-    '- **Single-Screen Phase Card & Skills**: Run `specrule phase [id] --brief` for an instant `<=30`-line phase card (guardrails + batch file paths + next commands), and load detailed skills or subagent templates on demand from `.agents/skills/specrule-*/`.'
+    '- **Compact Phase Card**: `specrule new` prints a `<=12`-line Phase Card (or run `specrule phase [id] --brief`); load full `.agents/skills/specrule-*/SKILL.md` only on demand in `full` mode.'
   ].join('\n');
 }
 
@@ -138,33 +139,60 @@ export function renderFlowBanner(
   ].join('\n');
 }
 
+/**
+ * Renders the final 3-line completion Flow Banner emitted inline after `archive` or `verify --close`.
+ */
+export function renderArchivedFlowBanner(
+  changeId: string,
+  mode: WorkflowMode,
+  lang: ResolvedLanguage,
+  relArchiveDir?: string
+): string {
+  const doneBar = 'Explore ✔ → Propose ✔ → Execute ✔ → Verify ✔ → Review ✔ → Archive ✔';
+  if (lang === 'zh-CN') {
+    return [
+      `📍 [SpecRule 流程] 变更 \`${changeId}\`（${mode}）｜已完成归档${relArchiveDir ? ` -> ${relArchiveDir}` : ''}`,
+      `进度：${doneBar}`,
+      '👉 下一步：变更已闭环沉淀至主规范库，可直接提交代码或开启下一项变更。'
+    ].join('\n');
+  }
+  return [
+    `📍 [SpecRule Flow] Change \`${changeId}\` (${mode}) | Archived${relArchiveDir ? ` -> ${relArchiveDir}` : ''}`,
+    `Progress: ${doneBar}`,
+    '👉 Next: Change closed cleanly; ready to commit or start the next change.'
+  ].join('\n');
+}
+
 function buildChineseNextHint(summary: ChangeSummary): string {
   const id = summary.id;
   if (summary.phase === 'propose') {
-    return `补全提案/设计/Delta Specs 与微任务清单，或运行 \`/sr:propose ${id}\` 与 \`specrule validate ${id} --strict\``;
+    return `并行一次写齐 \`proposal.md\`（含精简设计）、\`specs/*/spec.md\` 与 \`tasks.md\`，再运行 \`specrule validate ${id} --strict\``;
   }
   if (summary.phase === 'execute') {
-    return `回复「开始执行」或运行 \`/sr:execute ${id}\` 按 TDD 完成剩余 ${summary.tasks.pending} 项任务`;
+    return `按 1–3 个模块组批处理 TDD 完成剩余 ${summary.tasks.pending} 项任务（\`/sr:execute ${id}\`）`;
   }
   if (summary.phase === 'verify') {
+    if (summary.mode === 'quick') {
+      return `运行 \`specrule verify ${id} --close --notes "简述改动与验证"\` 一步完成验证、轻审与归档`;
+    }
     if (summary.evidenceStatus === 'failed') {
-      return `修复失败项后重新运行 \`specrule verify ${id}\` 获取最新通过取证`;
+      return `修复失败项后重跑 \`specrule verify ${id}\` 获取最新通过取证`;
     }
     if (summary.evidenceStatus === 'stale') {
-      return `上次验证后代码已修改，请重新运行 \`specrule verify ${id}\` 刷新指纹取证`;
+      return `代码已改动，请重跑 \`specrule verify ${id}\` 刷新指纹取证`;
     }
-    return `运行 \`specrule verify ${id}\` 执行确定性命令取证并写入 \`evidence.md\``;
+    return `运行 \`specrule verify ${id}\` 完成取证并自动生成 \`.review-brief.md\``;
   }
   if (summary.phase === 'review') {
     if (summary.mode === 'quick') {
-      return `完成轻档 Stage 2 自查，并运行 \`specrule review ${id} --tier light --no-stage1 --stage2 pass --notes "简述核查结论"\``;
+      return `运行 \`specrule verify ${id} --close --notes "简述改动与验证"\` 一步收尾`;
     }
-    return `先运行 \`specrule review ${id} --plan --brief\` 查看分档、未跟踪文件与摘要包，完成 \`/sr:review ${id}\` 后通过 \`specrule review ${id} --stage1 pass --stage2 pass\` 记录结论`;
+    return `查阅已生成的 \`.review-brief.md\` 完成审查，再运行 \`specrule review ${id} --stage1 pass --stage2 pass --notes "结论"\``;
   }
   if (summary.mode === 'quick') {
-    return `运行 \`specrule archive ${id} --skip-specs\` 完成 quick 变更归档`;
+    return `运行 \`specrule archive ${id} --skip-specs\` 完成 quick 归档`;
   }
-  return `运行 \`specrule diff ${id}\` 预览主规范变动，确认后执行 \`specrule archive ${id}\` 完成归档（长周期可先 \`specrule sync ${id}\`）`;
+  return `运行 \`specrule archive ${id}\` 原子合并主规范、自动全库校验并归档`;
 }
 
 export function buildProtocolManifest(config: SpecRuleConfig): ProtocolManifest {

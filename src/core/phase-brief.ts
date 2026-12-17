@@ -2,7 +2,7 @@ import type { ChangePhase, ChangeSummary, ResolvedLanguage, WorkflowMode } from 
 import { getChangeSummary, listActiveChangeIds, listLivingSpecs } from './change-manager.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
-import { computeReviewPlan, type ReviewPlan } from './review-planner.js';
+import { computeReviewPlan, REVIEW_BRIEF_FILE, type ReviewPlan } from './review-planner.js';
 
 export interface PhaseBriefCard {
   changeId: string | null;
@@ -24,51 +24,54 @@ function getPhaseGuardrails(
   lang: ResolvedLanguage,
   plan: ReviewPlan | null
 ): string[] {
+  if (mode === 'quick') {
+    return lang === 'zh-CN'
+      ? [
+          'quick 极速通道：禁止展开阅读任何 SKILL.md，无需创建 proposal.md/tasks.md。',
+          '直接模块批处理 TDD 写测试并实现；完成后 1 条命令 `verify --close --notes "..."` 一步闭环（命中高风险将自动 exit 4 升级 full）。'
+        ]
+      : [
+          'Quick fast-path: read ZERO SKILL.md files and skip proposal.md/tasks.md.',
+          'Implement directly with TDD, then close in 1 command: `verify --close --notes "..."` (risk/forbidden paths auto-escalate to full with exit 4).'
+        ];
+  }
+
   if (lang === 'zh-CN') {
     switch (phase) {
       case 'explore':
         return [
-          '禁止在本阶段修改生产源码（只读边界探针 `node -e` 不算修改源码）。',
-          '1 个并行回合读齐受影响源码与 `specrule/specs/` 活规范；需求明确可走 Fast-Track，但 Bugfix/数值/时间/编码/并发必须先跑 1 次只读探针。',
-          '明确声明采用 `full` 或 `quick` 模式与选定方案后进入 Propose。'
+          '先跑 `specrule context` 查已有活规范约束；禁止在本阶段改生产源码（允许只读 `node -e` 探针）。',
+          '明确方案与模式后立即 `specrule new <id> --mode full`（或 `quick`）进入下一阶段。'
         ];
       case 'propose':
         return [
-          mode === 'full'
-            ? '先 `specrule new <id> --mode full` 并并行读齐相关活规范，再 1 个并行回合写齐 `proposal.md`、`design.md`、`specs/*/spec.md`、`tasks.md`。'
-            : 'quick 模式直接按本阶段卡推进（无需展开重读 explore/propose/review 全文 SKILL.md），写精简 `proposal.md` + `tasks.md` 并打印 `QUICK MODE — approval skipped, scope auto-asserted` 直接执行。',
-          '`tasks.md` 拆为 4–8 个高内聚 TDD 切片（每切片 ≤1 个测试文件），严禁把 `verify`/`review`/`archive` 写入复选框。',
-          '校验与预览分两条独立命令运行（禁止 PowerShell 5.1 不支持的 `&&`）。'
+          '1 个并行回合写齐 `proposal.md`（含精简 `## 设计`）、`specs/*/spec.md`、`tasks.md`（1–3 个模块 TDD 组）；`design.md` 可选不强制。',
+          '严禁把 `verify`/`review`/`archive` 写入 `tasks.md` 复选框；写完跑 1 次 `specrule validate <id> --strict`。'
         ];
       case 'execute':
         return [
-          '按切片执行严格 TDD：每切片写齐失败测试后跑 1 次局部单测，逐条确认新测试因预期行为失败（RED），再最小实现（GREEN）并重构。',
-          '切片内只跑局部单测，禁止每切片跑全量 `specrule verify`；全部切片完成后统一跑 1 次全量 `specrule verify`。',
-          '不要手写基线日志进 `evidence.md`（由 `specrule verify` 独占写入）；在切片边界批量勾选 `tasks.md`。'
+          '模块批处理 TDD（1–3 组）：每组一次性写齐失败测试 → 跑 1 次局部单测确认行为 RED → 批量实现 → 跑 1 次确认 GREEN（禁止转绿后删测试）。',
+          '全部模块组完成后统一勾选 `tasks.md` 并仅跑 1 次全量 `specrule verify <id>`（不要每组跑全量 verify）。'
         ];
       case 'verify':
         return [
-          '修改完最后一行代码后运行 1 次 `specrule verify <id>`，获取新鲜代码指纹取证写入 `evidence.md`。',
-          '若遇到 exit `124`（`HUNG: IDLE_TIMEOUT`），禁止盲目重试，切入 `specrule-debug` 排查句柄/死锁/交互阻塞；若遇到 exit `3`，请用户运行一次 `--trust`。',
-          '修改变更文档（`proposal.md`/`design.md`）不会令代码指纹过期，但改任何源码/测试/配置后必须重跑 `verify`。'
+          '最后一次改动后跑 1 次 `specrule verify <id>`，自动写取证并生成 `.review-brief.md`（无需再跑 `--plan --brief`）。',
+          '遇到 exit `124` 切入 `specrule-debug`；遇到 exit `3` 请用户 `--trust`。'
         ];
       case 'review': {
         const tierLine = plan
-          ? `CLI 算档：${plan.computedTier.toUpperCase()}（${plan.recommendedExecution}，预算 <=${plan.outputBudgetLines} 行${plan.untrackedFiles.length > 0 ? `，必查 ${plan.untrackedFiles.length} 个未跟踪文件` : ''}）。`
-          : '先运行 `specrule review <id> --plan --brief` 获取算档、未跟踪文件与摘要包。';
+          ? plan.computedTier === 'strict'
+            ? `STRICT 档：派 1 名盲审子代理读 \`.review-brief.md\`（禁读 design.md），在 \`.probes/\` 写 2–3 条对抗探针单测（<=60s），严禁重跑全量套。`
+            : `${plan.computedTier.toUpperCase()} 档：直接读 \`.review-brief.md\` 本会话完成 Stage 1 + 对抗 \`SECOND-PASS\` 自查（不派子代理）。`
+          : '直接读 `.review-brief.md`（已由 verify 生成）执行对应分档审查。';
         return [
           tierLine,
-          '违反任一 Scenario、错误输出、精度/持久化/状态机/并发/权限漏洞一律判 `CRITICAL/BLOCKING`；盲审子代理直接接收 `--plan --brief` 内联包，严禁跑 `git`/测试命令，硬限 `<=2` 轮工具调用。',
-          '仅 `CRITICAL/BLOCKING` 允许重派盲审（最多 1 次）；无阻断项时将所有 `IMPORTANT` 修改与 spec 同步合并为 1 批 + 仅跑 1 次最终 `verify`，未修项用 `--defer "<item>"`（严禁 Agent 自传 `--defer-approved`）。'
+          '仅 `CRITICAL/BLOCKING` 才重审（最多 1 次）；非 strict 档若仅做小修 IMPORTANT（<=2 文件 <=40 行），可用 `verify <id> --refresh-review` 免重审。'
         ];
       }
       case 'archive':
         return [
-          '确认 `tasks.md` 100% 勾选、无 `CRITICAL/BLOCKING` 审查遗留、`verify` 指纹新鲜。',
-          mode === 'quick'
-            ? 'quick 模式执行 `specrule archive <id> --skip-specs` 完成无 `--force` 归档。'
-            : '先 `specrule diff <id>` 预览主规范合并变化，再执行 `specrule archive <id>` 原子合并并归档（长周期可先 `specrule sync <id>`）。',
-          '归档后运行 `specrule validate --all` 确认主规范库整体健康。'
+          '直接运行 `specrule archive <id>`：自动合并活规范、更新 `spec-index.json`、清理 `.probes/` 并静默完成 `validate --all`。'
         ];
     }
   }
@@ -76,55 +79,45 @@ function getPhaseGuardrails(
   switch (phase) {
     case 'explore':
       return [
-        'Do NOT modify production files during Explore (read-only `node -e` boundary probes are allowed).',
-        'Parallel-read affected code and `specrule/specs/` in 1 batch; Fast-Track allowed for clear specs, but bugfixes & numeric/date/encoding/concurrency still require 1 read-only probe.',
-        'Declare mode (`full` or `quick`) and chosen approach before entering Propose.'
+        'Run `specrule context` first if living specs exist; do NOT edit production files during Explore (read-only `node -e` probes allowed).',
+        'Pick `full` or `quick` mode and run `specrule new <id> --mode <mode>`.'
       ];
     case 'propose':
       return [
-        mode === 'full'
-          ? 'Run `specrule new <id> --mode full` and read touched living specs first, then write `proposal.md`, `design.md`, `specs/*/spec.md`, `tasks.md` in 1 parallel batch.'
-          : 'Quick mode: stay self-contained on this Phase Card (no need to open full explore/propose/review SKILL.md); write concise `proposal.md` + `tasks.md`, log `QUICK MODE — approval skipped, scope auto-asserted`, and execute.',
-        'Structure `tasks.md` as 4–8 cohesive TDD slices (<=1 test file/slice); NEVER put `verify`/`review`/`archive` checkboxes in `tasks.md`.',
-        'Run `specrule validate <id> --strict` and `specrule diff <id>` as separate cross-shell commands (no `&&`).'
+        'Write `proposal.md` (with compact `## Design`), `specs/*/spec.md`, and `tasks.md` (1–3 module TDD groups) in 1 parallel batch (`design.md` is optional).',
+        'Never put `verify`/`review`/`archive` checkboxes in `tasks.md`; run `specrule validate <id> --strict` once.'
       ];
     case 'execute':
       return [
-        'Run slice-batched strict TDD: write failing slice tests, run targeted test once verifying each test fails for the expected reason (RED), then implement minimal GREEN + REFACTOR.',
-        'Run ONLY targeted unit tests inside slices; run full `specrule verify <id>` ONCE after all slices finish.',
-        'Never hand-write logs into `evidence.md`; update `tasks.md` checkboxes at slice boundaries.'
+        'Module-Batched TDD (1–3 groups): write all failing tests for the group → run targeted test ONCE verifying RED → batch-implement → run ONCE GREEN (never delete tests).',
+        'Check off `tasks.md` once groups pass and run full `specrule verify <id>` ONCE at the end.'
       ];
     case 'verify':
       return [
-        'Run `specrule verify <id>` once after final edits to record fresh code-fingerprinted proof in `evidence.md`.',
-        'On exit `124` (`HUNG: IDLE_TIMEOUT`), diagnose via `specrule-debug` (do not blindly retry); on exit `3`, ask user to authorize once via `--trust`.',
-        'Editing change docs does not stale code verification, but any code/test/config edit requires re-running `verify`.'
+        'Run `specrule verify <id>` once after final edits (records fresh fingerprint AND writes `.review-brief.md` automatically).',
+        'On exit `124` switch to `specrule-debug`; on exit `3` ask user to authorize `--trust`.'
       ];
     case 'review': {
       const tierLine = plan
-        ? `CLI Tier: ${plan.computedTier.toUpperCase()} (${plan.recommendedExecution}, budget <=${plan.outputBudgetLines} lines${plan.untrackedFiles.length > 0 ? `, inspect ${plan.untrackedFiles.length} untracked file(s)` : ''}).`
-        : 'Run `specrule review <id> --plan --brief` first to get tier, untracked files, and bounded brief.';
+        ? plan.computedTier === 'strict'
+          ? 'STRICT tier: dispatch 1 fresh blind subagent on `.review-brief.md` (NO `design.md`) to write & run 2–3 executable probes in `.probes/` (<=60s; do NOT rerun full suite).'
+          : `${plan.computedTier.toUpperCase()} tier: read \`.review-brief.md\` and complete Stage 1 + adversarial \`SECOND-PASS\` in-session (NO subagent spawn).`
+        : 'Read `.review-brief.md` (written by `verify`) and run tiered review.';
       return [
         tierLine,
-        'Objective BLOCKING line: any violated Scenario, wrong output, precision/persistence/state-machine/concurrency/permission bug MUST be CRITICAL/BLOCKING; feed `--plan --brief` inline to reviewers, ban git/test commands, cap <=2 tool turns.',
-        'Max 1 blind re-review for BLOCKING only. Batch ALL IMPORTANT code edits + spec sync into 1 edit batch + 1 final `verify` (NO extra subagent); record deferred items via `--defer "<item>"` (NEVER pass `--defer-approved` autonomously).'
+        'Re-review ONLY for CRITICAL/BLOCKING (max 1). Non-strict small IMPORTANT fixes (<=2 prod files, <=40 lines) can re-bind once via `verify <id> --refresh-review`.'
       ];
     }
     case 'archive':
       return [
-        'Confirm tasks 100% done, zero CRITICAL/BLOCKING findings, and fresh passing `verify` fingerprint.',
-        mode === 'quick'
-          ? 'Archive quick change via `specrule archive <id> --skip-specs` (no `--force` needed).'
-          : 'Preview via `specrule diff <id>`, then run `specrule archive <id>` to atomically merge into living specs.',
-        'Run `specrule validate --all` after archive to verify the entire living spec library.'
+        'Run `specrule archive <id>` (auto-merges living specs, updates `spec-index.json`, cleans `.probes/`, and runs `validate --all`).'
       ];
   }
 }
 
 /**
- * Builds a single-screen Phase Card (`<= 30` lines) tailored to the active change's exact phase
- * so AI agents (especially high-latency models) get complete phase guidance in 1 CLI call without
- * burning 5–8 turns reading every full `SKILL.md` sequentially.
+ * Builds a razor-compact `<= 12`-line Phase Card tailored to the active change's exact phase
+ * so AI agents stay fast without burning turns opening every full `SKILL.md`.
  */
 export function buildPhaseBrief(
   projectRoot: string,
@@ -154,8 +147,8 @@ export function buildPhaseBrief(
     const mode = config.defaultMode;
     const guardrails = getPhaseGuardrails('explore', mode, lang, null);
     const nextCommands = [
-      `specrule new <change-id> --mode ${mode}`,
-      'specrule status'
+      ...(livingSpecPaths.length > 0 ? ['specrule context'] : []),
+      `specrule new <change-id> --mode ${mode}`
     ];
     const filesToReadInBatch = ['specrule/config.yaml', ...livingSpecPaths];
     const renderedText = formatPhaseCardText({
@@ -191,18 +184,20 @@ export function buildPhaseBrief(
 
   const baseChange = `specrule/changes/${resolvedId}`;
   const filesToReadInBatch: string[] = [];
-  if (summary.artifacts.proposal) filesToReadInBatch.push(`${baseChange}/proposal.md`);
-  if (summary.artifacts.design) filesToReadInBatch.push(`${baseChange}/design.md`);
-  for (const cap of summary.artifacts.deltaSpecs) {
-    filesToReadInBatch.push(`${baseChange}/specs/${cap}/spec.md`);
-  }
-  if (summary.artifacts.tasks) filesToReadInBatch.push(`${baseChange}/tasks.md`);
-  if (summary.phase === 'review' && summary.artifacts.evidence) {
-    filesToReadInBatch.push(`${baseChange}/evidence.md`);
+  if (summary.mode === 'full') {
+    if (summary.artifacts.proposal) filesToReadInBatch.push(`${baseChange}/proposal.md`);
+    if (summary.artifacts.design) filesToReadInBatch.push(`${baseChange}/design.md`);
+    for (const cap of summary.artifacts.deltaSpecs) {
+      filesToReadInBatch.push(`${baseChange}/specs/${cap}/spec.md`);
+    }
+    if (summary.artifacts.tasks) filesToReadInBatch.push(`${baseChange}/tasks.md`);
+    if (summary.phase === 'review') {
+      filesToReadInBatch.push(`${baseChange}/${REVIEW_BRIEF_FILE}`);
+    }
   }
 
   const guardrails = getPhaseGuardrails(summary.phase, summary.mode, lang, reviewPlan);
-  const nextCommands = buildNextCommands(summary, reviewPlan);
+  const nextCommands = buildNextCommands(summary, reviewPlan, livingSpecPaths.length > 0);
 
   const renderedText = formatPhaseCardText({
     changeId: resolvedId,
@@ -234,36 +229,37 @@ export function buildPhaseBrief(
 
 function buildNextCommands(
   summary: ChangeSummary,
-  plan: ReviewPlan | null
+  plan: ReviewPlan | null,
+  hasLivingSpecs: boolean
 ): string[] {
   const id = summary.id;
+  if (summary.mode === 'quick') {
+    return [`specrule verify ${id} --close --notes "<summary>"`];
+  }
   switch (summary.phase) {
     case 'propose':
-      return [`specrule validate ${id} --strict`, `specrule diff ${id}`];
+      return [
+        ...(hasLivingSpecs ? ['specrule context'] : []),
+        `specrule validate ${id} --strict`
+      ];
     case 'execute':
-      return [`specrule verify ${id}`];
     case 'verify':
       return [`specrule verify ${id}`];
-    case 'review':
-      if (summary.mode === 'quick' && (!plan || plan.computedTier === 'light')) {
-        return [
-          `specrule review ${id} --tier light --no-stage1 --stage2 pass --reviewer host --notes "<summary>"`
-        ];
-      }
+    case 'review': {
+      const tier = plan?.computedTier ?? 'standard';
+      const reviewer = tier === 'strict' ? 'subagent' : 'host';
       return [
-        `specrule review ${id} --plan --brief`,
-        `specrule review ${id} --stage1 pass --stage2 pass --tier ${plan?.computedTier ?? 'standard'} --notes "<summary>"`
+        `specrule review ${id} --stage1 pass --stage2 pass --tier ${tier} --reviewer ${reviewer} --notes "<summary>"`
       ];
+    }
     case 'archive':
-      return summary.mode === 'quick'
-        ? [`specrule archive ${id} --skip-specs`, 'specrule validate --all']
-        : [`specrule diff ${id}`, `specrule archive ${id}`, 'specrule validate --all'];
+      return [`specrule archive ${id}`];
     default:
       return [`specrule status ${id}`];
   }
 }
 
-function formatCompactList(items: string[], maxItems = 12): string {
+function formatCompactList(items: string[], maxItems = 6): string {
   if (items.length <= maxItems) return items.join(', ');
   return `${items.slice(0, maxItems).join(', ')} (+${items.length - maxItems} more)`;
 }
@@ -274,39 +270,40 @@ function formatPhaseCardText(
   const isZh = card.language === 'zh-CN';
   const titleLine = card.summary
     ? isZh
-      ? `[SpecRule 单屏阶段卡] ${card.changeId} (${card.mode}) | 阶段: ${card.phase.toUpperCase()} | 任务: ${card.summary.tasks.completed}/${card.summary.tasks.total} | Verify: ${card.summary.evidenceStatus} | Review: ${card.summary.reviewPassed ? 'PASS' : 'pending'}`
-      : `[SpecRule Phase Card] ${card.changeId} (${card.mode}) | Phase: ${card.phase.toUpperCase()} | Tasks: ${card.summary.tasks.completed}/${card.summary.tasks.total} | Verify: ${card.summary.evidenceStatus} | Review: ${card.summary.reviewPassed ? 'PASS' : 'pending'}`
+      ? `[SpecRule 单屏阶段卡] ${card.changeId} (${card.mode}) | ${card.phase.toUpperCase()} | 任务 ${card.summary.tasks.completed}/${card.summary.tasks.total} | Verify: ${card.summary.evidenceStatus} | Review: ${card.summary.reviewPassed ? 'PASS' : 'pending'}`
+      : `[SpecRule Phase Card] ${card.changeId} (${card.mode}) | ${card.phase.toUpperCase()} | Tasks ${card.summary.tasks.completed}/${card.summary.tasks.total} | Verify: ${card.summary.evidenceStatus} | Review: ${card.summary.reviewPassed ? 'PASS' : 'pending'}`
     : isZh
-      ? `[SpecRule 单屏阶段卡] 无活跃变更 | 阶段: EXPLORE | 默认模式: ${card.mode}`
-      : `[SpecRule Phase Card] No active change | Phase: EXPLORE | Default mode: ${card.mode}`;
+      ? `[SpecRule 单屏阶段卡] EXPLORE | 默认模式: ${card.mode}`
+      : `[SpecRule Phase Card] EXPLORE | Default mode: ${card.mode}`;
 
   const lines: string[] = [titleLine];
 
   if (card.filesToReadInBatch.length > 0) {
     lines.push(
-      `${isZh ? '并行一次读取' : 'Parallel read batch'}: ${formatCompactList(card.filesToReadInBatch)}`
+      `${isZh ? '并行读取' : 'Batch read'}: ${formatCompactList(card.filesToReadInBatch)}`
     );
   }
-  if (card.livingSpecPaths.length > 0) {
+  if (card.livingSpecPaths.length > 0 && card.mode !== 'quick') {
     lines.push(
-      `${isZh ? '已有主规范' : 'Living specs'}: ${formatCompactList(card.livingSpecPaths)}`
+      `${isZh ? '活规范' : 'Living specs'}: ${formatCompactList(card.livingSpecPaths)} (run \`specrule context\`)`
     );
   }
   if (card.reviewPlan && card.reviewPlan.untrackedFiles.length > 0) {
+    const prodSet = new Set(card.reviewPlan.untrackedProductionFiles);
+    const prioritized = [
+      ...card.reviewPlan.untrackedProductionFiles,
+      ...card.reviewPlan.untrackedFiles.filter((f) => !prodSet.has(f))
+    ];
     lines.push(
-      `${isZh ? '未跟踪文件（必审）' : 'Untracked files (MUST inspect)'}: ${formatCompactList(card.reviewPlan.untrackedFiles)}`
+      `${isZh ? '未跟踪必审' : 'Untracked'}: ${formatCompactList(prioritized)}`
     );
   }
 
-  lines.push(isZh ? '本阶段铁律:' : 'Phase Iron Laws:');
   for (const rule of card.guardrails) {
-    lines.push(`  - ${rule}`);
+    lines.push(`- ${rule}`);
   }
 
-  lines.push(`${isZh ? '下一步命令' : 'Next commands'}:`);
-  for (const cmd of card.nextCommands) {
-    lines.push(`  $ ${cmd}`);
-  }
+  lines.push(`${isZh ? '下一步' : 'Next'}: ${card.nextCommands.join('  |  ')}`);
 
-  return lines.join('\n');
+  return lines.slice(0, 12).join('\n');
 }

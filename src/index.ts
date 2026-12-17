@@ -12,6 +12,7 @@ export * from './core/diff.js';
 export * from './core/verifier.js';
 export * from './core/process-monitor.js';
 export * from './core/review-planner.js';
+export * from './core/spec-index.js';
 export * from './core/phase-brief.js';
 export * from './core/atomic-fs.js';
 export * from './core/validator.js';

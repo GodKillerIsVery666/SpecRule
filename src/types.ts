@@ -69,6 +69,8 @@ export interface ChangeReviewRecord {
   deferApproved?: boolean;
   fingerprint?: string;
   artifactsFingerprint?: string;
+  refreshCount?: number;
+  postReviewFix?: boolean;
   updatedAt?: string;
   notes?: string;
 }
@@ -82,6 +84,7 @@ export interface ChangeMetadata {
   updatedAt: string;
   branch?: string;
   worktree?: string;
+  affects?: string[];
   verifiedAt?: string;
   verifiedFingerprint?: string;
   verifiedTasksSnapshot?: string;

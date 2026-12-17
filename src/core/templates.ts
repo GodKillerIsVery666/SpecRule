@@ -51,51 +51,27 @@ export function renderProposalTemplate(
   if (lang === 'zh-CN') {
     return `# 变更提案：${title}
 
-- **变更 ID**: \`${changeId}\`
-- **工作流模式**: \`${mode}\`
+- **变更 ID**: \`${changeId}\` | **模式**: \`${mode}\`
 
-## 背景与动机（Why）
-<!-- 说明为什么要做这次变更，解决什么痛点或业务问题 -->
+## 目标与范围（Why & Scope）
+- **In Scope**:
+- **Out of Scope**:
 
-## 变更范围（Scope）
-### 包含（In Scope）
-- 
-
-### 不包含（Out of Scope）
-- 
-
-## 影响面（Impact）
-- 涉及的模块 / 能力域：
-- 兼容性 / 迁移风险：
-
-## 验收标准（Success Criteria）
-- [ ] 所有增量规范场景均有自动化测试覆盖并通过
-- [ ] 运行 \`specrule verify ${changeId}\` 通过并记录到 \`evidence.md\`
+## 设计与关键决策（Design）
+- 核心模块、接口边界、并发/错误策略与既有活规范约束：
 `;
   }
 
   return `# Proposal: ${title}
 
-- **Change ID**: \`${changeId}\`
-- **Workflow Mode**: \`${mode}\`
+- **Change ID**: \`${changeId}\` | **Mode**: \`${mode}\`
 
-## Why
-<!-- Problem statement, motivation, and user/system value -->
+## Why & Scope
+- **In Scope**:
+- **Out of Scope**:
 
-## Scope
-### In Scope
-- 
-
-### Out of Scope
-- 
-
-## Impact
-- Affected capabilities / modules:
-- Compatibility / migration risks:
-
-## Success Criteria
-- [ ] All delta spec scenarios are covered by automated tests and passing
-- [ ] Fresh verification evidence recorded in \`evidence.md\` via \`specrule verify ${changeId}\`
+## Design & Key Decisions
+- Module boundaries, API contracts, edge/error handling, and existing living-spec invariants:
 `;
 }
 
@@ -186,23 +162,21 @@ export function renderTasksTemplate(
   if (lang === 'zh-CN') {
     return `# 执行任务清单：${title}
 
-> **SpecRule 执行纪律**：拆分为 4–8 个高内聚 TDD 任务切片（RED 失败测试 → GREEN 最小实现 → REFACTOR 重构）；仅列出实现与测试任务，**切勿将 \`verify\` / \`review\` / \`archive\` 阶段步骤写入复选框**（由 \`specrule status\` 自动追踪）。
+> **模块批处理 TDD**：拆为 1–3 个高内聚模块组（每组一次性写齐失败测试 → 跑 1 次确认行为 RED → 批量实现 → 跑 1 次确认 GREEN）；严禁把 \`verify\` / \`review\` / \`archive\` 写入复选框。
 
 - **变更 ID**: \`${changeId}\`
 
-## 1. 核心实现与测试（严格 TDD）
-- [ ] 1.1 [文件: \`path/to/file.test.ts\` + \`path/to/file.ts\`] 编写覆盖核心场景的失败测试（RED），最小化实现转绿（GREEN）并重构（REFACTOR）
+- [ ] 1.1 [文件: \`path/to/file.test.ts\` + \`path/to/file.ts\`] 编写覆盖全部场景与边界表的失败测试（RED），批量实现转绿（GREEN）并重构
 `;
   }
 
   return `# Tasks: ${title}
 
-> **SpecRule Discipline**: Group work into 4–8 cohesive TDD slices (RED failing test → GREEN minimal implementation → REFACTOR). List implementation & test tasks ONLY — **NEVER add \`verify\`, \`review\`, or \`archive\` workflow stages as checkboxes** (tracked automatically by \`specrule status\`).
+> **Module-Batched TDD**: Group work into 1–3 cohesive module groups (write all failing tests for the group → run once verifying behavioral RED → batch-implement → run once GREEN). NEVER add \`verify\`, \`review\`, or \`archive\` checkboxes.
 
 - **Change ID**: \`${changeId}\`
 
-## 1. Core Implementation & Tests (Strict TDD)
-- [ ] 1.1 [Files: \`path/to/file.test.ts\` + \`path/to/file.ts\`] Write failing test for primary scenario (RED), implement minimal passing code (GREEN), and refactor cleanly
+- [ ] 1.1 [Files: \`path/to/file.test.ts\` + \`path/to/file.ts\`] Write failing tests for all scenarios & edge cases (RED), batch-implement (GREEN), and refactor
 `;
 }
 

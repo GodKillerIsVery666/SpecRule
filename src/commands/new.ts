@@ -1,10 +1,11 @@
 import path from 'node:path';
 import type { WorkflowMode } from '../types.js';
 import { ansi } from '../core/ansi.js';
-import { createChange } from '../core/change-manager.js';
+import { createChange, getChangeSummary } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { toPosixPath } from '../core/paths.js';
 import { buildPhaseBrief } from '../core/phase-brief.js';
+import { renderFlowBanner } from '../core/protocol.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface NewCommandOptions {
@@ -50,9 +51,15 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
     }
     try {
       const card = buildPhaseBrief(projectRoot, result.changeId, lang);
-      console.log(`\n${card.renderedText}\n`);
+      console.log(`\n${card.renderedText}`);
+      if (config.workflow.autoPromptFlow) {
+        const summary = getChangeSummary(projectRoot, result.changeId);
+        console.log(`\n${renderFlowBanner(summary, lang)}\n`);
+      } else {
+        console.log('');
+      }
     } catch {
-      // Best-effort Phase Card echo
+      // Best-effort Phase Card & Flow Banner echo
     }
   } catch (err) {
     console.error(ansi.red(err instanceof Error ? err.message : String(err)));

@@ -18,6 +18,7 @@ import type {
 import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
+import { computeLineDiff } from './diff.js';
 import { SpecRuleError } from './errors.js';
 import {
   computeArtifactsFingerprint,
@@ -31,9 +32,17 @@ import {
   getLivingSpecsDir,
   getSpecRuleRoot,
   isValidChangeId,
-  slugifyChangeId
+  slugifyChangeId,
+  toPosixPath
 } from './paths.js';
-import { compareReviewTier, computeReviewPlan } from './review-planner.js';
+import {
+  compareReviewTier,
+  computeReviewPlan,
+  hasStrictRiskSignal,
+  isProductionSourcePath,
+  isTestSourcePath
+} from './review-planner.js';
+import { updateSpecIndex } from './spec-index.js';
 import {
   parseEvidenceStatus,
   parseLivingSpec,
@@ -41,8 +50,6 @@ import {
 } from './spec-parser.js';
 import {
   renderDeltaSpecTemplate,
-  renderDesignTemplate,
-  renderEvidenceTemplate,
   renderProposalTemplate,
   renderTasksTemplate
 } from './templates.js';
@@ -51,6 +58,7 @@ import {
   findCrossChangeConflicts,
   listDeltaSpecCapabilities,
   readChangeMetadata,
+  validateAll,
   validateChange
 } from './validator.js';
 
@@ -96,7 +104,7 @@ export function createChange(
     id: changeId,
     title,
     mode,
-    phase: 'propose',
+    phase: mode === 'quick' ? 'execute' : 'propose',
     createdAt: now,
     updatedAt: now
   };
@@ -104,18 +112,14 @@ export function createChange(
   fs.writeFileSync(metaPath, YAML.stringify(meta, { indent: 2 }), 'utf8');
   createdFiles.push(metaPath);
 
-  const proposalPath = path.join(changeDir, 'proposal.md');
-  fs.writeFileSync(
-    proposalPath,
-    renderProposalTemplate(changeId, title, mode, options.lang),
-    'utf8'
-  );
-  createdFiles.push(proposalPath);
-
   if (mode === 'full') {
-    const designPath = path.join(changeDir, 'design.md');
-    fs.writeFileSync(designPath, renderDesignTemplate(changeId, title, options.lang), 'utf8');
-    createdFiles.push(designPath);
+    const proposalPath = path.join(changeDir, 'proposal.md');
+    fs.writeFileSync(
+      proposalPath,
+      renderProposalTemplate(changeId, title, mode, options.lang),
+      'utf8'
+    );
+    createdFiles.push(proposalPath);
 
     const capability = options.capability
       ? slugifyChangeId(options.capability)
@@ -125,19 +129,11 @@ export function createChange(
     const specPath = path.join(specDir, 'spec.md');
     fs.writeFileSync(specPath, renderDeltaSpecTemplate(capability, options.lang), 'utf8');
     createdFiles.push(specPath);
+
+    const tasksPath = path.join(changeDir, 'tasks.md');
+    fs.writeFileSync(tasksPath, renderTasksTemplate(changeId, title, options.lang), 'utf8');
+    createdFiles.push(tasksPath);
   }
-
-  const tasksPath = path.join(changeDir, 'tasks.md');
-  fs.writeFileSync(tasksPath, renderTasksTemplate(changeId, title, options.lang), 'utf8');
-  createdFiles.push(tasksPath);
-
-  const evidencePath = path.join(changeDir, 'evidence.md');
-  fs.writeFileSync(
-    evidencePath,
-    renderEvidenceTemplate(changeId, title, options.lang),
-    'utf8'
-  );
-  createdFiles.push(evidencePath);
 
   const config = loadConfig(projectRoot);
   for (const extra of config.workflow.extraArtifacts) {
@@ -178,6 +174,19 @@ export function listArchivedChangeIds(projectRoot: string): string[] {
     .map((entry) => entry.name)
     .sort()
     .reverse();
+}
+
+/**
+ * Finds the most recent archived directory matching a given changeId (e.g. `2026-12-17-<changeId>`).
+ */
+export function findArchivedChangeDir(
+  projectRoot: string,
+  changeId: string
+): string | null {
+  const archived = listArchivedChangeIds(projectRoot);
+  const pattern = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${changeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:-\\d+)?$`);
+  const match = archived.find((name) => pattern.test(name));
+  return match ? path.join(getArchiveDir(projectRoot), match) : null;
 }
 
 export interface LivingSpecSummary {
@@ -335,16 +344,15 @@ function inferPhaseAndNextStep(input: {
   requireTwoStageReview: boolean;
   reviewPassed: boolean;
 }): { phase: ChangePhase; next: string } {
-  if (!input.proposal || input.tasksTotal === 0) {
-    return { phase: 'propose', next: `Complete proposal & tasks (/sr:propose ${input.changeId})` };
+  if (input.mode === 'full') {
+    if (!input.proposal || input.tasksTotal === 0 || input.deltaSpecsCount === 0) {
+      return {
+        phase: 'propose',
+        next: `Author proposal.md, delta specs, and tasks.md (/sr:propose ${input.changeId})`
+      };
+    }
   }
-  if (input.mode === 'full' && (!input.design || input.deltaSpecsCount === 0)) {
-    return {
-      phase: 'propose',
-      next: `Add design.md and delta specs (/sr:propose ${input.changeId})`
-    };
-  }
-  if (input.tasksCompleted < input.tasksTotal) {
+  if (input.tasksTotal > 0 && input.tasksCompleted < input.tasksTotal) {
     return {
       phase: 'execute',
       next: `Execute remaining ${input.tasksTotal - input.tasksCompleted} task(s) with TDD (/sr:execute ${input.changeId})`
@@ -359,25 +367,31 @@ function inferPhaseAndNextStep(input: {
   if (input.evidenceStatus === 'stale') {
     return {
       phase: 'verify',
-      next: `Workspace changed after verify — re-run \`specrule verify ${input.changeId}\` for fresh evidence`
+      next:
+        input.mode === 'quick'
+          ? `Workspace changed — run \`specrule verify ${input.changeId} --close --notes "<summary>"\``
+          : `Workspace changed after verify — re-run \`specrule verify ${input.changeId}\` for fresh evidence`
     };
   }
   if (input.evidenceStatus !== 'valid') {
     return {
       phase: 'verify',
-      next: `Run deterministic verification (\`specrule verify ${input.changeId}\`)`
+      next:
+        input.mode === 'quick'
+          ? `Verify & close in one step: \`specrule verify ${input.changeId} --close --notes "<summary>"\``
+          : `Run deterministic verification (\`specrule verify ${input.changeId}\`)`
     };
   }
   if (input.requireTwoStageReview && !input.reviewPassed) {
     if (input.mode === 'quick') {
       return {
         phase: 'review',
-        next: `Complete light Stage 2 self-review and run \`specrule review ${input.changeId} --tier light --no-stage1 --stage2 pass --notes "<summary>"\``
+        next: `Close via \`specrule verify ${input.changeId} --close --notes "<summary>"\` or record light review`
       };
     }
     return {
       phase: 'review',
-      next: `Run \`specrule review ${input.changeId} --plan\`, complete review (/sr:review ${input.changeId}), and record via \`specrule review ${input.changeId} --stage1 pass --stage2 pass\``
+      next: `Inspect \`.review-brief.md\`, complete review (/sr:review ${input.changeId}), and run \`specrule review ${input.changeId} --stage1 pass --stage2 pass --notes "<summary>"\``
     };
   }
   if (input.mode === 'quick') {
@@ -388,7 +402,7 @@ function inferPhaseAndNextStep(input: {
   }
   return {
     phase: 'archive',
-    next: `Preview diff (\`specrule diff ${input.changeId}\`) & archive (\`specrule archive ${input.changeId}\`)`
+    next: `Archive & validate living specs (\`specrule archive ${input.changeId}\`)`
   };
 }
 
@@ -560,7 +574,7 @@ export function recordChangeReview(
   }
 
   const reviewer: ReviewerKind =
-    options.reviewer ?? (effectiveTier === 'light' ? 'host' : 'subagent');
+    options.reviewer ?? (effectiveTier === 'strict' ? 'subagent' : 'host');
 
   if (
     effectiveTier === 'strict' &&
@@ -609,6 +623,15 @@ export function recordChangeReview(
     YAML.stringify(latestMeta, { indent: 2 })
   );
 
+  // Save a lightweight workspace snapshot on PASS so `verify --refresh-review` can enforce exact post-review diff bounds
+  const reviewPassedNow =
+    meta.mode === 'quick'
+      ? resolvedStage2 === 'pass' && (resolvedStage1 === 'skipped' || resolvedStage1 === 'pass')
+      : resolvedStage1 === 'pass' && resolvedStage2 === 'pass';
+  if (reviewPassedNow) {
+    saveReviewedWorkspaceSnapshot(projectRoot, changeDir);
+  }
+
   const evidencePath = path.join(changeDir, 'evidence.md');
   const lines = [
     `### Two-Stage Review Record — ${now}`,
@@ -650,6 +673,288 @@ export function recordChangeReview(
   };
 }
 
+const REVIEWED_SNAPSHOT_FILE = '.reviewed-snapshot.json';
+const SNAPSHOT_SKIP_DIRS = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  'coverage',
+  '.next',
+  '.nuxt',
+  'specrule'
+]);
+
+interface ReviewedWorkspaceSnapshot {
+  version: 1;
+  prodFiles: Record<string, string>;
+  testFiles: Record<string, { testCount: number; lineCount: number }>;
+}
+
+function countTestsInContent(content: string): number {
+  const matches = content.match(/\b(?:it|test)(?:\.(?:only|each))?\s*\(/g);
+  return matches ? matches.length : 0;
+}
+
+function collectWorkspaceSnapshot(projectRoot: string): ReviewedWorkspaceSnapshot {
+  const prodFiles: Record<string, string> = {};
+  const testFiles: Record<string, { testCount: number; lineCount: number }> = {};
+
+  const walk = (currentDir: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (SNAPSHOT_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+        walk(path.join(currentDir, entry.name));
+      } else if (entry.isFile()) {
+        const abs = path.join(currentDir, entry.name);
+        const rel = toPosixPath(path.relative(projectRoot, abs));
+        try {
+          const stat = fs.statSync(abs);
+          if (stat.size > 256 * 1024) continue;
+          if (isTestSourcePath(rel)) {
+            const content = fs.readFileSync(abs, 'utf8');
+            testFiles[rel] = {
+              testCount: countTestsInContent(content),
+              lineCount: content.split(/\r?\n/).length
+            };
+          } else if (isProductionSourcePath(rel)) {
+            prodFiles[rel] = fs.readFileSync(abs, 'utf8');
+          }
+        } catch {
+          // Ignore unreadable file
+        }
+      }
+    }
+  };
+
+  walk(projectRoot);
+  return { version: 1, prodFiles, testFiles };
+}
+
+function saveReviewedWorkspaceSnapshot(projectRoot: string, changeDir: string): void {
+  try {
+    const snap = collectWorkspaceSnapshot(projectRoot);
+    writeFileAtomically(
+      path.join(changeDir, REVIEWED_SNAPSHOT_FILE),
+      JSON.stringify(snap)
+    );
+  } catch {
+    // Best-effort snapshot
+  }
+}
+
+export interface RefreshReviewResult {
+  changeId: string;
+  changedProdFiles: string[];
+  changedProdLines: number;
+  refreshCount: number;
+  fingerprint: string;
+  artifactsFingerprint: string;
+  evidencePath: string;
+}
+
+const MAX_POST_REVIEW_REFRESH_FILES = 2;
+const MAX_POST_REVIEW_REFRESH_LINES = 40;
+const MAX_POST_REVIEW_REFRESH_COUNT = 1;
+
+/**
+ * CLI-enforced post-review IMPORTANT fix re-bind (`specrule verify <id> --refresh-review`).
+ * Enforces ALL 6 hard gates:
+ * 1. Prior review PASS with 0 blocking failures;
+ * 2. Used at most ONCE per change (`refreshCount < 1`);
+ * 3. Strictly banned on `strict`-tier or `riskFloor === 'strict'` changes;
+ * 4. Post-review production diff <= 2 files AND <= 40 changed lines, with ZERO strict risk hits;
+ * 5. Zero deleted test files and zero dropped test cases (`it`/`test` count must not shrink);
+ * 6. Fresh passing `verify` fingerprint + audit entry recorded in `evidence.md`.
+ */
+export function refreshReviewAfterImportantFix(
+  projectRoot: string,
+  changeId: string,
+  newCodeFingerprint: string
+): RefreshReviewResult {
+  const changeDir = getChangeDir(projectRoot, changeId);
+  if (!fs.existsSync(changeDir)) {
+    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+  }
+
+  const config = loadConfig(projectRoot);
+  const meta = readChangeMetadata(changeDir, changeId);
+  const prev = meta.review;
+
+  // Gate 1: Prior review must exist and have passed
+  const priorPassed =
+    Boolean(prev) &&
+    prev?.stage1 !== 'fail' &&
+    prev?.stage2 === 'pass' &&
+    (meta.mode === 'quick'
+      ? prev.stage1 === 'skipped' || prev.stage1 === 'pass'
+      : prev.stage1 === 'pass');
+  if (!priorPassed || !prev) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Change "${changeId}" has no prior passing review to refresh. Complete a review first.`
+    );
+  }
+
+  // Gate 2: Max 1 refresh per change
+  const usedCount = prev.refreshCount ?? 0;
+  if (usedCount >= MAX_POST_REVIEW_REFRESH_COUNT) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Post-review refresh already used (${usedCount}/${MAX_POST_REVIEW_REFRESH_COUNT}) for "${changeId}". Run a fresh review instead.`
+    );
+  }
+
+  // Gate 3: Strictly banned on strict tier or strict risk floor
+  const plan = computeReviewPlan(projectRoot, changeId);
+  if (
+    plan.computedTier === 'strict' ||
+    plan.riskFloor === 'strict' ||
+    prev.tier === 'strict' ||
+    prev.computedTier === 'strict'
+  ) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: --refresh-review is strictly forbidden on strict-tier / high-risk changes ("${changeId}"). Re-run blind review instead.`
+    );
+  }
+
+  // Gate 4 & 5: Exact post-review snapshot comparison
+  const snapPath = path.join(changeDir, REVIEWED_SNAPSHOT_FILE);
+  if (!fs.existsSync(snapPath)) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: No post-review snapshot found for "${changeId}". Record a fresh review before using --refresh-review.`
+    );
+  }
+
+  const priorSnap = JSON.parse(
+    fs.readFileSync(snapPath, 'utf8')
+  ) as ReviewedWorkspaceSnapshot;
+  const currentSnap = collectWorkspaceSnapshot(projectRoot);
+
+  // Check deleted or shrunk tests
+  for (const [testRel, priorStats] of Object.entries(priorSnap.testFiles)) {
+    const cur = currentSnap.testFiles[testRel];
+    if (!cur) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Test file "${testRel}" was deleted after review. Deleting tests disqualifies --refresh-review.`
+      );
+    }
+    if (cur.testCount < priorStats.testCount) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Test count in "${testRel}" decreased (${priorStats.testCount} -> ${cur.testCount}). Removing tests disqualifies --refresh-review.`
+      );
+    }
+  }
+
+  // Compute exact post-review production file & line delta
+  const allProdKeys = new Set([
+    ...Object.keys(priorSnap.prodFiles),
+    ...Object.keys(currentSnap.prodFiles)
+  ]);
+  const changedProdFiles: string[] = [];
+  let changedProdLines = 0;
+
+  for (const rel of Array.from(allProdKeys).sort()) {
+    const before = priorSnap.prodFiles[rel] ?? '';
+    const after = currentSnap.prodFiles[rel] ?? '';
+    if (before === after) continue;
+
+    changedProdFiles.push(rel);
+    const ops = computeLineDiff(before, after);
+    const addedLines: string[] = [];
+    for (const op of ops) {
+      if (op.type === 'add') {
+        changedProdLines++;
+        addedLines.push(op.text);
+      } else if (op.type === 'remove') {
+        changedProdLines++;
+      }
+    }
+
+    if (
+      hasStrictRiskSignal(rel, addedLines.join('\n'), config.workflow.riskGlobs ?? [])
+    ) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Post-review edit in "${rel}" introduces high-risk / strict security signal. Full blind re-review is required.`
+      );
+    }
+  }
+
+  if (changedProdFiles.length > MAX_POST_REVIEW_REFRESH_FILES) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Post-review edit touched ${changedProdFiles.length} production files (limit <= ${MAX_POST_REVIEW_REFRESH_FILES}: ${changedProdFiles.join(', ')}). Re-run full review.`
+    );
+  }
+  if (changedProdLines > MAX_POST_REVIEW_REFRESH_LINES) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Post-review edit changed ${changedProdLines} production lines (limit <= ${MAX_POST_REVIEW_REFRESH_LINES}). Re-run full review.`
+    );
+  }
+
+  // Gate 6: Re-bind fingerprint + audit entry
+  const now = new Date().toISOString();
+  const artifactsFingerprint = computeArtifactsFingerprint(projectRoot, changeId);
+  const nextRefreshCount = usedCount + 1;
+  const latestMeta = readChangeMetadata(changeDir, changeId);
+  latestMeta.review = {
+    ...prev,
+    fingerprint: newCodeFingerprint,
+    artifactsFingerprint,
+    refreshCount: nextRefreshCount,
+    postReviewFix: true,
+    updatedAt: now
+  };
+  latestMeta.updatedAt = now;
+  writeFileAtomically(
+    path.join(changeDir, CHANGE_META_FILE),
+    YAML.stringify(latestMeta, { indent: 2 })
+  );
+  saveReviewedWorkspaceSnapshot(projectRoot, changeDir);
+
+  const evidencePath = path.join(changeDir, 'evidence.md');
+  const auditLines = [
+    '',
+    `### Post-Review Fix Refresh (${nextRefreshCount}/${MAX_POST_REVIEW_REFRESH_COUNT}) — ${now}`,
+    `- Re-bound Review Fingerprint: \`${newCodeFingerprint}\` (Artifacts FP: \`${artifactsFingerprint}\`)`,
+    `- Bounded Post-Review Diff: ${changedProdFiles.length} prod file(s) (${changedProdFiles.join(', ') || 'docs/tests only'}), ${changedProdLines} changed prod line(s)`,
+    '- Guardrails Verified: prior PASS, non-strict tier, zero strict risk hits, zero deleted/shrunk tests, fresh `verify` PASS.'
+  ].join('\n');
+
+  if (fs.existsSync(evidencePath)) {
+    const existing = fs.readFileSync(evidencePath, 'utf8');
+    writeFileAtomically(evidencePath, `${existing.trimEnd()}\n${auditLines}\n`);
+  } else {
+    writeFileAtomically(
+      evidencePath,
+      `# Verification Evidence: ${changeId}\n${auditLines}\n`
+    );
+  }
+
+  return {
+    changeId,
+    changedProdFiles,
+    changedProdLines,
+    refreshCount: nextRefreshCount,
+    fingerprint: newCodeFingerprint,
+    artifactsFingerprint,
+    evidencePath
+  };
+}
+
 export interface UpgradeModeResult {
   changeId: string;
   previousMode: WorkflowMode;
@@ -686,10 +991,19 @@ export function upgradeChangeMode(
   }
 
   const lang: ResolvedLanguage = options.lang ?? 'en';
-  const designPath = path.join(changeDir, 'design.md');
-  if (!fs.existsSync(designPath)) {
-    writeFileAtomically(designPath, renderDesignTemplate(changeId, meta.title, lang));
-    createdFiles.push(designPath);
+  const proposalPath = path.join(changeDir, 'proposal.md');
+  if (!fs.existsSync(proposalPath)) {
+    writeFileAtomically(
+      proposalPath,
+      renderProposalTemplate(changeId, meta.title, 'full', lang)
+    );
+    createdFiles.push(proposalPath);
+  }
+
+  const tasksPath = path.join(changeDir, 'tasks.md');
+  if (!fs.existsSync(tasksPath)) {
+    writeFileAtomically(tasksPath, renderTasksTemplate(changeId, meta.title, lang));
+    createdFiles.push(tasksPath);
   }
 
   const existingCaps = listDeltaSpecCapabilities(changeDir);
@@ -842,6 +1156,10 @@ export interface ArchiveChangeResult {
   dryRun: boolean;
   skippedSpecs: boolean;
   warnings: string[];
+  postArchiveValidation?: {
+    valid: boolean;
+    errors: string[];
+  };
 }
 
 export function archiveChange(
@@ -988,6 +1306,8 @@ export function archiveChange(
     targetArchiveDir = path.join(archiveRoot, `${datePrefix}-${changeId}-${suffix}`);
   }
 
+  let postArchiveValidation: { valid: boolean; errors: string[] } | undefined;
+
   if (!options.dryRun) {
     const snapshots =
       plannedWrites.length > 0
@@ -1014,6 +1334,31 @@ export function archiveChange(
         YAML.stringify(meta, { indent: 2 })
       );
 
+      // Update active living-spec radar index (`specrule/spec-index.json`) before moving changeDir
+      if (plannedWrites.length > 0) {
+        try {
+          updateSpecIndex(projectRoot, {
+            changeId,
+            capabilities: plannedWrites.map((w) => w.capability),
+            summary: meta.title,
+            explicitPaths: meta.affects,
+            changeDir
+          });
+        } catch {
+          // Non-fatal index update
+        }
+      }
+
+      // Clean up ephemeral review helpers (.probes/ and .reviewed-snapshot.json) before archiving
+      const probesDir = path.join(changeDir, '.probes');
+      if (fs.existsSync(probesDir)) {
+        fs.rmSync(probesDir, { recursive: true, force: true });
+      }
+      const snapFile = path.join(changeDir, REVIEWED_SNAPSHOT_FILE);
+      if (fs.existsSync(snapFile)) {
+        fs.rmSync(snapFile, { force: true });
+      }
+
       fs.mkdirSync(archiveRoot, { recursive: true });
       fs.renameSync(changeDir, targetArchiveDir);
     } catch (err) {
@@ -1021,6 +1366,18 @@ export function archiveChange(
       rollbackSpecWrites(snapshots);
       throw err;
     }
+
+    // Auto-run validate --all silently after archive so agents don't need a separate validation turn
+    const postResults = validateAll(projectRoot);
+    const errors = postResults.flatMap((r) =>
+      r.issues
+        .filter((i) => i.severity === 'error')
+        .map((i) => `[${r.target}] [${i.code}] ${i.message}`)
+    );
+    postArchiveValidation = {
+      valid: errors.length === 0,
+      errors
+    };
   }
 
   return {
@@ -1029,7 +1386,8 @@ export function archiveChange(
     mergedCapabilities,
     dryRun: Boolean(options.dryRun),
     skippedSpecs: Boolean(options.skipSpecs),
-    warnings
+    warnings,
+    ...(postArchiveValidation ? { postArchiveValidation } : {})
   };
 }
 
@@ -1107,6 +1465,17 @@ export function syncChangeSpecs(
       path.join(changeDir, CHANGE_META_FILE),
       YAML.stringify(meta, { indent: 2 })
     );
+    try {
+      updateSpecIndex(projectRoot, {
+        changeId,
+        capabilities: plannedWrites.map((w) => w.capability),
+        summary: meta.title,
+        explicitPaths: meta.affects,
+        changeDir
+      });
+    } catch {
+      // Non-fatal index update
+    }
   }
 
   return {

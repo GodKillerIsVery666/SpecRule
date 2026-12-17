@@ -1,10 +1,11 @@
 import path from 'node:path';
 import type { ReviewerKind, ReviewStageStatus, ReviewTier } from '../types.js';
 import { ansi } from '../core/ansi.js';
-import { recordChangeReview } from '../core/change-manager.js';
+import { getChangeSummary, recordChangeReview } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { SpecRuleError } from '../core/errors.js';
 import { toPosixPath } from '../core/paths.js';
+import { renderFlowBanner } from '../core/protocol.js';
 import { buildReviewBrief, computeReviewPlan } from '../core/review-planner.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
@@ -184,6 +185,14 @@ export function runReviewCommand(
     console.log(
       `  ${ansi.dim(`Code FP: ${result.review.fingerprint ?? 'n/a'} | Artifacts FP: ${result.review.artifactsFingerprint ?? 'n/a'} | Evidence: ${toPosixPath(path.relative(projectRoot, result.evidencePath))}`)}`
     );
+    if (config.workflow.autoPromptFlow) {
+      try {
+        const summary = getChangeSummary(projectRoot, changeId);
+        console.log(`\n${renderFlowBanner(summary, lang)}\n`);
+      } catch {
+        // Non-fatal banner
+      }
+    }
   } catch (err) {
     console.error(ansi.red(err instanceof Error ? err.message : String(err)));
     process.exitCode = 1;

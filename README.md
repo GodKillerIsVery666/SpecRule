@@ -121,17 +121,18 @@ specrule init --yes --tools all --lang zh-CN
 | `specrule init [--gitignore-adapters]` | 初始化 `specrule/`、自动探测验证命令并同步工具（可选将镜像适配器写入 `.gitignore`） |
 | `specrule update [--gitignore-adapters]` | 安全刷新技能、`references/` 模板、清理孤儿 `specrule-*` 目录、钩子与托管规则块 |
 | `specrule uninstall [--purge-specs]` | 无损清理 SpecRule 适配器与托管块（默认保留用户规则与 `specrule/` 规范） |
-| `specrule new <id> [--mode full\|quick]` | 创建新变更骨架（支持 `full` 完整模式与 `quick` 轻量模式） |
-| `specrule mode <id> full` | 将活跃中的 `quick` 变更单向升级为 `full` 模式（自动补齐设计稿与 Delta Spec 骨架） |
+| `specrule new <id> [--mode full\|quick]` | 创建新变更骨架（`quick` 仅写 `.specrule.yaml`；`full` 默认 `design.md` 可选） |
+| `specrule context [paths...] [--json]` | 活规范雷达：按路径/目录/符号检索关联活规范不变量、近期决策与活跃变更重叠（`<=80` 行） |
+| `specrule mode <id> full` | 将活跃中的 `quick` 变更单向升级为 `full` 模式（补齐提案、任务与 Delta Spec 骨架） |
 | `specrule list [--archived\|--specs\|--json]` | 查看进行中变更、已归档变更与主规范库 |
-| `specrule status [id] [--banner] [--json]` | 查看 6 阶段进度条、产物/取证/审查状态，或输出 3 行对话界面自动提示条 |
-| `specrule phase [id] [--brief] [--json]` | 输出针对当前阶段的单屏阶段卡（`<=30` 行：并行读取清单、阶段铁律与下一步命令） |
+| `specrule status [id] [--banner] [--json]` | 查看 6 阶段进度条、产物/取证/审查状态（`new`/`verify`/`review`/`archive` 已自动内联 3 行提示条） |
+| `specrule phase [id] [--brief] [--json]` | 输出针对当前阶段的精简单屏阶段卡（`<=12` 行：并行读取清单、阶段铁律与下一步命令） |
 | `specrule validate [id] [--all] [--strict]` | O(N) 确定性校验 Delta Specs、扩展产物、跨变更冲突与竞争目录 |
-| `specrule verify <id> [--idle-timeout ms] [--max-timeout ms] [--trust]` | 流式挂死检测（无输出 + CPU 活跃探测）与代码指纹取证（改文档不误伤 verify） |
-| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | 确定性算档、输出 `<=250` 行内联 `-U3` 审查简报包、绑定双指纹并结构化记录 `--defer` |
+| `specrule verify <id> [--close --notes "..."] [--refresh-review] [--trust]` | 流式挂死检测 + 自动写 `.review-brief.md` + `quick` 一键闭环（高风险 exit 4 自动升 `full`）+ 非 `strict` 小修复绑 |
+| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | 风险分档审查（`standard` 本会话 `SECOND-PASS`；`strict` 单盲审子代理 + `.probes/` 对抗探针单测） |
 | `specrule diff <id> [--json]` | 彩色行级 Unified Diff 预览 Delta Spec 归档合并后的主规范变化 |
-| `specrule sync <id> [--dry-run]` | 幂等地将稳定 Delta Specs 中途同步到主规范库 `specrule/specs/`（保留活跃变更） |
-| `specrule archive <id> [--dry-run] [--skip-specs]` | 校验取证/审查/冲突门禁，先备份并原子合并回 `specrule/specs/` 再安全归档 |
+| `specrule sync <id> [--dry-run]` | 幂等地将稳定 Delta Specs 中途同步到主规范库并更新 `spec-index.json`（保留活跃变更） |
+| `specrule archive <id> [--dry-run] [--skip-specs]` | 原子合并主规范、更新 `spec-index.json`、清理 `.probes/`、静默全库 `validate --all` 并归档 |
 | `specrule view [--html [file]] [--json]` | 渲染终端全局看板，或导出零依赖离线单文件 HTML 工程总览报表 |
 | `specrule doctor [--json]` | 诊断 Node/Git 环境、SHA-256 技能内容一致性、孤儿目录、跨变更冲突与竞争目录 |
 | `specrule tools [--json]` | 查看全部 22 个支持工具清单（含 `已实测`/`社区适配` 成熟度、检测与配置状态） |

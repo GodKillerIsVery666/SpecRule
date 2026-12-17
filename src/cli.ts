@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Command } from 'commander';
 import { getPackageRoot } from './core/paths.js';
 import { runArchiveCommand } from './commands/archive.js';
+import { runContextCommand } from './commands/context.js';
 import { runDiffCommand } from './commands/diff.js';
 import { runDoctorCommand } from './commands/doctor.js';
 import { runInitCommand } from './commands/init.js';
@@ -118,8 +119,18 @@ export function createProgram(): Command {
     });
 
   program
+    .command('context [paths...]')
+    .description('Active living-spec radar: surface matched invariants, decisions, and active change overlaps (<=80 lines)')
+    .option('--max-lines <n>', 'Maximum output lines (default 80)')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((paths, opts) => {
+      runContextCommand(Array.isArray(paths) ? (paths as string[]) : [], opts);
+    });
+
+  program
     .command('phase [change-id]')
-    .description('Output a single-screen phase card (<=30 lines) with active guardrails and next commands')
+    .description('Output a compact single-screen phase card (<=12 lines) with active guardrails and next commands')
     .option('--brief', 'Render concise single-screen phase card (default format)')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
@@ -140,7 +151,7 @@ export function createProgram(): Command {
 
   program
     .command('verify <change-id>')
-    .description('Run deterministic verification commands and append fresh evidence to evidence.md')
+    .description('Run deterministic verification commands, write .review-brief.md, and optionally close quick changes or refresh bounded fixes')
     .option('--strict', 'Run strict spec validation as Gate A')
     .option('--test <cmd>', 'Override verification test command')
     .option('--lint <cmd>', 'Override verification lint command')
@@ -149,6 +160,9 @@ export function createProgram(): Command {
     .option('--max-timeout <ms>', 'Optional hard total wall-clock ceiling in ms (default 0 = unlimited)')
     .option('--timeout <ms>', 'Deprecated alias for --max-timeout')
     .option('--trust', 'Explicitly trust configured repository verification commands on this machine')
+    .option('--close', 'Quick mode only: verify + light review + archive --skip-specs in 1 command (exits 4 & auto-upgrades to full on risk/forbidden paths)')
+    .option('--notes <text>', 'Concise audit summary (required with --close)')
+    .option('--refresh-review', 'Non-strict only: re-bind prior passing review after bounded IMPORTANT fix (<=2 prod files, <=40 lines, <=1x, no deleted tests)')
     .option('--no-write', 'Do not append results to evidence.md')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')

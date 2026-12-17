@@ -108,12 +108,12 @@ function buildDynamicCard() {
   const lines = [
     `[SpecRule Active] lang=${langHint} | defaultMode=${proto.defaultMode}`,
     `- Active changes: ${changesText}`,
-    '- Next check: run `specrule phase [id] --brief` for an instant <=30-line phase card (or `specrule status`); keep plans in `specrule/changes/<id>/`.'
+    '- Fast start: run `specrule context` if living specs exist, or `specrule new <id> --mode quick|full` (quick needs ZERO SKILL.md reads and closes via `specrule verify <id> --close --notes "..."`). Keep plans in `specrule/changes/<id>/`.'
   ];
 
   if (proto.autoPromptFlow) {
     lines.push(
-      '- Chat-UI Auto Flow Prompting: ENABLED — append `specrule status <id> --banner` (3 lines) at phase boundaries.'
+      '- Chat-UI Auto Flow Prompting (inline): ENABLED — `new`, `verify`, `review`, `archive` emit the 3-line Flow Banner automatically (no separate `status --banner` call needed).'
     );
   }
   if (proto.protocolStale) {

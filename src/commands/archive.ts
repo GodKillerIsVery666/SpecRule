@@ -3,7 +3,9 @@ import { ansi } from '../core/ansi.js';
 import { archiveChange } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { isSpecRuleError } from '../core/errors.js';
-import { toPosixPath } from '../core/paths.js';
+import { getChangeDir, toPosixPath } from '../core/paths.js';
+import { renderArchivedFlowBanner } from '../core/protocol.js';
+import { readChangeMetadata } from '../core/validator.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface ArchiveCommandOptions {
@@ -29,6 +31,8 @@ export function runArchiveCommand(
   }
 
   try {
+    const changeDir = getChangeDir(projectRoot, changeId);
+    const prevMode = readChangeMetadata(changeDir, changeId).mode;
     const result = archiveChange(projectRoot, changeId, {
       dryRun: Boolean(options.dryRun),
       skipSpecs: Boolean(options.skipSpecs),
@@ -62,6 +66,18 @@ export function runArchiveCommand(
       console.log(ansi.green(`✔ ${t(lang, 'archiveSkippedSpecs')} -> ${relArchive}`));
     } else {
       console.log(ansi.green(`✔ ${t(lang, 'archiveSuccess')} -> ${relArchive}`));
+    }
+
+    if (result.postArchiveValidation && !result.postArchiveValidation.valid) {
+      console.error(ansi.red('✖ Post-archive `validate --all` detected living-spec errors:'));
+      for (const errLine of result.postArchiveValidation.errors) {
+        console.error(ansi.red(`  - ${errLine}`));
+      }
+      process.exitCode = 1;
+    }
+
+    if (!result.dryRun && config.workflow.autoPromptFlow) {
+      console.log(`\n${renderArchivedFlowBanner(changeId, prevMode, lang, relArchive)}\n`);
     }
   } catch (err) {
     if (isSpecRuleError(err)) {

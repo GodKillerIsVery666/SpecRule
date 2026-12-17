@@ -5,6 +5,30 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-17
+
+### Added & Overhauled (Zero-Ceremony Turn Reduction + Living Spec Radar + Strict Adversarial Probes)
+- **Ultra-Fast `quick` Mode & Single-Command Closure (`specrule verify <id> --close --notes "<summary>"`)**:
+  - `specrule new <id> --mode quick` now scaffolds ONLY `.specrule.yaml` (omitting boilerplate `proposal.md`, `tasks.md`, `evidence.md`, which `validate --strict`, `status`, and `archive` tolerate cleanly in `quick` mode).
+  - New `specrule verify <id> --close --notes "<summary>"` atomically runs verification + records light Stage 2 review + archives `--skip-specs` + emits the final 3-line Flow Banner in ONE CLI command (idempotent if already archived).
+  - **Fail-Closed Exit-4 Risk Escalation (`QUICK_ESCALATION_REQUIRED`)**: If `verify --close` detects `QUICK_RISK_EXCEEDED` or `QUICK_FORBIDDEN_PATH`, it hard-rejects closure with **exit code `4`**, automatically upgrades `.specrule.yaml` to `mode: full`, scaffolds missing full-mode artifacts, and pre-writes `.review-brief.md`.
+- **Active Living Spec Radar (`specrule context [paths...] [--json]` & `specrule/spec-index.json`)**:
+  - New `src/core/spec-index.ts` and `src/commands/context.ts` automatically index touched production paths, git renames (`-M` aliases), directory prefixes, requirement invariants, and the latest `<=3` change decisions into `specrule/spec-index.json` (excluded from workspace `codeFingerprint`) on every `archive` and `sync`.
+  - `specrule context [paths...]` outputs a bounded `<=80`-line radar of matched living specs (also matching pre-existing specs by module/symbol), invariants, recent decisions, and active change overlaps.
+  - `specrule verify` emits non-blocking `UNCOVERED_SPEC_REQUIREMENT` hints whenever changed production files hit an indexed living spec not covered by the active change.
+- **Risk-Calibrated Review Tiers, Auto-Written `.review-brief.md`, & `strict` Executable Adversarial Probes (`src/core/review-planner.ts`, `skills/specrule-review/`)**:
+  - Removed the `scenarioCount >= 6` tier escalation penalty completely so thorough specs are never punished.
+  - Passing `specrule verify <id>` now auto-writes `specrule/changes/<id>/.review-brief.md` (excluded from fingerprints; eliminates redundant `--plan --brief` CLI round-trips).
+  - **`standard` tier** now executes in-session Stage 1 + adversarial `SECOND-PASS` (`in-session-second-pass`, `--reviewer host`) with ZERO cold-start subagent overhead.
+  - **`strict` tier** (high-risk domains `auth/security/crypto/migration/payment/refund/shell` or `>=700` prod lines AND `>=5` prod files) now dispatches **1 fresh blind subagent** (`single-blind-probe-subagent`) with anti-anchoring (`design.md` excluded) that writes and executes **2–3 adversarial probe tests** under `specrule/changes/<id>/.probes/__sr_probe_*.test.*` (`<=60s`, auto-cleaned by `archive`).
+- **Bounded Post-Review Fix Re-Bind (`specrule verify <id> --refresh-review`)**:
+  - CLI-enforced 6-gate refresh for small non-`strict` post-review `IMPORTANT` fixes (`prior PASS`, `refreshCount < 1`, non-`strict` tier/risk, `<=2` changed prod files & `<=40` changed prod lines since review snapshot, zero strict risk hits, zero deleted/shrunk tests).
+- **Lean `full` Mode, Module-Batched TDD, Compact `<=12`-Line Phase Cards & Inline Flow Banners**:
+  - Made `design.md` optional in `full` mode (not pre-scaffolded by default; compact `## Design` inside `proposal.md` passes `--strict` with zero warnings).
+  - Compressed `specrule phase --brief` Phase Cards to `<=12` lines (prioritizing untracked production files first) and explicitly banned unnecessary `SKILL.md` reads in `quick` mode.
+  - Updated `specrule-execute` / `specrule-tdd` to **Module-Batched TDD** (1–3 cohesive module groups, zero artificial test caps).
+  - Emitted the canonical 3-line Flow Banner inline at the end of non-`--json` `new`, `verify`, `review`, and `archive` commands (preserving pure `--json` stdout), and made `archive` auto-run silent `validate --all` automatically.
+
 ## [0.3.1] - 2026-12-17
 
 ### Improved & Hardened (Driven by 5-Model / 30-Arm Benchmark & 3-Way Roundtable)
