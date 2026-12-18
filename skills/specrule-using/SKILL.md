@@ -16,7 +16,7 @@ description: >-
 - **Ambiguous, multi-file, or high-risk tasks (`full`/`strict`)**: summarize 2–5 plain-language rules + 1 `Invariant` for a quick user confirmation before coding, then run the entire RED → code → `finish` (+ blind probe on `strict`) loop automatically. Never ask the user to type CLI commands.
 
 ## Language & Single Source of Truth
-- Commands & parser keywords stay English (`## ADDED/MODIFIED/REMOVED/RENAMED Requirements`, `### Requirement:`, `#### Scenario [S1]:`, `### Invariant:`). Prose follows `specrule/config.yaml` (`zh-CN` / `en` / `auto`).
+- **Single-Language Consistency**: Keep only CLI/slash commands & spec parser keywords (`## ADDED/MODIFIED/REMOVED/RENAMED Requirements`, `### Requirement:`, `#### Scenario [S1]:`, `### Invariant:`) in English; use **one consistent language** (per `specrule/config.yaml`: `zh-CN` / `en` / `auto` mirroring the user's language) across ALL user-facing output — dialogue, UI progress steps/checklists (`Steps`/`Todo`), live status summaries, chat flow prompts, specs, proposals, and reviews.
 - Never create `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.
 - Existing `Invariant`s auto-inject at session start and `specrule new` — preserve every one across all new & refactored code paths.
 - **Stale Changes**: If `STALE_CHANGE` appears from a previous timed-out task, NEVER waste the new task's budget redoing it — run `specrule abandon <old-id> --reason "superseded"` and start clean.

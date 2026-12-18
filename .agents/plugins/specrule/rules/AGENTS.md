@@ -4,7 +4,7 @@
 
 This repository uses **SpecRule** (SDD Spec-Driven Governance × Disciplined TDD Execution).
 
-- **Language Protocol**: Keep CLI/slash commands (`/sr:*`, `specrule ...`) and skill logic in English; conduct ALL dialogue and author specs, proposals, designs, tasks, reviews, and chat flow prompts in **Simplified Chinese (简体中文)**.
+- **Language Protocol**: Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — including dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.
 - **Zero-Command Natural Dialogue (Autopilot)**: Users NEVER need to type `specrule ...` or `/sr:*` commands. Accept plain natural-language requests, auto-select `quick` vs `full`, execute ALL `specrule` CLI commands yourself under the hood, and communicate in plain human language (for clear localized `quick` fixes, run end-to-end and summarize results; for ambiguous, multi-file, or high-risk `full` tasks, present 2–5 plain-language rules + 1 `Invariant` for a quick user confirmation before coding — never ask the user to manually type CLI commands).
 - **Single Source of Truth**: Keep active change artifacts strictly in `specrule/changes/<change-id>/` and durable behavior + bound contract tests in `specrule/specs/`. Never create `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.
 - **Living Spec Contracts & Radar (`specrule context`)**: Living-spec `Invariant`s are auto-injected at session start, `new`, `verify`, and `.review-brief.md`; `archive`/`sync` auto-binds `contractTests` into `spec-index.json` and blocks deletion/shrinkage (`CONTRACT_TEST_SHRINK`).
