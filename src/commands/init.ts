@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import type { LanguageCode, ResolvedLanguage, WorkflowMode } from '../types.js';
-import { installToolAdapters } from '../adapters/installer.js';
+import { installToolAdapters, isGitTrackedFile } from '../adapters/installer.js';
 import {
   detectAutoInitTools,
   resolveToolSelection
@@ -12,7 +12,7 @@ import {
   configExists,
   createDefaultConfig,
   detectProjectVerificationCommands,
-  loadConfig,
+  loadConfigSafe,
   saveConfig
 } from '../core/config.js';
 import {
@@ -52,7 +52,17 @@ function expandInteractivePreset(answer: string): string[] {
 export async function runInitCommand(options: InitCommandOptions): Promise<void> {
   const projectRoot = options.cwd ?? process.cwd();
   const existing = configExists(projectRoot);
-  const currentConfig = existing ? loadConfig(projectRoot) : createDefaultConfig();
+  const loaded = existing ? loadConfigSafe(projectRoot) : { config: createDefaultConfig(), parseError: null };
+  if (existing && loaded.parseError) {
+    console.error(
+      ansi.red(
+        `✖ Invalid YAML syntax in specrule/config.yaml: ${loaded.parseError}. Fix it before running \`specrule init\`.`
+      )
+    );
+    process.exitCode = 1;
+    return;
+  }
+  const currentConfig = loaded.config;
 
   const initialLang: ResolvedLanguage = resolveLanguage(
     currentConfig.language,
@@ -124,8 +134,28 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
       ansi.yellow(`Warning: unknown tool ID(s) ignored: ${unknown.join(', ')}`)
     );
   }
+  if (options.tools && tools.length === 0 && unknown.length > 0) {
+    console.error(
+      ansi.red(
+        `✖ No valid AI tool matched "--tools ${options.tools}" (unknown: ${unknown.join(', ')}). Run \`specrule tools\` to list supported IDs.`
+      )
+    );
+    process.exitCode = 1;
+    return;
+  }
   const finalTools =
     tools.length > 0 ? tools : resolveToolSelection(['universal']).tools;
+
+  const effectiveLocalOnly = options.local ?? Boolean(currentConfig.workflow.localOnly);
+  if (effectiveLocalOnly && isGitTrackedFile(projectRoot, 'specrule/config.yaml')) {
+    console.error(
+      ansi.red(
+        '✖ Cannot enable --local mode because specrule/config.yaml is already Git-tracked. Use standard team mode (without --local) or untrack specrule/config.yaml first.'
+      )
+    );
+    process.exitCode = 1;
+    return;
+  }
 
   const displayLang = resolveLanguage(selectedLangCode);
   const detectedVerification = detectProjectVerificationCommands(projectRoot);

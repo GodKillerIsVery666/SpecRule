@@ -1,7 +1,7 @@
-import { installToolAdapters } from '../adapters/installer.js';
+import { installToolAdapters, isGitTrackedFile } from '../adapters/installer.js';
 import { resolveToolSelection } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
-import { configExists, loadConfig, saveConfig } from '../core/config.js';
+import { configExists, loadConfigSafe, saveConfig } from '../core/config.js';
 import { normalizeLanguageCode, resolveLanguage, t } from '../i18n/index.js';
 
 export interface UpdateCommandOptions {
@@ -22,7 +22,16 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     return;
   }
 
-  const config = loadConfig(projectRoot);
+  const { config, parseError } = loadConfigSafe(projectRoot);
+  if (parseError) {
+    console.error(
+      ansi.red(
+        `✖ Invalid YAML syntax in specrule/config.yaml: ${parseError}. Fix it before running \`specrule update\`.`
+      )
+    );
+    process.exitCode = 1;
+    return;
+  }
   if (options.lang) {
     config.language = normalizeLanguageCode(options.lang);
   }
@@ -35,6 +44,29 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     console.warn(
       ansi.yellow(`Warning: unknown tool ID(s) ignored: ${unknown.join(', ')}`)
     );
+  }
+  if (options.tools && tools.length === 0 && unknown.length > 0) {
+    console.error(
+      ansi.red(
+        `✖ No valid AI tool matched "--tools ${options.tools}" (unknown: ${unknown.join(', ')}). Preserving existing specrule/config.yaml.`
+      )
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  const nextLocalOnly =
+    typeof options.local === 'boolean'
+      ? options.local
+      : Boolean(config.workflow.localOnly);
+  if (nextLocalOnly && isGitTrackedFile(projectRoot, 'specrule/config.yaml')) {
+    console.error(
+      ansi.red(
+        '✖ Cannot enable --local mode because specrule/config.yaml is already Git-tracked. Use standard team mode (without --local) or untrack specrule/config.yaml first.'
+      )
+    );
+    process.exitCode = 1;
+    return;
   }
 
   const finalTools =

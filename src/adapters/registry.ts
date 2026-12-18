@@ -41,7 +41,7 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     maturity: 'verified',
     description: 'Google Antigravity (.agents/skills + native plugin with hooks.json & AGENTS.md)',
     descriptionZh: 'Google Antigravity（.agents/skills + 原生插件清单/hooks.json 与 AGENTS.md）',
-    detectPaths: ['.agent', '.gemini', 'GEMINI.md', '.agents/plugins'],
+    detectPaths: ['.agent', '.agents/plugins'],
     skillsDir: null,
     instructionFile: { path: 'AGENTS.md' },
     pluginStyle: 'antigravity'
@@ -172,8 +172,8 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     nameZh: 'Pi Coding Agent',
     tier: 'mainstream',
     maturity: 'community',
-    description: 'Pi minimalist terminal coding agent (.pi/skills + .agents/skills + AGENTS.md)',
-    descriptionZh: 'Pi 极简终端编程代理（.pi/skills、.agents/skills 与 AGENTS.md）',
+    description: 'Pi minimalist terminal coding agent (.pi/skills + AGENTS.md)',
+    descriptionZh: 'Pi 极简终端编程代理（.pi/skills 与 AGENTS.md）',
     detectPaths: ['.pi'],
     skillsDir: '.pi/skills',
     instructionFile: { path: 'AGENTS.md' }
@@ -188,8 +188,8 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     nameZh: 'DeepSeek Harness（DSH）',
     tier: 'china',
     maturity: 'community',
-    description: 'DeepSeek Harness (.dsh/skills + .agents/skills + AGENTS.md)',
-    descriptionZh: '深度求索 DeepSeek Harness（.dsh/skills、.agents/skills 与 AGENTS.md）',
+    description: 'DeepSeek Harness (.dsh/skills + AGENTS.md)',
+    descriptionZh: '深度求索 DeepSeek Harness（.dsh/skills 与 AGENTS.md）',
     detectPaths: ['.dsh'],
     skillsDir: '.dsh/skills',
     instructionFile: { path: 'AGENTS.md' }
@@ -200,8 +200,8 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     nameZh: 'ZCode（智谱 Z.ai）',
     tier: 'china',
     maturity: 'community',
-    description: 'ZCode Agentic IDE (.zcode/skills + .agents/skills + AGENTS.md)',
-    descriptionZh: 'ZCode 智能开发环境（.zcode/skills + .agents/skills + AGENTS.md）',
+    description: 'ZCode Agentic IDE (.zcode/skills + AGENTS.md)',
+    descriptionZh: 'ZCode 智能开发环境（.zcode/skills 与 AGENTS.md）',
     detectPaths: ['.zcode'],
     skillsDir: '.zcode/skills',
     instructionFile: { path: 'AGENTS.md' }

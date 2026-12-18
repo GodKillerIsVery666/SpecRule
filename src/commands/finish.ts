@@ -128,9 +128,26 @@ export async function runFinishCommand(
 
   if (configCommands.length > 0) {
     if (options.trust) {
-      trustVerificationCommands(projectRoot, configCommands);
+      try {
+        trustVerificationCommands(projectRoot, configCommands);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (options.json) {
+          console.log(
+            JSON.stringify({ error: { code: 'TRUST_STORE_ERROR', message: errMsg } }, null, 2)
+          );
+        } else {
+          console.error(ansi.red(`✖ ${errMsg}`));
+        }
+        process.exitCode = 3;
+        return;
+      }
     } else if (!isVerificationTrusted(projectRoot, configCommands)) {
       if (process.stdin.isTTY && !options.json) {
+        console.log(ansi.yellow(`\n! ${t(lang, 'verifyUntrustedTitle')}`));
+        for (const cmd of configCommands) {
+          console.log(`    $ ${ansi.cyan(cmd)}`);
+        }
         const rl = readline.createInterface({ input, output });
         try {
           const answer = (
@@ -139,21 +156,43 @@ export async function runFinishCommand(
             .trim()
             .toLowerCase();
           if (answer !== 'y' && answer !== 'yes') {
+            console.error(ansi.red(t(lang, 'verifyTrustDeclined')));
             process.exitCode = 3;
             return;
           }
           trustVerificationCommands(projectRoot, configCommands);
+        } catch (err) {
+          console.error(ansi.red(err instanceof Error ? err.message : String(err)));
+          process.exitCode = 3;
+          return;
         } finally {
           rl.close();
         }
       } else {
-        const msg = `Untrusted verification commands. Re-run with \`specrule finish ${changeId} --trust\`.`;
+        const fixCmd = `specrule finish ${changeId} --trust`;
         if (options.json) {
           console.log(
-            JSON.stringify({ error: { code: 'VERIFY_COMMANDS_UNTRUSTED', message: msg } }, null, 2)
+            JSON.stringify(
+              {
+                error: {
+                  code: 'VERIFY_COMMANDS_UNTRUSTED',
+                  message: t(lang, 'verifyUntrustedNonTty'),
+                  commands: configCommands,
+                  fix: fixCmd
+                }
+              },
+              null,
+              2
+            )
           );
         } else {
-          console.error(ansi.red(`✖ [VERIFY_COMMANDS_UNTRUSTED] ${msg}`));
+          console.error(
+            ansi.red(`✖ [VERIFY_COMMANDS_UNTRUSTED] ${t(lang, 'verifyUntrustedNonTty')}`)
+          );
+          for (const cmd of configCommands) {
+            console.error(`    $ ${cmd}`);
+          }
+          console.error(ansi.yellow(`  Fix: ${fixCmd}`));
         }
         process.exitCode = 3;
         return;
@@ -167,14 +206,30 @@ export async function runFinishCommand(
       testCommand: options.test,
       lintCommand: options.lint,
       buildCommand: options.build,
+      onHeartbeat: options.json
+        ? undefined
+        : (msg) => {
+            console.error(ansi.yellow(msg));
+          },
       writeEvidence: true
     });
 
     if (!result.allPassed) {
+      const failExitCode = result.commands.some((c) => c.hangReason === 'idle_timeout')
+        ? 124
+        : result.commands.some((c) => c.hangReason === 'max_timeout')
+          ? 125
+          : 1;
       if (options.json) {
         console.log(JSON.stringify({ ...result, finished: false }, null, 2));
       } else {
-        console.error(ansi.red(`\n✖ Verification failed for "${changeId}". Fix failing checks and re-run \`specrule finish ${changeId}\`.`));
+        console.error(
+          ansi.red(
+            lang === 'zh-CN'
+              ? `\n✖ 变更 "${changeId}" 验证未通过。请修复失败项后重新运行 \`specrule finish ${changeId}\`。`
+              : `\n✖ Verification failed for "${changeId}". Fix failing checks and re-run \`specrule finish ${changeId}\`.`
+          )
+        );
         for (const issue of result.validation.issues.filter((i) => i.severity === 'error')) {
           console.error(ansi.red(`  - [ERROR] ${issue.code}: ${issue.message}`));
         }
@@ -183,7 +238,7 @@ export async function runFinishCommand(
           console.error(ansi.dim(c.outputTail.split('\n').slice(-10).map((l) => `    ${l}`).join('\n')));
         }
       }
-      process.exitCode = 1;
+      process.exitCode = failExitCode;
       return;
     }
 
@@ -198,29 +253,35 @@ export async function runFinishCommand(
       plan.productionFiles
     );
 
-    // Wire explicit `--allow-no-red "<reason>"` waiver (persisted into .specrule.yaml)
+    // Evaluate TDD RED requirement & waiver WITHOUT prematurely persisting `--allow-no-red`
+    // before downstream gates (tasks / strict probe) succeed.
+    const requireTdd = config.workflow.requireTdd !== false;
     const metaBeforeGate = readChangeMetadata(changeDir, changeId);
-    let allowNoRedReason =
-      options.allowNoRed?.trim() || metaBeforeGate.redEvidence?.allowNoRedReason?.trim() || '';
-    if (options.allowNoRed?.trim()) {
-      allowNoRedReason = options.allowNoRed.trim();
-      metaBeforeGate.redEvidence = {
-        quality: metaBeforeGate.redEvidence?.quality ?? 'weak',
-        recordedAt: metaBeforeGate.redEvidence?.recordedAt ?? new Date().toISOString(),
-        prodFingerprintAtRed: metaBeforeGate.redEvidence?.prodFingerprintAtRed ?? 'WAIVED',
-        testFiles: metaBeforeGate.redEvidence?.testFiles ?? [],
-        failedCount: metaBeforeGate.redEvidence?.failedCount ?? 0,
-        allowNoRedReason
+    const waiverRequested = options.allowNoRed?.trim() || '';
+    const existingWaiver = metaBeforeGate.redEvidence?.allowNoRedReason?.trim() || '';
+    const allowNoRedReason =
+      requireTdd && !redCheck.valid ? waiverRequested || existingWaiver : '';
+
+    const persistRedWaiverIfNeeded = (): void => {
+      if (!requireTdd || redCheck.valid || !waiverRequested) return;
+      const latest = readChangeMetadata(changeDir, changeId);
+      latest.redEvidence = {
+        quality: latest.redEvidence?.quality ?? 'weak',
+        recordedAt: latest.redEvidence?.recordedAt ?? new Date().toISOString(),
+        prodFingerprintAtRed: latest.redEvidence?.prodFingerprintAtRed ?? 'WAIVED',
+        testFiles: latest.redEvidence?.testFiles ?? [],
+        failedCount: latest.redEvidence?.failedCount ?? 0,
+        allowNoRedReason: waiverRequested
       };
       writeFileAtomically(
         path.join(changeDir, CHANGE_META_FILE),
-        YAML.stringify(metaBeforeGate, { indent: 2 })
+        YAML.stringify(latest, { indent: 2 })
       );
-    }
+    };
 
     const briefExtraLines: string[] = [
       ...diffAudit.summaryLines,
-      `TDD RED Receipt: ${redCheck.valid ? `VALID (${redCheck.quality})` : allowNoRedReason ? `WAIVED (${allowNoRedReason})` : redCheck.present ? `INVALID (${redCheck.reason})` : 'not recorded'}`,
+      `TDD RED Receipt: ${!requireTdd ? 'disabled (requireTdd: false)' : redCheck.valid ? `VALID (${redCheck.quality})` : allowNoRedReason ? `WAIVED (${allowNoRedReason})` : redCheck.present ? `INVALID (${redCheck.reason})` : 'not recorded'}`,
       ...(traceability.explicitIds.length > 0
         ? [
             `Scenario Traceability: ${traceability.explicitIds.length - traceability.unmappedIds.length - traceability.skippedIds.length}/${traceability.explicitIds.length} mapped${traceability.unmappedIds.length > 0 ? ` | UNMAPPED: ${traceability.unmappedIds.join(', ')}` : ''}${traceability.skippedIds.length > 0 ? ` | SKIPPED: ${traceability.skippedIds.join(', ')}` : ''}`
@@ -275,8 +336,8 @@ export async function runFinishCommand(
       return;
     }
 
-    // Hard stop #3: Full-mode TDD RED receipt & conservation gate (weak RED allowed; waived only via non-empty `--allow-no-red`)
-    if ((!redCheck.present || !redCheck.valid) && !allowNoRedReason) {
+    // Hard stop #3: Full-mode TDD RED receipt & conservation gate (respected when requireTdd !== false)
+    if (requireTdd && (!redCheck.present || !redCheck.valid) && !allowNoRedReason) {
       const code = !redCheck.present ? 'RED_RECEIPT_REQUIRED' : 'RED_RECEIPT_INVALID';
       const msg = !redCheck.present
         ? `Full-mode change "${changeId}" has no TDD RED receipt. Run \`specrule verify ${changeId} --red --test <test-file>\` before implementing, or pass \`specrule finish ${changeId} --allow-no-red "<reason>"\` to waive explicitly.`
@@ -384,6 +445,7 @@ export async function runFinishCommand(
       }
 
       // Probe passed (or explicitly adjudicated spec-gap) on current fingerprint -> complete strict review + archive cleanly!
+      persistRedWaiverIfNeeded();
       const notes =
         options.notes?.trim() ||
         `${probeAdjudicatedSpecGap ? `Verified STRICT change (probe spec-gap adjudicated: ${latestMeta.probe!.adjudicationNote})` : `Verified STRICT change (${plan.productionFiles.length} prod file(s), probe ${latestMeta.probe!.caseCount} cases / ${latestMeta.probe!.assertionCount} assertions PASS)`}.${redWaiverSuffix}`;
@@ -420,6 +482,7 @@ export async function runFinishCommand(
     }
 
     // Light / Standard with 0 blocking findings -> skip redundant SECOND-PASS, record host review + archive in ONE command!
+    persistRedWaiverIfNeeded();
     const autoNotes =
       options.notes?.trim() ||
       `SECOND_PASS: skipped (0 findings); verified ${plan.productionFiles.length} prod file(s), ${traceability.explicitIds.length} scenario(s) mapped, ${diffAudit.addedTestCases} test(s) added.${redWaiverSuffix}`;

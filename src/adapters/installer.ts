@@ -7,7 +7,7 @@ import type {
   SpecRuleConfig,
   ToolAdapterDefinition
 } from '../types.js';
-import { loadConfigSafe } from '../core/config.js';
+import { configExists, loadConfigSafe } from '../core/config.js';
 import {
   removeManagedBlockFile,
   removeManagedGitignoreBlock,
@@ -64,6 +64,21 @@ export function resolveGitInfoExcludePath(projectRoot: string): string | null {
   return null;
 }
 
+export function resolveGitRepoPrefix(projectRoot: string): string {
+  try {
+    const out = execFileSync('git', ['rev-parse', '--show-prefix'], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
+    if (!out) return '';
+    const posix = toPosixPath(out).replace(/^\/+/, '');
+    return posix.endsWith('/') ? posix : `${posix}/`;
+  } catch {
+    return '';
+  }
+}
+
 export function isGitTrackedFile(projectRoot: string, relPosixPath: string): boolean {
   try {
     execFileSync('git', ['ls-files', '--error-unmatch', '--', relPosixPath], {
@@ -74,6 +89,44 @@ export function isGitTrackedFile(projectRoot: string, relPosixPath: string): boo
   } catch {
     return false;
   }
+}
+
+function removeTreePreservingTracked(
+  projectRoot: string,
+  absTarget: string,
+  localOnly: boolean,
+  removedPaths: string[]
+): void {
+  if (!fs.existsSync(absTarget)) return;
+  const relTarget = toPosixPath(path.relative(projectRoot, absTarget));
+  if (!localOnly || !isGitTrackedFile(projectRoot, relTarget)) {
+    fs.rmSync(absTarget, { recursive: true, force: true });
+    removedPaths.push(relTarget);
+    return;
+  }
+
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(absTarget);
+  } catch {
+    return;
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
+    return;
+  }
+  for (const entry of fs.readdirSync(absTarget, { withFileTypes: true })) {
+    const childAbs = path.join(absTarget, entry.name);
+    if (entry.isDirectory() && !entry.isSymbolicLink()) {
+      removeTreePreservingTracked(projectRoot, childAbs, localOnly, removedPaths);
+    } else {
+      const childRel = toPosixPath(path.relative(projectRoot, childAbs));
+      if (!isGitTrackedFile(projectRoot, childRel)) {
+        fs.rmSync(childAbs, { force: true });
+        removedPaths.push(childRel);
+      }
+    }
+  }
+  removeDirIfEmpty(absTarget);
 }
 
 export interface InstallAdaptersResult {
@@ -109,7 +162,12 @@ function renderRuleFileContent(
   return `# SpecRule Rules\n\n${body}\n`;
 }
 
-function pruneStaleReferences(destSkillDir: string, expectedRelPaths: Set<string>): void {
+function pruneStaleReferences(
+  projectRoot: string,
+  destSkillDir: string,
+  expectedRelPaths: Set<string>,
+  localOnly = false
+): void {
   const refsRoot = path.join(destSkillDir, 'references');
   if (!fs.existsSync(refsRoot)) return;
   const walk = (dir: string) => {
@@ -121,7 +179,10 @@ function pruneStaleReferences(destSkillDir: string, expectedRelPaths: Set<string
       } else if (entry.isFile()) {
         const relPosix = toPosixPath(path.relative(destSkillDir, abs));
         if (!expectedRelPaths.has(relPosix)) {
-          fs.rmSync(abs, { force: true });
+          const projRel = toPosixPath(path.relative(projectRoot, abs));
+          if (!(localOnly && isGitTrackedFile(projectRoot, projRel))) {
+            fs.rmSync(abs, { force: true });
+          }
         }
       }
     }
@@ -137,7 +198,8 @@ function syncSkillsToDirectory(
   canonicalBaseDir: string | null,
   useSymlink: boolean,
   prunedPaths: string[],
-  warnings: string[]
+  warnings: string[],
+  localOnly = false
 ): number {
   fs.mkdirSync(targetBaseDir, { recursive: true });
   const bundledIds = new Set(skills.map((s) => s.id));
@@ -151,16 +213,32 @@ function syncSkillsToDirectory(
       !bundledIds.has(entry.name)
     ) {
       const staleDir = path.join(targetBaseDir, entry.name);
+      const staleRel = toPosixPath(path.relative(projectRoot, staleDir));
+      if (localOnly && isGitTrackedFile(projectRoot, staleRel)) {
+        warnings.push(
+          `Skipped pruning Git-tracked "${staleRel}" in --local mode to keep git status clean.`
+        );
+        continue;
+      }
       fs.rmSync(staleDir, { recursive: true, force: true });
-      prunedPaths.push(toPosixPath(path.relative(projectRoot, staleDir)));
+      prunedPaths.push(staleRel);
     }
   }
 
   for (const skill of skills) {
     const destSkillDir = path.join(targetBaseDir, skill.id);
+    const destSkillRel = toPosixPath(path.relative(projectRoot, destSkillDir));
     const destFile = path.join(destSkillDir, 'SKILL.md');
+    const destFileRel = toPosixPath(path.relative(projectRoot, destFile));
 
     if (useSymlink && canonicalBaseDir && canonicalBaseDir !== targetBaseDir) {
+      if (localOnly && isGitTrackedFile(projectRoot, destSkillRel)) {
+        warnings.push(
+          `Skipped Git-tracked "${destSkillRel}" in --local mode to keep git status clean.`
+        );
+        count++;
+        continue;
+      }
       const canonicalSkillDir = path.join(canonicalBaseDir, skill.id);
       try {
         if (fs.existsSync(destSkillDir)) {
@@ -182,15 +260,28 @@ function syncSkillsToDirectory(
     }
 
     fs.mkdirSync(destSkillDir, { recursive: true });
-    fs.writeFileSync(destFile, skill.content, 'utf8');
+    if (localOnly && isGitTrackedFile(projectRoot, destFileRel)) {
+      warnings.push(
+        `Skipped Git-tracked "${destFileRel}" in --local mode to keep git status clean.`
+      );
+    } else {
+      fs.writeFileSync(destFile, skill.content, 'utf8');
+    }
     const expectedRefs = new Set<string>();
     for (const ref of skill.references) {
       expectedRefs.add(toPosixPath(ref.relPath));
       const refDest = path.join(destSkillDir, ...ref.relPath.split('/'));
+      const refProjRel = toPosixPath(path.relative(projectRoot, refDest));
+      if (localOnly && isGitTrackedFile(projectRoot, refProjRel)) {
+        warnings.push(
+          `Skipped Git-tracked "${refProjRel}" in --local mode to keep git status clean.`
+        );
+        continue;
+      }
       fs.mkdirSync(path.dirname(refDest), { recursive: true });
       fs.writeFileSync(refDest, ref.content, 'utf8');
     }
-    pruneStaleReferences(destSkillDir, expectedRefs);
+    pruneStaleReferences(projectRoot, destSkillDir, expectedRefs, localOnly);
     count++;
   }
 
@@ -224,16 +315,36 @@ function installClaudeHookSupport(
 
   const sessionSrc = path.join(getBundledHooksDir(), 'session-start.mjs');
   const sessionDest = path.join(hookDestDir, 'specrule-session-start.mjs');
-  fs.copyFileSync(sessionSrc, sessionDest);
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, sessionDest)));
+  const sessionRel = '.claude/hooks/specrule-session-start.mjs';
+  if (useLocalSettings && isGitTrackedFile(projectRoot, sessionRel)) {
+    warnings.push(
+      `Skipped Git-tracked "${sessionRel}" in --local mode to keep git status clean.`
+    );
+  } else {
+    fs.copyFileSync(sessionSrc, sessionDest);
+    writtenFiles.push(sessionRel);
+  }
 
   const guardDest = path.join(hookDestDir, 'specrule-pre-tool-guard.mjs');
+  const guardRel = '.claude/hooks/specrule-pre-tool-guard.mjs';
   if (enableGuard) {
-    const guardSrc = path.join(getBundledHooksDir(), 'pre-tool-guard.mjs');
-    fs.copyFileSync(guardSrc, guardDest);
-    writtenFiles.push(toPosixPath(path.relative(projectRoot, guardDest)));
+    if (useLocalSettings && isGitTrackedFile(projectRoot, guardRel)) {
+      warnings.push(
+        `Skipped Git-tracked "${guardRel}" in --local mode to keep git status clean.`
+      );
+    } else {
+      const guardSrc = path.join(getBundledHooksDir(), 'pre-tool-guard.mjs');
+      fs.copyFileSync(guardSrc, guardDest);
+      writtenFiles.push(guardRel);
+    }
   } else if (fs.existsSync(guardDest)) {
-    fs.rmSync(guardDest, { force: true });
+    if (useLocalSettings && isGitTrackedFile(projectRoot, guardRel)) {
+      warnings.push(
+        `Skipped removing Git-tracked "${guardRel}" in --local mode to keep git status clean.`
+      );
+    } else {
+      fs.rmSync(guardDest, { force: true });
+    }
   }
 
   const settingsFileName = useLocalSettings ? 'settings.local.json' : 'settings.json';
@@ -249,7 +360,14 @@ function installClaudeHookSupport(
   let settings: Record<string, unknown> = {};
   if (fs.existsSync(settingsPath)) {
     try {
-      settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        warnings.push(
+          `Skipped updating ${settingsRel} because existing JSON root must be an object.`
+        );
+        return;
+      }
+      settings = parsed as Record<string, unknown>;
     } catch {
       warnings.push(
         `Skipped updating ${settingsRel} because existing JSON could not be parsed.`
@@ -319,7 +437,9 @@ function installClaudeHookSupport(
 function installAntigravityPluginSupport(
   projectRoot: string,
   config: SpecRuleConfig,
-  writtenFiles: string[]
+  writtenFiles: string[],
+  warnings: string[],
+  localOnly = false
 ): void {
   const pluginRoot = path.join(projectRoot, '.agents', 'plugins', 'specrule');
   const hooksDir = path.join(pluginRoot, 'hooks');
@@ -329,20 +449,42 @@ function installAntigravityPluginSupport(
   fs.mkdirSync(hooksDir, { recursive: true });
   fs.mkdirSync(rulesDir, { recursive: true });
 
+  const copyIfSafe = (src: string, dest: string) => {
+    const rel = toPosixPath(path.relative(projectRoot, dest));
+    if (localOnly && isGitTrackedFile(projectRoot, rel)) {
+      warnings.push(`Skipped Git-tracked "${rel}" in --local mode to keep git status clean.`);
+      return;
+    }
+    fs.copyFileSync(src, dest);
+    writtenFiles.push(rel);
+  };
+  const writeIfSafe = (dest: string, content: string) => {
+    const rel = toPosixPath(path.relative(projectRoot, dest));
+    if (localOnly && isGitTrackedFile(projectRoot, rel)) {
+      warnings.push(`Skipped Git-tracked "${rel}" in --local mode to keep git status clean.`);
+      return;
+    }
+    fs.writeFileSync(dest, content, 'utf8');
+    writtenFiles.push(rel);
+  };
+
   const sessionDest = path.join(hooksDir, 'session-start.mjs');
-  fs.copyFileSync(path.join(getBundledHooksDir(), 'session-start.mjs'), sessionDest);
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, sessionDest)));
+  copyIfSafe(path.join(getBundledHooksDir(), 'session-start.mjs'), sessionDest);
 
   const guardDest = path.join(hooksDir, 'pre-tool-guard.mjs');
   if (enableGuard) {
-    fs.copyFileSync(path.join(getBundledHooksDir(), 'pre-tool-guard.mjs'), guardDest);
-    writtenFiles.push(toPosixPath(path.relative(projectRoot, guardDest)));
+    copyIfSafe(path.join(getBundledHooksDir(), 'pre-tool-guard.mjs'), guardDest);
   } else if (fs.existsSync(guardDest)) {
-    fs.rmSync(guardDest, { force: true });
+    const guardRel = toPosixPath(path.relative(projectRoot, guardDest));
+    if (localOnly && isGitTrackedFile(projectRoot, guardRel)) {
+      warnings.push(`Skipped removing Git-tracked "${guardRel}" in --local mode to keep git status clean.`);
+    } else {
+      fs.rmSync(guardDest, { force: true });
+    }
   }
 
   const pluginJsonPath = path.join(pluginRoot, 'plugin.json');
-  fs.writeFileSync(
+  writeIfSafe(
     pluginJsonPath,
     `${JSON.stringify(
       {
@@ -352,10 +494,8 @@ function installAntigravityPluginSupport(
       },
       null,
       2
-    )}\n`,
-    'utf8'
+    )}\n`
   );
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, pluginJsonPath)));
 
   const hookGroup: Record<string, unknown> = {
     SessionStart: [
@@ -382,16 +522,10 @@ function installAntigravityPluginSupport(
   }
 
   const hooksJsonPath = path.join(pluginRoot, 'hooks.json');
-  fs.writeFileSync(
-    hooksJsonPath,
-    `${JSON.stringify({ 'specrule-bootstrap': hookGroup }, null, 2)}\n`,
-    'utf8'
-  );
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, hooksJsonPath)));
+  writeIfSafe(hooksJsonPath, `${JSON.stringify({ 'specrule-bootstrap': hookGroup }, null, 2)}\n`);
 
   const rulePath = path.join(rulesDir, 'AGENTS.md');
-  fs.writeFileSync(rulePath, renderRuleFileContent(config, 'markdown'), 'utf8');
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, rulePath)));
+  writeIfSafe(rulePath, renderRuleFileContent(config, 'markdown'));
 }
 
 function getCommandFileName(
@@ -408,7 +542,9 @@ function writeCommandsForTool(
   commandsRelDir: string,
   style: 'claude-nested' | 'prefixed-md' | 'copilot-prompt',
   language: LanguageCode,
-  writtenFiles: string[]
+  writtenFiles: string[],
+  warnings: string[],
+  localOnly = false
 ): void {
   const absDir = path.join(projectRoot, commandsRelDir);
   fs.mkdirSync(absDir, { recursive: true });
@@ -416,8 +552,13 @@ function writeCommandsForTool(
   for (const cmd of WORKFLOW_COMMANDS) {
     const fileName = getCommandFileName(cmd.id, style);
     const targetPath = path.join(absDir, fileName);
+    const rel = toPosixPath(path.relative(projectRoot, targetPath));
+    if (localOnly && isGitTrackedFile(projectRoot, rel)) {
+      warnings.push(`Skipped Git-tracked "${rel}" in --local mode to keep git status clean.`);
+      continue;
+    }
     fs.writeFileSync(targetPath, renderCommandFile(cmd, style, language), 'utf8');
-    writtenFiles.push(toPosixPath(path.relative(projectRoot, targetPath)));
+    writtenFiles.push(rel);
   }
 }
 
@@ -455,12 +596,27 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
       null,
       false,
       prunedPaths,
-      warnings
+      warnings,
+      localOnly
     );
     const posixUniversal = toPosixPath(UNIVERSAL_SKILLS_DIR);
     syncedSkillDirs.push(posixUniversal);
     seenSkillDirs.add(posixUniversal);
     localExcludeEntries.push(`${posixUniversal}/specrule-*/`);
+  } else if (fs.existsSync(canonicalSkillsDir)) {
+    // Prune orphaned SpecRule skills under .agents/skills when no configured tool needs it
+    // (never touches user-owned non-specrule-* skills)
+    for (const entry of fs.readdirSync(canonicalSkillsDir, { withFileTypes: true })) {
+      if (
+        (entry.isDirectory() || entry.isSymbolicLink()) &&
+        entry.name.startsWith('specrule-')
+      ) {
+        const staleDir = path.join(canonicalSkillsDir, entry.name);
+        removeTreePreservingTracked(projectRoot, staleDir, localOnly, prunedPaths);
+      }
+    }
+    removeDirIfEmpty(canonicalSkillsDir);
+    removeDirIfEmpty(path.dirname(canonicalSkillsDir));
   }
 
   // Emit single-source protocol.json consumed directly by zero-dependency hooks
@@ -484,7 +640,8 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           needsUniversalSkills ? canonicalSkillsDir : null,
           useSymlink,
           prunedPaths,
-          warnings
+          warnings,
+          localOnly
         );
         syncedSkillDirs.push(posixDir);
         gitignoreEntries.push(`${posixDir}/specrule-*/`);
@@ -498,7 +655,9 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         tool.commandsDir,
         tool.commandStyle,
         config.language,
-        writtenFiles
+        writtenFiles,
+        warnings,
+        localOnly
       );
       const posixCmdDir = toPosixPath(tool.commandsDir);
       const cmdPattern =
@@ -582,7 +741,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         '.claude/settings.local.json'
       );
     } else if (tool.pluginStyle === 'antigravity') {
-      installAntigravityPluginSupport(projectRoot, config, writtenFiles);
+      installAntigravityPluginSupport(projectRoot, config, writtenFiles, warnings, localOnly);
       gitignoreEntries.push('.agents/plugins/specrule/');
       localExcludeEntries.push('.agents/plugins/specrule/');
     }
@@ -591,19 +750,45 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
   if (localOnly) {
     const excludePath = resolveGitInfoExcludePath(projectRoot);
     if (excludePath) {
-      upsertManagedLocalExcludeBlock(excludePath, localExcludeEntries);
+      const repoPrefix = resolveGitRepoPrefix(projectRoot);
+      const prefixedEntries = localExcludeEntries.map((entry) =>
+        repoPrefix ? `${repoPrefix}${entry}` : entry
+      );
+      upsertManagedLocalExcludeBlock(excludePath, prefixedEntries);
     } else {
       warnings.push(
         'Skipped .git/info/exclude in --local mode because no Git repository was detected.'
       );
     }
-  } else if (gitignoreAdapters) {
-    const gitignoreRes = upsertManagedGitignoreBlock(
-      path.join(projectRoot, '.gitignore'),
-      gitignoreEntries
-    );
-    if (gitignoreRes.action !== 'unchanged') {
-      updatedInstructionFiles.push('.gitignore');
+  } else {
+    // Exiting --local mode: cleanly strip prior local exclude block & SpecRule-managed local Claude artifacts
+    const excludePath = resolveGitInfoExcludePath(projectRoot);
+    if (excludePath) {
+      removeManagedLocalExcludeBlock(excludePath);
+    }
+    if (!isGitTrackedFile(projectRoot, 'CLAUDE.local.md')) {
+      const claudeLocalClean = removeManagedBlockFile(path.join(projectRoot, 'CLAUDE.local.md'));
+      if (claudeLocalClean.action === 'deleted-empty') {
+        prunedPaths.push('CLAUDE.local.md');
+      }
+    }
+    if (!isGitTrackedFile(projectRoot, '.claude/settings.local.json')) {
+      unhookClaudeSettingsFile(projectRoot, 'settings.local.json', prunedPaths, true);
+    }
+
+    if (gitignoreAdapters) {
+      const gitignoreRes = upsertManagedGitignoreBlock(
+        path.join(projectRoot, '.gitignore'),
+        gitignoreEntries
+      );
+      if (gitignoreRes.action !== 'unchanged') {
+        updatedInstructionFiles.push('.gitignore');
+      }
+    } else {
+      const giClean = removeManagedGitignoreBlock(path.join(projectRoot, '.gitignore'));
+      if (giClean.action !== 'not-found') {
+        updatedInstructionFiles.push('.gitignore');
+      }
     }
   }
 
@@ -637,7 +822,9 @@ function unhookClaudeSettingsFile(
   if (!fs.existsSync(settingsPath)) return;
 
   try {
-    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    const settings = parsed as Record<string, unknown>;
     const hooksObj = settings.hooks as Record<string, unknown> | undefined;
     if (!hooksObj || typeof hooksObj !== 'object') return;
 
@@ -691,10 +878,16 @@ export function uninstallToolAdapters(
   projectRoot: string,
   options: { purgeSpecs?: boolean } = {}
 ): UninstallAdaptersResult {
+  const loadedCfg = loadConfigSafe(projectRoot);
+  if (configExists(projectRoot) && loadedCfg.parseError) {
+    throw new Error(
+      `Invalid YAML syntax in specrule/config.yaml: ${loadedCfg.parseError}`
+    );
+  }
   const skills = loadBundledSkills();
   const removedPaths: string[] = [];
   const cleanedInstructionFiles: string[] = [];
-  const localOnly = Boolean(loadConfigSafe(projectRoot).config.workflow.localOnly);
+  const localOnly = Boolean(loadedCfg.config.workflow.localOnly);
 
   // 1. Remove synced specrule-* skills across canonical & all known tool skill dirs
   const skillDirs = new Set<string>([UNIVERSAL_SKILLS_DIR]);
@@ -712,8 +905,7 @@ export function uninstallToolAdapters(
         (bundledIds.has(entry.name) || entry.name.startsWith('specrule-'))
       ) {
         const target = path.join(absBase, entry.name);
-        fs.rmSync(target, { recursive: true, force: true });
-        removedPaths.push(toPosixPath(path.relative(projectRoot, target)));
+        removeTreePreservingTracked(projectRoot, target, localOnly, removedPaths);
       }
     }
     removeDirIfEmpty(absBase);
@@ -730,9 +922,10 @@ export function uninstallToolAdapters(
             absCmdDir,
             getCommandFileName(cmd.id, tool.commandStyle)
           );
-          if (fs.existsSync(target)) {
+          const cmdRel = toPosixPath(path.relative(projectRoot, target));
+          if (fs.existsSync(target) && !(localOnly && isGitTrackedFile(projectRoot, cmdRel))) {
             fs.rmSync(target, { force: true });
-            removedPaths.push(toPosixPath(path.relative(projectRoot, target)));
+            removedPaths.push(cmdRel);
           }
         }
         removeDirIfEmpty(absCmdDir);
@@ -774,7 +967,7 @@ export function uninstallToolAdapters(
     '.claude/hooks/specrule-pre-tool-guard.mjs'
   ]) {
     const absHook = path.join(projectRoot, hookFile);
-    if (fs.existsSync(absHook)) {
+    if (fs.existsSync(absHook) && !(localOnly && isGitTrackedFile(projectRoot, hookFile))) {
       fs.rmSync(absHook, { force: true });
       removedPaths.push(hookFile);
     }
@@ -791,13 +984,22 @@ export function uninstallToolAdapters(
   // Antigravity plugin cleanup
   const agyPluginDir = path.join(projectRoot, '.agents', 'plugins', 'specrule');
   if (fs.existsSync(agyPluginDir)) {
-    fs.rmSync(agyPluginDir, { recursive: true, force: true });
-    removedPaths.push('.agents/plugins/specrule');
+    removeTreePreservingTracked(projectRoot, agyPluginDir, localOnly, removedPaths);
     removeDirIfEmpty(path.join(projectRoot, '.agents', 'plugins'));
   }
   removeDirIfEmpty(path.join(projectRoot, '.agents'));
 
-  // Remove managed adapter block from .gitignore (if present) and local exclude block from .git/info/exclude
+  let purgedSpecsDir = false;
+  const specRoot = getSpecRuleRoot(projectRoot);
+  if (options.purgeSpecs) {
+    if (fs.existsSync(specRoot)) {
+      fs.rmSync(specRoot, { recursive: true, force: true });
+      removedPaths.push('specrule');
+      purgedSpecsDir = true;
+    }
+  }
+
+  // Remove managed adapter block from .gitignore (if present) and clean/narrow .git/info/exclude
   if (!(localOnly && isGitTrackedFile(projectRoot, '.gitignore'))) {
     const giRes = removeManagedGitignoreBlock(path.join(projectRoot, '.gitignore'));
     if (giRes.action !== 'not-found') {
@@ -806,19 +1008,15 @@ export function uninstallToolAdapters(
   }
   const excludePath = resolveGitInfoExcludePath(projectRoot);
   if (excludePath) {
-    const locRes = removeManagedLocalExcludeBlock(excludePath);
-    if (locRes.action !== 'not-found') {
-      cleanedInstructionFiles.push('.git/info/exclude');
-    }
-  }
-
-  let purgedSpecsDir = false;
-  if (options.purgeSpecs) {
-    const specRoot = getSpecRuleRoot(projectRoot);
-    if (fs.existsSync(specRoot)) {
-      fs.rmSync(specRoot, { recursive: true, force: true });
-      removedPaths.push('specrule');
-      purgedSpecsDir = true;
+    if (localOnly && !options.purgeSpecs && fs.existsSync(specRoot)) {
+      // Keep only specrule/ excluded when preserving local workspace specs on uninstall
+      const repoPrefix = resolveGitRepoPrefix(projectRoot);
+      upsertManagedLocalExcludeBlock(excludePath, [`${repoPrefix}specrule/`]);
+    } else {
+      const locRes = removeManagedLocalExcludeBlock(excludePath);
+      if (locRes.action !== 'not-found') {
+        cleanedInstructionFiles.push('.git/info/exclude');
+      }
     }
   }
 

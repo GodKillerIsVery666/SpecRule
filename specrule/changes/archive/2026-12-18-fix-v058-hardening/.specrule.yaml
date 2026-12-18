@@ -1,0 +1,37 @@
+id: fix-v058-hardening
+title: v0.5.8 核心缺陷与安全边界加固
+mode: full
+phase: archive
+createdAt: 2026-12-18T11:57:11.553Z
+updatedAt: 2026-12-18T12:16:15.210Z
+verifiedAt: 2026-12-18T12:16:13.375Z
+verifiedFingerprint: 27a408ae611577dc
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-18T11:59:44.506Z
+  prodFingerprintAtRed: 8797f5309d512f1e
+  testFiles:
+    - tests/v058-hardening.test.ts
+  failedCount: 16
+probe:
+  probeHash: 87dfd0d97e4aa262
+  codeFingerprint: 27a408ae611577dc
+  specHash: 6d081af05fa39f47
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 11453
+  attempts: 2
+  updatedAt: 2026-12-18T12:14:25.821Z
+  probeFiles:
+    - specrule/changes/fix-v058-hardening/.probes/__sr_probe_v058.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 27a408ae611577dc
+  artifactsFingerprint: 1746b679bbdc22ce
+  updatedAt: 2026-12-18T12:16:14.882Z
+  notes: Verified STRICT change (15 prod file(s), probe 4 cases / 11 assertions PASS).

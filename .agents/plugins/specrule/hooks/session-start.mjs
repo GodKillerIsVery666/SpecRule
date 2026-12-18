@@ -66,11 +66,13 @@ function summarizeActiveChanges(dir) {
 
   const stale = [];
   const nowMs = Date.now();
-  const shown = dirs.slice(0, MAX_CHANGES_SHOWN).map((name) => {
+  const shown = [];
+
+  for (let i = 0; i < dirs.length; i++) {
+    const name = dirs[i];
     const changeRoot = path.join(dir, name);
     const metaPath = path.join(changeRoot, '.specrule.yaml');
     let mode = 'full';
-    let ageMin = 0;
     if (fs.existsSync(metaPath)) {
       const metaRaw = fs.readFileSync(metaPath, 'utf8');
       const m = metaRaw.match(/^\s*mode\s*:\s*(quick|full)\b/mi);
@@ -79,22 +81,25 @@ function summarizeActiveChanges(dir) {
       if (upd) {
         const ts = Date.parse(upd[1].trim());
         if (Number.isFinite(ts) && nowMs - ts > STALE_CHANGE_MS) {
-          ageMin = Math.round((nowMs - ts) / 60000);
+          const ageMin = Math.round((nowMs - ts) / 60000);
           stale.push(`${name}(${ageMin}m)`);
         }
       }
     }
-    const tasksPath = path.join(changeRoot, 'tasks.md');
-    if (fs.existsSync(tasksPath)) {
-      const raw = fs.readFileSync(tasksPath, 'utf8');
-      const all = raw.match(/^\s*[-*]\s+\[[ xX]\]/gm) ?? [];
-      const done = raw.match(/^\s*[-*]\s+\[[xX]\]/gm) ?? [];
-      if (all.length > 0) {
-        return `${name}[${mode}](${done.length}/${all.length})`;
+    if (i < MAX_CHANGES_SHOWN) {
+      const tasksPath = path.join(changeRoot, 'tasks.md');
+      if (fs.existsSync(tasksPath)) {
+        const raw = fs.readFileSync(tasksPath, 'utf8');
+        const all = raw.match(/^\s*[-*]\s+\[[ xX]\]/gm) ?? [];
+        const done = raw.match(/^\s*[-*]\s+\[[xX]\]/gm) ?? [];
+        if (all.length > 0) {
+          shown.push(`${name}[${mode}](${done.length}/${all.length})`);
+          continue;
+        }
       }
+      shown.push(`${name}[${mode}]`);
     }
-    return `${name}[${mode}]`;
-  });
+  }
 
   return { shown, stale, overflow: Math.max(0, dirs.length - MAX_CHANGES_SHOWN) };
 }

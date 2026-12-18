@@ -38,12 +38,17 @@ export const DEFAULT_CONFIG: SpecRuleConfig = {
 };
 
 export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRuleConfig {
+  const {
+    riskGlobs: rawRiskGlobs,
+    quickForbiddenPaths: rawQuickForbiddenPaths,
+    ...restWorkflow
+  } = overrides?.workflow ?? {};
   return {
     ...DEFAULT_CONFIG,
     ...overrides,
     workflow: {
       ...DEFAULT_CONFIG.workflow,
-      ...(overrides?.workflow ?? {}),
+      ...restWorkflow,
       guardMode: isGuardMode(overrides?.workflow?.guardMode)
         ? overrides.workflow.guardMode
         : DEFAULT_CONFIG.workflow.guardMode,
@@ -59,16 +64,16 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
         typeof overrides?.workflow?.localOnly === 'boolean'
           ? overrides.workflow.localOnly
           : DEFAULT_CONFIG.workflow.localOnly,
-      ...(Array.isArray(overrides?.workflow?.riskGlobs)
+      ...(Array.isArray(rawRiskGlobs)
         ? {
-            riskGlobs: overrides.workflow.riskGlobs.filter(
+            riskGlobs: rawRiskGlobs.filter(
               (g): g is string => typeof g === 'string' && Boolean(g.trim())
             )
           }
         : {}),
-      ...(Array.isArray(overrides?.workflow?.quickForbiddenPaths)
+      ...(Array.isArray(rawQuickForbiddenPaths)
         ? {
-            quickForbiddenPaths: overrides.workflow.quickForbiddenPaths.filter(
+            quickForbiddenPaths: rawQuickForbiddenPaths.filter(
               (g): g is string => typeof g === 'string' && Boolean(g.trim())
             )
           }
@@ -128,7 +133,13 @@ export function detectProjectVerificationCommands(projectRoot: string): Verifica
             ? 'bun'
             : 'npm';
       const runScript = (name: string): string =>
-        runner === 'npm' ? (name === 'test' ? 'npm test' : `npm run ${name}`) : `${runner} ${name}`;
+        runner === 'npm'
+          ? name === 'test'
+            ? 'npm test'
+            : `npm run ${name}`
+          : runner === 'bun'
+            ? `bun run ${name}`
+            : `${runner} ${name}`;
 
       const rawTest = scripts.test ?? '';
       const hasRealTest =

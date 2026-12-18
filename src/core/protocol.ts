@@ -166,6 +166,9 @@ export function renderArchivedFlowBanner(
 
 function buildChineseNextHint(summary: ChangeSummary): string {
   const id = summary.id;
+  if (summary.phase === 'explore') {
+    return '先与用户明确需求目标、边界条件与核心不变量，再由 AI 推进提案（无需用户手敲命令）';
+  }
   if (summary.phase === 'propose') {
     return `先用大白话和用户对齐核心规则与不变量，再并行写齐 \`proposal.md\` 与 \`specs/*/spec.md\`（AI 自动执行，无需用户敲命令）`;
   }

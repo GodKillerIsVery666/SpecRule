@@ -61,8 +61,16 @@ export function createProgram(): Command {
       'Add generated mirrored adapter files into a managed .gitignore block'
     )
     .option(
+      '--no-gitignore-adapters',
+      'Disable gitignore adapters mode and remove the managed .gitignore block'
+    )
+    .option(
       '--local',
       'Personal local stealth mode: write all SpecRule paths to .git/info/exclude without touching .gitignore or Git-tracked files'
+    )
+    .option(
+      '--no-local',
+      'Disable personal local stealth mode and clean up the managed .git/info/exclude block'
     )
     .option('-y, --yes', 'Skip interactive prompts and use defaults / flags')
     .action(async (opts) => {
@@ -80,8 +88,16 @@ export function createProgram(): Command {
       'Add generated mirrored adapter files into a managed .gitignore block'
     )
     .option(
+      '--no-gitignore-adapters',
+      'Disable gitignore adapters mode and remove the managed .gitignore block'
+    )
+    .option(
       '--local',
       'Personal local stealth mode: write all SpecRule paths to .git/info/exclude without touching .gitignore or Git-tracked files'
+    )
+    .option(
+      '--no-local',
+      'Disable personal local stealth mode and clean up the managed .git/info/exclude block'
     )
     .action((opts) => {
       runUpdateCommand(opts);
@@ -325,7 +341,7 @@ export function createProgram(): Command {
 
   program
     .command('tools')
-    .description('List all 22 supported AI coding tools by tier and detection status')
+    .description('List all 24 supported AI coding tools by tier and detection status')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((opts) => {

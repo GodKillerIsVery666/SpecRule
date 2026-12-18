@@ -158,12 +158,27 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
   if (parseError) return checks;
   const bundledSkills = loadBundledSkills();
 
+  const canonicalSkillsDir = path.join(projectRoot, UNIVERSAL_SKILLS_DIR);
+  const hasSpecRuleUniversalSkills = (() => {
+    if (!fs.existsSync(canonicalSkillsDir)) return false;
+    try {
+      return fs
+        .readdirSync(canonicalSkillsDir, { withFileTypes: true })
+        .some(
+          (entry) =>
+            (entry.isDirectory() || entry.isSymbolicLink()) &&
+            entry.name.startsWith('specrule-')
+        );
+    } catch {
+      return false;
+    }
+  })();
   const needsUniversalSkills =
     config.tools.some((id) => getToolById(id)?.skillsDir === null) ||
-    fs.existsSync(path.join(projectRoot, UNIVERSAL_SKILLS_DIR));
+    hasSpecRuleUniversalSkills;
   if (needsUniversalSkills) {
     const canonicalHealth = inspectSkillDirHealth(
-      path.join(projectRoot, UNIVERSAL_SKILLS_DIR),
+      canonicalSkillsDir,
       bundledSkills
     );
     const canonicalProblems = formatSkillHealthProblems(canonicalHealth);

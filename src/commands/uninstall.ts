@@ -1,6 +1,6 @@
 import { uninstallToolAdapters } from '../adapters/installer.js';
 import { ansi } from '../core/ansi.js';
-import { loadConfig } from '../core/config.js';
+import { configExists, loadConfigSafe } from '../core/config.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface UninstallCommandOptions {
@@ -12,7 +12,17 @@ export interface UninstallCommandOptions {
 
 export function runUninstallCommand(options: UninstallCommandOptions): void {
   const projectRoot = options.cwd ?? process.cwd();
-  const config = loadConfig(projectRoot);
+  const { config, parseError } = loadConfigSafe(projectRoot);
+  if (configExists(projectRoot) && parseError) {
+    const msg = `Invalid YAML syntax in specrule/config.yaml: ${parseError}. Aborting uninstall to avoid damaging tracked files.`;
+    if (options.json) {
+      console.log(JSON.stringify({ error: { code: 'CONFIG_PARSE_ERROR', message: msg } }, null, 2));
+    } else {
+      console.error(ansi.red(`✖ ${msg}`));
+    }
+    process.exitCode = 1;
+    return;
+  }
   const lang = resolveLanguage(config.language, options.lang);
 
   const result = uninstallToolAdapters(projectRoot, {

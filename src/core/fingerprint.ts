@@ -23,12 +23,13 @@ const NON_GIT_SKIP_DIRS = new Set([
 
 interface CachedFileHash {
   size: number;
-  mtimeMs: number;
+  mtimeNs: string;
+  ctimeNs: string;
   sha256: string;
 }
 
 interface DiskFingerprintCache {
-  version: 1;
+  version: 2;
   entries: Record<string, CachedFileHash>;
 }
 
@@ -36,9 +37,14 @@ interface DiskFingerprintCache {
  * Returns the cross-process disk cache path in the OS temp directory (zero repo clutter).
  */
 export function getFingerprintCachePath(projectRoot: string): string {
+  const resolved = path.resolve(projectRoot);
+  const normalizedRoot =
+    process.platform === 'win32' || process.platform === 'darwin'
+      ? resolved.toLowerCase()
+      : resolved;
   const repoKey = crypto
     .createHash('sha256')
-    .update(path.resolve(projectRoot).toLowerCase())
+    .update(normalizedRoot)
     .digest('hex')
     .slice(0, 16);
   return path.join(os.tmpdir(), 'specrule-fp-cache', `${repoKey}.json`);
@@ -50,7 +56,7 @@ function loadDiskCache(cachePath: string): Record<string, CachedFileHash> {
     const parsed = JSON.parse(
       fs.readFileSync(cachePath, 'utf8')
     ) as Partial<DiskFingerprintCache>;
-    if (parsed.version === 1 && parsed.entries && typeof parsed.entries === 'object') {
+    if (parsed.version === 2 && parsed.entries && typeof parsed.entries === 'object') {
       return parsed.entries;
     }
   } catch {
@@ -66,7 +72,7 @@ function saveDiskCache(
   try {
     fs.mkdirSync(path.dirname(cachePath), { recursive: true });
     const tmpPath = `${cachePath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-    const payload: DiskFingerprintCache = { version: 1, entries };
+    const payload: DiskFingerprintCache = { version: 2, entries };
     fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
     fs.renameSync(tmpPath, cachePath);
   } catch {
@@ -74,19 +80,31 @@ function saveDiskCache(
   }
 }
 
+const RACY_MTIME_WINDOW_MS = 1500;
+
 function hashFileWithCache(
   relPath: string,
   absPath: string,
   cache: Record<string, CachedFileHash>,
   nextCache: Record<string, CachedFileHash>
 ): { digest: string; hit: boolean } {
-  const stat = fs.statSync(absPath);
+  const stat = fs.statSync(absPath, { bigint: true });
   if (!stat.isFile()) {
-    return { digest: `NONFILE:${stat.size}`, hit: true };
+    return { digest: `NONFILE:${stat.size.toString()}`, hit: true };
   }
-  const mtimeMs = Math.floor(stat.mtimeMs);
+  const size = Number(stat.size);
+  const mtimeNs = stat.mtimeNs.toString();
+  const ctimeNs = stat.ctimeNs.toString();
+  const mtimeMs = Number(stat.mtimeNs / 1_000_000n);
+  const isRacy = Math.abs(Date.now() - mtimeMs) < RACY_MTIME_WINDOW_MS;
   const cached = cache[relPath];
-  if (cached && cached.size === stat.size && cached.mtimeMs === mtimeMs) {
+  if (
+    !isRacy &&
+    cached &&
+    cached.size === size &&
+    cached.mtimeNs === mtimeNs &&
+    cached.ctimeNs === ctimeNs
+  ) {
     nextCache[relPath] = cached;
     return { digest: cached.sha256, hit: true };
   }
@@ -95,8 +113,9 @@ function hashFileWithCache(
     .update(fs.readFileSync(absPath))
     .digest('hex');
   nextCache[relPath] = {
-    size: stat.size,
-    mtimeMs,
+    size,
+    mtimeNs,
+    ctimeNs,
     sha256: digest
   };
   return { digest, hit: false };
@@ -120,8 +139,8 @@ function listFilesViaGit(projectRoot: string): string[] | null {
   }
   return (proc.stdout ?? '')
     .split('\0')
-    .map((entry) => entry.trim().replace(/\\/g, '/'))
-    .filter(Boolean);
+    .filter((entry) => entry.length > 0)
+    .map((entry) => entry.replace(/\\/g, '/'));
 }
 
 function walkNonGitFiles(rootDir: string, currentDir: string, acc: string[]): void {
@@ -255,7 +274,7 @@ export function computeArtifactsFingerprint(
   }
 
   const files: string[] = [];
-  for (const topFile of ['proposal.md', 'design.md']) {
+  for (const topFile of ['proposal.md', 'design.md', 'spec.md']) {
     if (fs.existsSync(path.join(changeDir, topFile))) {
       files.push(topFile);
     }
