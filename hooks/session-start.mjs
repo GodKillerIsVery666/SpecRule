@@ -54,7 +54,7 @@ function readProtocol() {
   };
 }
 
-const STALE_CHANGE_MS = 20 * 60 * 1000;
+const STALE_CHANGE_MS = 60 * 60 * 1000;
 
 function summarizeActiveChanges(dir) {
   if (!fs.existsSync(dir)) return { shown: [], stale: [], overflow: 0 };

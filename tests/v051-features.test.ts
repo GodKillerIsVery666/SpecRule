@@ -152,11 +152,21 @@ describe('v0.5.1: Single-Command `specrule finish`, Optional tasks.md & `specrul
       `it('[S1] tax', () => { expect(10).toBe(10); });\nit('[S2] rejects neg', () => { expect(() => { throw new RangeError(); }).toThrow(); });\n`,
       'utf8'
     );
-    const fFinish = runCli(['finish', 'add-billing-calc', '--trust', '--json'], dir);
+    // Without RED receipt or --allow-no-red, full-mode finish blocks with exit 2 (RED_RECEIPT_REQUIRED)
+    const fNoRed = runCli(['finish', 'add-billing-calc', '--trust', '--json'], dir);
+    expect(fNoRed.status).toBe(2);
+    expect(fNoRed.stdout).toContain('RED_RECEIPT_REQUIRED');
+
+    // With explicit --allow-no-red waiver, standard full mode closes in 1 `finish` command
+    const fFinish = runCli(
+      ['finish', 'add-billing-calc', '--trust', '--allow-no-red', 'synthetic unit test waiver', '--json'],
+      dir
+    );
     expect(fFinish.status).toBe(0);
-    const fJson = JSON.parse(fFinish.stdout) as { finished: boolean; secondPassSkipped: boolean };
+    const fJson = JSON.parse(fFinish.stdout) as { finished: boolean; secondPassSkipped: boolean; review: { notes?: string } };
     expect(fJson.finished).toBe(true);
     expect(fJson.secondPassSkipped).toBe(true);
+    expect(fJson.review.notes).toContain('RED waived: synthetic unit test waiver');
     expect(listActiveChangeIds(dir)).toHaveLength(0);
 
     // 3. `specrule abandon` moves stale change into changes/abandoned/ cleanly

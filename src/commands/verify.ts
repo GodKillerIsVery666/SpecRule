@@ -473,7 +473,11 @@ export async function runVerifyCommand(
       }
 
       const missingIds = [...traceability.unmappedIds, ...traceability.skippedIds];
-      if (traceability.explicitIds.length > 0 && missingIds.length > 0) {
+      if (traceability.explicitIds.length === 0) {
+        reasons.push(
+          `Quick micro spec.md must declare at least 1 explicit scenario ID (e.g. \`#### Scenario [S1]: ...\`) and map it in tests.`
+        );
+      } else if (missingIds.length > 0) {
         reasons.push(
           `Unmapped/skipped micro-spec scenario(s): ${missingIds.join(', ')} (tag tests with [S1]/[S2] or @spec S1).`
         );

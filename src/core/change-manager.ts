@@ -16,6 +16,7 @@ import type {
   WorkflowMode
 } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
+import { computeChangeSpecHash } from './probe-runner.js';
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
 import { computeLineDiff } from './diff.js';
@@ -662,12 +663,16 @@ export function recordChangeReview(
     !options.allowDegraded
   ) {
     const probe = meta.probe;
+    const currentSpecHash = computeChangeSpecHash(changeDir);
     const probeMatchesFp =
       Boolean(probe) &&
       probe?.codeFingerprint === fingerprint &&
       probe.caseCount >= 2 &&
       probe.assertionCount >= 2;
-    const probePassed = probeMatchesFp && probe?.exitCode === 0;
+    const probePassed =
+      probeMatchesFp &&
+      probe?.exitCode === 0 &&
+      (!probe.specHash || probe.specHash === currentSpecHash);
     const probeAdjudicatedSpecGap =
       probeMatchesFp &&
       probe?.exitCode !== 0 &&

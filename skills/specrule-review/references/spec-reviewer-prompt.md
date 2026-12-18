@@ -14,7 +14,7 @@ Hard limits: **<= 8 tool calls**, **<= 50-line report**, **1 probe file ONLY**, 
    - **No Hallucinated Requirements**: Every test title MUST start with a declared `[Sn]` tag or `Invariant` from `specs/*/spec.md` (CLI rejects undeclared tags with `PROBE_TAG_UNSPECIFIED`). If a detail is NOT defined in the spec, do NOT invent a failing assertion — report `UNSPECIFIED: <question>` in your text report instead.
    - Import ONLY public production APIs (NEVER import `tests/`). Target `.review-brief.md`'s highest-risk failure classes (auth/IDOR/forged tokens, N-way concurrency races, crash atomicity, idempotency conflict, PAN/token log redaction).
 3. **Run Once & STOP ON FAIL (Zero Rewrite Loops)**:
-   - Execute **`specrule probe <change-id>`** ONCE (60s hard CLI kill).
+   - Execute **`specrule probe <change-id>`** ONCE (60s hard CLI kill). Clean up any temporary directories created during probing (e.g. `.tmp-probe/`) before returning.
    - **IF PROBE FAILS: STOP IMMEDIATELY.** Do NOT edit the probe to force green and do NOT re-run in a loop. Return the raw failure output to the parent agent for bug fix (`--promote`) or explicit `spec-gap` adjudication.
 4. **Language Protocol**: `<language-directive>`.
 

@@ -93,6 +93,71 @@ function collectDeclaredSpecTokens(
   };
 }
 
+export function computeChangeSpecHash(changeDir: string): string {
+  return collectDeclaredSpecTokens(changeDir).specHash;
+}
+
+function countEffectiveCodeLines(normalized: string): number {
+  let count = 0;
+  let inBlockComment = false;
+  for (const rawLine of normalized.split('\n')) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    if (inBlockComment) {
+      const endIdx = line.indexOf('*/');
+      if (endIdx === -1) continue;
+      inBlockComment = false;
+      line = line.slice(endIdx + 2).trim();
+      if (!line) continue;
+    }
+    if (line.startsWith('/*')) {
+      const endIdx = line.indexOf('*/', 2);
+      if (endIdx === -1) {
+        inBlockComment = true;
+        continue;
+      }
+      line = line.slice(endIdx + 2).trim();
+      if (!line) continue;
+    }
+    if (line.startsWith('//') || line.startsWith('#')) continue;
+    count += 1;
+  }
+  return count;
+}
+
+const PY_STDLIB_OR_TEST =
+  /^(?:pytest|unittest|os|sys|re|json|math|time|pathlib|typing|datetime|collections|itertools|functools|dataclasses|tempfile|subprocess|shutil|io|abc|enum|copy|random|hashlib|hmac|base64|uuid|decimal|fractions|asyncio|concurrent|threading|multiprocessing|logging|warnings|inspect|contextlib|tests?)(?:\.|$)/i;
+
+function probeReferencesProdCode(raw: string): boolean {
+  // JS / TS imports or require targeting prod directories
+  if (
+    /(?:from\s+['"][^'"]*(?:\/src\/|\/lib\/|\/dist\/|\/app\/)|import\s+[a-zA-Z0-9_.]+\s+from|require\s*\(\s*['"][^'"]*(?:\/src\/|\/lib\/|\/dist\/))/i.test(
+      raw
+    )
+  ) {
+    return true;
+  }
+  // Python imports (`from pkg.mod import x` or `import pkg.mod`), excluding stdlib/test frameworks
+  for (const m of raw.matchAll(
+    /^\s*(?:from\s+([a-zA-Z_][a-zA-Z0-9_.]*)\s+import\b|import\s+([a-zA-Z_][a-zA-Z0-9_.]*))/gm
+  )) {
+    const mod = (m[1] ?? m[2] ?? '').trim();
+    if (mod && !PY_STDLIB_OR_TEST.test(mod)) return true;
+  }
+  // Go single-line or grouped imports referencing a module/package path (contains `/`, not `/tests`)
+  for (const m of raw.matchAll(/^\s*import\s+(?:[a-zA-Z_][a-zA-Z0-9_]*\s+)?"([^"]+)"/gm)) {
+    const pkg = m[1] ?? '';
+    if (pkg.includes('/') && !/(?:^|\/)tests?(?:\/|$)/i.test(pkg)) return true;
+  }
+  for (const block of raw.matchAll(/\bimport\s*\(([\s\S]*?)\)/g)) {
+    for (const m of (block[1] ?? '').matchAll(/"([^"]+)"/g)) {
+      const pkg = m[1] ?? '';
+      if (pkg.includes('/') && !/(?:^|\/)tests?(?:\/|$)/i.test(pkg)) return true;
+    }
+  }
+  return false;
+}
+
 function staticAuditProbeFiles(
   projectRoot: string,
   changeDir: string,
@@ -125,7 +190,7 @@ function staticAuditProbeFiles(
     const abs = path.join(projectRoot, ...rel.split('/'));
     const raw = fs.readFileSync(abs, 'utf8');
     const normalized = raw.replace(/\r\n/g, '\n');
-    totalLines += normalized.split('\n').length;
+    totalLines += countEffectiveCodeLines(normalized);
     hash.update(`PR:${rel}:${normalized}\0`);
 
     if (FORBIDDEN_TESTS_IMPORT_REGEX.test(raw)) {
@@ -143,19 +208,30 @@ function staticAuditProbeFiles(
     // Validate probe case titles cite declared [Sn] / Invariant tags when the change's spec defines explicit IDs
     if (specInfo.scenarioIds.size > 0) {
       for (const b of blocks) {
-        const tagMatches = Array.from(b.id.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map((m) =>
-          m[1]!.toUpperCase()
+        const rawBracketTokens = Array.from(b.id.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map(
+          (m) => m[1]!.toUpperCase()
         );
-        const hasInvariantTag = /\b(?:Invariant|不变量|I\d+)\b/i.test(b.id);
+        const declaredTagHits = rawBracketTokens.filter(
+          (tag) => /^I\d+$/.test(tag) || specInfo.scenarioIds.has(tag)
+        );
+        const unknownScenarioLikeTags = rawBracketTokens.filter(
+          (tag) =>
+            !/^I\d+$/.test(tag) &&
+            !specInfo.scenarioIds.has(tag) &&
+            /^[A-Z]+\d+$/.test(tag)
+        );
+        const hasInvariantTag = /\bInvariant\b|不变量|\bI\d+\b/i.test(b.id);
         const hasUnspecifiedTag = /\bUNSPECIFIED\b/i.test(b.id);
-        if (tagMatches.length === 0 && !hasInvariantTag && !hasUnspecifiedTag) {
+        for (const tag of unknownScenarioLikeTags) {
+          unknownTags.push(`[${tag}] in "${b.id}"`);
+        }
+        if (
+          declaredTagHits.length === 0 &&
+          unknownScenarioLikeTags.length === 0 &&
+          !hasInvariantTag &&
+          !hasUnspecifiedTag
+        ) {
           untaggedCases.push(b.id);
-        } else {
-          for (const tag of tagMatches) {
-            if (!/^I\d+$/.test(tag) && !specInfo.scenarioIds.has(tag)) {
-              unknownTags.push(`[${tag}] in "${b.id}"`);
-            }
-          }
         }
       }
     }
@@ -169,11 +245,7 @@ function staticAuditProbeFiles(
       );
     }
 
-    if (
-      /(?:from\s+['"][^'"]*(?:\/src\/|\/lib\/|\/dist\/|\/app\/)|import\s+[a-zA-Z0-9_.]+\s+from|require\s*\(\s*['"][^'"]*(?:\/src\/|\/lib\/|\/dist\/))/i.test(
-        raw
-      )
-    ) {
+    if (probeReferencesProdCode(raw)) {
       referencesProdCode = true;
     }
   }
@@ -181,7 +253,7 @@ function staticAuditProbeFiles(
   if (totalLines > MAX_PROBE_LINES) {
     throw new SpecRuleError(
       'PROBE_TOO_LARGE',
-      `PROBE_TOO_LARGE: Probe file has ${totalLines} lines (hard limit <= ${MAX_PROBE_LINES}). Keep probes razor-focused.`
+      `PROBE_TOO_LARGE: Probe file has ${totalLines} non-blank/non-comment code lines (hard limit <= ${MAX_PROBE_LINES}). Keep probes razor-focused.`
     );
   }
   if (totalCases > MAX_PROBE_CASES) {

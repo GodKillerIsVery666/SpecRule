@@ -2,14 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
+import YAML from 'yaml';
 import { ansi } from '../core/ansi.js';
+import { writeFileAtomically } from '../core/atomic-fs.js';
 import {
   archiveChange,
   findArchivedChangeDir,
+  getChangeSummary,
   recordChangeReview
 } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
-import { getChangeDir, toPosixPath } from '../core/paths.js';
+import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../core/paths.js';
+import { computeChangeSpecHash } from '../core/probe-runner.js';
 import { renderArchivedFlowBanner } from '../core/protocol.js';
 import { verifyRedReceiptAtGreen } from '../core/red-receipt.js';
 import { computeReviewPlan, writeReviewBriefFile } from '../core/review-planner.js';
@@ -194,9 +198,29 @@ export async function runFinishCommand(
       plan.productionFiles
     );
 
+    // Wire explicit `--allow-no-red "<reason>"` waiver (persisted into .specrule.yaml)
+    const metaBeforeGate = readChangeMetadata(changeDir, changeId);
+    let allowNoRedReason =
+      options.allowNoRed?.trim() || metaBeforeGate.redEvidence?.allowNoRedReason?.trim() || '';
+    if (options.allowNoRed?.trim()) {
+      allowNoRedReason = options.allowNoRed.trim();
+      metaBeforeGate.redEvidence = {
+        quality: metaBeforeGate.redEvidence?.quality ?? 'weak',
+        recordedAt: metaBeforeGate.redEvidence?.recordedAt ?? new Date().toISOString(),
+        prodFingerprintAtRed: metaBeforeGate.redEvidence?.prodFingerprintAtRed ?? 'WAIVED',
+        testFiles: metaBeforeGate.redEvidence?.testFiles ?? [],
+        failedCount: metaBeforeGate.redEvidence?.failedCount ?? 0,
+        allowNoRedReason
+      };
+      writeFileAtomically(
+        path.join(changeDir, CHANGE_META_FILE),
+        YAML.stringify(metaBeforeGate, { indent: 2 })
+      );
+    }
+
     const briefExtraLines: string[] = [
       ...diffAudit.summaryLines,
-      `TDD RED Receipt: ${redCheck.valid ? `VALID (${redCheck.quality})` : redCheck.present ? `WARNING (${redCheck.reason})` : 'not recorded'}`,
+      `TDD RED Receipt: ${redCheck.valid ? `VALID (${redCheck.quality})` : allowNoRedReason ? `WAIVED (${allowNoRedReason})` : redCheck.present ? `INVALID (${redCheck.reason})` : 'not recorded'}`,
       ...(traceability.explicitIds.length > 0
         ? [
             `Scenario Traceability: ${traceability.explicitIds.length - traceability.unmappedIds.length - traceability.skippedIds.length}/${traceability.explicitIds.length} mapped${traceability.unmappedIds.length > 0 ? ` | UNMAPPED: ${traceability.unmappedIds.join(', ')}` : ''}${traceability.skippedIds.length > 0 ? ` | SKIPPED: ${traceability.skippedIds.join(', ')}` : ''}`
@@ -251,18 +275,84 @@ export async function runFinishCommand(
       return;
     }
 
-    // Hard stop #3: STRICT tier NEVER auto-archives without blind subagent `specrule probe <id>` receipt
+    // Hard stop #3: Full-mode TDD RED receipt & conservation gate (weak RED allowed; waived only via non-empty `--allow-no-red`)
+    if ((!redCheck.present || !redCheck.valid) && !allowNoRedReason) {
+      const code = !redCheck.present ? 'RED_RECEIPT_REQUIRED' : 'RED_RECEIPT_INVALID';
+      const msg = !redCheck.present
+        ? `Full-mode change "${changeId}" has no TDD RED receipt. Run \`specrule verify ${changeId} --red --test <test-file>\` before implementing, or pass \`specrule finish ${changeId} --allow-no-red "<reason>"\` to waive explicitly.`
+        : `${redCheck.reason} Restore RED assertions or pass \`specrule finish ${changeId} --allow-no-red "<reason>"\` to waive explicitly.`;
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ...result,
+              finished: false,
+              error: {
+                code,
+                message: msg,
+                tamperedFiles: redCheck.tamperedFiles,
+                droppedBlocks: redCheck.droppedBlocks
+              },
+              reviewBriefPath: relBrief
+            },
+            null,
+            2
+          )
+        );
+      } else {
+        console.error(ansi.yellow(`\n✖ [${code}] ${msg}\n`));
+      }
+      process.exitCode = 2;
+      return;
+    }
+
+    // Pre-check incomplete tasks.md BEFORE writing any passing review record (avoids half-baked PASS + TASKS_INCOMPLETE)
+    const preSummary = getChangeSummary(projectRoot, changeId);
+    if (preSummary.tasks.pending > 0) {
+      const msg = `TASKS_INCOMPLETE:${preSummary.tasks.completed}/${preSummary.tasks.total} — Check off remaining items in specrule/changes/${changeId}/tasks.md before running \`specrule finish ${changeId}\`.`;
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ...result,
+              finished: false,
+              error: { code: 'TASKS_INCOMPLETE', message: msg }
+            },
+            null,
+            2
+          )
+        );
+      } else {
+        console.error(ansi.red(`\n✖ [${msg}]\n`));
+      }
+      process.exitCode = 1;
+      return;
+    }
+
+    const redWaiverSuffix = allowNoRedReason ? ` [RED waived: ${allowNoRedReason}]` : '';
+
+    // Hard stop #4: STRICT tier NEVER auto-archives without blind subagent `specrule probe <id>` receipt
     if (plan.computedTier === 'strict') {
       const latestMeta = readChangeMetadata(changeDir, changeId);
-      const probeReady =
+      const currentSpecHash = computeChangeSpecHash(changeDir);
+      const probeBaseOk =
         Boolean(latestMeta.probe) &&
         latestMeta.probe?.codeFingerprint === result.fingerprint &&
-        latestMeta.probe.exitCode === 0 &&
         latestMeta.probe.caseCount >= 2 &&
         latestMeta.probe.assertionCount >= 2;
+      const probePassed =
+        probeBaseOk &&
+        latestMeta.probe?.exitCode === 0 &&
+        (!latestMeta.probe.specHash || latestMeta.probe.specHash === currentSpecHash);
+      const probeAdjudicatedSpecGap =
+        probeBaseOk &&
+        latestMeta.probe?.exitCode !== 0 &&
+        latestMeta.probe?.adjudication === 'spec-gap' &&
+        Boolean(latestMeta.probe?.adjudicationNote?.trim());
+      const probeReady = probePassed || probeAdjudicatedSpecGap;
 
       if (!probeReady) {
-        const nextCmd = `1) Dispatch 1 blind subagent on ${relBrief} to write 1 probe file (<=4 cases, <=12 expect, <=150 lines) & run \`specrule probe ${changeId}\`  2) \`specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --notes "<summary>"\`  3) \`specrule archive ${changeId}\``;
+        const nextCmd = `1) Dispatch 1 blind subagent on ${relBrief} to write 1 probe file (<=4 cases, <=12 expect, <=150 code lines) & run \`specrule probe ${changeId}\`  2) If PASS -> re-run \`specrule finish ${changeId}\`; if FAIL -> fix prod bug & re-run probe + \`specrule finish ${changeId}\` (or adjudicate spec-gap via \`specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: ..."\`).`;
         if (options.json) {
           console.log(
             JSON.stringify(
@@ -293,16 +383,22 @@ export async function runFinishCommand(
         return;
       }
 
-      // Probe passed on current fingerprint -> complete strict review + archive cleanly!
+      // Probe passed (or explicitly adjudicated spec-gap) on current fingerprint -> complete strict review + archive cleanly!
       const notes =
         options.notes?.trim() ||
-        `Verified STRICT change (${plan.productionFiles.length} prod file(s), probe ${latestMeta.probe!.caseCount} cases / ${latestMeta.probe!.assertionCount} assertions PASS).`;
+        `${probeAdjudicatedSpecGap ? `Verified STRICT change (probe spec-gap adjudicated: ${latestMeta.probe!.adjudicationNote})` : `Verified STRICT change (${plan.productionFiles.length} prod file(s), probe ${latestMeta.probe!.caseCount} cases / ${latestMeta.probe!.assertionCount} assertions PASS)`}.${redWaiverSuffix}`;
       const rev = recordChangeReview(projectRoot, changeId, {
         stage1: 'pass',
         stage2: 'pass',
         tier: 'strict',
         reviewer: 'subagent',
-        notes
+        notes,
+        ...(probeAdjudicatedSpecGap
+          ? {
+              adjudicateProbe: 'spec-gap' as const,
+              probeAdjudicationNote: latestMeta.probe!.adjudicationNote
+            }
+          : {})
       });
       const arch = archiveChange(projectRoot, changeId);
       const relArch = toPosixPath(path.relative(projectRoot, arch.archiveDir));
@@ -326,7 +422,7 @@ export async function runFinishCommand(
     // Light / Standard with 0 blocking findings -> skip redundant SECOND-PASS, record host review + archive in ONE command!
     const autoNotes =
       options.notes?.trim() ||
-      `SECOND_PASS: skipped (0 findings); verified ${plan.productionFiles.length} prod file(s), ${traceability.explicitIds.length} scenario(s) mapped, ${diffAudit.addedTestCases} test(s) added.`;
+      `SECOND_PASS: skipped (0 findings); verified ${plan.productionFiles.length} prod file(s), ${traceability.explicitIds.length} scenario(s) mapped, ${diffAudit.addedTestCases} test(s) added.${redWaiverSuffix}`;
 
     const rev = recordChangeReview(projectRoot, changeId, {
       stage1: 'pass',
