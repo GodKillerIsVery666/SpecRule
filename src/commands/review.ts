@@ -22,6 +22,8 @@ export interface ReviewCommandOptions {
   notes?: string;
   defer?: string[];
   deferApproved?: boolean;
+  adjudicateProbe?: string;
+  probeNote?: string;
   json?: boolean;
   lang?: string;
   cwd?: string;
@@ -145,6 +147,11 @@ export function runReviewCommand(
       }
     }
 
+    const adjudicateProbe =
+      options.adjudicateProbe === 'fixed' || options.adjudicateProbe === 'spec-gap'
+        ? options.adjudicateProbe
+        : undefined;
+
     const result = recordChangeReview(projectRoot, changeId, {
       stage1,
       stage2,
@@ -155,7 +162,9 @@ export function runReviewCommand(
       allowDegraded: Boolean(options.allowDegraded),
       notes: options.notes,
       defer: options.defer,
-      deferApproved: options.deferApproved
+      deferApproved: options.deferApproved,
+      adjudicateProbe,
+      probeAdjudicationNote: options.probeNote
     });
 
     if (options.json) {

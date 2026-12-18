@@ -13,6 +13,7 @@ export interface NewCommandOptions {
   title?: string;
   mode?: string;
   capability?: string;
+  noTasks?: boolean;
   lang?: string;
   cwd?: string;
 }
@@ -39,6 +40,7 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
       title: options.title,
       mode,
       capability: options.capability,
+      noTasks: Boolean(options.noTasks),
       lang
     });
 
@@ -57,6 +59,15 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
         for (const l of invLines) {
           console.log(ansi.cyan(l));
         }
+      }
+      if (mode === 'quick') {
+        console.log(
+          ansi.dim(
+            lang === 'zh-CN'
+              ? `\n极速闭环（无需打开 SKILL 文件、免 --red）：① 填 spec.md（目标 + [S1] + [S2] 负向/非法边界 + 非占位 Invariant） ② 写带 [S1]/[S2] 标签的测试并实现 ③ 一步收尾：\`specrule finish ${result.changeId}\``
+              : `\nQuick flow (skip SKILL files, no --red needed): 1) fill spec.md (Goal + [S1] + [S2] negative/boundary + concrete Invariant) 2) write [S1]/[S2]-tagged tests & implement 3) close in 1 step: \`specrule finish ${result.changeId}\``
+          )
+        );
       }
       const card = buildPhaseBrief(projectRoot, result.changeId, lang);
       console.log(`\n${card.renderedText}`);

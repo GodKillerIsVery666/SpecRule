@@ -1,29 +1,14 @@
 ---
 name: specrule-execute
 description: >-
-  Execute an approved SpecRule change using mechanically verified Module-Batched TDD
-  ([S1]/[S2]-tagged tests -> `specrule verify --red` -> implement preserving RED blocks ->
-  `specrule verify`), updating task checkboxes at module boundaries.
+  Execute a SpecRule change via Module-Batched TDD ([S1]/[S2]-tagged failing tests ->
+  `specrule verify --red --test <file>` on full -> implement preserving RED assertions ->
+  `specrule finish <id>`).
 ---
 
-# SpecRule Execute (`v0.5.0`)
+# SpecRule Execute (`v0.5.1`)
 
-Implement `specrule/changes/<change-id>/tasks.md` via **Mechanically Verified Module-Batched TDD**.
-
-> Follow the **Language Protocol** from `specrule-using`.
-
-## Execution Loop (1–3 Module Groups)
-
-For each unchecked module group (`- [ ]`) in `tasks.md`:
-
-1. **RED + CLI Receipt (Once per Group)**:
-   - Write ALL failing tests covering every `[S1]`/`[S2]` scenario and failure-class boundary for this group, tagging test declarations with `[S1]`/`[S2]` (or `@spec S1` on the comment line immediately above).
-   - Run **`specrule verify <change-id> --red --test "<targeted test command>"`** once (`<=60s`) to record the tamper-evident RED receipt (verifying real assertion failure or missing new module, never syntax/TODO fakes).
-2. **GREEN & REFACTOR (Preserve RED Blocks)**:
-   - Batch-implement clean production code WITHOUT deleting, skipping (`.skip`), or weakening any RED-recorded test block (appending extra boundary tests is welcome).
-   - Confirm targeted tests pass, check off `- [x]` in `tasks.md`, and run **`specrule verify <change-id>`** ONCE after all groups complete.
-3. **Unexpected Failures**: Switch immediately to `specrule-debug` (root-cause evidence before patching).
-
-## Completion Handoff
-
-After `specrule verify <change-id>` passes (auto-checking RED→GREEN conservation, `[Sn]` scenario traceability, Diff-to-Test X-Ray, and living-spec contract integrity, and writing `.review-brief.md`), proceed directly into `specrule-review` (running `specrule probe <change-id>` if `strict`) and `specrule-archive`.
+1. **RED (`full` mode)**: Write `[S1]`/`[S2]`-tagged failing tests covering happy + negative/boundary cases, then run **`specrule verify <id> --red --test <test-file>`** once (normalized assertion token conservation; `quick` mode skips `--red`).
+2. **GREEN & Refactor**: Implement clean production code without deleting, skipping, or weakening RED assertions (appending extra tests & benign formatting are welcome).
+3. **1-Step Closure**: Run **`specrule finish <id>`** (auto-verifies, auto-reviews & archives on clean `light`/`standard`; stops with exact next command on `strict` or any gap).
+4. **Unexpected Failures**: Switch to `specrule-debug` (root cause before patching).

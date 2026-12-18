@@ -17,6 +17,7 @@ export const RED_RECEIPT_FILE = '.red-receipt.json';
 export interface TestBlockSnapshot {
   id: string;
   normalizedBody: string;
+  assertionTokens?: string[];
 }
 
 export interface RedTestFileSnapshot {
@@ -122,7 +123,35 @@ export function computeProductionTokenFingerprint(projectRoot: string): string {
 }
 
 function normalizeBlockBody(raw: string): string {
-  return raw.replace(/\r\n/g, '\n').replace(/\s+/g, ' ').trim();
+  const noBlockComments = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+  const noLineComments = noBlockComments
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*\/\/.*$/, '').replace(/^\s*#.*$/, ''))
+    .join('\n');
+  return noLineComments.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Extracts normalized assertion statement tokens from a test block body (comment/whitespace stripped)
+ * so benign formatting or comment tweaks do NOT invalidate RED receipts while deleted or weakened
+ * assertions are strictly caught.
+ */
+export function extractAssertionTokens(rawBlock: string): string[] {
+  const cleaned = rawBlock
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*\/\/.*$/, '').replace(/^\s*#.*$/, '').trim())
+    .filter(Boolean);
+
+  const tokens: string[] = [];
+  const assertRe =
+    /\b(?:expect\s*\(|assert(?:\.\w+)?\s*\(|assert_eq!\s*\(|assert_ne!\s*\(|assert!\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf)\s*\(|pytest\.raises\s*\()/;
+  for (const line of cleaned) {
+    if (assertRe.test(line)) {
+      tokens.push(line.replace(/\s+/g, ' ').replace(/;$/, '').trim());
+    }
+  }
+  return tokens;
 }
 
 export function countAssertionsInTestContent(content: string): number {
@@ -163,7 +192,11 @@ export function extractTestBlocks(content: string): TestBlockSnapshot[] {
       }
     }
     const rawBlock = text.slice(startIdx, endIdx);
-    blocks.push({ id, normalizedBody: normalizeBlockBody(rawBlock) });
+    blocks.push({
+      id,
+      normalizedBody: normalizeBlockBody(rawBlock),
+      assertionTokens: extractAssertionTokens(rawBlock)
+    });
   }
 
   // 2. Python `def test_name(...):`
@@ -185,7 +218,12 @@ export function extractTestBlocks(content: string): TestBlockSnapshot[] {
         if (indent <= baseIndent) break;
         bodyLines.push(nextLine);
       }
-      blocks.push({ id, normalizedBody: normalizeBlockBody(bodyLines.join('\n')) });
+      const rawPy = bodyLines.join('\n');
+      blocks.push({
+        id,
+        normalizedBody: normalizeBlockBody(rawPy),
+        assertionTokens: extractAssertionTokens(rawPy)
+      });
     }
   }
 
@@ -209,7 +247,12 @@ export function extractTestBlocks(content: string): TestBlockSnapshot[] {
           }
         }
       }
-      blocks.push({ id, normalizedBody: normalizeBlockBody(text.slice(m.index, endIdx)) });
+      const rawGoRust = text.slice(m.index, endIdx);
+      blocks.push({
+        id,
+        normalizedBody: normalizeBlockBody(rawGoRust),
+        assertionTokens: extractAssertionTokens(rawGoRust)
+      });
     }
   }
 
@@ -389,6 +432,26 @@ function runRedCommand(
   });
 }
 
+function resolveRedCommand(projectRoot: string, rawCmd: string): string {
+  const trimmed = rawCmd.trim();
+  if (!trimmed) return '';
+  // Allow passing a bare test file path directly (e.g. `tests/foo.test.ts`)
+  if (!/\s/.test(trimmed) && /\.(?:test|spec)\.[a-z0-9]+$|^test_.*\.py$|_test\.go$/i.test(trimmed)) {
+    if (trimmed.endsWith('.py')) return `pytest "${trimmed}"`;
+    if (trimmed.endsWith('.go')) return `go test "./${path.dirname(trimmed)}"`;
+    const pkgPath = path.join(projectRoot, 'package.json');
+    if (fs.existsSync(pkgPath)) {
+      try {
+        const pkgRaw = fs.readFileSync(pkgPath, 'utf8');
+        if (/vitest/i.test(pkgRaw)) return `npx vitest run "${trimmed}"`;
+        if (/jest/i.test(pkgRaw)) return `npx jest "${trimmed}"`;
+      } catch {}
+    }
+    return `"${process.execPath}" --test "${trimmed}"`;
+  }
+  return trimmed;
+}
+
 export async function recordRedReceipt(
   projectRoot: string,
   changeId: string,
@@ -400,7 +463,10 @@ export async function recordRedReceipt(
   }
 
   const config = loadConfig(projectRoot);
-  const cmd = (options.testCommand ?? config.verification.testCommand ?? '').trim();
+  const cmd = resolveRedCommand(
+    projectRoot,
+    options.testCommand ?? config.verification.testCommand ?? ''
+  );
   if (!cmd) {
     throw new SpecRuleError(
       'RED_RECEIPT_INVALID',
@@ -554,9 +620,10 @@ export function verifyRedReceiptAtGreen(
       continue; // Exact unmodified test file passed -> rock-solid conservation!
     }
 
-    // Additive edits are allowed ONLY if every RED-recorded test block is preserved verbatim & unskipped
+    // Additive edits & benign formatting/comment tweaks are allowed ONLY if every RED assertion
+    // token inside each recorded test block is conserved unweakened and unskipped.
     const currentBlocks = extractTestBlocks(currentContent);
-    const currentById = new Map(currentBlocks.map((b) => [b.id, b.normalizedBody]));
+    const currentById = new Map(currentBlocks.map((b) => [b.id, b]));
     const currentAssertions = countAssertionsInTestContent(currentContent);
 
     let fileTampered = false;
@@ -568,10 +635,37 @@ export function verifyRedReceiptAtGreen(
     }
 
     for (const origBlock of snap.blocks) {
-      const nowBody = currentById.get(origBlock.id);
-      if (!nowBody || nowBody !== origBlock.normalizedBody) {
+      const nowBlock = currentById.get(origBlock.id);
+      if (!nowBlock) {
         fileTampered = true;
         droppedBlocks.push(`${snap.relPath}::${origBlock.id}`);
+        continue;
+      }
+      if (nowBlock.normalizedBody === origBlock.normalizedBody) {
+        continue;
+      }
+      const origTokens = origBlock.assertionTokens ?? extractAssertionTokens(origBlock.normalizedBody);
+      const nowTokens = nowBlock.assertionTokens ?? extractAssertionTokens(nowBlock.normalizedBody);
+      if (origTokens.length === 0) {
+        // Fallback to normalized body when block had non-standard assertions
+        fileTampered = true;
+        droppedBlocks.push(`${snap.relPath}::${origBlock.id}`);
+      } else {
+        // Every RED assertion token must still exist in the GREEN block (superset check)
+        const nowPool = [...nowTokens];
+        let missing = false;
+        for (const tok of origTokens) {
+          const idx = nowPool.indexOf(tok);
+          if (idx === -1) {
+            missing = true;
+            break;
+          }
+          nowPool.splice(idx, 1);
+        }
+        if (missing) {
+          fileTampered = true;
+          droppedBlocks.push(`${snap.relPath}::${origBlock.id}`);
+        }
       }
     }
 

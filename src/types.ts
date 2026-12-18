@@ -89,10 +89,14 @@ export interface RedEvidenceSummary {
 export interface ProbeReceiptSummary {
   probeHash: string;
   codeFingerprint: string;
+  specHash?: string;
   exitCode: number;
   caseCount: number;
   assertionCount: number;
   durationMs: number;
+  attempts?: number;
+  adjudication?: 'fixed' | 'spec-gap';
+  adjudicationNote?: string;
   updatedAt: string;
   probeFiles: string[];
 }

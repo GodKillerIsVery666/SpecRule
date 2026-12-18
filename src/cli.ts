@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
 import { getPackageRoot } from './core/paths.js';
+import { runAbandonCommand } from './commands/abandon.js';
 import { runArchiveCommand } from './commands/archive.js';
 import { runContextCommand } from './commands/context.js';
 import { runDiffCommand } from './commands/diff.js';
 import { runDoctorCommand } from './commands/doctor.js';
+import { runFinishCommand } from './commands/finish.js';
 import { runInitCommand } from './commands/init.js';
 import { runListCommand } from './commands/list.js';
 import { runMigrateCommand } from './commands/migrate.js';
@@ -93,9 +95,13 @@ export function createProgram(): Command {
     .option('--title <title>', 'Human-readable change title')
     .option('-m, --mode <mode>', 'Workflow mode (full | quick)')
     .option('-c, --capability <name>', 'Initial delta spec capability name (full mode)')
+    .option('--no-tasks', 'Omit optional tasks.md scaffold in full mode (lean 2-doc flow)')
     .option('-l, --lang <locale>', 'Template language override (zh-CN | en)')
     .action((changeId, opts) => {
-      runNewCommand(changeId, opts);
+      runNewCommand(changeId, {
+        ...opts,
+        noTasks: opts.tasks === false
+      });
     });
 
   program
@@ -174,6 +180,32 @@ export function createProgram(): Command {
     });
 
   program
+    .command('finish <change-id>')
+    .description('Single-command closure: verify + auto-review (light/standard with 0 findings) + archive; stops at first failure or strict probe gate')
+    .option('--notes <text>', 'Optional review summary notes (auto-generated when omitted)')
+    .option('--strict', 'Run strict spec validation as Gate A')
+    .option('--test <cmd>', 'Override verification test command')
+    .option('--lint <cmd>', 'Override verification lint command')
+    .option('--build <cmd>', 'Override verification build command')
+    .option('--trust', 'Explicitly trust configured repository verification commands on this machine')
+    .option('--allow-no-red <reason>', 'Explicitly waive RED receipt with permanent audit reason')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action(async (changeId, opts) => {
+      await runFinishCommand(changeId, opts);
+    });
+
+  program
+    .command('abandon <change-id>')
+    .description('Move a stale or timed-out active change into specrule/changes/abandoned/ so it never blocks new tasks')
+    .option('--reason <text>', 'Reason for abandoning the change')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((changeId, opts) => {
+      runAbandonCommand(changeId, opts);
+    });
+
+  program
     .command('probe <change-id>')
     .description('Run isolated adversarial probe tests (.probes/__sr_probe_*.test.*) and write tamper-evident receipt')
     .option('--promote', 'Promote .probes/ tests into permanent tests/ regression files')
@@ -198,6 +230,8 @@ export function createProgram(): Command {
     .option('--reviewer <kind>', 'Reviewer execution kind (subagent | host | self-fallback)')
     .option('--allow-degraded', 'Acknowledge degraded single-context review on strict-tier changes')
     .option('--notes <text>', 'Review summary notes (required with --no-stage1)')
+    .option('--adjudicate-probe <disposition>', 'Explicit disposition for a failing strict probe (spec-gap | fixed)')
+    .option('--probe-note <text>', 'Audit explanation for --adjudicate-probe (e.g. "UNSPECIFIED: ...")')
     .option(
       '--defer <item>',
       'Record a non-blocking deferred review item (repeatable; rejects CRITICAL/BLOCKING)',

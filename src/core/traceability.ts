@@ -79,6 +79,17 @@ export function extractScenarioIdFromHeading(name: string): string | null {
   return m ? m[1]!.toUpperCase() : null;
 }
 
+export function extractScenarioIdsFromMarkdown(markdown: string): string[] {
+  const ids = new Set<string>();
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  for (const line of lines) {
+    if (!/^####\s+(?:Scenario|场景)\b/i.test(line)) continue;
+    const id = extractScenarioIdFromHeading(line);
+    if (id) ids.add(id);
+  }
+  return Array.from(ids);
+}
+
 export function isNegativeOrBoundaryScenario(name: string, body: string): boolean {
   if (/\[[A-Za-z][A-Za-z0-9_-]{0,15}:(?:edge|error|negative|security|boundary)\]/i.test(name)) {
     return true;
@@ -87,10 +98,12 @@ export function isNegativeOrBoundaryScenario(name: string, body: string): boolea
 }
 
 /**
- * Extracts explicit `### Invariant:` / `### 不变量:` lines from any SpecRule spec markdown.
+ * Extracts explicit `### Invariant:` / `### 不变量:` lines from any SpecRule spec markdown
+ * (ignoring HTML placeholder comments).
  */
 export function extractInvariantsFromMarkdown(markdown: string): string[] {
-  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, '');
+  const lines = withoutComments.replace(/\r\n/g, '\n').split('\n');
   const invariants: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i]!.match(/^###\s+(?:Invariant|不变量)\s*[:：]?\s*(.*)$/i);

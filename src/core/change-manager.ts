@@ -71,6 +71,7 @@ export interface CreateChangeOptions {
   title?: string;
   mode?: WorkflowMode;
   capability?: string;
+  noTasks?: boolean;
   lang: ResolvedLanguage;
 }
 
@@ -144,9 +145,11 @@ export function createChange(
     fs.writeFileSync(specPath, renderDeltaSpecTemplate(capability, options.lang), 'utf8');
     createdFiles.push(specPath);
 
-    const tasksPath = path.join(changeDir, 'tasks.md');
-    fs.writeFileSync(tasksPath, renderTasksTemplate(changeId, title, options.lang), 'utf8');
-    createdFiles.push(tasksPath);
+    if (!options.noTasks) {
+      const tasksPath = path.join(changeDir, 'tasks.md');
+      fs.writeFileSync(tasksPath, renderTasksTemplate(changeId, title, options.lang), 'utf8');
+      createdFiles.push(tasksPath);
+    }
   }
 
   const config = loadConfig(projectRoot);
@@ -174,9 +177,56 @@ export function listActiveChangeIds(projectRoot: string): string[] {
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name !== 'archive')
+    .filter((entry) => entry.isDirectory() && entry.name !== 'archive' && entry.name !== 'abandoned')
     .map((entry) => entry.name)
     .sort();
+}
+
+export interface AbandonChangeResult {
+  changeId: string;
+  abandonedDir: string;
+  reason: string;
+  abandonedAt: string;
+}
+
+/**
+ * Moves a stale or abandoned active change into `specrule/changes/abandoned/<YYYY-MM-DD>-<id>`
+ * so timed-out or superseded work never blocks new sessions.
+ */
+export function abandonChange(
+  projectRoot: string,
+  changeId: string,
+  reason: string
+): AbandonChangeResult {
+  const changeDir = getChangeDir(projectRoot, changeId);
+  if (!fs.existsSync(changeDir)) {
+    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+  }
+  const cleanReason = reason.trim() || 'Abandoned stale change';
+  const abandonedRoot = path.join(getChangesDir(projectRoot), 'abandoned');
+  fs.mkdirSync(abandonedRoot, { recursive: true });
+
+  const now = new Date();
+  const stamp = now.toISOString().slice(0, 10);
+  let targetDir = path.join(abandonedRoot, `${stamp}-${changeId}`);
+  let suffix = 2;
+  while (fs.existsSync(targetDir)) {
+    targetDir = path.join(abandonedRoot, `${stamp}-${changeId}-${suffix++}`);
+  }
+
+  const abandonedAt = now.toISOString();
+  writeFileAtomically(
+    path.join(changeDir, 'abandoned.json'),
+    `${JSON.stringify({ changeId, abandonedAt, reason: cleanReason }, null, 2)}\n`
+  );
+  fs.renameSync(changeDir, targetDir);
+
+  return {
+    changeId,
+    abandonedDir: targetDir,
+    reason: cleanReason,
+    abandonedAt
+  };
 }
 
 export function listArchivedChangeIds(projectRoot: string): string[] {
@@ -359,10 +409,10 @@ function inferPhaseAndNextStep(input: {
   reviewPassed: boolean;
 }): { phase: ChangePhase; next: string } {
   if (input.mode === 'full') {
-    if (!input.proposal || input.tasksTotal === 0 || input.deltaSpecsCount === 0) {
+    if (!input.proposal || input.deltaSpecsCount === 0) {
       return {
         phase: 'propose',
-        next: `Author proposal.md, delta specs, and tasks.md (/sr:propose ${input.changeId})`
+        next: `Author proposal.md (<=15 lines) and delta specs (/sr:propose ${input.changeId})`
       };
     }
   }
@@ -431,6 +481,8 @@ export interface RecordReviewOptions {
   notes?: string;
   defer?: string[];
   deferApproved?: boolean;
+  adjudicateProbe?: 'fixed' | 'spec-gap';
+  probeAdjudicationNote?: string;
 }
 
 export interface RecordReviewResult {
@@ -601,7 +653,8 @@ export function recordChangeReview(
     );
   }
 
-  // Strict tier with subagent requires a fresh passing `specrule probe <id>` receipt matching current codeFingerprint
+  // Strict tier with subagent requires a fresh `specrule probe <id>` receipt matching current codeFingerprint
+  // (either exitCode === 0, OR an explicitly adjudicated `spec-gap` with audit note when probe flagged UNSPECIFIED behavior).
   if (
     effectiveTier === 'strict' &&
     options.stage2 === 'pass' &&
@@ -609,16 +662,33 @@ export function recordChangeReview(
     !options.allowDegraded
   ) {
     const probe = meta.probe;
-    const probeFresh =
+    const probeMatchesFp =
       Boolean(probe) &&
       probe?.codeFingerprint === fingerprint &&
-      probe.exitCode === 0 &&
       probe.caseCount >= 2 &&
       probe.assertionCount >= 2;
-    if (!probeFresh) {
+    const probePassed = probeMatchesFp && probe?.exitCode === 0;
+    const probeAdjudicatedSpecGap =
+      probeMatchesFp &&
+      probe?.exitCode !== 0 &&
+      options.adjudicateProbe === 'spec-gap' &&
+      Boolean(options.probeAdjudicationNote?.trim());
+
+    if (!probePassed && !probeAdjudicatedSpecGap) {
+      if (probeMatchesFp && probe?.exitCode !== 0) {
+        throw new SpecRuleError(
+          'PROBE_EVIDENCE_REQUIRED',
+          `PROBE_EVIDENCE_REQUIRED: Latest probe on "${changeId}" FAILED (exit ${probe?.exitCode}). Fix the defect & re-run \`specrule probe ${changeId}\`, OR if the probe hit an undefined spec gap pass --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: <explanation>".`
+        );
+      }
       throw new SpecRuleError(
         'PROBE_EVIDENCE_REQUIRED',
-        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing >=2 probe cases under .probes/__sr_probe_*.test.*).`
+        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing 2-4 probe cases under .probes/__sr_probe_*.test.*).`
+      );
+    }
+    if (probeAdjudicatedSpecGap) {
+      warnings.push(
+        `Probe failure explicitly adjudicated as spec-gap: ${options.probeAdjudicationNote!.trim()}`
       );
     }
   }
@@ -653,6 +723,14 @@ export function recordChangeReview(
   // Re-read metadata immediately before atomic write to preserve concurrent verify fields
   const latestMeta = readChangeMetadata(changeDir, changeId);
   latestMeta.review = nextReview;
+  if (
+    latestMeta.probe &&
+    options.adjudicateProbe &&
+    options.probeAdjudicationNote?.trim()
+  ) {
+    latestMeta.probe.adjudication = options.adjudicateProbe;
+    latestMeta.probe.adjudicationNote = options.probeAdjudicationNote.trim();
+  }
   latestMeta.updatedAt = now;
   writeFileAtomically(
     path.join(changeDir, CHANGE_META_FILE),

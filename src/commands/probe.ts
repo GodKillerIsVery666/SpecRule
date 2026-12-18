@@ -78,7 +78,7 @@ export async function runProbeCommand(
       console.log(ansi.dim(result.outputTail.split('\n').map((l) => `  ${l}`).join('\n')));
       console.log(
         ansi.yellow(
-          `\n  ! Adversarial probe exposed a defect! Promote repro via \`specrule probe ${changeId} --promote\`, fix via TDD, then re-verify.\n`
+          `\n  ! PROBE FAIL (attempt ${result.receipt.attempts ?? 1}/2): STOP — do NOT rewrite probe to pass. Report raw output to parent: fix real bug (\`specrule probe ${changeId} --promote\` -> TDD fix -> re-verify -> re-probe), OR if UNSPECIFIED spec gap adjudicate via \`specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: ..."\`.\n`
         )
       );
       process.exitCode = result.receipt.exitCode || 1;

@@ -27,12 +27,12 @@ function getPhaseGuardrails(
   if (mode === 'quick') {
     return lang === 'zh-CN'
       ? [
-          'quick 极速 SDD+TDD：先填极简 10 行 `spec.md`（目标 + `[S1]` 正向 + `[S2]` 负向/非法边界 + 1 条 `Invariant`），无需展开 SKILL.md 或创建 proposal/tasks。',
-          '先写带 `[S1]`/`[S2]` 标签的失败测试（可选 `verify <id> --red`）→ 实现 → 1 条命令 `verify <id> --close --notes "<具体核查的边界>"` 闭环（漏负向测 exit 2 一次，高风险 exit 4 自动升 full）。'
+          'quick 极速 SDD+TDD（免 --red、无需读子 SKILL）：填 10 行 `spec.md`（目标 + `[S1]` 正向 + `[S2]` 负向/非法边界 + 实质 `Invariant`）。',
+          '写带 `[S1]`/`[S2]` 标签的测试并实现 → 1 步收尾：`specrule finish <id>`（仅硬卡 `[S1]/[S2]` 映射与 `Invariant`，高危自动 exit 4 升 full）。'
         ]
       : [
-          'Quick SDD+TDD fast-path: fill the 10-line micro `spec.md` (Goal + `[S1]` happy + `[S2]` negative/boundary + `Invariant`), skip SKILL.md & proposal/tasks.',
-          'Write `[S1]`/`[S2]`-tagged failing tests (optional `verify <id> --red`) → implement → close via `verify <id> --close --notes "<verified boundaries>"` (exit 2 once if negative tests missing, exit 4 on high-risk).'
+          'Quick SDD+TDD fast-path (no --red, skip sub-SKILLs): fill 10-line `spec.md` (Goal + `[S1]` happy + `[S2]` negative/boundary + concrete `Invariant`).',
+          'Write `[S1]`/`[S2]`-tagged tests & implement → close in 1 step: `specrule finish <id>` (hard-checks `[S1]/[S2]` & `Invariant`, exit 4 on high-risk).'
         ];
   }
 
@@ -45,29 +45,24 @@ function getPhaseGuardrails(
         ];
       case 'propose':
         return [
-          '1 个并行回合写齐 `proposal.md`（含精简设计）、`specs/*/spec.md`（每需求必含 `[S1]` 正向 + `[S2]` 负向/边界与 `Invariant`）、`tasks.md`（1–3 个模块 TDD 组）；`design.md` 可选。',
-          '严禁把 `verify`/`review`/`archive` 写入复选框；写完跑 1 次 `specrule validate <id> --strict`。'
+          '1 个并行回合写齐极简 `proposal.md`（≤15 行）与 `specs/*/spec.md`（含 `[S1]` 正向 + `[S2]` 负向/边界与 `Invariant`）；`tasks.md` 与 `design.md` 可选。',
+          '写完直接进入 TDD：写失败测试 → `specrule verify <id> --red --test <测试文件>` → 实现 → `specrule finish <id>`。'
         ];
       case 'execute':
         return [
-          '模块批处理 TDD（1–3 组）：写齐带 `[S1]`/`[S2]` 标签的失败测试 → 跑 `specrule verify <id> --red --test "<单测命令>"` 录 RED 回执 → 批量实现（严禁删改 RED 测试块）→ 全绿后跑 1 次 `specrule verify <id>`。',
-          '勾选 `tasks.md` 后直接看 `verify` 输出的 Diff-to-Test 透视、Scenario 追溯与历史活规范契约。'
+          '模块批处理 TDD：写带 `[S1]`/`[S2]` 标签的失败测试 → `specrule verify <id> --red --test <测试文件>` → 实现（不削弱断言）→ `specrule finish <id>` 一步验审归档。'
         ];
       case 'verify':
         return [
-          '最后一次改动后跑 1 次 `specrule verify <id>`，自动校验 RED→GREEN 守恒、Scenario 追溯、活规范契约测试并生成 `.review-brief.md`。',
-          '遇到 exit `124` 切入 `specrule-debug`；遇到 exit `3` 请用户 `--trust`。'
+          '运行 `specrule finish <id>` 一步完成校验+测试+归档（light/standard 零告警直通；strict 自动停在探针门）。'
         ];
       case 'review': {
         const tierLine = plan
           ? plan.computedTier === 'strict'
-            ? `STRICT 档：派 1 名盲审子代理读 \`.review-brief.md\`（禁读 design.md / tests/），在 \`.probes/\` 写 >=2 条对抗探针并跑 \`specrule probe <id>\` 拿硬回执。`
-            : `${plan.computedTier.toUpperCase()} 档：直接读 \`.review-brief.md\`（含 Diff-to-Test 与未映射场景）本会话完成 Stage 1 + 对抗 \`SECOND-PASS\` 自查（无缺口不派子代理）。`
-          : '直接读 `.review-brief.md` 执行对应分档审查。';
-        return [
-          tierLine,
-          '仅 `CRITICAL/BLOCKING` 才重审（最多 1 次）；非 strict 小修 IMPORTANT（<=2 文件 <=40 行）可用 `verify <id> --refresh-review`。'
-        ];
+            ? `STRICT 档：派 1 名盲审子代理读 \`.review-brief.md\`+specs（禁读 design/tests），写 1 文件 ≤4 用例 ≤12 断言并跑 \`specrule probe <id>\`（失败即停禁重写）。`
+            : `${plan.computedTier.toUpperCase()} 档：无告警直接 \`specrule finish <id>\`；有 finding 时读 \`.review-brief.md\` 修复后再 \`finish\`。`
+          : '直接读 `.review-brief.md` 或运行 `specrule finish <id>`。';
+        return [tierLine];
       }
       case 'archive':
         return [
@@ -84,29 +79,24 @@ function getPhaseGuardrails(
       ];
     case 'propose':
       return [
-        'Write `proposal.md` (compact `## Design`), `specs/*/spec.md` (`[S1]` happy + `[S2]` negative/boundary + `Invariant`), and `tasks.md` (1–3 TDD groups) in 1 batch.',
-        'Never put `verify`/`review`/`archive` checkboxes in `tasks.md`; run `specrule validate <id> --strict` once.'
+        'Write concise `proposal.md` (<=15 lines) & `specs/*/spec.md` (`[S1]` happy + `[S2]` negative + `Invariant`) in 1 batch (`tasks.md`/`design.md` optional).',
+        'Then run TDD: failing tests → `specrule verify <id> --red --test <file>` → implement → `specrule finish <id>`.'
       ];
     case 'execute':
       return [
-        'Module-Batched TDD (1–3 groups): write `[S1]`/`[S2]`-tagged failing tests → run `specrule verify <id> --red --test "<cmd>"` → batch-implement (preserve RED blocks) → run `specrule verify <id>` once.',
-        'Check off `tasks.md` and inspect Diff-to-Test X-Ray, Scenario traceability, and bound living contracts.'
+        'Module-Batched TDD: write `[S1]`/`[S2]`-tagged failing tests → `specrule verify <id> --red --test <file>` → implement → `specrule finish <id>`.'
       ];
     case 'verify':
       return [
-        'Run `specrule verify <id>` once (checks RED->GREEN conservation, Scenario traceability, living contracts, and writes `.review-brief.md`).',
-        'On exit `124` switch to `specrule-debug`; on exit `3` ask user to authorize `--trust`.'
+        'Run `specrule finish <id>` (1-step verify + auto-review + archive on light/standard; stops at blind probe gate on strict).'
       ];
     case 'review': {
       const tierLine = plan
         ? plan.computedTier === 'strict'
-          ? 'STRICT tier: dispatch 1 fresh blind subagent on `.review-brief.md` (NO `design.md`/`tests/`) to write >=2 probes in `.probes/` & run `specrule probe <id>`.'
-          : `${plan.computedTier.toUpperCase()} tier: read \`.review-brief.md\` (Diff-to-Test & unmapped scenarios) and run Stage 1 + adversarial \`SECOND-PASS\` in-session.`
-        : 'Read `.review-brief.md` (written by `verify`) and run tiered review.';
-      return [
-        tierLine,
-        'Re-review ONLY for CRITICAL/BLOCKING (max 1). Non-strict small IMPORTANT fixes (<=2 prod files, <=40 lines) can re-bind once via `verify <id> --refresh-review`.'
-      ];
+          ? 'STRICT tier: 1 blind subagent on `.review-brief.md` + `specs/` writes 1 probe file (<=4 cases, <=12 expect) & runs `specrule probe <id>` (stop on FAIL).'
+          : `${plan.computedTier.toUpperCase()} tier: run \`specrule finish <id>\` directly when 0 findings, or fix findings in \`.review-brief.md\`.`
+        : 'Read `.review-brief.md` or run `specrule finish <id>`.';
+      return [tierLine];
     }
     case 'archive':
       return [
@@ -234,17 +224,14 @@ function buildNextCommands(
 ): string[] {
   const id = summary.id;
   if (summary.mode === 'quick') {
-    return [`specrule verify ${id} --close --notes "<summary>"`];
+    return [`specrule finish ${id}`];
   }
   switch (summary.phase) {
     case 'propose':
-      return [
-        ...(hasLivingSpecs ? ['specrule context'] : []),
-        `specrule validate ${id} --strict`
-      ];
+      return [`specrule verify ${id} --red --test <test-file>`, `specrule finish ${id}`];
     case 'execute':
     case 'verify':
-      return [`specrule verify ${id}`];
+      return [`specrule finish ${id}`];
     case 'review': {
       const tier = plan?.computedTier ?? 'standard';
       const reviewer = tier === 'strict' ? 'subagent' : 'host';

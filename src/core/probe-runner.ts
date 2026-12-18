@@ -11,10 +11,19 @@ import { computeWorkspaceFingerprint } from './fingerprint.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from './paths.js';
 import { terminateProcessTree } from './process-monitor.js';
 import { countAssertionsInTestContent, extractTestBlocks } from './red-receipt.js';
-import { readChangeMetadata } from './validator.js';
+import {
+  extractInvariantsFromMarkdown,
+  extractScenarioIdsFromMarkdown
+} from './traceability.js';
+import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
 
 export const PROBES_DIR_NAME = '.probes';
 export const PROBE_RECEIPT_FILE = 'receipt.json';
+export const MAX_PROBE_FILES = 1;
+export const MAX_PROBE_CASES = 4;
+export const MAX_PROBE_ASSERTIONS = 12;
+export const MAX_PROBE_LINES = 150;
+export const MAX_PROBE_ATTEMPTS = 2;
 
 export interface RunProbesOptions {
   command?: string;
@@ -53,10 +62,42 @@ export function listProbeFiles(projectRoot: string, changeId: string): string[] 
   return results.sort();
 }
 
+function collectDeclaredSpecTokens(
+  changeDir: string
+): { specHash: string; scenarioIds: Set<string>; hasInvariants: boolean } {
+  const hash = crypto.createHash('sha256');
+  const scenarioIds = new Set<string>();
+  let hasInvariants = false;
+
+  const microPath = path.join(changeDir, 'spec.md');
+  if (fs.existsSync(microPath)) {
+    const raw = fs.readFileSync(microPath, 'utf8');
+    hash.update(`M:${raw.replace(/\r\n/g, '\n')}\0`);
+    for (const id of extractScenarioIdsFromMarkdown(raw)) scenarioIds.add(id.toUpperCase());
+    if (extractInvariantsFromMarkdown(raw).length > 0) hasInvariants = true;
+  }
+
+  for (const cap of listDeltaSpecCapabilities(changeDir)) {
+    const sp = path.join(changeDir, 'specs', cap, 'spec.md');
+    if (!fs.existsSync(sp)) continue;
+    const raw = fs.readFileSync(sp, 'utf8');
+    hash.update(`D:${cap}:${raw.replace(/\r\n/g, '\n')}\0`);
+    for (const id of extractScenarioIdsFromMarkdown(raw)) scenarioIds.add(id.toUpperCase());
+    if (extractInvariantsFromMarkdown(raw).length > 0) hasInvariants = true;
+  }
+
+  return {
+    specHash: hash.digest('hex').slice(0, 16),
+    scenarioIds,
+    hasInvariants
+  };
+}
+
 function staticAuditProbeFiles(
   projectRoot: string,
+  changeDir: string,
   probeRelPaths: string[]
-): { probeHash: string; caseCount: number; assertionCount: number } {
+): { probeHash: string; specHash: string; caseCount: number; assertionCount: number } {
   if (probeRelPaths.length === 0) {
     throw new SpecRuleError(
       'PROBE_INVALID',
@@ -64,15 +105,28 @@ function staticAuditProbeFiles(
     );
   }
 
+  if (probeRelPaths.length > MAX_PROBE_FILES) {
+    throw new SpecRuleError(
+      'PROBE_TOO_LARGE',
+      `PROBE_TOO_LARGE: Found ${probeRelPaths.length} probe files (hard limit <= ${MAX_PROBE_FILES}). Consolidate into 1 focused __sr_probe_adversarial.test.* file (<= ${MAX_PROBE_CASES} cases, <= ${MAX_PROBE_ASSERTIONS} assertions, <= ${MAX_PROBE_LINES} lines).`
+    );
+  }
+
+  const specInfo = collectDeclaredSpecTokens(changeDir);
   const hash = crypto.createHash('sha256');
   let totalCases = 0;
   let totalAssertions = 0;
+  let totalLines = 0;
   let referencesProdCode = false;
+  const untaggedCases: string[] = [];
+  const unknownTags: string[] = [];
 
   for (const rel of probeRelPaths) {
     const abs = path.join(projectRoot, ...rel.split('/'));
     const raw = fs.readFileSync(abs, 'utf8');
-    hash.update(`PR:${rel}:${raw.replace(/\r\n/g, '\n')}\0`);
+    const normalized = raw.replace(/\r\n/g, '\n');
+    totalLines += normalized.split('\n').length;
+    hash.update(`PR:${rel}:${normalized}\0`);
 
     if (FORBIDDEN_TESTS_IMPORT_REGEX.test(raw)) {
       throw new SpecRuleError(
@@ -85,6 +139,26 @@ function staticAuditProbeFiles(
     const assertions = countAssertionsInTestContent(raw);
     totalCases += blocks.length;
     totalAssertions += assertions;
+
+    // Validate probe case titles cite declared [Sn] / Invariant tags when the change's spec defines explicit IDs
+    if (specInfo.scenarioIds.size > 0) {
+      for (const b of blocks) {
+        const tagMatches = Array.from(b.id.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map((m) =>
+          m[1]!.toUpperCase()
+        );
+        const hasInvariantTag = /\b(?:Invariant|不变量|I\d+)\b/i.test(b.id);
+        const hasUnspecifiedTag = /\bUNSPECIFIED\b/i.test(b.id);
+        if (tagMatches.length === 0 && !hasInvariantTag && !hasUnspecifiedTag) {
+          untaggedCases.push(b.id);
+        } else {
+          for (const tag of tagMatches) {
+            if (!/^I\d+$/.test(tag) && !specInfo.scenarioIds.has(tag)) {
+              unknownTags.push(`[${tag}] in "${b.id}"`);
+            }
+          }
+        }
+      }
+    }
 
     // Detect trivial tautology-only probes
     const tautologies = raw.match(TAUTOLOGY_ONLY_REGEX)?.length ?? 0;
@@ -104,6 +178,24 @@ function staticAuditProbeFiles(
     }
   }
 
+  if (totalLines > MAX_PROBE_LINES) {
+    throw new SpecRuleError(
+      'PROBE_TOO_LARGE',
+      `PROBE_TOO_LARGE: Probe file has ${totalLines} lines (hard limit <= ${MAX_PROBE_LINES}). Keep probes razor-focused.`
+    );
+  }
+  if (totalCases > MAX_PROBE_CASES) {
+    throw new SpecRuleError(
+      'PROBE_TOO_LARGE',
+      `PROBE_TOO_LARGE: Probe defines ${totalCases} test case(s) (hard limit <= ${MAX_PROBE_CASES}). Focus only on highest-risk failure classes.`
+    );
+  }
+  if (totalAssertions > MAX_PROBE_ASSERTIONS) {
+    throw new SpecRuleError(
+      'PROBE_TOO_LARGE',
+      `PROBE_TOO_LARGE: Probe contains ${totalAssertions} assertion(s) (hard limit <= ${MAX_PROBE_ASSERTIONS}).`
+    );
+  }
   if (totalCases < 2) {
     throw new SpecRuleError(
       'PROBE_INVALID',
@@ -122,9 +214,23 @@ function staticAuditProbeFiles(
       'PROBE_INVALID: Probe files do not appear to import any production module (src/lib/dist/app). Probes must exercise real production APIs.'
     );
   }
+  if (unknownTags.length > 0) {
+    throw new SpecRuleError(
+      'PROBE_TAG_UNSPECIFIED',
+      `PROBE_TAG_UNSPECIFIED: Probe references scenario tag(s) not declared in current spec: ${unknownTags.join(', ')}. Do NOT invent requirements outside the spec.`
+    );
+  }
+  if (untaggedCases.length > 0) {
+    const validHint = Array.from(specInfo.scenarioIds).slice(0, 6).map((s) => `[${s}]`).join(', ');
+    throw new SpecRuleError(
+      'PROBE_TAG_UNSPECIFIED',
+      `PROBE_TAG_UNSPECIFIED: Probe case(s) must cite a declared spec scenario (${validHint}) or "Invariant" in their title: ${untaggedCases.join('; ')}.`
+    );
+  }
 
   return {
     probeHash: hash.digest('hex').slice(0, 16),
+    specHash: specInfo.specHash,
     caseCount: totalCases,
     assertionCount: totalAssertions
   };
@@ -261,11 +367,21 @@ export async function runChangeProbes(
 
   const config = loadConfig(projectRoot);
   const probeFiles = listProbeFiles(projectRoot, changeId);
-  const audit = staticAuditProbeFiles(projectRoot, probeFiles);
+  const audit = staticAuditProbeFiles(projectRoot, changeDir, probeFiles);
 
   const fpBefore = computeWorkspaceFingerprint(projectRoot, {
     extraInputs: config.verification.inputs
   });
+
+  const existingMeta = readChangeMetadata(changeDir, changeId);
+  const prevAttempts =
+    existingMeta.probe?.codeFingerprint === fpBefore ? (existingMeta.probe.attempts ?? 1) : 0;
+  if (prevAttempts >= MAX_PROBE_ATTEMPTS) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: Reached hard limit of ${MAX_PROBE_ATTEMPTS} probe attempt(s) on code fingerprint \`${fpBefore}\`. Do NOT loop rewriting probes — either fix production code (changing code fingerprint) or adjudicate the probe finding explicitly in \`specrule review\`.`
+    );
+  }
 
   const { command, tempConfigPath } = detectProbeRunnerCommand(
     projectRoot,
@@ -297,10 +413,12 @@ export async function runChangeProbes(
   const receipt: ProbeReceiptSummary = {
     probeHash: audit.probeHash,
     codeFingerprint: fpBefore,
+    specHash: audit.specHash,
     exitCode: runResult.exitCode,
     caseCount: audit.caseCount,
     assertionCount: audit.assertionCount,
     durationMs: runResult.durationMs,
+    attempts: prevAttempts + 1,
     updatedAt: now,
     probeFiles
   };

@@ -5,6 +5,17 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-18
+
+### Fixed & Streamlined (Zero-Overhead SDD × TDD Calibration)
+- **Hard/Soft `STRICT` Path Tiering + Purity Escape** (`src/core/review-planner.ts`): Separated hard security/auth/crypto/migration paths from soft financial/billing paths (`billing`, `payment`, `checkout`, `refund`). Pure in-memory calculations (e.g. `src/billing.ts`) stay `standard` while async I/O, auth, concurrency, or persistence combinations (e.g. `src/payments/refund-api.ts`) remain `strict`. Removed standalone `sizeFloor` strict escalation and narrowed `STRICT_CONTENT_REGEX`.
+- **Single-Command `specrule finish <id>`** (`src/commands/finish.ts`): Verifies, auto-skips redundant `SECOND-PASS` on clean `light`/`standard` changes (0 findings), records host review, and archives in 1 command; stops immediately at the first failure or `strict` blind probe gate.
+- **Zero-Loop `quick` Mode** (`src/commands/verify.ts`, `src/commands/new.ts`): Removed mandatory `--red` and static heuristic exit-2 loops in `quick` mode; `quick --close` hard-checks only explicit `[S1]`/`[S2]` mapping and non-placeholder `Invariant` (listing all gaps in one shot), makes `--notes` optional with auto-summary, and drops the generic filler blacklist.
+- **CLI-Enforced Blind Probe Hard Caps & Adjudication** (`src/core/probe-runner.ts`, `src/commands/review.ts`): Enforces `<=1` probe file, `<=4` cases, `<=12` assertions, `<=150` lines (`PROBE_TOO_LARGE`), declared `[Sn]`/`Invariant` tag checks (`PROBE_TAG_UNSPECIFIED`), 60s kill, max 2 attempts per code fingerprint, immediate stop on fail, and explicit `--adjudicate-probe spec-gap --probe-note "..."` auditing.
+- **Stale Change Recovery (`specrule abandon <id>`)** (`src/commands/abandon.ts`, `hooks/session-start.mjs`): Moves timed-out or superseded changes into `specrule/changes/abandoned/` and surfaces `STALE_CHANGE` warnings so old timeouts never cascade into new sessions.
+- **Normalized RED Assertion Stream Conservation** (`src/core/red-receipt.ts`): Matches normalized assertion token streams by test title (comment/whitespace resilient) and accepts bare test file paths via `--test`.
+- **Lean Docs & `<=40`-Line Router Skill** (`skills/specrule-using/SKILL.md`, `src/core/validator.ts`): Made `tasks.md` optional (`specrule new --no-tasks`) and inlined complete command routing so agents never waste turns reading 5 sub-SKILL files.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added & Overhauled (Pure SDD × TDD Deterministic Causal Loop)

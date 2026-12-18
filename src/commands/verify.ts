@@ -29,6 +29,7 @@ import {
 } from '../core/spec-index.js';
 import {
   computeDiffToTestAudit,
+  extractInvariantsFromMarkdown,
   scanScenarioTraceability
 } from '../core/traceability.js';
 import {
@@ -59,13 +60,19 @@ export interface VerifyCommandOptions {
   cwd?: string;
 }
 
-const GENERIC_NOTES_REGEX =
-  /^(?:ok|okay|done|pass|passed|good|lgtm|tested|fixed|looks good|all pass|tests pass|完成|已完成|通过|测试通过|已检查|没问题|已修复)[.!]?$/i;
-
-function isNotesTooGeneric(notes: string): boolean {
-  const cleaned = notes.trim();
-  if (cleaned.length < 15) return true;
-  return GENERIC_NOTES_REGEX.test(cleaned);
+function buildAutoQuickNotes(
+  plan: ReturnType<typeof computeReviewPlan>,
+  traceability: ReturnType<typeof scanScenarioTraceability>,
+  diffAudit: ReturnType<typeof computeDiffToTestAudit>
+): string {
+  const mapped = traceability.explicitIds.length
+    ? `[${traceability.explicitIds.join('/')}] mapped`
+    : 'tests verified';
+  const files =
+    plan.productionFiles.length > 0
+      ? plan.productionFiles.slice(0, 3).join(', ')
+      : 'workspace';
+  return `Quick auto-summary: ${mapped}; ${plan.productionFiles.length} prod file(s) (${files}), +${diffAudit.addedTestCases} test(s), ${diffAudit.addedNegativeAssertions} negative assertion(s).`;
 }
 
 export async function runVerifyCommand(
@@ -167,19 +174,9 @@ export async function runVerifyCommand(
     }
     const meta = readChangeMetadata(changeDir, changeId);
     if (meta.mode !== 'quick') {
-      const msg = `Cannot use --close on full-mode change "${changeId}". Run \`specrule verify ${changeId}\`, review via \`.review-brief.md\`, then \`specrule archive ${changeId}\`.`;
+      const msg = `Cannot use --close on full-mode change "${changeId}". Run \`specrule finish ${changeId}\` (or \`verify\` -> \`review\` -> \`archive\`).`;
       if (options.json) {
         console.log(JSON.stringify({ error: { code: 'CLOSE_QUICK_ONLY', message: msg } }, null, 2));
-      } else {
-        console.error(ansi.red(`✖ ${msg}`));
-      }
-      process.exitCode = 1;
-      return;
-    }
-    if (!options.notes?.trim()) {
-      const msg = 'Quick closure (`verify --close`) requires non-empty --notes "<summary>" stating verified boundaries.';
-      if (options.json) {
-        console.log(JSON.stringify({ error: { code: 'REVIEW_STAGE1_REQUIRED', message: msg } }, null, 2));
       } else {
         console.error(ansi.red(`✖ ${msg}`));
       }
@@ -367,10 +364,11 @@ export async function runVerifyCommand(
       return;
     }
 
+    const isQuickMode = plan.mode === 'quick';
     // Build high-signal extra lines embedded into `.review-brief.md`
     const briefExtraLines: string[] = [
       ...diffAudit.summaryLines,
-      `TDD RED Receipt: ${redCheck.valid ? `VALID (${redCheck.quality})` : redCheck.present ? `INVALID (${redCheck.reason})` : 'not recorded'}`,
+      `TDD RED Receipt: ${isQuickMode && !redCheck.present ? 'skipped (quick mode)' : redCheck.valid ? `VALID (${redCheck.quality})` : redCheck.present ? `WARNING (${redCheck.reason})` : 'not recorded'}`,
       ...(traceability.explicitIds.length > 0
         ? [
             `Scenario Traceability: ${traceability.explicitIds.length - traceability.unmappedIds.length - traceability.skippedIds.length}/${traceability.explicitIds.length} mapped${traceability.unmappedIds.length > 0 ? ` | UNMAPPED: ${traceability.unmappedIds.join(', ')}` : ''}${traceability.skippedIds.length > 0 ? ` | SKIPPED: ${traceability.skippedIds.join(', ')}` : ''}`
@@ -433,9 +431,11 @@ export async function runVerifyCommand(
         return;
       }
 
-      if (isNotesTooGeneric(options.notes ?? '')) {
+      // Optional --notes in quick mode: if omitted, auto-generate; if manually provided, check length >= 10 (no filler blacklist)
+      const manualNotes = options.notes?.trim() ?? '';
+      if (manualNotes.length > 0 && manualNotes.length < 10) {
         const msg =
-          'Quick closure `--notes` is too generic (<15 chars or filler like "ok"/"done"). Explicitly state the boundaries/edge cases verified (e.g. "checked empty, CRLF, quotes, invalid delimiters").';
+          'Quick closure `--notes` must be at least 10 characters when provided (or omit `--notes` to auto-generate from [S1]/[S2] & diff).';
         if (options.json) {
           console.log(
             JSON.stringify(
@@ -452,32 +452,46 @@ export async function runVerifyCommand(
         return;
       }
 
-      // One-time exit-2 boundary & traceability gate for quick --close (prevents CSV7-class silent skips!)
-      const warnedMarker = path.join(changeDir, '.close-warned');
-      const alreadyWarnedOnce = fs.existsSync(warnedMarker);
-      const hasUnmappedQuickScenarios =
-        traceability.explicitIds.length > 0 &&
-        (traceability.unmappedIds.length > 0 || traceability.skippedIds.length > 0);
-      const needsNegativeTests =
+      // v0.5.1 zero-false-positive hard exit-2 gate for quick --close (2 deterministic rules ONLY, listing ALL gaps in 1 shot):
+      // 1. Micro spec.md exists and has a non-placeholder Invariant;
+      // 2. Every explicit [S1]/[S2] scenario in micro spec.md is mapped in tests (not unmapped/skipped).
+      // Static negative-assertion heuristic is ADVISORY WARNING ONLY (never exit 2!).
+      const microSpecPath = path.join(changeDir, 'spec.md');
+      const reasons: string[] = [];
+      if (!fs.existsSync(microSpecPath)) {
+        reasons.push(
+          `Missing quick micro spec.md at specrule/changes/${changeId}/spec.md (must define [S1], [S2], and ### Invariant:).`
+        );
+      } else {
+        const microRaw = fs.readFileSync(microSpecPath, 'utf8');
+        const invs = extractInvariantsFromMarkdown(microRaw);
+        if (invs.length === 0) {
+          reasons.push(
+            `Quick micro spec.md has an empty or placeholder Invariant (replace the HTML comment on \`### Invariant:\` / \`### 不变量:\` with a concrete constraint).`
+          );
+        }
+      }
+
+      const missingIds = [...traceability.unmappedIds, ...traceability.skippedIds];
+      if (traceability.explicitIds.length > 0 && missingIds.length > 0) {
+        reasons.push(
+          `Unmapped/skipped micro-spec scenario(s): ${missingIds.join(', ')} (tag tests with [S1]/[S2] or @spec S1).`
+        );
+      }
+
+      const advisoryWarnings: string[] = [];
+      const hasNegativeHeuristicGap =
         (plan.behaviorDomains.includes('parsing-boundary') ||
           plan.behaviorDomains.includes('numeric') ||
           diffAudit.addedThrowOrGuardLines > 0) &&
         diffAudit.addedNegativeAssertions === 0;
+      if (hasNegativeHeuristicGap) {
+        advisoryWarnings.push(
+          `Advisory: detected ${plan.behaviorDomains.join(', ') || 'error-guard'} changes with 0 detected negative/error assertions (non-blocking warning).`
+        );
+      }
 
-      if (!alreadyWarnedOnce && (hasUnmappedQuickScenarios || needsNegativeTests)) {
-        writeFileAtomically(warnedMarker, `${new Date().toISOString()}\n`);
-        const reasons: string[] = [];
-        if (hasUnmappedQuickScenarios) {
-          reasons.push(
-            `Unmapped micro-spec scenario(s): ${[...traceability.unmappedIds, ...traceability.skippedIds].join(', ')} (tag tests with [S1]/[S2] or @spec S1)`
-          );
-        }
-        if (needsNegativeTests) {
-          reasons.push(
-            `Detected ${plan.behaviorDomains.join(', ') || 'error-guard'} changes with 0 negative/error test assertions`
-          );
-        }
-
+      if (reasons.length > 0) {
         if (options.json) {
           console.log(
             JSON.stringify(
@@ -487,6 +501,7 @@ export async function runVerifyCommand(
                 code: 'QUICK_BOUNDARY_CHECK_REQUIRED',
                 exitCode: 2,
                 reasons,
+                advisoryWarnings,
                 failureClassChecklist: plan.failureClassChecklist,
                 diffAudit,
                 traceability
@@ -499,21 +514,21 @@ export async function runVerifyCommand(
           printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
           console.error(
             ansi.yellow(
-              `\n! [QUICK_BOUNDARY_CHECK_REQUIRED] One-time boundary & traceability check triggered (exit 2):`
+              `\n! [QUICK_BOUNDARY_CHECK_REQUIRED] Fix ALL listed gap(s) in 1 pass (exit 2):`
             )
           );
           for (const r of reasons) {
             console.error(ansi.yellow(`  - ${r}`));
           }
           if (plan.failureClassChecklist.length > 0) {
-            console.error(ansi.cyan('  Required Domain Failure Classes to verify & test:'));
+            console.error(ansi.cyan('  Domain Failure-Class Reminder:'));
             for (const item of plan.failureClassChecklist) {
               console.error(`    * ${item}`);
             }
           }
           console.error(
             ansi.cyan(
-              `  Fix: Add 2–3 negative/boundary tests (tagged [S2] if using micro spec.md), then re-run \`specrule verify ${changeId} --close --notes "<verified boundaries>"\`.\n`
+              `  Fix: Update spec.md Invariant & tag tests with [S1]/[S2], then re-run \`specrule finish ${changeId}\` (or \`specrule verify ${changeId} --close\`).\n`
             )
           );
         }
@@ -521,13 +536,16 @@ export async function runVerifyCommand(
         return;
       }
 
+      const resolvedNotes =
+        manualNotes || buildAutoQuickNotes(plan, traceability, diffAudit);
+
       // Clean quick + light -> record light Stage 2 review + archive --skip-specs in one step!
       const reviewRes = recordChangeReview(projectRoot, changeId, {
         noStage1: true,
         stage2: 'pass',
         tier: 'light',
         reviewer: 'host',
-        notes: options.notes!.trim()
+        notes: resolvedNotes
       });
       const archiveRes = archiveChange(projectRoot, changeId, { skipSpecs: true });
       const relArch = toPosixPath(path.relative(projectRoot, archiveRes.archiveDir));
@@ -546,7 +564,8 @@ export async function runVerifyCommand(
               },
               diffAudit,
               traceability,
-              redCheck,
+              redCheck: redCheck.present ? redCheck : { skipped: true },
+              advisoryWarnings,
               uncoveredSpecWarnings
             },
             null,
@@ -559,6 +578,9 @@ export async function runVerifyCommand(
       printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
       for (const line of diffAudit.summaryLines) {
         console.log(`  ${ansi.dim(line)}`);
+      }
+      for (const w of advisoryWarnings) {
+        console.warn(ansi.yellow(`  ! ${w}`));
       }
       for (const w of uncoveredSpecWarnings) {
         console.warn(ansi.yellow(`  ! ${w}`));

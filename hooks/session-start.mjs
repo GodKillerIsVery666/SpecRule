@@ -54,22 +54,35 @@ function readProtocol() {
   };
 }
 
+const STALE_CHANGE_MS = 20 * 60 * 1000;
+
 function summarizeActiveChanges(dir) {
-  if (!fs.existsSync(dir)) return { shown: [], overflow: 0 };
+  if (!fs.existsSync(dir)) return { shown: [], stale: [], overflow: 0 };
   const dirs = fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name !== 'archive')
+    .filter((entry) => entry.isDirectory() && entry.name !== 'archive' && entry.name !== 'abandoned')
     .map((entry) => entry.name)
     .sort();
 
+  const stale = [];
+  const nowMs = Date.now();
   const shown = dirs.slice(0, MAX_CHANGES_SHOWN).map((name) => {
     const changeRoot = path.join(dir, name);
     const metaPath = path.join(changeRoot, '.specrule.yaml');
     let mode = 'full';
+    let ageMin = 0;
     if (fs.existsSync(metaPath)) {
       const metaRaw = fs.readFileSync(metaPath, 'utf8');
       const m = metaRaw.match(/^\s*mode\s*:\s*(quick|full)\b/mi);
       if (m) mode = m[1].toLowerCase();
+      const upd = metaRaw.match(/^\s*updatedAt\s*:\s*['"]?([^\r\n'"]+)['"]?/m);
+      if (upd) {
+        const ts = Date.parse(upd[1].trim());
+        if (Number.isFinite(ts) && nowMs - ts > STALE_CHANGE_MS) {
+          ageMin = Math.round((nowMs - ts) / 60000);
+          stale.push(`${name}(${ageMin}m)`);
+        }
+      }
     }
     const tasksPath = path.join(changeRoot, 'tasks.md');
     if (fs.existsSync(tasksPath)) {
@@ -83,7 +96,7 @@ function summarizeActiveChanges(dir) {
     return `${name}[${mode}]`;
   });
 
-  return { shown, overflow: Math.max(0, dirs.length - MAX_CHANGES_SHOWN) };
+  return { shown, stale, overflow: Math.max(0, dirs.length - MAX_CHANGES_SHOWN) };
 }
 
 function summarizeTopInvariants(rootDir) {
@@ -126,7 +139,7 @@ function buildDynamicCard() {
   }
 
   const proto = readProtocol();
-  const { shown, overflow } = summarizeActiveChanges(changesDir);
+  const { shown, stale, overflow } = summarizeActiveChanges(changesDir);
   const changesText =
     shown.length > 0
       ? `${shown.join(', ')}${overflow > 0 ? ` (+${overflow} more)` : ''}`
@@ -143,8 +156,13 @@ function buildDynamicCard() {
   const lines = [
     `[SpecRule Active] lang=${langHint} | defaultMode=${proto.defaultMode}`,
     `- Active changes: ${changesText}`,
-    '- SDD+TDD flow: `specrule new <id> --mode quick|full` -> write `[S1]/[S2]` spec & failing tests (`verify --red`) -> implement -> `verify` (+ `probe` on strict) -> `archive`.'
+    '- Fast SDD+TDD flow (NO need to read sub-SKILL files): quick = `new <id> --mode quick` -> fill 10-line spec.md -> [S1]/[S2] tests + code -> `finish <id>` | full = `new <id> --mode full --no-tasks -c <cap>` -> proposal(<=15L) + spec([S1]/[S2]/Invariant) -> `verify <id> --red --test <file>` -> implement -> `finish <id>` (strict adds 1 blind probe via `specrule probe <id>`).'
   ];
+  if (stale.length > 0) {
+    lines.push(
+      `- STALE_CHANGE detected (${stale.join(', ')}): NEVER burn a new task's budget finishing an unrelated/timed-out old change — run \`specrule abandon <old-id> --reason "timed out / superseded"\` or resume only if this turn is the same task.`
+    );
+  }
   if (topInvs.length > 0) {
     lines.push(`- Living Invariants (MUST preserve): ${topInvs.join(' | ')}`);
   }

@@ -153,10 +153,18 @@ function normalizeProbeReceipt(raw: unknown): ProbeReceiptSummary | undefined {
   return {
     probeHash: r.probeHash,
     codeFingerprint: r.codeFingerprint,
+    ...(typeof r.specHash === 'string' ? { specHash: r.specHash } : {}),
     exitCode: r.exitCode,
     caseCount: typeof r.caseCount === 'number' ? r.caseCount : 0,
     assertionCount: typeof r.assertionCount === 'number' ? r.assertionCount : 0,
     durationMs: typeof r.durationMs === 'number' ? r.durationMs : 0,
+    ...(typeof r.attempts === 'number' ? { attempts: r.attempts } : {}),
+    ...(r.adjudication === 'fixed' || r.adjudication === 'spec-gap'
+      ? { adjudication: r.adjudication }
+      : {}),
+    ...(typeof r.adjudicationNote === 'string'
+      ? { adjudicationNote: r.adjudicationNote }
+      : {}),
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date().toISOString(),
     probeFiles: Array.isArray(r.probeFiles)
       ? r.probeFiles.filter((f): f is string => typeof f === 'string')
@@ -277,7 +285,7 @@ export function buildCrossChangeConflictIndex(
 
   const activeIds = fs
     .readdirSync(changesDir, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && e.name !== 'archive')
+    .filter((e) => e.isDirectory() && e.name !== 'archive' && e.name !== 'abandoned')
     .map((e) => e.name)
     .sort();
 
@@ -401,16 +409,8 @@ export function validateChange(
     });
   }
 
-  if (!fs.existsSync(tasksPath)) {
-    if (mode === 'full') {
-      issues.push({
-        severity: 'error',
-        code: 'MISSING_TASKS',
-        file: toPosixPath(path.relative(projectRoot, tasksPath)),
-        message: 'Missing required tasks.md artifact.'
-      });
-    }
-  } else {
+  // v0.5.1: tasks.md is optional across all modes (validated when present; never blocks when omitted)
+  if (fs.existsSync(tasksPath)) {
     const tasksRaw = fs.readFileSync(tasksPath, 'utf8');
     const summary = parseTasks(tasksRaw);
     if (summary.total === 0) {
@@ -706,7 +706,7 @@ export function validateAll(
   if (fs.existsSync(changesDir)) {
     const activeEntries = fs
       .readdirSync(changesDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name !== 'archive')
+      .filter((entry) => entry.isDirectory() && entry.name !== 'archive' && entry.name !== 'abandoned')
       .sort((a, b) => a.name.localeCompare(b.name));
 
     if (activeEntries.length > 0) {

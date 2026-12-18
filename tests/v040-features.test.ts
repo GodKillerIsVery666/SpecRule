@@ -108,6 +108,13 @@ describe('v0.4.0: Ultra-Fast Quick Mode & verify --close Hard Escalation (exit 4
     expect(validateChange(dir, 'fix-add', { strict: true }).valid).toBe(true);
     expect(getChangeSummary(dir, 'fix-add').phase).toBe('verify');
 
+    // Replace placeholder Invariant in quick micro spec.md so 2-rule exit-2 check passes cleanly
+    fs.writeFileSync(
+      path.join(changeDir, 'spec.md'),
+      `# Quick Micro-Spec: Fix Add\n\n#### Scenario [S1]: Adds numbers\n- **WHEN** valid numbers\n- **THEN** returns sum\n\n#### Scenario [S2]: Invalid boundary\n- **WHEN** bad input\n- **THEN** throws RangeError\n\n### Invariant: add() must never return NaN for valid numeric inputs\n`,
+      'utf8'
+    );
+
     // Edit low-risk production file
     fs.writeFileSync(
       path.join(dir, 'src', 'math.ts'),
@@ -115,10 +122,10 @@ describe('v0.4.0: Ultra-Fast Quick Mode & verify --close Hard Escalation (exit 4
       'utf8'
     );
 
-    // --close without --notes fails closed
-    const noNotes = runCli(['verify', 'fix-add', '--trust', '--close'], dir);
-    expect(noNotes.status).toBe(1);
-    expect(noNotes.stderr).toContain('--notes');
+    // Manual short --notes (<10 chars) rejected; omitting --notes auto-generates summary cleanly
+    const shortNotes = runCli(['verify', 'fix-add', '--trust', '--close', '--notes', 'short'], dir);
+    expect(shortNotes.status).toBe(1);
+    expect(shortNotes.stderr).toContain('QUICK_BOUNDARY_CHECK_REQUIRED');
 
     // Single-command --close verifies, light-reviews, archives, and prints completion banner
     const closed = runCli(

@@ -91,14 +91,23 @@ const NON_PRODUCTION_PATTERNS: RegExp[] = [
   /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|go\.sum|poetry\.lock)$/i
 ];
 
-const STRICT_PATH_REGEX =
-  /(?:^|\/)(?:auth|oauth|jwt|rbac|acl|permission|permissions|security|crypto|cipher|secret|secrets|credential|credentials|migration|migrations|payment|payments|billing|checkout|refund|refunds)(?:[./_-]|$)/i;
+// Hard-strict paths: security, auth, secrets, crypto, schema migrations always require STRICT review
+const HARD_STRICT_PATH_REGEX =
+  /(?:^|\/)(?:auth|oauth|jwt|rbac|acl|permission|permissions|security|crypto|cipher|secret|secrets|credential|credentials|migration|migrations)(?:[./_-]|$)/i;
+
+// Soft-strict paths: financial/payment domains stay STANDARD when pure in-memory math,
+// and escalate to STRICT only when paired with external I/O, concurrency, auth, secrets, or persistence risk.
+const SOFT_STRICT_PATH_REGEX =
+  /(?:^|\/)(?:payment|payments|billing|checkout|refund|refunds)(?:[./_-]|$)/i;
+
+const SOFT_STRICT_CONTENT_REGEX =
+  /\b(?:async\s+(?:function|\w+\s*\()|await\s+|Promise\.all|mutex|semaphore|lock|transaction|verifyAuth\w*|authHeader|timingSafeEqual|createHmac|jwt\.(?:sign|verify)|process\.env|fetch\s*\(|createClient|redis|prisma|knex|sequelize)\b|from\s+['"]node:(?:fs|net|http|https|child_process)['"]|\bstore\.(?:read|write|save|update|delete)\s*\(|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
 
 const STRICT_CONTENT_REGEX =
-  /\b(?:child_process|spawnSync|execSync|execFileSync|eval|createCipheriv|createDecipheriv|pbkdf2|scrypt|bcrypt|argon2)\b|jwt\.(?:sign|verify)|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
+  /(?:from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|pbkdf2|scrypt|bcrypt|argon2)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
 
 const STANDARD_PATH_REGEX =
-  /(?:^|\/)(?:ledger|wallet|currency|money|price|pricing|decimal|tax|prorate|exchange|discount|coupon|workflow|state[-_]?machine|lock|mutex|queue|store|storage|parser|protocol)(?:[./_-]|$)/i;
+  /(?:^|\/)(?:ledger|wallet|currency|money|price|pricing|decimal|tax|prorate|exchange|discount|coupon|invoice|settlement|workflow|state[-_]?machine|lock|mutex|queue|store|storage|parser|protocol)(?:[./_-]|$)/i;
 
 const STANDARD_CONTENT_REGEX =
   /\b(?:Math\.round|toFixed|Intl\.NumberFormat|currency|exchangeRate|idempoten\w*|transaction)\b/i;
@@ -154,7 +163,7 @@ export function detectBehaviorDomains(
     if (NUMERIC_DOMAIN_REGEX.test(rel) || (added && NUMERIC_DOMAIN_REGEX.test(added))) {
       domains.add('numeric');
     }
-    if (STRICT_PATH_REGEX.test(rel) && /(?:auth|oauth|jwt|rbac|acl|permission|security|crypto|secret|credential|token)/i.test(rel)) {
+    if (HARD_STRICT_PATH_REGEX.test(rel) && /(?:auth|oauth|jwt|rbac|acl|permission|security|crypto|secret|credential|token)/i.test(rel)) {
       domains.add('auth');
     } else if (added && /\b(?:timingSafeEqual|createHmac|verifyAuth|jwt\.verify|UNAUTHORIZED|FORBIDDEN)\b/i.test(added)) {
       domains.add('auth');
@@ -227,8 +236,11 @@ export function hasStrictRiskSignal(
   customRiskGlobs: string[] = []
 ): boolean {
   if (customRiskGlobs.some((g) => matchesSimpleGlob(relPosixPath, g))) return true;
-  if (STRICT_PATH_REGEX.test(relPosixPath)) return true;
+  if (HARD_STRICT_PATH_REGEX.test(relPosixPath)) return true;
   if (addedText && STRICT_CONTENT_REGEX.test(addedText)) return true;
+  if (SOFT_STRICT_PATH_REGEX.test(relPosixPath) && addedText && SOFT_STRICT_CONTENT_REGEX.test(addedText)) {
+    return true;
+  }
   return false;
 }
 
@@ -488,12 +500,12 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
       continue;
     }
 
-    if (STRICT_PATH_REGEX.test(rel)) {
+    if (HARD_STRICT_PATH_REGEX.test(rel)) {
       riskFloor = maxReviewTier(riskFloor, 'strict');
       riskHits.push({
         file: rel,
         level: 'strict',
-        reason: 'high-risk domain path (auth/security/migration/payment/secrets)'
+        reason: 'high-risk security/auth/migration path'
       });
       continue;
     }
@@ -504,8 +516,27 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
       riskHits.push({
         file: rel,
         level: 'strict',
-        reason: 'high-risk execution/security/schema pattern in diff'
+        reason: 'high-risk execution/crypto/schema pattern in diff'
       });
+      continue;
+    }
+
+    if (SOFT_STRICT_PATH_REGEX.test(rel)) {
+      if (addedText && SOFT_STRICT_CONTENT_REGEX.test(addedText)) {
+        riskFloor = maxReviewTier(riskFloor, 'strict');
+        riskHits.push({
+          file: rel,
+          level: 'strict',
+          reason: 'payment/billing path paired with async I/O, auth, concurrency, or persistence risk'
+        });
+      } else {
+        riskFloor = maxReviewTier(riskFloor, 'standard');
+        riskHits.push({
+          file: rel,
+          level: 'standard',
+          reason: 'pure in-memory financial/billing calculation (purity escape -> standard)'
+        });
+      }
       continue;
     }
 
@@ -526,16 +557,11 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
     }
   }
 
-  // Evaluate sizeFloor (strictly monotonic: never penalize thorough scenarioCount!)
+  // Evaluate sizeFloor (v0.5.1: size alone caps at standard; never forces strict blind subagent without risk signals!)
   let sizeFloor: ReviewTier = 'light';
   const tierReasons: string[] = [];
 
-  if (changedProductionLines >= 700 && productionFiles.length >= 5) {
-    sizeFloor = 'strict';
-    tierReasons.push(
-      `large multi-file production diff (${productionFiles.length} files >= 5, ${changedProductionLines} lines >= 700)`
-    );
-  } else if (changedProductionLines > 150 || productionFiles.length > 3) {
+  if (changedProductionLines > 150 || productionFiles.length > 3) {
     sizeFloor = 'standard';
     if (changedProductionLines > 150) {
       tierReasons.push(`production diff size ${changedProductionLines} lines (> 150)`);

@@ -193,21 +193,27 @@ describe('v0.5.0: Scenario Traceability (2A), Diff-to-Test X-Ray & Quick Micro-S
     expect(plan.behaviorDomains).toContain('parsing-boundary');
     expect(plan.failureClassChecklist.some((c) => c.includes('invalid/illegal delimiter'))).toBe(true);
 
-    // 1. Generic --notes ("done") rejected with exit 1
+    // 1. Short manual --notes (<10 chars) rejected with exit 1
     const genericNotes = runCli(['verify', 'fix-csv-delim', '--trust', '--close', '--notes', 'done'], dir);
     expect(genericNotes.status).toBe(1);
     expect(genericNotes.stderr).toContain('QUICK_BOUNDARY_CHECK_REQUIRED');
 
-    // 2. First --close with unmapped [S1]/[S2] & 0 negative tests -> triggers one-time EXIT 2 with failure classes!
+    // 2. First --close with placeholder Invariant & unmapped [S1]/[S2] -> lists ALL gaps in 1 shot (EXIT 2)!
     const firstClose = runCli(
       ['verify', 'fix-csv-delim', '--trust', '--close', '--notes', 'Fixed CSV delimiter handling and verified'],
       dir
     );
     expect(firstClose.status).toBe(2);
     expect(firstClose.stderr).toContain('QUICK_BOUNDARY_CHECK_REQUIRED');
+    expect(firstClose.stderr).toContain('Invariant');
     expect(firstClose.stderr).toContain('invalid/illegal delimiter');
 
-    // 3. Add [S1] and [S2] negative tests -> Diff-to-Test + Traceability both PASS cleanly and archive!
+    // 3. Fill concrete Invariant + add [S1] and [S2] negative tests -> PASS cleanly and archive!
+    fs.writeFileSync(
+      path.join(created.changeDir, 'spec.md'),
+      `# Quick Micro-Spec: Fix CSV Delimiter\n\n#### Scenario [S1]: Standard CSV parsing\n- **WHEN** valid CSV\n- **THEN** parses rows\n\n#### Scenario [S2]: Invalid delimiter rejected\n- **WHEN** quote or newline delimiter\n- **THEN** throws RangeError\n\n### Invariant: Delimiter MUST be a single char and NEVER quote, LF, or CR\n`,
+      'utf8'
+    );
     fs.writeFileSync(
       path.join(dir, 'tests', 'csv.test.ts'),
       [
@@ -361,7 +367,7 @@ describe('v0.5.0: Executable Living-Spec Contracts (2A) & CLI First-Class `specr
     );
     await expect(runChangeProbes(dir, 'add-auth-guard')).rejects.toThrow(/PROBE_INVALID/);
 
-    // Real isolated probe using node:test importing public production API passes & unlocks strict review!
+    // Real isolated probe using node:test citing declared [S1]/[S2] tags passes & unlocks strict review!
     fs.rmSync(path.join(probesDir, '__sr_probe_bad.test.mjs'));
     fs.writeFileSync(
       path.join(probesDir, '__sr_probe_auth.test.mjs'),
@@ -369,8 +375,8 @@ describe('v0.5.0: Executable Living-Spec Contracts (2A) & CLI First-Class `specr
         `import { test } from 'node:test';`,
         `import assert from 'node:assert/strict';`,
         `import { verifyToken } from '../../../../src/auth/guard.mjs';`,
-        `test('accepts valid secret token', () => { assert.equal(verifyToken('secret'), true); });`,
-        `test('rejects forged cross-tenant token', () => { assert.throws(() => verifyToken('forged'), /FORBIDDEN/); });`
+        `test('[S1] accepts valid secret token', () => { assert.equal(verifyToken('secret'), true); });`,
+        `test('[S2] rejects forged cross-tenant token', () => { assert.throws(() => verifyToken('forged'), /FORBIDDEN/); });`
       ].join('\n'),
       'utf8'
     );
