@@ -1,44 +1,43 @@
 ---
 name: specrule-worktree
 description: >-
-  Create and verify an isolated git worktree workspace for a SpecRule change before
-  editing code, preventing branch conflicts and protecting the main working tree. Use when
-  working on parallel changes, risky refactors, or when requireWorktree is enabled.
+  Create, inspect, merge, and clean isolated git worktrees with static write-set conflict
+  prevention (`--touch` / `[files:]`) for parallel changes and subagent decomposition.
 ---
 
-# SpecRule Git Worktree Isolation
+# SpecRule Git Worktree & Parallel Subagent Orchestration (`v0.6.0`)
 
-Isolate a SpecRule change in its own git worktree and branch so the primary working tree stays clean and multiple changes can progress safely in parallel.
+Isolate changes or parallel subagent slices in sibling Git worktrees while letting SpecRule's CLI mechanically prevent overlapping write sets (`WORKTREE_WRITE_SET_CONFLICT`) and corrupted merges.
 
-## When to Use
-- `specrule/config.yaml` has `workflow.requireWorktree: true`
-- You are executing a medium/large feature or risky refactor
-- Multiple changes or agents are working concurrently in the same repository
+## 1. Declare Non-Overlapping Write Sets First
+- **Cross-change isolation**: declare target globs at creation time via `specrule new <id> --mode full -c <cap> --touch "src/auth/**"`. SpecRule rejects overlapping globs across active changes before touching Git.
+- **Single-change parallel slices**: in `tasks.md`, tag parallel items with `[files: path/or/glob, ...]`:
+  ```markdown
+  - [ ] Implement JWT signer [files: src/auth/jwt.ts, tests/jwt.test.ts]
+  - [ ] Implement invoice tax engine [files: src/billing/tax.ts, tests/tax.test.ts]
+  ```
+- Run `specrule worktree status <id>` before fanning out to confirm zero `sliceConflicts` and zero `crossChangeConflicts`.
 
-## Safe Setup Procedure
+## 2. Host-Agnostic Parallel Subagent Loop
+Keep the main conversation strictly for **planning, write-set slicing, merging, and final verification**; delegate isolated module implementation to native subagents (Claude Code, Antigravity, Codex, Cursor, etc.):
+1. **Create isolated worktree(s)**:
+   ```bash
+   specrule worktree create <change-id> --touch "src/module-a/**"
+   # Or per-slice parallel worktrees:
+   specrule worktree create <change-id> --slice mod-a --touch "src/module-a/**"
+   ```
+   SpecRule places worktrees safely in `../<repo>-worktrees/<slug>` (zero main-tree pollution) and records branch/path in `.specrule.yaml`.
+2. **Dispatch native subagent inside the isolated worktree**:
+   - Subagent writes `[S1]`/`[S2]`…-tagged failing tests -> runs RED verification -> implements production code strictly inside its declared write set -> commits cleanly on its worktree branch.
+3. **Audit bounds & merge safely**:
+   ```bash
+   specrule worktree status <change-id>
+   specrule worktree merge <change-id> --clean
+   ```
+   - `status` flags any `outOfBoundsFiles` modified outside `touchGlobs`.
+   - `merge` rejects dirty worktrees or out-of-bounds edits, aborts conflicted merges atomically (`git merge --abort`) so the primary working tree stays clean, and removes worktree + branch when `--clean` is passed.
+4. **Master Closure**: Run `specrule finish <change-id>` on the merged primary branch for full verification, scenario traceability, living-contract checks, and `strict` blind probes.
 
-### 1. Choose a Clean Worktree Location
-Check in order:
-1. Existing project convention (e.g., `.worktrees/` or `worktrees/`)
-2. Sibling directory outside the repo (`../<repo-name>-worktrees/<change-id>`) if in-repo directory is not ignored
-
-**Safety check**: If placing the worktree inside the repository (e.g., `.worktrees/`), verify it is ignored by Git:
-```bash
-git check-ignore -q .worktrees
-```
-If not ignored, add `.worktrees/` to `.gitignore` before creating the worktree so worktree files are never accidentally staged.
-
-### 2. Create the Worktree & Branch
-```bash
-git worktree add <worktree-path> -b specrule/<change-id>
-```
-Record `branch` and `worktree` in `specrule/changes/<change-id>/.specrule.yaml`.
-
-### 3. Bootstrap & Verify Clean Baseline
-Inside the new worktree:
-1. Install dependencies if needed (`npm ci` / `pnpm install` / `uv sync` / `go mod download`, matching project stack).
-2. Run the project's test suite to verify a **clean green baseline** before writing any new code.
-3. If baseline tests already fail, STOP and report the pre-existing failures to the user before proceeding.
-
-## Cleanup
-Leave cleanup to **`specrule-archive`** after verification, review, and branch merge/PR are complete (`git worktree remove <worktree-path>`). Never force-remove a worktree with uncommitted work without explicit user confirmation.
+## 3. Safe Cleanup
+- `specrule worktree list` — inspect active worktrees, branches, linked changes, and dirty state.
+- `specrule worktree remove <change-id>` — refuses deleting dirty worktrees unless `--force` is passed.

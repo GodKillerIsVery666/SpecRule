@@ -6,6 +6,8 @@ import type {
   GuardMode,
   LanguageCode,
   SpecRuleConfig,
+  SpecStoreConfig,
+  StoresMissingPolicy,
   VerificationConfig,
   WorkflowMode
 } from '../types.js';
@@ -39,31 +41,45 @@ export const DEFAULT_CONFIG: SpecRuleConfig = {
 
 export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRuleConfig {
   const {
+    stores: rawStores,
+    workflow: rawWorkflow,
+    verification: rawVerification,
+    ...restOverrides
+  } = overrides ?? {};
+  const {
     riskGlobs: rawRiskGlobs,
     quickForbiddenPaths: rawQuickForbiddenPaths,
+    storesOnMissing: rawStoresOnMissing,
     ...restWorkflow
-  } = overrides?.workflow ?? {};
+  } = rawWorkflow ?? {};
+  const normalizedStores = Array.isArray(rawStores)
+    ? normalizeStoresConfig(rawStores)
+    : undefined;
   return {
     ...DEFAULT_CONFIG,
-    ...overrides,
+    ...restOverrides,
+    ...(normalizedStores && normalizedStores.length > 0 ? { stores: normalizedStores } : {}),
     workflow: {
       ...DEFAULT_CONFIG.workflow,
       ...restWorkflow,
-      guardMode: isGuardMode(overrides?.workflow?.guardMode)
-        ? overrides.workflow.guardMode
+      guardMode: isGuardMode(rawWorkflow?.guardMode)
+        ? rawWorkflow.guardMode
         : DEFAULT_CONFIG.workflow.guardMode,
       autoPromptFlow:
-        typeof overrides?.workflow?.autoPromptFlow === 'boolean'
-          ? overrides.workflow.autoPromptFlow
+        typeof rawWorkflow?.autoPromptFlow === 'boolean'
+          ? rawWorkflow.autoPromptFlow
           : DEFAULT_CONFIG.workflow.autoPromptFlow,
       gitignoreAdapters:
-        typeof overrides?.workflow?.gitignoreAdapters === 'boolean'
-          ? overrides.workflow.gitignoreAdapters
+        typeof rawWorkflow?.gitignoreAdapters === 'boolean'
+          ? rawWorkflow.gitignoreAdapters
           : DEFAULT_CONFIG.workflow.gitignoreAdapters,
       localOnly:
-        typeof overrides?.workflow?.localOnly === 'boolean'
-          ? overrides.workflow.localOnly
+        typeof rawWorkflow?.localOnly === 'boolean'
+          ? rawWorkflow.localOnly
           : DEFAULT_CONFIG.workflow.localOnly,
+      ...(isStoresMissingPolicy(rawStoresOnMissing)
+        ? { storesOnMissing: rawStoresOnMissing }
+        : {}),
       ...(Array.isArray(rawRiskGlobs)
         ? {
             riskGlobs: rawRiskGlobs.filter(
@@ -78,31 +94,31 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
             )
           }
         : {}),
-      extraArtifacts: Array.isArray(overrides?.workflow?.extraArtifacts)
-        ? normalizeExtraArtifacts(overrides.workflow.extraArtifacts)
+      extraArtifacts: Array.isArray(rawWorkflow?.extraArtifacts)
+        ? normalizeExtraArtifacts(rawWorkflow.extraArtifacts)
         : DEFAULT_CONFIG.workflow.extraArtifacts
     },
     verification: {
       ...DEFAULT_CONFIG.verification,
-      ...(overrides?.verification ?? {}),
+      ...(rawVerification ?? {}),
       idleTimeoutMs:
-        typeof overrides?.verification?.idleTimeoutMs === 'number' &&
-        Number.isFinite(overrides.verification.idleTimeoutMs) &&
-        overrides.verification.idleTimeoutMs >= 0
-          ? overrides.verification.idleTimeoutMs
+        typeof rawVerification?.idleTimeoutMs === 'number' &&
+        Number.isFinite(rawVerification.idleTimeoutMs) &&
+        rawVerification.idleTimeoutMs >= 0
+          ? rawVerification.idleTimeoutMs
           : DEFAULT_CONFIG.verification.idleTimeoutMs,
       maxTimeoutMs:
-        typeof overrides?.verification?.maxTimeoutMs === 'number' &&
-        Number.isFinite(overrides.verification.maxTimeoutMs) &&
-        overrides.verification.maxTimeoutMs >= 0
-          ? overrides.verification.maxTimeoutMs
-          : typeof overrides?.verification?.timeoutMs === 'number' &&
-              Number.isFinite(overrides.verification.timeoutMs) &&
-              overrides.verification.timeoutMs > 0
-            ? overrides.verification.timeoutMs
+        typeof rawVerification?.maxTimeoutMs === 'number' &&
+        Number.isFinite(rawVerification.maxTimeoutMs) &&
+        rawVerification.maxTimeoutMs >= 0
+          ? rawVerification.maxTimeoutMs
+          : typeof rawVerification?.timeoutMs === 'number' &&
+              Number.isFinite(rawVerification.timeoutMs) &&
+              rawVerification.timeoutMs > 0
+            ? rawVerification.timeoutMs
             : DEFAULT_CONFIG.verification.maxTimeoutMs,
-      inputs: Array.isArray(overrides?.verification?.inputs)
-        ? overrides.verification.inputs.filter((p): p is string => typeof p === 'string' && Boolean(p.trim()))
+      inputs: Array.isArray(rawVerification?.inputs)
+        ? rawVerification.inputs.filter((p): p is string => typeof p === 'string' && Boolean(p.trim()))
         : DEFAULT_CONFIG.verification.inputs
     }
   };
@@ -258,7 +274,8 @@ export function loadConfigSafe(projectRoot: string): ConfigLoadResult {
         ? parsed.tools.filter((t): t is string => typeof t === 'string')
         : DEFAULT_CONFIG.tools,
       workflow: parsed.workflow,
-      verification: parsed.verification
+      verification: parsed.verification,
+      ...(Array.isArray(parsed.stores) ? { stores: parsed.stores } : {})
     }),
     parseError: null
   };
@@ -295,6 +312,32 @@ function isWorkflowMode(value: unknown): value is WorkflowMode {
 
 function isGuardMode(value: unknown): value is GuardMode {
   return value === 'off' || value === 'warn' || value === 'block';
+}
+
+function isStoresMissingPolicy(value: unknown): value is StoresMissingPolicy {
+  return value === 'warn' || value === 'error';
+}
+
+function normalizeStoresConfig(raw: unknown[]): SpecStoreConfig[] {
+  const result: SpecStoreConfig[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    const localPath = typeof rec.path === 'string' ? rec.path.trim() : '';
+    const git = typeof rec.git === 'string' ? rec.git.trim() : '';
+    const ref = typeof rec.ref === 'string' ? rec.ref.trim() : '';
+    const subdir = typeof rec.subdir === 'string' ? rec.subdir.trim() : '';
+    if (!name || (!localPath && !git)) continue;
+    result.push({
+      name,
+      ...(localPath ? { path: localPath } : {}),
+      ...(git ? { git } : {}),
+      ...(ref ? { ref } : {}),
+      ...(subdir ? { subdir } : {})
+    });
+  }
+  return result;
 }
 
 function normalizeExtraArtifacts(raw: unknown[]): ExtraArtifactRule[] {

@@ -24,6 +24,7 @@ SpecRule 将 **SDD（Spec-Driven Development）** 与 **TDD（Test-Driven Develo
 | **可机检 TDD（RED → GREEN 守恒）** | 先写实现后补水测试 | 仅口头要求先写测试 | **`verify --red`** 录制断言失败凭证与生产代码指纹，GREEN 阶段机械验证生产代码真实变更且未删弱既有断言 |
 | **大小任务按风险分层（告别过度流程税）** | 无护栏 | 一刀切重流程 | **`quick`**（10 行微规格 + 零 `--red` + `specrule finish` 一步归档）/ **`standard`**（`finish` 零告警直通）/ **`strict`**（真高危硬门禁） |
 | **高危域独立对抗审查（防自写自证）** | 同上下文自查盲区 | 靠 Prompt 角色扮演 | **CLI 一等公民 `specrule probe <id>`**：隔离盲探针（禁导 `tests/`、物理上限、防篡改回执、`--promote` 晋升回归测试） |
+| **并发 Worktree 写集隔离与多仓共享规范** | 多智能体并发改文件易冲突，跨仓规范靠口传 | 无并发隔离或跨仓共享 | **`specrule worktree` + `--touch` / `[files:]`** 静态写集防撞与安全合并 + **`stores:`** 多仓只读共享规范缓存与 `Invariant` 自动注入 |
 | **原生中文文档 + 对话界面流程自动提示** | 无结构化流程 | 多为纯英文 | **双层语言协议**（英文命令与逻辑骨架 + 中文文档/计划 + 内联 3 行流程提示条） |
 | **装得方便、卸得干净** | — | 手动清理 | **按需生成 + `--local` 零痕迹隐身 + 无损卸载**（按当前智能体环境生成单套目录，`.agents/skills/` 按需同步；支持 `--local`/`--no-local` 与 `--gitignore-adapters`/`--no-gitignore-adapters`） |
 
@@ -152,9 +153,10 @@ specrule init --yes --tools all --lang zh-CN
 | 命令 | 说明 |
 | :--- | :--- |
 | `specrule init [--local\|--gitignore-adapters]` | 初始化 `specrule/` 与工具适配器（`--local` 走 `.git/info/exclude` 零仓库提交污染；`--gitignore-adapters` 仅忽略镜像适配器） |
-| `specrule update [--local\|--no-local\|--gitignore-adapters\|--no-gitignore-adapters]` | 安全刷新技能、`references/` 模板、裁剪孤立 `specrule-*` 目录、钩子与托管规则块；支持随时切出 `--local` / `--gitignore-adapters` |
+| `specrule update [--local\|--no-local\|--gitignore-adapters\|--no-gitignore-adapters]` | 安全刷新技能、`references/` 模板、同步 `stores:` 只读跨仓共享规范、裁剪孤立目录与托管规则块 |
 | `specrule uninstall [--purge-specs]` | 无损清理 SpecRule 适配器与托管块（默认保留用户规则与 `specrule/` 规范） |
-| `specrule new <id> [--mode full\|quick] [--no-tasks]` | 创建变更骨架（`quick` 生成 10 行微 `spec.md`；`full` 支持 `--no-tasks` 精简两文件流，自动置顶注入历史 `Invariant`） |
+| `specrule new <id> [--mode full\|quick] [--no-tasks] [--touch <globs>]` | 创建变更骨架（`quick` 生成 10 行微 `spec.md`；`full` 支持 `--no-tasks` 与 `--touch` 写集防撞，自动注入本地与外部 `stores:` `Invariant`） |
+| `specrule worktree <create\|list\|status\|merge\|remove> [id]` | 一等 Git Worktree 编排（支持 `--slice` 多分片、`--touch` 写集越界检测、安全前置校验合并与 `--clean` 回收） |
 | `specrule finish <id> [--notes "..."] [--trust]` | **一键闭环收尾**：`quick`/`light`/`standard` 零阻断告警一步完成验证+审查+归档；`strict` 或存在缺口时自动停在首个失败点 |
 | `specrule abandon <id> [--reason "..."]` | 将超时/废弃的僵死变更移入 `changes/abandoned/`，防止阻塞新任务会话 |
 | `specrule context [paths...] [--json]` | 活规范雷达：按路径/目录/符号检索关联活规范不变量、绑定契约测试与近期决策（`<=80` 行） |

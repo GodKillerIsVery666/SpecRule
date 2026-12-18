@@ -1,0 +1,37 @@
+id: add-v060-worktree-and-stores
+title: v0.6.0 Worktree 写集并发编排与多仓只读 Stores
+mode: full
+phase: archive
+createdAt: 2026-12-18T16:37:27.659Z
+updatedAt: 2026-12-18T17:08:57.157Z
+verifiedAt: 2026-12-18T17:08:55.264Z
+verifiedFingerprint: c6c8a53997996549
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-18T16:39:49.091Z
+  prodFingerprintAtRed: 54db9f81423c949d
+  testFiles:
+    - tests/v060-worktree-stores.test.ts
+  failedCount: 10
+probe:
+  probeHash: 3e1b8cccfc9f52c3
+  codeFingerprint: c6c8a53997996549
+  specHash: b2576da551e2b1b2
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 10
+  durationMs: 3207
+  attempts: 1
+  updatedAt: 2026-12-18T17:06:34.823Z
+  probeFiles:
+    - specrule/changes/add-v060-worktree-and-stores/.probes/__sr_probe_v060.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: c6c8a53997996549
+  artifactsFingerprint: 196cdee5f105d110
+  updatedAt: 2026-12-18T17:08:56.773Z
+  notes: Verified STRICT change (19 prod file(s), probe 4 cases / 10 assertions PASS).

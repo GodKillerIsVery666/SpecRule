@@ -14,6 +14,7 @@ export interface NewCommandOptions {
   mode?: string;
   capability?: string;
   noTasks?: boolean;
+  touch?: string;
   lang?: string;
   cwd?: string;
 }
@@ -35,12 +36,19 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
       : config.defaultMode;
 
   try {
+    const touchGlobs = options.touch
+      ? options.touch
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : undefined;
     const result = createChange(projectRoot, {
       id: changeId,
       title: options.title,
       mode,
       capability: options.capability,
       noTasks: Boolean(options.noTasks),
+      touchGlobs,
       lang
     });
 

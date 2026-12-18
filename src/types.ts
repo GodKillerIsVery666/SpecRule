@@ -18,6 +18,20 @@ export type ReviewerKind = 'subagent' | 'host' | 'self-fallback';
 export type BehaviorDomain = 'parsing-boundary' | 'numeric' | 'auth' | 'concurrency';
 export type RedReceiptQuality = 'strong' | 'weak' | 'invalid';
 
+export type StoresMissingPolicy = 'warn' | 'error';
+
+export interface SpecStoreConfig {
+  name: string;
+  /** Read-only local or monorepo relative/absolute path containing specs/ (or subdir) */
+  path?: string;
+  /** Read-only Git repository URL (reuses host Git credentials; never writes back) */
+  git?: string;
+  /** Optional Git branch / tag / commit ref */
+  ref?: string;
+  /** Optional subdirectory inside the store containing capability spec folders (default: specs or root) */
+  subdir?: string;
+}
+
 export interface ExtraArtifactRule {
   file: string;
   requiredIn: 'full' | 'quick' | 'all';
@@ -33,6 +47,7 @@ export interface WorkflowRulesConfig {
   autoPromptFlow: boolean;
   gitignoreAdapters?: boolean;
   localOnly?: boolean;
+  storesOnMissing?: StoresMissingPolicy;
   riskGlobs?: string[];
   quickForbiddenPaths?: string[];
   extraArtifacts: ExtraArtifactRule[];
@@ -58,6 +73,7 @@ export interface SpecRuleConfig {
   tools: string[];
   workflow: WorkflowRulesConfig;
   verification: VerificationConfig;
+  stores?: SpecStoreConfig[];
 }
 
 export interface ChangeReviewRecord {
@@ -102,6 +118,13 @@ export interface ProbeReceiptSummary {
   probeFiles: string[];
 }
 
+export interface WorktreeSliceRecord {
+  worktree: string;
+  branch: string;
+  baseSha?: string;
+  touchGlobs?: string[];
+}
+
 export interface ChangeMetadata {
   id: string;
   title: string;
@@ -111,6 +134,9 @@ export interface ChangeMetadata {
   updatedAt: string;
   branch?: string;
   worktree?: string;
+  baseSha?: string;
+  worktreeSlices?: Record<string, WorktreeSliceRecord>;
+  touchGlobs?: string[];
   affects?: string[];
   verifiedAt?: string;
   verifiedFingerprint?: string;

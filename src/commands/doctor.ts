@@ -8,6 +8,7 @@ import { ansi } from '../core/ansi.js';
 import { configExists, loadConfigSafe } from '../core/config.js';
 import { hasManagedBlock, LOCAL_EXCLUDE_BLOCK_START } from '../core/managed-block.js';
 import { UNIVERSAL_SKILLS_DIR } from '../core/paths.js';
+import { loadCachedStoreSpecs } from '../core/stores.js';
 import {
   auditCompetingPlanDirs,
   findCrossChangeConflicts,
@@ -267,6 +268,27 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
         missingParts.length === 0
           ? 'Synced (SHA-256 verified)'
           : `Out of sync (${missingParts.join(', ')}) — run \`specrule update\``
+    });
+  }
+
+  if (config.stores && config.stores.length > 0) {
+    const storeState = loadCachedStoreSpecs(projectRoot, config);
+    const total = config.stores.length;
+    const problems = [
+      ...(storeState.missingStores.length > 0
+        ? [`missing cache: ${storeState.missingStores.join(', ')}`]
+        : []),
+      ...(storeState.invalidStores.length > 0
+        ? [`invalid name: ${storeState.invalidStores.join(', ')}`]
+        : [])
+    ];
+    checks.push({
+      name: 'Shared spec stores (specrule/.stores)',
+      status: problems.length === 0 ? 'ok' : 'warn',
+      detail:
+        problems.length === 0
+          ? `${total}/${total} read-only store(s) cached (${storeState.specs.length} spec(s))`
+          : `${problems.join('; ')} — run \`specrule update\``
     });
   }
 

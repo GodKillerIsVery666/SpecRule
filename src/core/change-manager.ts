@@ -66,6 +66,7 @@ import {
   validateAll,
   validateChange
 } from './validator.js';
+import { checkChangeTouchGlobsConflict, normalizeGlob } from './worktree-manager.js';
 
 export interface CreateChangeOptions {
   id: string;
@@ -73,6 +74,7 @@ export interface CreateChangeOptions {
   mode?: WorkflowMode;
   capability?: string;
   noTasks?: boolean;
+  touchGlobs?: string[];
   lang: ResolvedLanguage;
 }
 
@@ -99,6 +101,26 @@ export function createChange(
     throw new SpecRuleError('CHANGE_ALREADY_EXISTS', `Change "${changeId}" already exists.`);
   }
 
+  const normalizedTouchGlobs = (options.touchGlobs ?? [])
+    .map(normalizeGlob)
+    .filter(Boolean);
+  if (normalizedTouchGlobs.length > 0) {
+    const touchConflicts = checkChangeTouchGlobsConflict(
+      projectRoot,
+      changeId,
+      normalizedTouchGlobs
+    );
+    if (touchConflicts.length > 0) {
+      const detail = touchConflicts
+        .map((c) => `"${c.globA}" overlaps active change "${c.otherChangeId}" ("${c.globB}")`)
+        .join('; ');
+      throw new SpecRuleError(
+        'WORKTREE_WRITE_SET_CONFLICT',
+        `WORKTREE_WRITE_SET_CONFLICT: ${detail}`
+      );
+    }
+  }
+
   const mode: WorkflowMode = options.mode ?? 'full';
   const title = options.title?.trim() || formatTitleFromId(changeId);
   const now = new Date().toISOString();
@@ -112,7 +134,8 @@ export function createChange(
     mode,
     phase: mode === 'quick' ? 'execute' : 'propose',
     createdAt: now,
-    updatedAt: now
+    updatedAt: now,
+    ...(normalizedTouchGlobs.length > 0 ? { touchGlobs: normalizedTouchGlobs } : {})
   };
   const metaPath = path.join(changeDir, CHANGE_META_FILE);
   fs.writeFileSync(metaPath, YAML.stringify(meta, { indent: 2 }), 'utf8');

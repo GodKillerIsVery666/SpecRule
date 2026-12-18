@@ -1,0 +1,170 @@
+{
+  "version": 1,
+  "changeId": "add-v060-worktree-and-stores",
+  "recordedAt": "2026-12-18T16:39:49.091Z",
+  "command": "npx vitest run \"tests/v060-worktree-stores.test.ts\"",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "54db9f81423c949d",
+  "failedCount": 10,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v060-worktree-stores.test.ts:\u001b[2m413:28\u001b[22m\u001b[39m\n    \u001b[90m411|\u001b[39m     \u001b[34mexpect\u001b[39m(helpRes\u001b[33m.\u001b[39mstatus)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[34m0\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m412|\u001b[39m     \u001b[34mexpect\u001b[39m(helpRes\u001b[33m.\u001b[39mstdout)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'Core Workflow (Daily 5)'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m413|\u001b[39m     \u001b[34mexpect\u001b[39m(helpRes\u001b[33m.\u001b[39mstdout)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'worktree'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                            \u001b[31m^\u001b[39m\n    \u001b[90m414|\u001b[39m\n    \u001b[90m415|\u001b[39m     const wtSkill = fs.readFileSync(path.join(pkgRoot, 'skills', 'spec…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/10]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m10 failed\u001b[39m\u001b[22m\u001b[90m (10)\u001b[39m\n\u001b[2m   Start at \u001b[22m 00:39:37\n\u001b[2m   Duration \u001b[22m 11.49s\u001b[2m (tests 93%, import 4%, transform 3%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v060-worktree-stores.test.ts",
+      "sha256": "d137097aedbcb4f14e8523379da687f08c7a099458a0886078c00d3538e65d64",
+      "assertionCount": 79,
+      "blocks": [
+        {
+          "id": "[W1] detects overlapping --touch globs across changes and [files:] slices inside tasks.md",
+          "normalizedBody": "it('[W1] detects overlapping --touch globs across changes and [files:] slices inside tasks.md', () => { const repo = initGitRepo(); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); const a = runBin(['new', 'chg-a', '--mode', 'full', '-c', 'auth', '--touch', 'src/auth/**'], repo); expect(a.status).toBe(0); expect(fs.readFileSync(path.join(repo, 'specrule', 'changes', 'chg-a', '.specrule.yaml'), 'utf8')).toContain( 'src/auth/**' ); const b = runBin(['new', 'chg-b', '--mode', 'full', '--no-tasks', '-c', 'billing', '--touch', 'src/billing/**'], repo); expect(b.status).toBe(0); const c = runBin(['new', 'chg-c', '--mode', 'full', '--no-tasks', '-c', 'jwt', '--touch', 'src/auth/jwt.ts'], repo); expect(c.status).not.toBe(0); expect(c.combined).toContain('WORKTREE_WRITE_SET_CONFLICT'); writeFiles(repo, { 'specrule/changes/chg-a/tasks.md': [ '# Tasks', '- [ ] Slice 1 [files: src/auth/jwt.ts]', '- [ ] Slice 2 [files: src/auth/**]' ].join('\\n') + '\\n' }); const st = runBin(['worktree', 'status', 'chg-a', '--json'], repo); expect(st.status).toBe(0); const parsed = JSON.parse(st.stdout) as { sliceConflicts: Array<{ fileA: string; fileB: string }> }; expect(parsed.sliceConflicts.length).toBeGreaterThan(0); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(a.status).toBe(0)",
+            "expect(fs.readFileSync(path.join(repo, 'specrule', 'changes', 'chg-a', '.specrule.yaml'), 'utf8')).toContain(",
+            "expect(b.status).toBe(0)",
+            "expect(c.status).not.toBe(0)",
+            "expect(c.combined).toContain('WORKTREE_WRITE_SET_CONFLICT')",
+            "expect(st.status).toBe(0)",
+            "expect(parsed.sliceConflicts.length).toBeGreaterThan(0)"
+          ],
+          "headerContext": "it('[W1] detects overlapping --touch globs across changes and [files:] slices inside tasks.md', () => {"
+        },
+        {
+          "id": "[W2] creates an isolated git worktree recorded in .specrule.yaml and rejects unsafe traversal slice names",
+          "normalizedBody": "it('[W2] creates an isolated git worktree recorded in .specrule.yaml and rejects unsafe traversal slice names', () => { const repo = initGitRepo(); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); expect(runBin(['new', 'feat-wt', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0); const bad = runBin(['worktree', 'create', 'feat-wt', '--slice', '../evil'], repo); expect(bad.status).not.toBe(0); const created = runBin(['worktree', 'create', 'feat-wt', '--json'], repo); expect(created.status).toBe(0); const info = JSON.parse(created.stdout) as { worktreePath: string; branch: string }; expect(info.branch).toBe('specrule/feat-wt'); expect(fs.existsSync(info.worktreePath)).toBe(true); const meta = fs.readFileSync(path.join(repo, 'specrule', 'changes', 'feat-wt', '.specrule.yaml'), 'utf8'); expect(meta).toContain('specrule/feat-wt'); expect(runBin(['worktree', 'remove', 'feat-wt', '--force'], repo).status).toBe(0); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(runBin(['new', 'feat-wt', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0)",
+            "expect(bad.status).not.toBe(0)",
+            "expect(created.status).toBe(0)",
+            "expect(info.branch).toBe('specrule/feat-wt')",
+            "expect(fs.existsSync(info.worktreePath)).toBe(true)",
+            "expect(meta).toContain('specrule/feat-wt')",
+            "expect(runBin(['worktree', 'remove', 'feat-wt', '--force'], repo).status).toBe(0)"
+          ],
+          "headerContext": "it('[W2] creates an isolated git worktree recorded in .specrule.yaml and rejects unsafe traversal slice names', () => {"
+        },
+        {
+          "id": "[W3] lists worktrees and reports dirty status plus out-of-bounds files violating touchGlobs",
+          "normalizedBody": "it('[W3] lists worktrees and reports dirty status plus out-of-bounds files violating touchGlobs', () => { const repo = initGitRepo(); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); expect( runBin(['new', 'feat-bounds', '--mode', 'full', '--no-tasks', '-c', 'billing', '--touch', 'src/billing/**'], repo).status ).toBe(0); const created = JSON.parse(runBin(['worktree', 'create', 'feat-bounds', '--json'], repo).stdout) as { worktreePath: string; }; writeFiles(created.worktreePath, { 'src/billing/calc.ts': 'export const tax = 1;\\n', 'src/auth/login.ts': 'export const leaked = true;\\n' }); const listRes = runBin(['worktree', 'list', '--json'], repo); expect(listRes.status).toBe(0); const listJson = JSON.parse(listRes.stdout) as { worktrees: Array<{ branch?: string }> }; expect(listJson.worktrees.some((w) => w.branch === 'specrule/feat-bounds')).toBe(true); const statusRes = runBin(['worktree', 'status', 'feat-bounds', '--json'], repo); expect(statusRes.status).toBe(0); const statusJson = JSON.parse(statusRes.stdout) as { dirty: boolean; outOfBoundsFiles: string[]; }; expect(statusJson.dirty).toBe(true); expect(statusJson.outOfBoundsFiles).toContain('src/auth/login.ts'); expect(statusJson.outOfBoundsFiles).not.toContain('src/billing/calc.ts'); expect(runBin(['worktree', 'remove', 'feat-bounds', '--force'], repo).status).toBe(0); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(",
+            "expect(listRes.status).toBe(0)",
+            "expect(listJson.worktrees.some((w) => w.branch === 'specrule/feat-bounds')).toBe(true)",
+            "expect(statusRes.status).toBe(0)",
+            "expect(statusJson.dirty).toBe(true)",
+            "expect(statusJson.outOfBoundsFiles).toContain('src/auth/login.ts')",
+            "expect(statusJson.outOfBoundsFiles).not.toContain('src/billing/calc.ts')",
+            "expect(runBin(['worktree', 'remove', 'feat-bounds', '--force'], repo).status).toBe(0)"
+          ],
+          "headerContext": "it('[W3] lists worktrees and reports dirty status plus out-of-bounds files violating touchGlobs', () => {"
+        },
+        {
+          "id": "[W4] merges clean committed worktree branches, rejects dirty worktrees, and aborts merge conflicts cleanly",
+          "normalizedBody": "it('[W4] merges clean committed worktree branches, rejects dirty worktrees, and aborts merge conflicts cleanly', () => { const repo = initGitRepo({ 'README.md': 'line-1\\n' }); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'add specrule'], { cwd: repo, stdio: 'ignore' }); expect(runBin(['new', 'feat-merge', '--mode', 'full', '--no-tasks', '-c', 'billing'], repo).status).toBe(0); const wt1 = JSON.parse(runBin(['worktree', 'create', 'feat-merge', '--json'], repo).stdout) as { worktreePath: string; }; writeFiles(wt1.worktreePath, { 'src/billing/ok.ts': 'export const ok = true;\\n' }); expect(runBin(['worktree', 'merge', 'feat-merge'], repo).status).not.toBe(0); execFileSync('git', ['add', '-A'], { cwd: wt1.worktreePath, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'feat billing ok'], { cwd: wt1.worktreePath, stdio: 'ignore' }); const mergeOk = runBin(['worktree', 'merge', 'feat-merge', '--clean', '--json'], repo); expect(mergeOk.status).toBe(0); expect(fs.existsSync(path.join(repo, 'src', 'billing', 'ok.ts'))).toBe(true); expect(fs.existsSync(wt1.worktreePath)).toBe(false); expect(runBin(['new', 'feat-conflict', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0); const wt2 = JSON.parse(runBin(['worktree', 'create', 'feat-conflict', '--json'], repo).stdout) as { worktreePath: string; }; fs.writeFileSync(path.join(wt2.worktreePath, 'README.md'), 'worktree-change\\n', 'utf8'); execFileSync('git', ['add', 'README.md'], { cwd: wt2.worktreePath, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'wt edit'], { cwd: wt2.worktreePath, stdio: 'ignore' }); fs.writeFileSync(path.join(repo, 'README.md'), 'main-change\\n', 'utf8'); execFileSync('git', ['add', 'README.md'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'main edit'], { cwd: repo, stdio: 'ignore' }); const mergeConflict = runBin(['worktree', 'merge', 'feat-conflict'], repo); expect(mergeConflict.status).not.toBe(0); expect(gitStatusPorcelain(repo)).not.toContain('UU'); expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('main-change\\n'); expect(runBin(['worktree', 'remove', 'feat-conflict', '--force'], repo).status).toBe(0); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(runBin(['new', 'feat-merge', '--mode', 'full', '--no-tasks', '-c', 'billing'], repo).status).toBe(0)",
+            "expect(runBin(['worktree', 'merge', 'feat-merge'], repo).status).not.toBe(0)",
+            "expect(mergeOk.status).toBe(0)",
+            "expect(fs.existsSync(path.join(repo, 'src', 'billing', 'ok.ts'))).toBe(true)",
+            "expect(fs.existsSync(wt1.worktreePath)).toBe(false)",
+            "expect(runBin(['new', 'feat-conflict', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0)",
+            "expect(mergeConflict.status).not.toBe(0)",
+            "expect(gitStatusPorcelain(repo)).not.toContain('UU')",
+            "expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('main-change\\n')",
+            "expect(runBin(['worktree', 'remove', 'feat-conflict', '--force'], repo).status).toBe(0)"
+          ],
+          "headerContext": "it('[W4] merges clean committed worktree branches, rejects dirty worktrees, and aborts merge conflicts cleanly', () => {"
+        },
+        {
+          "id": "[W5] refuses removing a dirty worktree without --force and never creates a root .specrule/ directory",
+          "normalizedBody": "it('[W5] refuses removing a dirty worktree without --force and never creates a root .specrule/ directory', () => { const repo = initGitRepo(); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); expect(runBin(['new', 'feat-rm', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0); const wt = JSON.parse(runBin(['worktree', 'create', 'feat-rm', '--json'], repo).stdout) as { worktreePath: string; }; writeFiles(wt.worktreePath, { 'src/wip.ts': 'export const wip = 1;\\n' }); expect(runBin(['worktree', 'remove', 'feat-rm'], repo).status).not.toBe(0); expect(fs.existsSync(path.join(wt.worktreePath, 'src', 'wip.ts'))).toBe(true); expect(runBin(['worktree', 'remove', 'feat-rm', '--force'], repo).status).toBe(0); expect(fs.existsSync(wt.worktreePath)).toBe(false); expect(fs.existsSync(path.join(repo, '.specrule'))).toBe(false); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(runBin(['new', 'feat-rm', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0)",
+            "expect(runBin(['worktree', 'remove', 'feat-rm'], repo).status).not.toBe(0)",
+            "expect(fs.existsSync(path.join(wt.worktreePath, 'src', 'wip.ts'))).toBe(true)",
+            "expect(runBin(['worktree', 'remove', 'feat-rm', '--force'], repo).status).toBe(0)",
+            "expect(fs.existsSync(wt.worktreePath)).toBe(false)",
+            "expect(fs.existsSync(path.join(repo, '.specrule'))).toBe(false)"
+          ],
+          "headerContext": "it('[W5] refuses removing a dirty worktree without --force and never creates a root .specrule/ directory', () => {"
+        },
+        {
+          "id": "[S1] syncs local-path and read-only Git spec stores into specrule/.stores/ + specrule/stores.lock without polluting codeFingerprint",
+          "normalizedBody": "it('[S1] syncs local-path and read-only Git spec stores into specrule/.stores/ + specrule/stores.lock without polluting codeFingerprint', () => { const sandbox = makeTmpDir('specrule-v060-s1-'); const localStore = path.join(sandbox, 'shared-local'); writeFiles(localStore, { 'specs/security/spec.md': [ '# Security Living Spec', '## Requirements', '### Requirement: Tenant Header', '### Invariant: All endpoints MUST validate X-Tenant-ID.' ].join('\\n') + '\\n' }); const gitStore = path.join(sandbox, 'shared-git'); fs.mkdirSync(gitStore, { recursive: true }); execFileSync('git', ['init'], { cwd: gitStore, stdio: 'ignore' }); execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: gitStore, stdio: 'ignore' }); execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: gitStore, stdio: 'ignore' }); writeFiles(gitStore, { 'specs/payments/spec.md': [ '# Payments Living Spec', '## Requirements', '### Requirement: Idempotency', '### Invariant: Payment retries MUST remain idempotent.' ].join('\\n') + '\\n' }); execFileSync('git', ['add', '-A'], { cwd: gitStore, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init shared specs'], { cwd: gitStore, stdio: 'ignore' }); const repo = path.join(sandbox, 'app'); fs.mkdirSync(repo, { recursive: true }); execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repo, stdio: 'ignore' }); writeFiles(repo, { 'README.md': '# app\\n' }); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init app'], { cwd: repo, stdio: 'ignore' }); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); const cfgPath = path.join(repo, 'specrule', 'config.yaml'); const cfgRaw = fs.readFileSync(cfgPath, 'utf8'); fs.writeFileSync( cfgPath, `${cfgRaw}\\nstores:\\n - name: local-shared\\n path: \"../shared-local\"\\n - name: git-shared\\n git: \"${gitStore.replace(/\\\\/g, '/')}\"\\n`, 'utf8' ); const upd = runBin(['update'], repo); expect(upd.status).toBe(0); expect(fs.existsSync(path.join(repo, 'specrule', '.stores', 'local-shared', 'specs', 'security', 'spec.md'))).toBe(true); expect(fs.existsSync(path.join(repo, 'specrule', '.stores', 'git-shared', 'specs', 'payments', 'spec.md'))).toBe(true); expect(fs.existsSync(path.join(repo, '.specrule'))).toBe(false); const lock = JSON.parse(fs.readFileSync(path.join(repo, 'specrule', 'stores.lock'), 'utf8')) as { stores: Record<string, { sha: string }>; }; expect(lock.stores['local-shared']?.sha).toBeTruthy(); expect(lock.stores['git-shared']?.sha).toBeTruthy(); const fpBefore = computeWorkspaceFingerprint(repo, { useDiskCache: false }); fs.writeFileSync( path.join(repo, 'specrule', '.stores', 'local-shared', 'extra.txt'), 'cache-noise\\n', 'utf8' ); const fpAfter = computeWorkspaceFingerprint(repo, { useDiskCache: false }); expect(fpAfter).toBe(fpBefore); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(upd.status).toBe(0)",
+            "expect(fs.existsSync(path.join(repo, 'specrule', '.stores', 'local-shared', 'specs', 'security', 'spec.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(repo, 'specrule', '.stores', 'git-shared', 'specs', 'payments', 'spec.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(repo, '.specrule'))).toBe(false)",
+            "expect(lock.stores['local-shared']?.sha).toBeTruthy()",
+            "expect(lock.stores['git-shared']?.sha).toBeTruthy()",
+            "expect(fpAfter).toBe(fpBefore)"
+          ],
+          "headerContext": "it('[S1] syncs local-path and read-only Git spec stores into specrule/.stores/ + specrule/stores.lock without polluting codeFingerprint', () => {"
+        },
+        {
+          "id": "[S2] injects synced external store invariants under store:<name>/ into spec-index.json, context, and new",
+          "normalizedBody": "it('[S2] injects synced external store invariants under store:<name>/ into spec-index.json, context, and new', () => { const sandbox = makeTmpDir('specrule-v060-s2-'); const platformStore = path.join(sandbox, 'platform-specs'); const originalSpec = [ '# Platform Auth Spec', '## Requirements', '### Requirement: Tenant Isolation', '### Invariant: 所有内部服务必须校验 X-Tenant-ID' ].join('\\n') + '\\n'; writeFiles(platformStore, { 'specs/auth/spec.md': originalSpec }); const repo = path.join(sandbox, 'svc'); fs.mkdirSync(repo, { recursive: true }); expect(runBin(['init', '--yes', '--tools', 'claude', '--lang', 'zh-CN'], repo).status).toBe(0); const cfgPath = path.join(repo, 'specrule', 'config.yaml'); fs.appendFileSync( cfgPath, `\\nstores:\\n - name: platform\\n path: \"../platform-specs\"\\n`, 'utf8' ); expect(runBin(['update'], repo).status).toBe(0); const indexJson = JSON.parse( fs.readFileSync(path.join(repo, 'specrule', 'spec-index.json'), 'utf8') ) as { capabilities: Record<string, { source?: string; invariants: string[] }> }; expect(indexJson.capabilities['store:platform/auth']?.source).toMatch(/^store:platform@/); const ctxRes = runBin(['context', 'src/auth/handler.ts', '--json'], repo); expect(ctxRes.status).toBe(0); const ctxJson = JSON.parse(ctxRes.stdout) as { matchedSpecs: Array<{ capability: string; invariants: string[] }>; }; const matched = ctxJson.matchedSpecs.find((m) => m.capability === 'store:platform/auth'); expect(matched).toBeTruthy(); expect(matched!.invariants.join('\\n')).toContain('X-Tenant-ID'); const newRes = runBin(['new', 'add-sso', '--mode', 'full', '--no-tasks'], repo); expect(newRes.status).toBe(0); expect(newRes.stdout).toContain('X-Tenant-ID'); expect(fs.readFileSync(path.join(platformStore, 'specs', 'auth', 'spec.md'), 'utf8')).toBe(originalSpec); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude', '--lang', 'zh-CN'], repo).status).toBe(0)",
+            "expect(runBin(['update'], repo).status).toBe(0)",
+            "expect(indexJson.capabilities['store:platform/auth']?.source).toMatch(/^store:platform@/)",
+            "expect(ctxRes.status).toBe(0)",
+            "expect(matched).toBeTruthy()",
+            "expect(matched!.invariants.join('\\n')).toContain('X-Tenant-ID')",
+            "expect(newRes.status).toBe(0)",
+            "expect(newRes.stdout).toContain('X-Tenant-ID')",
+            "expect(fs.readFileSync(path.join(platformStore, 'specs', 'auth', 'spec.md'), 'utf8')).toBe(originalSpec)"
+          ],
+          "headerContext": "it('[S2] injects synced external store invariants under store:<name>/ into spec-index.json, context, and new', () => {"
+        },
+        {
+          "id": "[S3] fails closed on uncached update store pull failure while degrading softly on offline context consumption unless storesOnMissing=error",
+          "normalizedBody": "it('[S3] fails closed on uncached update store pull failure while degrading softly on offline context consumption unless storesOnMissing=error', () => { const repo = initGitRepo(); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); const cfgPath = path.join(repo, 'specrule', 'config.yaml'); fs.appendFileSync( cfgPath, `\\nstores:\\n - name: broken\\n git: \"/nonexistent/specrule-missing-store-repo\"\\n`, 'utf8' ); const badUpd = runBin(['update'], repo); expect(badUpd.status).not.toBe(0); const softCtx = runBin(['context', '--json'], repo); expect(softCtx.status).toBe(0); const softJson = JSON.parse(softCtx.stdout) as { storeWarnings?: string[] }; expect((softJson.storeWarnings ?? []).length).toBeGreaterThan(0); fs.writeFileSync( cfgPath, fs.readFileSync(cfgPath, 'utf8').replace('localOnly: false', 'localOnly: false\\n storesOnMissing: error'), 'utf8' ); const strictCtx = runBin(['context', '--json'], repo); expect(strictCtx.status).not.toBe(0); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(badUpd.status).not.toBe(0)",
+            "expect(softCtx.status).toBe(0)",
+            "expect((softJson.storeWarnings ?? []).length).toBeGreaterThan(0)",
+            "expect(strictCtx.status).not.toBe(0)"
+          ],
+          "headerContext": "it('[S3] fails closed on uncached update store pull failure while degrading softly on offline context consumption unless storesOnMissing=error', () => {"
+        },
+        {
+          "id": "[S4] reports store health in doctor and rejects illegal path-traversal store names",
+          "normalizedBody": "it('[S4] reports store health in doctor and rejects illegal path-traversal store names', () => { const sandbox = makeTmpDir('specrule-v060-s4-'); const shared = path.join(sandbox, 'shared'); writeFiles(shared, { 'specs/core/spec.md': '# Core\\n### Invariant: Keep stable\\n' }); const repo = path.join(sandbox, 'app'); fs.mkdirSync(repo, { recursive: true }); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); const cfgPath = path.join(repo, 'specrule', 'config.yaml'); fs.appendFileSync( cfgPath, `\\nstores:\\n - name: shared\\n path: \"../shared\"\\n - name: \"../escape\"\\n path: \"../shared\"\\n`, 'utf8' ); const docBefore = JSON.parse(runBin(['doctor', '--json'], repo).stdout) as { checks: Array<{ name: string; status: string }>; }; expect(docBefore.checks.find((c) => /store/i.test(c.name))?.status).toBe('warn'); const upd = runBin(['update'], repo); expect(upd.status).not.toBe(0); expect(fs.existsSync(path.join(repo, 'specrule', 'escape'))).toBe(false); fs.writeFileSync( cfgPath, fs.readFileSync(cfgPath, 'utf8').replace(/\\s+-\\s+name:\\s+\"\\.\\.\\/escape\"\\r?\\n\\s+path:\\s+\"\\.\\.\\/shared\"/, ''), 'utf8' ); expect(runBin(['update'], repo).status).toBe(0); const docAfter = JSON.parse(runBin(['doctor', '--json'], repo).stdout) as { checks: Array<{ name: string; status: string }>; }; expect(docAfter.checks.find((c) => /store/i.test(c.name))?.status).toBe('ok'); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(docBefore.checks.find((c) => /store/i.test(c.name))?.status).toBe('warn')",
+            "expect(upd.status).not.toBe(0)",
+            "expect(fs.existsSync(path.join(repo, 'specrule', 'escape'))).toBe(false)",
+            "expect(runBin(['update'], repo).status).toBe(0)",
+            "expect(docAfter.checks.find((c) => /store/i.test(c.name))?.status).toBe('ok')"
+          ],
+          "headerContext": "it('[S4] reports store health in doctor and rejects illegal path-traversal store names', () => {"
+        },
+        {
+          "id": "[S5] caps total CLI subcommands at <=23 and documents host-agnostic parallel subagent protocol in skills",
+          "normalizedBody": "it('[S5] caps total CLI subcommands at <=23 and documents host-agnostic parallel subagent protocol in skills', () => { const program = createProgram(); expect(program.commands.length).toBeLessThanOrEqual(23); const helpRes = runBin(['--help'], pkgRoot); expect(helpRes.status).toBe(0); expect(helpRes.stdout).toContain('Core Workflow (Daily 5)'); expect(helpRes.stdout).toContain('worktree'); const wtSkill = fs.readFileSync(path.join(pkgRoot, 'skills', 'specrule-worktree', 'SKILL.md'), 'utf8'); const execSkill = fs.readFileSync(path.join(pkgRoot, 'skills', 'specrule-execute', 'SKILL.md'), 'utf8'); expect(wtSkill).toContain('specrule worktree'); expect(wtSkill).toContain('--touch'); expect(wtSkill).toContain('[files:'); expect(execSkill).toMatch(/subagent|parallel|worktree/i); })",
+          "assertionTokens": [
+            "expect(program.commands.length).toBeLessThanOrEqual(23)",
+            "expect(helpRes.status).toBe(0)",
+            "expect(helpRes.stdout).toContain('Core Workflow (Daily 5)')",
+            "expect(helpRes.stdout).toContain('worktree')",
+            "expect(wtSkill).toContain('specrule worktree')",
+            "expect(wtSkill).toContain('--touch')",
+            "expect(wtSkill).toContain('[files:')",
+            "expect(execSkill).toMatch(/subagent|parallel|worktree/i)"
+          ],
+          "headerContext": "it('[S5] caps total CLI subcommands at <=23 and documents host-agnostic parallel subagent protocol in skills', () => {"
+        }
+      ]
+    }
+  ]
+}

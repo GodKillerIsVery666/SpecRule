@@ -5,6 +5,19 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-18
+
+### Added (Worktree Write-Set Orchestration & Multi-Repo Read-Only Shared Spec Stores)
+- **Isolated Git Worktree & Static Write-Set Conflict Prevention (`src/core/worktree-manager.ts`, `src/commands/worktree.ts`, `specrule worktree`)**:
+  - Added single aggregated `specrule worktree <create|list|status|merge|remove>` command (keeping total CLI subcommands capped at 23 and Core Workflow Daily 5 clean).
+  - Added `--touch <globs>` on `specrule new` (persisted as `touchGlobs` in `.specrule.yaml`) and `[files: ...]` slice annotations in `tasks.md` with static pairwise overlap blocking (`WORKTREE_WRITE_SET_CONFLICT`) and out-of-bounds edit detection (`outOfBoundsFiles`).
+  - Safe sibling worktree isolation (`../<repo>-worktrees/<slug>`), dirty-worktree guards on merge/remove, atomic `git merge --abort` on conflicts, and upgraded host-agnostic parallel subagent orchestration protocol in `skills/specrule-worktree/SKILL.md` and `skills/specrule-execute/SKILL.md`.
+- **Read-Only Multi-Repository Shared Spec Stores (`src/core/stores.ts`, `src/core/spec-index.ts`, `specrule update/context/doctor`)**:
+  - Added optional `stores:` configuration in `specrule/config.yaml` supporting read-only local directory paths and shallow-cloned Git repositories (reusing host Git credentials; zero writeback, zero new top-level commands, zero `.specrule/` root dot-dir).
+  - Cached read-only snapshots strictly under `specrule/.stores/<name>/` (excluded from workspace fingerprints and `.gitignore`) with exact SHA locks in `specrule/stores.lock`.
+  - Automatically indexed external shared invariants into `specrule/spec-index.json` under the `store:<name>/` namespace (`source: store:<name>@<sha>`) for proactive injection into `session-start`, `specrule context`, `specrule new`, and verification briefs.
+  - Enforced fail-closed pull on `specrule update` when uncached (preserving prior cache with warnings on transient failures), graceful offline warnings on `context` (with opt-in `workflow.storesOnMissing: error`), and `specrule doctor` store health reporting.
+
 ## [0.5.9] - 2026-12-18
 
 ### Added & Fixed (Lexical Scanner, 8-Language Support & Automated Release Docs)

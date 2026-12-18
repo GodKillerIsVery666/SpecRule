@@ -580,6 +580,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
   const gitignoreEntries: string[] = [
     'specrule/protocol.json',
     'specrule/.backup/',
+    'specrule/.stores/',
     'specrule/.view.html'
   ];
   const needsUniversalSkills =

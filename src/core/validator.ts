@@ -8,7 +8,8 @@ import type {
   RedEvidenceSummary,
   ValidationIssue,
   ValidationResult,
-  WorkflowMode
+  WorkflowMode,
+  WorktreeSliceRecord
 } from '../types.js';
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
@@ -85,8 +86,13 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
         phase: parsed.phase ?? 'propose',
         createdAt: parsed.createdAt ?? new Date().toISOString(),
         updatedAt: parsed.updatedAt ?? new Date().toISOString(),
-        branch: parsed.branch,
-        worktree: parsed.worktree,
+        branch: typeof parsed.branch === 'string' ? parsed.branch : undefined,
+        worktree: typeof parsed.worktree === 'string' ? parsed.worktree : undefined,
+        baseSha: typeof parsed.baseSha === 'string' ? parsed.baseSha : undefined,
+        worktreeSlices: normalizeWorktreeSlices(parsed.worktreeSlices),
+        touchGlobs: Array.isArray(parsed.touchGlobs)
+          ? parsed.touchGlobs.filter((g): g is string => typeof g === 'string' && Boolean(g.trim()))
+          : undefined,
         affects: Array.isArray(parsed.affects)
           ? parsed.affects.filter((p): p is string => typeof p === 'string')
           : undefined,
@@ -119,6 +125,30 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
+}
+
+function normalizeWorktreeSlices(
+  raw: unknown
+): Record<string, WorktreeSliceRecord> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, WorktreeSliceRecord> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key.trim() || !val || typeof val !== 'object' || Array.isArray(val)) continue;
+    const rec = val as Record<string, unknown>;
+    if (typeof rec.worktree !== 'string' || typeof rec.branch !== 'string') continue;
+    const touchGlobs = Array.isArray(rec.touchGlobs)
+      ? rec.touchGlobs.filter((g): g is string => typeof g === 'string' && Boolean(g.trim()))
+      : undefined;
+    result[key] = {
+      worktree: rec.worktree,
+      branch: rec.branch,
+      ...(typeof rec.baseSha === 'string' && rec.baseSha.trim()
+        ? { baseSha: rec.baseSha.trim() }
+        : {}),
+      ...(touchGlobs && touchGlobs.length > 0 ? { touchGlobs } : {})
+    };
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 function normalizeRedEvidence(raw: unknown): RedEvidenceSummary | undefined {

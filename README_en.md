@@ -24,6 +24,7 @@ SpecRule unites **SDD (Spec-Driven Development)** and **TDD (Test-Driven Develop
 | **Mechanically Verified TDD (`RED → GREEN`)** | Tests written after code | Honor-system prose | **`verify --red`** snapshots failing assertion token streams & production code hash; GREEN proves prod changed without weakening RED assertions |
 | **Risk-Calibrated Profiles (Zero Unnecessary Friction)** | No guardrails | One-size-fits-all overhead | **`quick`** (10-line micro-spec + no `--red` + 1-step `finish`) / **`standard`** (1-step `finish` on 0 findings) / **`strict`** (hard security/concurrency gate) |
 | **Isolated Adversarial Probes (High-Risk Domains)** | Same-context blind spots | Prompt roleplay | **CLI first-class `specrule probe <id>`**: isolated blind probes (bans `tests/` imports, hard size caps, tamper-evident receipt, `--promote` into `tests/`) |
+| **Parallel Worktree Isolation & Multi-Repo Stores** | Concurrent edits collide; cross-repo rules drift | No write-set guard or shared stores | **`specrule worktree` + `--touch` / `[files:]`** static write-set conflict guard & safe merge + **`stores:`** read-only multi-repo shared spec caching & `Invariant` auto-injection |
 | **Native Chinese Docs + Chat Flow Prompting** | Ad-hoc | Mostly English-only | **Dual-Layer Language Protocol** (English commands & logic core + user-language docs + inline 3-line flow banner) |
 | **Clean Non-Destructive Uninstall** | — | Manual cleanup | **`specrule uninstall`** strips managed blocks only, preserving user rules and business specs (`--gitignore-adapters` supported) |
 
@@ -149,9 +150,10 @@ Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `s
 | Command | Description |
 | :--- | :--- |
 | `specrule init [--local\|--gitignore-adapters]` | Initialize `specrule/` & tool adapters (`--local` hides everything in `.git/info/exclude` with zero repo footprint; `--gitignore-adapters` ignores mirrored adapters) |
-| `specrule update [--local\|--no-local\|--gitignore-adapters\|--no-gitignore-adapters]` | Safely refresh skills, references, prune orphaned `specrule-*` dirs, hooks, and managed blocks; cleanly exit `--local` / `--gitignore-adapters` |
+| `specrule update [--local\|--no-local\|--gitignore-adapters\|--no-gitignore-adapters]` | Safely refresh skills, references, sync read-only `stores:` shared specs, prune orphaned dirs, hooks, and managed blocks |
 | `specrule uninstall [--purge-specs]` | Cleanly remove SpecRule adapters & managed blocks while preserving user rules and specs |
-| `specrule new <id> [--mode full\|quick] [--no-tasks]` | Scaffold a new change (`quick`: 10-line micro `spec.md`; `full --no-tasks`: lean 2-file flow; auto-injects top living invariants) |
+| `specrule new <id> [--mode full\|quick] [--no-tasks] [--touch <globs>]` | Scaffold a new change (`quick`: 10-line micro `spec.md`; `full`: `--no-tasks` & `--touch` write-set collision guard; auto-injects local & external `stores:` invariants) |
+| `specrule worktree <create\|list\|status\|merge\|remove> [id]` | First-class Git worktree orchestration (`--slice` multi-slice support, `--touch` out-of-bounds detection, safe pre-checked merge & `--clean`) |
 | `specrule finish <id> [--notes "..."] [--trust]` | **1-step closure**: verify + auto-review (`SECOND_PASS: skipped`) + archive on clean `quick`/`light`/`standard`; stops at first gap or `strict` probe gate |
 | `specrule abandon <id> [--reason "..."]` | Move stale or timed-out active changes to `changes/abandoned/` so they never block new tasks |
 | `specrule context [paths...] [--json]` | Active living-spec radar: surface matched invariants, bound `contractTests`, and recent decisions (`<=80` lines) |

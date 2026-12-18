@@ -33,7 +33,10 @@ export type SpecRuleErrorCode =
   | 'MODE_DOWNGRADE_UNSUPPORTED'
   | 'CROSS_CHANGE_CONFLICT'
   | 'COMPETING_PLANS_DETECTED'
-  | 'DELTA_MERGE_FAILED';
+  | 'DELTA_MERGE_FAILED'
+  | 'WORKTREE_WRITE_SET_CONFLICT'
+  | 'WORKTREE_ERROR'
+  | 'STORE_SYNC_FAILED';
 
 export class SpecRuleError extends Error {
   readonly code: SpecRuleErrorCode;

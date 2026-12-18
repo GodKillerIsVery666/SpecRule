@@ -2,6 +2,8 @@ import { installToolAdapters, isGitTrackedFile } from '../adapters/installer.js'
 import { resolveToolSelection } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfigSafe, saveConfig } from '../core/config.js';
+import { syncExternalStoresIntoSpecIndex } from '../core/spec-index.js';
+import { isValidStoreName, syncSpecStores } from '../core/stores.js';
 import { normalizeLanguageCode, resolveLanguage, t } from '../i18n/index.js';
 
 export interface UpdateCommandOptions {
@@ -69,6 +71,17 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     return;
   }
 
+  const invalidStores = (config.stores ?? []).filter((s) => !isValidStoreName(s.name));
+  if (invalidStores.length > 0) {
+    console.error(
+      ansi.red(
+        `✖ [STORE_SYNC_FAILED] Invalid store name(s) in specrule/config.yaml: ${invalidStores.map((s) => s.name).join(', ')}. Use alphanumeric characters, hyphens, and underscores only.`
+      )
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   const finalTools =
     tools.length > 0 ? tools : resolveToolSelection(['universal']).tools;
   config.tools = finalTools.map((tool) => tool.id);
@@ -100,5 +113,23 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
 
   for (const warn of installResult.warnings) {
     console.warn(ansi.yellow(`  ! ${warn}`));
+  }
+
+  const storeRes = syncSpecStores(projectRoot, config);
+  syncExternalStoresIntoSpecIndex(projectRoot, config);
+  if (config.stores && config.stores.length > 0) {
+    const syncedCount = storeRes.items.filter((i) => i.status === 'synced').length;
+    console.log(
+      `  ${ansi.bold('Shared stores')}: ${syncedCount}/${storeRes.items.length} synced`
+    );
+    for (const w of storeRes.warnings) {
+      console.warn(ansi.yellow(`  ! ${w}`));
+    }
+    if (!storeRes.ok) {
+      for (const e of storeRes.errors) {
+        console.error(ansi.red(`  ✖ [STORE_SYNC_FAILED] ${e}`));
+      }
+      process.exitCode = 1;
+    }
   }
 }

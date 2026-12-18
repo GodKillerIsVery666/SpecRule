@@ -24,6 +24,7 @@ import { runUpdateCommand } from './commands/update.js';
 import { runValidateCommand } from './commands/validate.js';
 import { runVerifyCommand } from './commands/verify.js';
 import { runViewCommand } from './commands/view.js';
+import { runWorktreeCommand } from './commands/worktree.js';
 
 function getPackageVersion(): string {
   try {
@@ -79,7 +80,8 @@ export function createProgram(): Command {
           'sync',
           'archive',
           'mode',
-          'abandon'
+          'abandon',
+          'worktree'
         ]);
         const visible = helper.visibleCommands(cmd);
         const renderGroup = (title: string, preds: (name: string) => boolean) => {
@@ -176,6 +178,7 @@ export function createProgram(): Command {
     .option('-m, --mode <mode>', 'Workflow mode (full | quick)')
     .option('-c, --capability <name>', 'Initial delta spec capability name (full mode)')
     .option('--no-tasks', 'Omit optional tasks.md scaffold in full mode (lean 2-doc flow)')
+    .option('--touch <globs>', 'Comma-separated write-set globs for parallel worktree conflict detection')
     .option('-l, --lang <locale>', 'Template language override (zh-CN | en)')
     .action((changeId, opts) => {
       runNewCommand(changeId, {
@@ -209,10 +212,24 @@ export function createProgram(): Command {
     .command('context [paths...]')
     .description('Active living-spec radar: surface matched invariants, decisions, and active change overlaps (<=80 lines)')
     .option('--max-lines <n>', 'Maximum output lines (default 80)')
+    .option('--refresh-stores', 'Refresh configured read-only external spec stores before querying')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((paths, opts) => {
       runContextCommand(Array.isArray(paths) ? (paths as string[]) : [], opts);
+    });
+
+  program
+    .command('worktree <action> [change-id]')
+    .description('Manage isolated git worktrees & write-set slices (create | list | status | merge | remove)')
+    .option('--slice <name>', 'Optional parallel subagent slice suffix (creates specrule/<id>-<slice>)')
+    .option('--touch <globs>', 'Comma-separated write-set globs to validate against active changes')
+    .option('--clean', 'Remove worktree and merged branch automatically after a clean merge')
+    .option('--force', 'Force-remove a dirty worktree (remove action only)')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action((action, changeId, opts) => {
+      runWorktreeCommand(action, changeId, opts);
     });
 
   program

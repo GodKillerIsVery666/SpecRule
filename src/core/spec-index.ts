@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ResolvedLanguage } from '../types.js';
+import type { ResolvedLanguage, SpecRuleConfig } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
+import { loadConfig } from './config.js';
 import {
   getChangeDir,
   getChangesDir,
@@ -12,6 +13,7 @@ import {
 } from './paths.js';
 import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
 import { parseLivingSpec } from './spec-parser.js';
+import { loadCachedStoreSpecs } from './stores.js';
 import { extractInvariantsFromMarkdown } from './traceability.js';
 import { listDeltaSpecCapabilities } from './validator.js';
 
@@ -31,6 +33,8 @@ export interface ContractTestBaseline {
 export interface SpecIndexEntry {
   capability: string;
   specPath: string;
+  source?: string;
+  readOnly?: boolean;
   paths: string[];
   dirPrefixes: string[];
   aliases: string[];
@@ -50,6 +54,8 @@ export interface SpecIndexFile {
 export interface MatchedSpecContext {
   capability: string;
   specPath: string;
+  source?: string;
+  readOnly?: boolean;
   matchReason: string;
   invariants: string[];
   contractTests: ContractTestBaseline[];
@@ -68,6 +74,8 @@ export interface SpecContextQueryResult {
   matchedSpecs: MatchedSpecContext[];
   activeOverlaps: ActiveChangeOverlap[];
   totalLivingSpecs: number;
+  storeWarnings: string[];
+  missingStores: string[];
   renderedLines: string[];
   renderedText: string;
 }
@@ -448,12 +456,79 @@ export function updateSpecIndex(
   return index;
 }
 
-function buildEffectiveEntries(projectRoot: string): SpecIndexEntry[] {
+function buildStoreIndexEntries(
+  projectRoot: string,
+  config: SpecRuleConfig
+): { entries: SpecIndexEntry[]; warnings: string[]; missingStores: string[] } {
+  const loaded = loadCachedStoreSpecs(projectRoot, config);
+  const now = new Date().toISOString();
+  const entries: SpecIndexEntry[] = [];
+
+  for (const spec of loaded.specs) {
+    const { invariants, keywords } = extractInvariantsAndKeywords(spec.capability, spec.markdown);
+    const mentioned = extractMentionedPathsFromText(spec.markdown);
+    entries.push({
+      capability: spec.namespacedCapability,
+      specPath: spec.relCachePath,
+      source: spec.sourceTag,
+      readOnly: true,
+      paths: mentioned,
+      dirPrefixes: computeDirPrefixes(mentioned),
+      aliases: [],
+      invariants,
+      keywords,
+      contractTests: [],
+      recentDecisions: [],
+      updatedAt: now
+    });
+  }
+  return {
+    entries,
+    warnings: loaded.warnings,
+    missingStores: loaded.missingStores
+  };
+}
+
+/**
+ * Indexes cached read-only external stores into `specrule/spec-index.json` under `store:<name>/`
+ * while preserving all local living-spec entries untouched.
+ */
+export function syncExternalStoresIntoSpecIndex(
+  projectRoot: string,
+  config: SpecRuleConfig
+): SpecIndexFile {
+  const indexPath = getSpecIndexPath(projectRoot);
+  const index = loadSpecIndex(projectRoot);
+  let removedAny = false;
+  // Remove stale external `store:*` entries before re-adding active synced ones
+  for (const key of Object.keys(index.capabilities)) {
+    if (key.startsWith('store:')) {
+      delete index.capabilities[key];
+      removedAny = true;
+    }
+  }
+  const { entries } = buildStoreIndexEntries(projectRoot, config);
+  for (const entry of entries) {
+    index.capabilities[entry.capability] = entry;
+  }
+  if (entries.length > 0 || removedAny) {
+    index.updatedAt = new Date().toISOString();
+    writeFileAtomically(indexPath, `${JSON.stringify(index, null, 2)}\n`);
+  }
+  return index;
+}
+
+function buildEffectiveEntries(projectRoot: string): {
+  entries: SpecIndexEntry[];
+  storeWarnings: string[];
+  missingStores: string[];
+} {
   const index = loadSpecIndex(projectRoot);
   const livingDir = getLivingSpecsDir(projectRoot);
   const map = new Map<string, SpecIndexEntry>();
 
   for (const [cap, entry] of Object.entries(index.capabilities)) {
+    if (cap.startsWith('store:')) continue;
     const abs = path.join(livingDir, cap, 'spec.md');
     if (fs.existsSync(abs)) {
       map.set(cap, entry);
@@ -508,7 +583,17 @@ function buildEffectiveEntries(projectRoot: string): SpecIndexEntry[] {
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => a.capability.localeCompare(b.capability));
+  const config = loadConfig(projectRoot);
+  const storeCtx = buildStoreIndexEntries(projectRoot, config);
+  for (const sEntry of storeCtx.entries) {
+    map.set(sEntry.capability, sEntry);
+  }
+
+  return {
+    entries: Array.from(map.values()).sort((a, b) => a.capability.localeCompare(b.capability)),
+    storeWarnings: storeCtx.warnings,
+    missingStores: storeCtx.missingStores
+  };
 }
 
 function tokenizeTargetPath(relPath: string): string[] {
@@ -544,7 +629,10 @@ function matchEntryAgainstTargets(
     }
   }
 
-  const capParts = entry.capability.toLowerCase().split(/[-_./]+/).filter((p) => p.length >= 3);
+  const capForTokens = entry.capability.startsWith('store:')
+    ? entry.capability.slice(entry.capability.indexOf('/') + 1)
+    : entry.capability;
+  const capParts = capForTokens.toLowerCase().split(/[-_./:]+/).filter((p) => p.length >= 3);
   for (const cp of capParts) {
     if (targetTokens.has(cp)) {
       return `module match ("${cp}")`;
@@ -584,7 +672,7 @@ function collectActiveChangeOverlaps(
   if (!fs.existsSync(changesDir)) return [];
   const overlaps: ActiveChangeOverlap[] = [];
   for (const entry of fs.readdirSync(changesDir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === 'archive') continue;
+    if (!entry.isDirectory() || entry.name === 'archive' || entry.name === 'abandoned') continue;
     const changeDir = getChangeDir(projectRoot, entry.name);
     const caps = listDeltaSpecCapabilities(changeDir);
     if (matchedCaps.size === 0 || caps.some((c) => matchedCaps.has(c))) {
@@ -601,7 +689,7 @@ export function querySpecContext(
 ): SpecContextQueryResult {
   const lang: ResolvedLanguage = options.lang ?? 'en';
   const maxLines = Math.max(20, options.maxLines ?? 80);
-  const allEntries = buildEffectiveEntries(projectRoot);
+  const { entries: allEntries, storeWarnings, missingStores } = buildEffectiveEntries(projectRoot);
 
   let queryPaths = rawPaths
     .map((p) => toPosixPath(p.trim()).replace(/^\.\//, ''))
@@ -622,6 +710,8 @@ export function querySpecContext(
       matchedSpecs.push({
         capability: entry.capability,
         specPath: entry.specPath,
+        ...(entry.source ? { source: entry.source } : {}),
+        ...(entry.readOnly ? { readOnly: entry.readOnly } : {}),
         matchReason: 'workspace overview',
         invariants: entry.invariants,
         contractTests: entry.contractTests ?? [],
@@ -647,6 +737,8 @@ export function querySpecContext(
         matchedSpecs.push({
           capability: entry.capability,
           specPath: entry.specPath,
+          ...(entry.source ? { source: entry.source } : {}),
+          ...(entry.readOnly ? { readOnly: entry.readOnly } : {}),
           matchReason: reason,
           invariants: entry.invariants,
           contractTests: entry.contractTests ?? [],
@@ -714,6 +806,10 @@ export function querySpecContext(
     );
   }
 
+  for (const sw of storeWarnings) {
+    lines.push(`! ${sw}`);
+  }
+
   const bounded =
     lines.length > maxLines
       ? [
@@ -728,6 +824,8 @@ export function querySpecContext(
     matchedSpecs,
     activeOverlaps,
     totalLivingSpecs: allEntries.length,
+    storeWarnings,
+    missingStores,
     renderedLines: bounded,
     renderedText: bounded.join('\n')
   };
@@ -837,6 +935,7 @@ export function findUncoveredSpecWarnings(
 
   const warnings: string[] = [];
   for (const matched of ctx.matchedSpecs) {
+    if (matched.readOnly) continue;
     if (deltaCaps.has(matched.capability)) continue;
     if (docText && docText.includes(matched.capability.toLowerCase())) continue;
     const topInv = matched.invariants[0] ? ` | Invariant: ${matched.invariants[0]}` : '';
