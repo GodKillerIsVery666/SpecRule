@@ -25,7 +25,7 @@ SpecRule 将 **SDD（Spec-Driven Development）** 与 **TDD（Test-Driven Develo
 | **大小任务按风险分层（告别过度流程税）** | 无护栏 | 一刀切重流程 | **`quick`**（10 行微规格 + 零 `--red` + `specrule finish` 一步归档）/ **`standard`**（`finish` 零告警直通）/ **`strict`**（真高危硬门禁） |
 | **高危域独立对抗审查（防自写自证）** | 同上下文自查盲区 | 靠 Prompt 角色扮演 | **CLI 一等公民 `specrule probe <id>`**：隔离盲探针（禁导 `tests/`、物理上限、防篡改回执、`--promote` 晋升回归测试） |
 | **原生中文文档 + 对话界面流程自动提示** | 无结构化流程 | 多为纯英文 | **双层语言协议**（英文命令与逻辑骨架 + 中文文档/计划 + 内联 3 行流程提示条） |
-| **装得方便、卸得干净** | — | 手动清理 | **无损卸载**（`specrule uninstall` 仅剥离托管块，不伤原有规则与规范，可选 `--gitignore-adapters`） |
+| **装得方便、卸得干净** | — | 手动清理 | **按需生成 + `--local` 零痕迹隐身 + 无损卸载**（按当前智能体环境生成单套目录，`.agents/skills/` 按需同步；支持 `--local`/`--no-local` 与 `--gitignore-adapters`/`--no-gitignore-adapters`） |
 
 ---
 
@@ -67,11 +67,13 @@ specrule/
 
 ---
 
-## 全覆盖 24 个主流与国产 AI 编程工具
+## 全覆盖 24 个主流与国产 AI 编程工具（诚实成熟度分级）
 
-SpecRule 以开放标准 `.agents/skills/specrule-*/SKILL.md` 作为统一源，通过跨平台安全同步（原生兼容 Windows / macOS / Linux）与幂等托管块（`<!-- SPECRULE:START/END -->`，绝不覆盖用户原有规则），为三大梯队工具提供开箱即用适配：
+SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）与幂等托管块（`<!-- SPECRULE:START/END -->`，绝不覆盖用户原有规则）提供 24 个工具适配：默认按当前运行时环境变量与仓库已有目录**按需生成**（仅对共享技能目录或开启 `--symlink` 的工具同步 `.agents/skills/`），避免多余厂商目录。
 
-### 第一梯队 — 优先旗舰支持（御三家）
+> **诚实说明**：24 个适配器中，**4 个核心主力（Claude Code / OpenAI Codex CLI / Antigravity / Universal）已完成真机端到端实测（`verified`）**；其余 **20 个国际与国产工具属于按官方规范实现的社区适配（`community`）**，欢迎实战反馈与 PR 补充。
+
+### 第一梯队 — 优先旗舰支持（御三家，已实测 `verified`）
 - **Claude Code**（`claude`）：`.claude/skills/`（含子 Agent 模板 `references/`）、`/sr:*` 斜杠命令（`.claude/commands/sr/`）、跨平台 `SessionStart` + `PreToolUse` 钩子（`.claude/hooks/` + 自动无损合并 `.claude/settings.json`）、`CLAUDE.md`，并内置原生 `.claude-plugin/plugin.json` 与 `marketplace.json`
 - **OpenAI Codex CLI**（`codex`）：原生 `.agents/skills/` + `AGENTS.md`
 - **Antigravity**（`antigravity`）：`.agents/skills/` + 原生 `.agents/plugins/specrule/`（`plugin.json`、精确 schema `hooks.json`、`rules/AGENTS.md`）+ `AGENTS.md`
@@ -79,8 +81,25 @@ SpecRule 以开放标准 `.agents/skills/specrule-*/SKILL.md` 作为统一源，
 ### 第二梯队 — 国际主流工具
 - **OpenCode**（`opencode`）、**Devin**（`devin`，精简控制满足 16 KiB `AGENTS.md` 上下文限制）、**GitHub Copilot**（`copilot`）、**Cursor**（`cursor`，原生 `.cursor/rules/specrule.mdc` + `.cursor/commands/`）、**Windsurf**（`windsurf`，规则 + workflows）、**Gemini CLI**（`gemini`）、**Cline**（`cline`）、**Roo Code**（`roo`）、**Amp**（`amp`）、**Pi Coding Agent**（`pi`，`.pi/skills` + `AGENTS.md`）
 
-### 第三梯队 — ZCode、DSH 与国产智能体全覆盖
-- **DeepSeek Harness / DSH**（`dsh`，`.dsh/skills` + `.agents/skills` + `AGENTS.md`）、**ZCode / 智谱 Z.ai**（`zcode`）、**Trae / 字节跳动**（`trae`，技能 + 命令 + 规则）、**Qoder / 阿里**（`qoder`，技能 + 命令 + 规则）、**CodeBuddy / 腾讯**（`codebuddy`）、**Qwen Code / 通义千问**（`qwen`）、**Kimi Code CLI / 月之暗面**（`kimi`）、**通义灵码**（`lingma`）、**百度文心快码 Comate**（`comate`）、**心流 iFlow CLI**（`iflow`），以及 **通用开放标准**（`universal`）
+### 第三梯队 — ZCode、DSH 与国产智能体（社区适配 `community`）
+- **DeepSeek Harness / DSH**（`dsh`，`.dsh/skills` + `AGENTS.md`）、**ZCode / 智谱 Z.ai**（`zcode`，`.zcode/skills` + `AGENTS.md`）、**Trae / 字节跳动**（`trae`，技能 + 命令 + 规则）、**Qoder / 阿里**（`qoder`，技能 + 命令 + 规则）、**CodeBuddy / 腾讯**（`codebuddy`）、**Qwen Code / 通义千问**（`qwen`）、**Kimi Code CLI / 月之暗面**（`kimi`）、**通义灵码**（`lingma`）、**百度文心快码 Comate**（`comate`）、**心流 iFlow CLI**（`iflow`），以及 **通用开放标准**（`universal`，已实测 `verified`）
+
+---
+
+## 多语言支持矩阵（零原生依赖词法状态机）
+
+SpecRule 采用轻量零依赖词法状态机（跳过字符串/URL/模板/注释后配平块边界，不引入几十 MB 的原生/WASM 解析器），为以下语言提供开箱即用的自动探测、场景追溯、RED 守恒与探针分派：
+
+| 语言 | 验证命令自动探测 | 场景 `[Sn]` 追溯与块提取 | 断言计数与 RED 守恒 | 盲探针执行（`specrule probe`） |
+| :--- | :---: | :---: | :---: | :--- |
+| **JavaScript / TypeScript** | npm / pnpm / yarn / bun（`bun run`） | `it` / `test`（含单行箭头函数） | `expect` / `assert` | Vitest / `node --test` 自动运行 |
+| **Python** | `pyproject.toml`（`pytest` / `ruff`） | `def test_*`（含 `unittest.TestCase`） | 裸 `assert` / `self.assert*` / `pytest.raises` | `pytest` 自动运行 |
+| **Go** | `go.mod`（`go test` / `go vet` / `go build`） | `func Test*` / `t.Run` | `t.Error`/`t.Fatal` / `require.*`/`assert.*` | 包目录临时副本 `go test`（`finally` 自动清理） |
+| **Rust** | `Cargo.toml`（`cargo test`/`clippy`/`build`） | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | `--cmd "cargo test ..."` |
+| **C / C++** | `CMakeLists.txt`（`ctest` / `cmake --build`） | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE` | `--cmd "ctest ..."` |
+| **C# / .NET** | `*.sln` / `*.csproj`（`dotnet test`/`build`） | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*` | `--cmd "dotnet test --filter SrProbe"` |
+| **Java / Kotlin** | `pom.xml` / `build.gradle*`（`mvn`/`gradle`） | `@Test` | `Assertions.*` / `Assert.*` | `--cmd "mvn test -Dtest=SrProbe*"` |
+| **其他任意语言**（Zig/Swift/Ruby/PHP/Lua…） | 在 `specrule/config.yaml` 配置任意命令 | 测试文件注释写 `@spec S1` 通用兜底 | 文件级 SHA-256 守恒 | `--cmd "<原生测试命令>"` |
 
 ---
 
@@ -133,7 +152,7 @@ specrule init --yes --tools all --lang zh-CN
 | 命令 | 说明 |
 | :--- | :--- |
 | `specrule init [--local\|--gitignore-adapters]` | 初始化 `specrule/` 与工具适配器（`--local` 走 `.git/info/exclude` 零仓库提交污染；`--gitignore-adapters` 仅忽略镜像适配器） |
-| `specrule update [--local\|--gitignore-adapters]` | 安全刷新技能、`references/` 模板、清理孤儿 `specrule-*` 目录、钩子与托管规则块 |
+| `specrule update [--local\|--no-local\|--gitignore-adapters\|--no-gitignore-adapters]` | 安全刷新技能、`references/` 模板、裁剪孤立 `specrule-*` 目录、钩子与托管规则块；支持随时切出 `--local` / `--gitignore-adapters` |
 | `specrule uninstall [--purge-specs]` | 无损清理 SpecRule 适配器与托管块（默认保留用户规则与 `specrule/` 规范） |
 | `specrule new <id> [--mode full\|quick] [--no-tasks]` | 创建变更骨架（`quick` 生成 10 行微 `spec.md`；`full` 支持 `--no-tasks` 精简两文件流，自动置顶注入历史 `Invariant`） |
 | `specrule finish <id> [--notes "..."] [--trust]` | **一键闭环收尾**：`quick`/`light`/`standard` 零阻断告警一步完成验证+审查+归档；`strict` 或存在缺口时自动停在首个失败点 |

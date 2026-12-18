@@ -54,13 +54,13 @@ const NEGATIVE_BOUNDARY_REGEX =
 const EXPLICIT_SCENARIO_ID_REGEX = /\[([A-Za-z][A-Za-z0-9_-]{0,15})(?::[a-z]+)?\]/;
 
 const TEST_DECL_REGEX =
-  /^\s*(?:(?:it|test|describe)(?:\.(?:only|each))?\s*\(|def\s+test_[a-zA-Z0-9_]+\s*\(|func\s+Test[a-zA-Z0-9_]+\s*\(|#\[test\])/;
+  /^\s*(?:(?:it|test|describe)(?:\.(?:only|each))?\s*\(|(?:async\s+)?def\s+test_[a-zA-Z0-9_]+\s*\(|func\s+Test[a-zA-Z0-9_]+\s*\(|t\.Run\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]|(?:TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO|START_TEST)\s*\(|void\s+test_[a-zA-Z0-9_]+\s*\(|\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)/;
 
 const SKIP_DECL_REGEX =
-  /(?:\b(?:it|test|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|\bt\.Skip\s*\(|#\[ignore\])/;
+  /(?:\b(?:it|test|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[ignore\]|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
 
 const NEGATIVE_ASSERT_REGEX =
-  /(?:\.toThrow\b|\.rejects\b|assert\.throws\b|assert\.rejects\b|pytest\.raises\b|#\[should_panic\]|expect\s*\([^)]*\)\.toBeNull\b|expect\s*\([^)]*\)\.toBe\(false\)|err\s*!=\s*nil|RangeError|SyntaxError|TypeError|Error\b)/i;
+  /(?:\.toThrow\b|\.rejects\b|assert\.throws\b|assert\.rejects\b|pytest\.raises\b|assertRaises\b|#\[should_panic\]|expect\s*\([^)]*\)\.toBeNull\b|expect\s*\([^)]*\)\.toBe\(false\)|err\s*!=\s*nil|(?:EXPECT|ASSERT)_(?:ANY_)?THROW\b|REQUIRE_THROWS\b|Assert\.Throws\w*\b|Assertions\.assertThrows\b|RangeError|SyntaxError|TypeError|Error\b)/i;
 
 const SKIP_DIRS = new Set([
   '.git',
@@ -265,26 +265,62 @@ export function scanScenarioTraceability(
       const line = lines[i]!;
       const isSkip = SKIP_DECL_REGEX.test(line);
       const isDecl = TEST_DECL_REGEX.test(line) || isSkip;
-      if (!isDecl) continue;
 
-      const prevLine = i > 0 ? lines[i - 1]! : '';
-      const isPrevComment = /^\s*(?:\/\/|#|\/\*|\*)/.test(prevLine);
-      const tags = [
-        ...extractTags(line),
-        ...(isPrevComment ? extractTags(prevLine) : [])
-      ];
+      // Universal fallback: explicit `@spec <ID>` on ANY comment line inside a recognized test file
+      // works across all languages (including Lua, Zig, Swift, Ruby, PHP, etc.) without false blocking.
+      const isCommentLine = /^\s*(?:\/\/|#|\/\*|\*|--)/.test(line);
+      if (!isDecl) {
+        if (isCommentLine && /@spec\s+[A-Za-z][A-Za-z0-9_-]{0,15}\b/i.test(line)) {
+          const fallbackRe = /@spec\s+([A-Za-z][A-Za-z0-9_-]{0,15})\b/gi;
+          let fm: RegExpExecArray | null;
+          while ((fm = fallbackRe.exec(line)) !== null) {
+            const tag = fm[1]!.toUpperCase();
+            if (!/^[A-Z]+-?\d+$/.test(tag)) continue;
+            seenAnyTag.add(tag);
+            const nextLine = lines[i + 1] ?? '';
+            const nextSkipped = SKIP_DECL_REGEX.test(nextLine);
+            const existing = tagMap.get(tag);
+            if (!existing || (existing.skipped && !nextSkipped)) {
+              tagMap.set(tag, {
+                scenarioId: tag,
+                file: rel,
+                line: i + 1,
+                declaration: line.trim().slice(0, 100),
+                skipped: nextSkipped
+              });
+            }
+          }
+        }
+        continue;
+      }
+
+      // Inspect up to 2 preceding comment/attribute lines (covers C# `// [S1]\n[Fact]`, Java `@Test`, Rust `#[tokio::test]`)
+      const precedingTags: string[] = [];
+      let prevSkipped = false;
+      for (let back = 1; back <= 2 && i - back >= 0; back++) {
+        const prev = lines[i - back]!.trim();
+        if (!prev) break;
+        if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
+        if (/^(?:\/\/|#|\/\*|\*|--|\[|@)/.test(prev)) {
+          precedingTags.push(...extractTags(prev));
+        } else {
+          break;
+        }
+      }
+      const effectiveSkip = isSkip || prevSkipped;
+      const tags = [...extractTags(line), ...precedingTags];
 
       for (const tag of tags) {
         seenAnyTag.add(tag);
         const existing = tagMap.get(tag);
         // Prefer an unskipped declaration over a skipped one
-        if (!existing || (existing.skipped && !isSkip)) {
+        if (!existing || (existing.skipped && !effectiveSkip)) {
           tagMap.set(tag, {
             scenarioId: tag,
             file: rel,
             line: i + 1,
             declaration: line.trim().slice(0, 100),
-            skipped: isSkip
+            skipped: effectiveSkip
           });
         }
       }

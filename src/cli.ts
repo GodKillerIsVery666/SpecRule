@@ -44,7 +44,63 @@ export function createProgram(): Command {
     .description(
       'SpecRule — SDD (Spec-Driven Development) x TDD (Test-Driven Development) engine for AI coding agents'
     )
-    .version(getPackageVersion());
+    .version(getPackageVersion())
+    .configureHelp({
+      formatHelp(cmd, helper) {
+        if (cmd.parent) {
+          return Object.getPrototypeOf(helper).formatHelp.call(helper, cmd, helper);
+        }
+        const termWidth = helper.padWidth(cmd, helper);
+        const itemIndent = 2;
+        const formatItem = (term: string, desc: string) =>
+          `${' '.repeat(itemIndent)}${term.padEnd(termWidth + 2)}${desc}`;
+
+        const lines: string[] = [
+          `Usage: ${helper.commandUsage(cmd)}`,
+          '',
+          helper.commandDescription(cmd),
+          '',
+          'Options:'
+        ];
+        for (const opt of helper.visibleOptions(cmd)) {
+          lines.push(formatItem(helper.optionTerm(opt), helper.optionDescription(opt)));
+        }
+
+        const coreNames = new Set(['init', 'new', 'verify', 'finish', 'doctor']);
+        const specReviewNames = new Set([
+          'status',
+          'phase',
+          'context',
+          'list',
+          'validate',
+          'diff',
+          'probe',
+          'review',
+          'sync',
+          'archive',
+          'mode',
+          'abandon'
+        ]);
+        const visible = helper.visibleCommands(cmd);
+        const renderGroup = (title: string, preds: (name: string) => boolean) => {
+          const group = visible.filter((sub) => preds(sub.name()));
+          if (group.length === 0) return;
+          lines.push('', `${title}:`);
+          for (const sub of group) {
+            lines.push(formatItem(helper.subcommandTerm(sub), helper.subcommandDescription(sub)));
+          }
+        };
+
+        renderGroup('Core Workflow (Daily 5)', (n) => coreNames.has(n));
+        renderGroup('Spec, Verification & Review', (n) => specReviewNames.has(n));
+        renderGroup(
+          'Workspace & Maintenance',
+          (n) => !coreNames.has(n) && !specReviewNames.has(n)
+        );
+        lines.push('');
+        return lines.join('\n');
+      }
+    });
 
   program
     .command('init')

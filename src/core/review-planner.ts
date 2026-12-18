@@ -86,8 +86,9 @@ const NON_PRODUCTION_PATTERNS: RegExp[] = [
   /^docs\//i,
   /^(?:dist|build|out|coverage|node_modules)\//i,
   /\.(?:md|mdx|txt|rst)$/i,
-  /(?:^|\/)(?:tests?|__tests__|__mocks__|fixtures)\//i,
+  /(?:^|\/)(?:tests?|__tests__|__mocks__|fixtures|[^/]+\.Tests|[^/]+Tests)\//i,
   /\.(?:test|spec)\.[a-z0-9]+$/i,
+  /(?:^|\/)(?:test_[^/]+\.[a-z0-9]+|[^/]+_test\.[a-z0-9]+|[^/]+Tests?\.(?:cs|java|kt|cpp|cc|cxx|c|rs|go|py|ts|js))$/,
   /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|go\.sum|poetry\.lock)$/i
 ];
 
@@ -225,8 +226,10 @@ export function isTestSourcePath(relPosixPath: string): boolean {
   const clean = relPosixPath.replace(/\\/g, '/').replace(/^\.\//, '');
   if (!clean || /^specrule\//i.test(clean)) return false;
   return (
-    /(?:^|\/)(?:tests?|__tests__)\//i.test(clean) ||
-    /\.(?:test|spec)\.[a-z0-9]+$/i.test(clean)
+    /(?:^|\/)(?:tests?|__tests__|[^/]+\.Tests|[^/]+Tests)\//i.test(clean) ||
+    /\.(?:test|spec)\.[a-z0-9]+$/i.test(clean) ||
+    /(?:^|\/)(?:test_[^/]+\.[a-z0-9]+|[^/]+_test\.[a-z0-9]+)$/i.test(clean) ||
+    /(?:^|\/)[^/]+Tests?\.(?:cs|java|kt|cpp|cc|cxx|c|rs|go|py|ts|js)$/.test(clean)
   );
 }
 

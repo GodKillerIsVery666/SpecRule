@@ -5,6 +5,72 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.9] - 2026-12-18
+
+### Added & Fixed (Lexical Scanner, 8-Language Support & Automated Release Docs)
+- **Zero-Dependency Lexical Scanner (`src/core/lexer.ts`, `src/core/red-receipt.ts`)**: Replaced naive `//.*$` comment stripping and raw `{}` brace counting with a ~200-line zero-dependency lexical scanner that preserves string/template/char/regex literals (`'https://example.com'`, `expect('{').toBe('{')`), handles single-line unbraced arrow-function tests, and remains Rust lifetime (`'a`/`'static`) safe.
+- **8-Language Native Support + Universal `@spec Sn` Fallback (`src/core/review-planner.ts`, `src/core/traceability.ts`, `src/core/red-receipt.ts`, `src/core/config.ts`, `src/core/probe-runner.ts`)**:
+  - Extended test path detection (`*_test.*`, `test_*.*`, `*Test.*`, `*Tests.*`, `*.Tests/`) and production path exclusion across **JS/TS, Python, Go, Rust, C, C++, C#, and Java/Kotlin**.
+  - Added Python bare `assert` + `unittest.TestCase`, Go `t.Run` + `testify` + temporary package-dir `go test` probe execution (with guaranteed `finally` cleanup), Rust `#[tokio::test]` + `use crate::`, C (`void test_*` / Unity `TEST_ASSERT_*`), C++ (GoogleTest `TEST`/`TEST_F`/`EXPECT_*`/`DISABLED_*`, Catch2 `TEST_CASE`/`REQUIRE`), C# (`[Fact]`/`[Theory]`/`[Test]`/`[TestMethod]`/`Assert.*`), and Java/Kotlin (`@Test`/`Assertions.*`).
+  - Added universal comment-based `@spec Sn` traceability fallback in test files so any language (Zig, Swift, Ruby, PHP, Lua, etc.) never gets falsely blocked by `SCENARIO_TRACE_INCOMPLETE`.
+  - Added `CMakeLists.txt` (`ctest`/`cmake`), `.NET` (`dotnet test`/`dotnet build`), Maven (`mvn`), and Gradle auto-detection in `detectProjectVerificationCommands`.
+  - Prevented non-JS probe files from ever falling back to `node --test` (throwing explicit `PROBE_RUNNER_REQUIRED` with actionable `--cmd` guidance).
+- **Grouped CLI Help, Anti-Anchoring Skills & Automated Release Notes (`src/cli.ts`, `skills/`, `scripts/extract-changelog.mjs`, `.github/workflows/release.yml`, `README.md`, `README_en.md`)**:
+  - Grouped `specrule --help` into **Core Workflow (Daily 5)** (`init`, `new`, `verify`, `finish`, `doctor`) vs advanced/maintenance sections while keeping all 22 commands 100% compatible.
+  - Updated bundled skills to state explicitly that `[S1]`/`[S2]` is a minimum floor (not a 2-scenario cap) to prevent artificial test shrinkage.
+  - Backfilled `CHANGELOG.md` (`v0.5.2`–`v0.5.9`), wired `scripts/extract-changelog.mjs` into `release.yml` for structured GitHub Release notes, and published honest Language & Adapter verification matrices in both READMEs.
+
+## [0.5.8] - 2026-12-18
+
+### Fixed (16 Roundtable-Verified Reliability, Security & Local Stealth Fixes)
+- **Fail-Closed Config & `--tools` Parsing (`src/commands/init.ts`, `update.ts`, `uninstall.ts`)**: Switched to `loadConfigSafe()` so malformed `specrule/config.yaml` aborts cleanly (exit 1) instead of silently overwriting config or deleting tracked files; explicit `--tools` matching zero valid IDs now aborts without overwriting `config.tools`.
+- **`--local` Stealth Mode Hardening (`src/adapters/installer.ts`, `src/cli.ts`, `src/commands/doctor.ts`)**:
+  - Extended `isGitTrackedFile()` protection to skills, commands, hooks, and Antigravity plugin on both install and uninstall; refused `--local` when `specrule/config.yaml` is already Git-tracked; narrowed `.git/info/exclude` to `specrule/` when uninstalling without `--purge-specs`.
+  - Added `--no-local` and `--no-gitignore-adapters` to `specrule update` for clean exit and managed-block removal, plus `git rev-parse --show-prefix` support for Monorepo subdirectories.
+  - Pruned orphaned `.agents/skills/specrule-*` when switching to dedicated-skills tools (preserving user skills) to eliminate `doctor` permanent drift loops; removed `.gemini`/`GEMINI.md` overlap from `antigravity.detectPaths`; guarded `.claude/settings.json` against `null`/`[]` roots.
+- **Core Engine & Hook Fixes (`src/core/config.ts`, `fingerprint.ts`, `protocol.ts`, `src/commands/finish.ts`, `hooks/session-start.mjs`)**:
+  - Fixed Bun script detection to emit `bun run <script>` instead of built-in `bun test`/`bun build`; stripped non-array `riskGlobs`/`quickForbiddenPaths`.
+  - Displayed untrusted commands before `finish` trust prompts with `try/catch` exit 3, respected `requireTdd: false`, propagated hang exit codes `124`/`125`, and deferred `--allow-no-red` persistence until non-RED gates pass.
+  - Hashed quick-mode top-level `spec.md` in `computeArtifactsFingerprint`; upgraded workspace disk cache to `v2` (`bigint` `mtimeNs`/`ctimeNs`/`size` + 1.5s racy guard, OS-aware case keys, preserved space-prefixed paths).
+  - Scanned all active changes for `STALE_CHANGE` before truncating `session-start.mjs` display; added `explore` phase Chinese next-step hint; updated CLI help tool count to 24.
+
+## [0.5.7] - 2026-12-18
+
+### Changed (Active Agent Auto-Detection & On-Demand `.agents/skills/`)
+- Replaced hardcoded `['claude', 'codex', 'antigravity']` auto-init defaults in `src/commands/init.ts` with runtime environment detection (`detectActiveAgentTools`) merged with workspace markers (`detectToolsInWorkspace`), falling back cleanly to `['universal']` in blank directories.
+- Made `.agents/skills/` generation on-demand in `src/adapters/installer.ts` (generated only when `--symlink` or a selected tool has `skillsDir === null`) and aligned `specrule doctor` accordingly.
+- Increased Vitest default `testTimeout` in `vitest.config.ts` from `15000`ms to `30000`ms to eliminate parallel CLI subprocess contention timeouts on Windows/CI.
+
+## [0.5.6] - 2026-12-18
+
+### Added (Personal Zero-Footprint Local Stealth Mode `--local`)
+- Added `specrule init --local` / `specrule update --local` (`workflow.localOnly: true`): writes all SpecRule exclusions into `.git/info/exclude` (via `git rev-parse --git-path info/exclude` for worktree support) without modifying `.gitignore` or any Git-tracked file.
+- Routed Claude Code instructions and hooks to `CLAUDE.local.md` and `.claude/settings.local.json` when team files are Git-tracked, with full `specrule doctor` and `specrule uninstall` support.
+
+## [0.5.5] - 2026-12-18
+
+### Added (DeepSeek Harness `dsh` & Pi Coding Agent `pi` Adapters)
+- Added native adapters for **DeepSeek Harness (`dsh`)** and **Pi Coding Agent (`pi`)**, bringing total supported AI coding tools to **24** (4 verified flagship/universal + 20 community adapters).
+
+## [0.5.4] - 2026-12-18
+
+### Added (Zero-Command Natural Dialogue & Full Single-Language Consistency)
+- Added **Zero-Command Natural Dialogue (Autopilot)** guidance across protocol, managed blocks, and bundled skills so users never need to type `specrule` or `/sr:*` commands manually.
+- Enforced **Single-Language Consistency** (`zh-CN` / `en` / `auto`) across dialogue, UI progress steps (`Steps`/`Todo`), live status summaries, tool/command summaries, flow banners, and specs/proposals.
+- Self-hosted SpecRule inside its own repository with living specs (`spec-engine`, `tool-adapters`) and bound contract tests.
+
+## [0.5.3] - 2026-12-18
+
+### Fixed (Duplicate `[Sn]` Guard & Internal Untracked Filter)
+- Added `DUPLICATE_SCENARIO_ID` validation error in `src/core/validator.ts` to block duplicate `[S1]`/`[S2]` scenario tags within the same capability spec.
+- Filtered `specrule/` internal paths (including `.probes/`) out of `review-planner.ts` `untrackedFiles` and `.review-brief.md`, clarified two-tier security failure-class probe rules in `spec-reviewer-prompt.md`, and raised `maxIdleExtensions` in `tests/verify-and-diff.test.ts` for fast POSIX CI runners.
+
+## [0.5.2] - 2026-12-18
+
+### Fixed (Roundtable v11 Hardening — 10 Deterministic Gate Fixes)
+- Enforced full-mode TDD RED conservation and incomplete `tasks.md` pre-check in `src/commands/finish.ts` before writing review PASS, plus `specHash` verification and `spec-gap` adjudication support on `strict` probes.
+- Hardened `src/core/probe-runner.ts` (`[BOM]` prose tolerance, Chinese `不变量` recognition, effective code line counting, Python/Go prod import checks), enforced `>=1 [Sn]` in quick `--close`, and raised `session-start.mjs` stale threshold to 60 minutes.
+
 ## [0.5.1] - 2026-12-18
 
 ### Fixed & Streamlined (Zero-Overhead SDD × TDD Calibration)

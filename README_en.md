@@ -67,11 +67,13 @@ See complete worked examples in [`examples/add-jwt-refresh-en/`](./examples/add-
 
 ---
 
-## Supported AI Coding Tools (24 Native Adapters)
+## Supported AI Coding Tools (24 Native Adapters — Honest Maturity Tiers)
 
-SpecRule uses `.agents/skills/specrule-*/SKILL.md` as the universal canonical store and syncs tool-specific skills, subagent `references/` templates, `/sr:*` slash commands, cross-platform hooks, native plugins, and safe `<!-- SPECRULE:START/END -->` managed instruction blocks.
+SpecRule synchronizes tool-specific skills, subagent `references/` templates, `/sr:*` slash commands, cross-platform hooks, native plugins, and safe `<!-- SPECRULE:START/END -->` managed instruction blocks. By default, `specrule init` auto-detects your active agent environment and generates `.agents/skills/` **on demand** only when needed (`skillsDir === null` or `--symlink`).
 
-### Tier 1 — Flagship Priority
+> **Honest verification status**: **4 core adapters (Claude Code, OpenAI Codex CLI, Antigravity, Universal) are end-to-end `verified`**; the other **20 adapters are protocol-aligned `community` adapters** — PRs and field reports are welcome.
+
+### Tier 1 — Flagship Priority (`verified`)
 - **Claude Code** (`claude`): `.claude/skills/`, `/sr:*` slash commands (`.claude/commands/sr/`), cross-platform `SessionStart` + `PreToolUse` hooks (`.claude/hooks/` + safe `.claude/settings.json` merge), `CLAUDE.md`, plus native `.claude-plugin/plugin.json` & `marketplace.json`
 - **OpenAI Codex CLI** (`codex`): `.agents/skills/` + `AGENTS.md`
 - **Antigravity** (`antigravity`): `.agents/skills/` + native `.agents/plugins/specrule/` (`plugin.json`, `hooks.json`, `rules/AGENTS.md`) + `AGENTS.md`
@@ -79,8 +81,25 @@ SpecRule uses `.agents/skills/specrule-*/SKILL.md` as the universal canonical st
 ### Tier 2 — Global Mainstream
 - **OpenCode** (`opencode`), **Devin** (`devin`, tuned for `<16 KiB` `AGENTS.md` budget), **GitHub Copilot** (`copilot`), **Cursor** (`cursor`, `.cursor/rules/specrule.mdc` + `.cursor/commands/`), **Windsurf** (`windsurf`, rules + workflows), **Gemini CLI** (`gemini`), **Cline** (`cline`), **Roo Code** (`roo`), **Amp** (`amp`), **Pi Coding Agent** (`pi`, `.pi/skills` + `AGENTS.md`)
 
-### Tier 3 — DSH, ZCode & Chinese AI Coding Agents
-- **DeepSeek Harness (DSH)** (`dsh`, `.dsh/skills` + `.agents/skills` + `AGENTS.md`), **ZCode / Z.ai** (`zcode`), **Trae** (`trae`, skills + commands + rules), **Qoder** (`qoder`, skills + commands + rules), **CodeBuddy** (`codebuddy`), **Qwen Code** (`qwen`), **Kimi Code CLI** (`kimi`), **Tongyi Lingma** (`lingma`), **Baidu Comate** (`comate`), **iFlow CLI** (`iflow`), plus **Universal** (`universal`)
+### Tier 3 — DSH, ZCode & Chinese AI Coding Agents (`community`)
+- **DeepSeek Harness (DSH)** (`dsh`, `.dsh/skills` + `AGENTS.md`), **ZCode / Z.ai** (`zcode`, `.zcode/skills` + `AGENTS.md`), **Trae** (`trae`, skills + commands + rules), **Qoder** (`qoder`, skills + commands + rules), **CodeBuddy** (`codebuddy`), **Qwen Code** (`qwen`), **Kimi Code CLI** (`kimi`), **Tongyi Lingma** (`lingma`), **Baidu Comate** (`comate`), **iFlow CLI** (`iflow`), plus **Universal** (`universal`, `verified`)
+
+---
+
+## Multi-Language Support Matrix (Zero-Dependency Lexical Scanner)
+
+SpecRule uses a lightweight, zero-dependency lexical scanner (preserving string/URL/template/regex literals before brace matching & comment stripping — no heavy native/WASM tree-sitter binaries) across 8 languages plus a universal `@spec Sn` fallback:
+
+| Language | Auto-Detected Verification | `[Sn]` Traceability & Block Extraction | Assertion & RED Conservation | Adversarial Probes (`specrule probe`) |
+| :--- | :---: | :---: | :---: | :--- |
+| **JavaScript / TypeScript** | npm / pnpm / yarn / bun (`bun run`) | `it` / `test` (incl. single-line arrows) | `expect` / `assert` | Auto-runs Vitest or `node --test` |
+| **Python** | `pyproject.toml` (`pytest` / `ruff`) | `def test_*` (incl. `unittest.TestCase`) | bare `assert` / `self.assert*` / `pytest.raises` | Auto-runs `pytest` |
+| **Go** | `go.mod` (`go test` / `go vet` / `go build`) | `func Test*` / `t.Run` | `t.Error`/`t.Fatal` / `require.*`/`assert.*` | Package-dir temp copy + `go test` (`finally` cleanup) |
+| **Rust** | `Cargo.toml` (`cargo test`/`clippy`/`build`) | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | `--cmd "cargo test ..."` |
+| **C / C++** | `CMakeLists.txt` (`ctest` / `cmake --build`) | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE` | `--cmd "ctest ..."` |
+| **C# / .NET** | `*.sln` / `*.csproj` (`dotnet test`/`build`) | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*` | `--cmd "dotnet test --filter SrProbe"` |
+| **Java / Kotlin** | `pom.xml` / `build.gradle*` (`mvn`/`gradle`) | `@Test` | `Assertions.*` / `Assert.*` | `--cmd "mvn test -Dtest=SrProbe*"` |
+| **Any other language** (Zig/Swift/Ruby/PHP/Lua…) | Custom commands in `specrule/config.yaml` | Universal `@spec S1` comment marker in test files | File-level SHA-256 conservation | `--cmd "<native test cmd>"` |
 
 ---
 
@@ -130,7 +149,7 @@ Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `s
 | Command | Description |
 | :--- | :--- |
 | `specrule init [--local\|--gitignore-adapters]` | Initialize `specrule/` & tool adapters (`--local` hides everything in `.git/info/exclude` with zero repo footprint; `--gitignore-adapters` ignores mirrored adapters) |
-| `specrule update [--local\|--gitignore-adapters]` | Safely refresh skills, references, prune orphan `specrule-*` dirs, hooks, and managed blocks |
+| `specrule update [--local\|--no-local\|--gitignore-adapters\|--no-gitignore-adapters]` | Safely refresh skills, references, prune orphaned `specrule-*` dirs, hooks, and managed blocks; cleanly exit `--local` / `--gitignore-adapters` |
 | `specrule uninstall [--purge-specs]` | Cleanly remove SpecRule adapters & managed blocks while preserving user rules and specs |
 | `specrule new <id> [--mode full\|quick] [--no-tasks]` | Scaffold a new change (`quick`: 10-line micro `spec.md`; `full --no-tasks`: lean 2-file flow; auto-injects top living invariants) |
 | `specrule finish <id> [--notes "..."] [--trust]` | **1-step closure**: verify + auto-review (`SECOND_PASS: skipped`) + archive on clean `quick`/`light`/`standard`; stops at first gap or `strict` probe gate |

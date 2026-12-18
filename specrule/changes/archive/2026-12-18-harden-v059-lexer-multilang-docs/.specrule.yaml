@@ -1,0 +1,26 @@
+id: harden-v059-lexer-multilang-docs
+title: v0.5.9 词法状态机、多语言闭环与发布文档体系
+mode: full
+phase: archive
+createdAt: 2026-12-18T13:28:01.834Z
+updatedAt: 2026-12-18T13:38:44.988Z
+verifiedAt: 2026-12-18T13:38:42.640Z
+verifiedFingerprint: 2226b13b9547be52
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-18T13:30:02.339Z
+  prodFingerprintAtRed: 14abbd91669f3e70
+  testFiles:
+    - tests/v059-lexer-multilang-docs.test.ts
+  failedCount: 8
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 2226b13b9547be52
+  artifactsFingerprint: 4063590e5780e7ad
+  updatedAt: 2026-12-18T13:38:44.481Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 12 prod file(s), 8
+    scenario(s) mapped, 16 test(s) added."

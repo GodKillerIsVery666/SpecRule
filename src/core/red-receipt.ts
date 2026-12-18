@@ -7,6 +7,12 @@ import type { RedEvidenceSummary, RedReceiptQuality } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
+import {
+  detectCommentStyle,
+  findMatchingBraceEnd,
+  findMatchingParenEnd,
+  stripCommentsPreservingLiterals
+} from './lexer.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from './paths.js';
 import { terminateProcessTree } from './process-monitor.js';
 import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
@@ -18,6 +24,7 @@ export interface TestBlockSnapshot {
   id: string;
   normalizedBody: string;
   assertionTokens?: string[];
+  headerContext?: string;
 }
 
 export interface RedTestFileSnapshot {
@@ -68,12 +75,14 @@ function sha256(text: string): string {
   return crypto.createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
 }
 
-function normalizeCodeForProdHash(content: string): string {
-  // Strip single-line comments, block comments, and whitespace so comment-only edits cannot forge prod changes
-  const noBlock = content.replace(/\/\*[\s\S]*?\*\//g, '');
-  const lines = noBlock
-    .split(/\r?\n/)
-    .map((l) => l.replace(/\/\/.*$/, '').replace(/^\s*#.*$/, '').trim())
+function normalizeCodeForProdHash(content: string, filePath = ''): string {
+  // Lexically strip comments while preserving string/URL/regex literals so comment-only edits
+  // cannot forge prod changes AND string URLs like `'https://example.com'` are never truncated.
+  const style = filePath ? detectCommentStyle(filePath) : 'c-family';
+  const stripped = stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style);
+  const lines = stripped
+    .split('\n')
+    .map((l) => l.trim())
     .filter(Boolean);
   return lines.join('\n').replace(/\s+/g, ' ');
 }
@@ -113,7 +122,7 @@ export function computeProductionTokenFingerprint(projectRoot: string): string {
     try {
       const stat = fs.statSync(abs);
       if (stat.size > 512 * 1024) continue;
-      const norm = normalizeCodeForProdHash(fs.readFileSync(abs, 'utf8'));
+      const norm = normalizeCodeForProdHash(fs.readFileSync(abs, 'utf8'), rel);
       hash.update(`P:${rel}:${sha256(norm)}\0`);
     } catch {
       // Ignore unreadable
@@ -122,32 +131,37 @@ export function computeProductionTokenFingerprint(projectRoot: string): string {
   return hash.digest('hex').slice(0, 16);
 }
 
-function normalizeBlockBody(raw: string): string {
-  const noBlockComments = raw.replace(/\/\*[\s\S]*?\*\//g, '');
-  const noLineComments = noBlockComments
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^\s*\/\/.*$/, '').replace(/^\s*#.*$/, ''))
-    .join('\n');
-  return noLineComments.replace(/\s+/g, ' ').trim();
+function normalizeBlockBody(
+  raw: string,
+  style: 'c-family' | 'python' = 'c-family'
+): string {
+  const stripped = stripCommentsPreservingLiterals(raw.replace(/\r\n/g, '\n'), style);
+  return stripped.replace(/\s+/g, ' ').trim();
 }
+
+const MULTI_LANG_ASSERT_LINE_RE =
+  /(?:^\s*assert(?:\s+|\()|\bexpect\s*\(|\bself\.assert\w*\s*\(|\bassert(?:\.\w+)?\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/;
+
+const MULTI_LANG_ASSERT_COUNT_RE =
+  /(?:^\s*assert(?:\s+|\()|\bexpect\s*\(|\bself\.assert\w*\s*\(|\bassert(?:\.\w+)?\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/gm;
 
 /**
  * Extracts normalized assertion statement tokens from a test block body (comment/whitespace stripped)
  * so benign formatting or comment tweaks do NOT invalidate RED receipts while deleted or weakened
  * assertions are strictly caught.
  */
-export function extractAssertionTokens(rawBlock: string): string[] {
-  const cleaned = rawBlock
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^\s*\/\/.*$/, '').replace(/^\s*#.*$/, '').trim())
+export function extractAssertionTokens(
+  rawBlock: string,
+  style: 'c-family' | 'python' = 'c-family'
+): string[] {
+  const cleaned = stripCommentsPreservingLiterals(rawBlock.replace(/\r\n/g, '\n'), style)
+    .split('\n')
+    .map((l) => l.trim())
     .filter(Boolean);
 
   const tokens: string[] = [];
-  const assertRe =
-    /\b(?:expect\s*\(|assert(?:\.\w+)?\s*\(|assert_eq!\s*\(|assert_ne!\s*\(|assert!\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf)\s*\(|pytest\.raises\s*\()/;
   for (const line of cleaned) {
-    if (assertRe.test(line)) {
+    if (MULTI_LANG_ASSERT_LINE_RE.test(line)) {
       tokens.push(line.replace(/\s+/g, ' ').replace(/;$/, '').trim());
     }
   }
@@ -155,103 +169,120 @@ export function extractAssertionTokens(rawBlock: string): string[] {
 }
 
 export function countAssertionsInTestContent(content: string): number {
-  const matches = content.match(
-    /\b(?:expect\s*\(|assert(?:\.\w+)?\s*\(|assert_eq!\s*\(|assert_ne!\s*\(|assert!\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf)\s*\(|pytest\.raises\s*\()/g
-  );
+  const style: 'c-family' | 'python' = /^\s*(?:def\s+test_|import\s+pytest|import\s+unittest|from\s+pytest)/m.test(content)
+    ? 'python'
+    : 'c-family';
+  const stripped = stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style);
+  const matches = stripped.match(MULTI_LANG_ASSERT_COUNT_RE);
   return matches ? matches.length : 0;
 }
 
+function collectHeaderContext(text: string, matchStartIdx: number): string {
+  const before = text.slice(0, matchStartIdx);
+  const lines = before.split('\n');
+  // Take up to 2 non-empty preceding comment/attribute lines right above the declaration
+  const ctx: string[] = [];
+  const declLineEnd = text.indexOf('\n', matchStartIdx);
+  const declLine = text.slice(matchStartIdx, declLineEnd === -1 ? text.length : declLineEnd).trim();
+  for (let i = lines.length - 2; i >= Math.max(0, lines.length - 4); i--) {
+    const trimmed = (lines[i] ?? '').trim();
+    if (!trimmed) break;
+    if (/^(?:\/\/|#|\/\*|\*|\[|@)/.test(trimmed)) {
+      ctx.unshift(trimmed);
+    } else {
+      break;
+    }
+  }
+  ctx.push(declLine);
+  return ctx.join(' ');
+}
+
 /**
- * Extracts individual test blocks (`it`/`test`, `def test_`, `func Test`, `#[test] fn`)
- * with normalized block text so GREEN verification can prove no RED assertion block was deleted,
- * skipped, or weakened while still allowing developers to append extra tests cleanly.
+ * Extracts individual test blocks across JS/TS, Python, Go, Rust, C, C++, C#, and Java/Kotlin
+ * using a zero-dependency lexical scanner so brace/quote/comment literals never break block boundaries.
  */
 export function extractTestBlocks(content: string): TestBlockSnapshot[] {
   const text = content.replace(/\r\n/g, '\n');
   const blocks: TestBlockSnapshot[] = [];
 
-  // 1. JS / TS `it('name', ...)` or `test('name', ...)` (skipping `.skip` / `xit`)
+  // 1. JS / TS `it('name', ...)` or `test('name', ...)` (handles both `{...}` and single-line `=> expr`)
   const jsRe = /(?:^|[^\w.])(?:it|test)(?:\.only)?\s*\(\s*(['"`])((?:\\.|(?!\1).)+)\1/gm;
   let m: RegExpExecArray | null;
   while ((m = jsRe.exec(text)) !== null) {
     const id = m[2]!.trim();
     const startIdx = m.index;
-    const openBrace = text.indexOf('{', jsRe.lastIndex);
-    if (openBrace === -1) continue;
-    let depth = 0;
-    let endIdx = openBrace;
-    for (let i = openBrace; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === '{') depth++;
-      else if (ch === '}') {
-        depth--;
-        if (depth === 0) {
-          endIdx = i + 1;
-          break;
-        }
-      }
-    }
-    const rawBlock = text.slice(startIdx, endIdx);
+    const callOpenParen = text.indexOf('(', startIdx);
+    if (callOpenParen === -1) continue;
+    const callEndIdx = findMatchingParenEnd(text, callOpenParen);
+    if (callEndIdx === -1) continue;
+    const rawBlock = text.slice(startIdx, callEndIdx);
     blocks.push({
       id,
-      normalizedBody: normalizeBlockBody(rawBlock),
-      assertionTokens: extractAssertionTokens(rawBlock)
+      normalizedBody: normalizeBlockBody(rawBlock, 'c-family'),
+      assertionTokens: extractAssertionTokens(rawBlock, 'c-family'),
+      headerContext: collectHeaderContext(text, startIdx)
     });
   }
 
-  // 2. Python `def test_name(...):`
+  // 2. Python `def test_name(...):` (top-level pytest & indented unittest.TestCase methods)
   if (blocks.length === 0) {
     const lines = text.split('\n');
+    let charOffset = 0;
     for (let i = 0; i < lines.length; i++) {
-      const pyMatch = lines[i]!.match(/^(\s*)def\s+(test_[a-zA-Z0-9_]+)\s*\(/);
-      if (!pyMatch) continue;
-      const baseIndent = pyMatch[1]!.length;
-      const id = pyMatch[2]!;
-      const bodyLines = [lines[i]!];
-      for (let j = i + 1; j < lines.length; j++) {
-        const nextLine = lines[j]!;
-        if (nextLine.trim() === '') {
+      const curLine = lines[i]!;
+      const pyMatch = curLine.match(/^(\s*)(?:async\s+)?def\s+(test_[a-zA-Z0-9_]+)\s*\(/);
+      if (pyMatch) {
+        const baseIndent = pyMatch[1]!.length;
+        const id = pyMatch[2]!;
+        const bodyLines = [curLine];
+        for (let j = i + 1; j < lines.length; j++) {
+          const nextLine = lines[j]!;
+          if (nextLine.trim() === '') {
+            bodyLines.push(nextLine);
+            continue;
+          }
+          const indent = nextLine.match(/^(\s*)/)?.[1]?.length ?? 0;
+          if (indent <= baseIndent) break;
           bodyLines.push(nextLine);
-          continue;
         }
-        const indent = nextLine.match(/^(\s*)/)?.[1]?.length ?? 0;
-        if (indent <= baseIndent) break;
-        bodyLines.push(nextLine);
+        const rawPy = bodyLines.join('\n');
+        blocks.push({
+          id,
+          normalizedBody: normalizeBlockBody(rawPy, 'python'),
+          assertionTokens: extractAssertionTokens(rawPy, 'python'),
+          headerContext: collectHeaderContext(text, charOffset)
+        });
       }
-      const rawPy = bodyLines.join('\n');
-      blocks.push({
-        id,
-        normalizedBody: normalizeBlockBody(rawPy),
-        assertionTokens: extractAssertionTokens(rawPy)
-      });
+      charOffset += curLine.length + 1;
     }
   }
 
-  // 3. Go `func TestName(...)` & Rust `#[test] fn name(...)`
+  // 3. C-family braced tests: Go, Rust (#[test]/#[tokio::test]), C++ (GoogleTest/Catch2), C (Unity), C# ([Fact]/[Theory]/[Test]/[TestMethod]), Java/Kotlin (@Test)
   if (blocks.length === 0) {
-    const goRustRe = /(?:func\s+(Test[a-zA-Z0-9_]+)\s*\(|#\[test\]\s*(?:async\s+)?fn\s+([a-zA-Z0-9_]+)\s*\()/gm;
-    while ((m = goRustRe.exec(text)) !== null) {
-      const id = (m[1] ?? m[2] ?? '').trim();
-      const openBrace = text.indexOf('{', goRustRe.lastIndex);
+    const cFamilyRe =
+      /(?:func\s+(Test[a-zA-Z0-9_]+)\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]\s*(?:async\s+)?fn\s+([a-zA-Z0-9_]+)\s*\(|\b(?:TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(\s*([a-zA-Z0-9_]+\s*,\s*[a-zA-Z0-9_]+)\s*\)|\b(?:TEST_CASE|SCENARIO)\s*\(\s*"([^"]+)"|\bvoid\s+(test_[a-zA-Z0-9_]+)\s*\(|\bSTART_TEST\s*\(\s*([a-zA-Z0-9_]+)\s*\)|(?:\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)\s*(?:(?:\[[^\]]+\]|@\w+(?:\([^)]*\))?)\s*)*(?:(?:public|private|protected|internal|static|async|override|virtual|final|suspend)\s+)*(?:[\w<>[\],.?]+\s+)+([a-zA-Z0-9_]+)\s*\()/gm;
+    while ((m = cFamilyRe.exec(text)) !== null) {
+      const id = (
+        m[1] ??
+        m[2] ??
+        m[3]?.replace(/\s+/g, '') ??
+        m[4] ??
+        m[5] ??
+        m[6] ??
+        m[7] ??
+        ''
+      ).trim();
+      if (!id) continue;
+      const openBrace = text.indexOf('{', cFamilyRe.lastIndex);
       if (openBrace === -1) continue;
-      let depth = 0;
-      let endIdx = openBrace;
-      for (let i = openBrace; i < text.length; i++) {
-        const ch = text[i];
-        if (ch === '{') depth++;
-        else if (ch === '}') {
-          depth--;
-          if (depth === 0) {
-            endIdx = i + 1;
-            break;
-          }
-        }
-      }
-      const rawGoRust = text.slice(m.index, endIdx);
+      const endIdx = findMatchingBraceEnd(text, openBrace);
+      if (endIdx === -1) continue;
+      const rawBlock = text.slice(m.index, endIdx);
       blocks.push({
         id,
-        normalizedBody: normalizeBlockBody(rawGoRust),
-        assertionTokens: extractAssertionTokens(rawGoRust)
+        normalizedBody: normalizeBlockBody(rawBlock, 'c-family'),
+        assertionTokens: extractAssertionTokens(rawBlock, 'c-family'),
+        headerContext: collectHeaderContext(text, m.index)
       });
     }
   }
@@ -313,9 +344,9 @@ export function classifyRedOutput(
     };
   }
 
-  // Strong behavioral assertion failure
+  // Strong behavioral assertion failure (JS/TS, Python, Go, Rust, C/C++, C#, Java)
   if (
-    /\b(?:AssertionError|Assertion failed|Expected:|Received:|expected .+ to (?:be|equal|throw|contain|match|have)|assert\s|FAIL\s|×\s|✗\s|not ok \d+)/i.test(
+    /\b(?:AssertionError|Assertion failed|Expected:|Received:|Actual:|expected .+ to (?:be|equal|throw|contain|match|have)|assert\s|FAIL\s|FAILED\b|Failed!|--- FAIL:|×\s|✗\s|not ok \d+)/i.test(
       text
     )
   ) {

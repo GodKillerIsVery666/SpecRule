@@ -45,7 +45,8 @@ export interface PromoteProbesResult {
   promotedFiles: Array<{ from: string; to: string }>;
 }
 
-const PROBE_FILE_REGEX = /(?:^__sr_probe_.*\.(?:test|spec)\.[a-z0-9]+$|^test_sr_probe_.*\.py$|^sr_probe_.*_test\.go$)/i;
+const PROBE_FILE_REGEX =
+  /(?:^__sr_probe_.*\.(?:test|spec)\.[a-z0-9]+$|^test_sr_probe_.*\.py$|^sr_probe_.*_test\.(?:go|rs|c|cc|cpp|cxx)$|^SrProbe.*Tests?\.(?:cs|java|kt)$)/i;
 const FORBIDDEN_TESTS_IMPORT_REGEX = /(?:from\s+['"][^'"]*(?:^|\/)tests\/|require\s*\(\s*['"][^'"]*(?:^|\/)tests\/)/i;
 const TAUTOLOGY_ONLY_REGEX = /expect\s*\(\s*(?:true|1|'[^']*')\s*\)\s*\.\s*toBe\s*\(\s*(?:true|1|'[^']*')\s*\)/g;
 
@@ -155,6 +156,32 @@ function probeReferencesProdCode(raw: string): boolean {
       if (pkg.includes('/') && !/(?:^|\/)tests?(?:\/|$)/i.test(pkg)) return true;
     }
   }
+  // Rust (`use crate::...`, `use super::...`, `extern crate ...`)
+  if (/^\s*(?:use\s+(?:crate|super)::[a-zA-Z0-9_:]+|extern\s+crate\s+[a-zA-Z0-9_]+)/m.test(raw)) {
+    return true;
+  }
+  // C / C++ local header includes (`#include "foo.h"` / `#include "src/..."`)
+  for (const m of raw.matchAll(/^\s*#\s*include\s*"([^"]+)"/gm)) {
+    const hdr = m[1] ?? '';
+    if (hdr && !/(?:^|\/)tests?(?:\/|$)|(?:gtest|catch|unity)/i.test(hdr)) return true;
+  }
+  // C# `using AppNamespace;` (excluding System / Xunit / NUnit / Microsoft.VisualStudio)
+  for (const m of raw.matchAll(/^\s*using\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*;/gm)) {
+    const ns = m[1] ?? '';
+    if (ns && !/^(?:System|Xunit|NUnit|Microsoft\.VisualStudio|FluentAssertions|Moq)(?:\.|$)/i.test(ns)) {
+      return true;
+    }
+  }
+  // Java / Kotlin `import com.example.app...;` (excluding java/javax/org.junit/org.assertj/org.mockito)
+  for (const m of raw.matchAll(/^\s*import\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.*]*)\s*;?/gm)) {
+    const imp = m[1] ?? '';
+    if (
+      imp.includes('.') &&
+      !/^(?:java|javax|jakarta|kotlin|org\.junit|org\.assertj|org\.mockito|org\.hamcrest)(?:\.|$)/i.test(imp)
+    ) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -205,10 +232,12 @@ function staticAuditProbeFiles(
     totalCases += blocks.length;
     totalAssertions += assertions;
 
-    // Validate probe case titles cite declared [Sn] / Invariant tags when the change's spec defines explicit IDs
+    // Validate probe case titles (plus adjacent comment context for Go/Rust/C/C++/C#/Java/Python)
+    // cite declared [Sn] / Invariant tags when the change's spec defines explicit IDs
     if (specInfo.scenarioIds.size > 0) {
       for (const b of blocks) {
-        const rawBracketTokens = Array.from(b.id.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map(
+        const tagSource = `${b.id} ${b.headerContext ?? ''}`;
+        const rawBracketTokens = Array.from(tagSource.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map(
           (m) => m[1]!.toUpperCase()
         );
         const declaredTagHits = rawBracketTokens.filter(
@@ -220,8 +249,8 @@ function staticAuditProbeFiles(
             !specInfo.scenarioIds.has(tag) &&
             /^[A-Z]+\d+$/.test(tag)
         );
-        const hasInvariantTag = /\bInvariant\b|不变量|\bI\d+\b/i.test(b.id);
-        const hasUnspecifiedTag = /\bUNSPECIFIED\b/i.test(b.id);
+        const hasInvariantTag = /\bInvariant\b|不变量|\bI\d+\b/i.test(tagSource);
+        const hasUnspecifiedTag = /\bUNSPECIFIED\b/i.test(tagSource);
         for (const tag of unknownScenarioLikeTags) {
           unknownTags.push(`[${tag}] in "${b.id}"`);
         }
@@ -308,19 +337,110 @@ function staticAuditProbeFiles(
   };
 }
 
+function resolveGoProbeTargetDir(projectRoot: string, probeAbsPath: string): string | null {
+  const raw = fs.readFileSync(probeAbsPath, 'utf8');
+  const directive = raw.match(/\/\/\s*specrule-probe-dir\s*:\s*([^\r\n]+)/i);
+  if (directive) {
+    const relDir = directive[1]!.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+    if (relDir && !relDir.includes('..')) {
+      const absDir = path.join(projectRoot, ...relDir.split('/'));
+      if (fs.existsSync(absDir) && fs.statSync(absDir).isDirectory()) {
+        return absDir;
+      }
+    }
+  }
+  const pkgMatch = raw.match(/^\s*package\s+([a-zA-Z0-9_]+)/m);
+  const pkgName = pkgMatch?.[1]?.replace(/_test$/, '');
+  if (!pkgName || !fs.existsSync(path.join(projectRoot, 'go.mod'))) {
+    return null;
+  }
+  const candidates: string[] = [projectRoot];
+  const walk = (dir: string, depth: number) => {
+    if (depth > 4) return;
+    try {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        if (['.git', 'node_modules', 'vendor', 'specrule', 'dist', 'build'].includes(entry.name)) continue;
+        const sub = path.join(dir, entry.name);
+        candidates.push(sub);
+        walk(sub, depth + 1);
+      }
+    } catch {
+      // Ignore unreadable directory
+    }
+  };
+  walk(projectRoot, 0);
+  for (const dir of candidates) {
+    try {
+      const goFiles = fs.readdirSync(dir).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go'));
+      for (const gf of goFiles) {
+        const head = fs.readFileSync(path.join(dir, gf), 'utf8').slice(0, 512);
+        const m = head.match(/^\s*package\s+([a-zA-Z0-9_]+)/m);
+        if (m && m[1] === pkgName) return dir;
+      }
+    } catch {
+      // Ignore unreadable dir
+    }
+  }
+  return null;
+}
+
 function detectProbeRunnerCommand(
   projectRoot: string,
   changeId: string,
   probeRelPaths: string[],
   customCmd?: string
-): { command: string; tempConfigPath: string | null } {
+): { command: string; tempFiles: string[] } {
   if (customCmd?.trim()) {
-    return { command: customCmd.trim(), tempConfigPath: null };
+    return { command: customCmd.trim(), tempFiles: [] };
   }
 
   const hasPy = probeRelPaths.some((p) => p.endsWith('.py'));
   if (hasPy) {
-    return { command: `pytest ${probeRelPaths.join(' ')}`, tempConfigPath: null };
+    return { command: `pytest ${probeRelPaths.join(' ')}`, tempFiles: [] };
+  }
+
+  const goProbes = probeRelPaths.filter((p) => p.endsWith('.go'));
+  if (goProbes.length > 0) {
+    const tempFiles: string[] = [];
+    const pkgTargets = new Set<string>();
+    for (const rel of goProbes) {
+      const abs = path.join(projectRoot, ...rel.split('/'));
+      const targetDir = resolveGoProbeTargetDir(projectRoot, abs);
+      if (!targetDir) {
+        throw new SpecRuleError(
+          'PROBE_RUNNER_REQUIRED',
+          `PROBE_RUNNER_REQUIRED: Cannot resolve target Go package directory for "${rel}". Add \`// specrule-probe-dir: <pkg-dir>\` at the top of the probe file (with go.mod present) or pass \`specrule probe ${changeId} --cmd "go test ..."\`.`
+        );
+      }
+      const tmpName = `sr_probe_exec_${crypto.randomBytes(3).toString('hex')}_test.go`;
+      const tmpAbs = path.join(targetDir, tmpName);
+      fs.copyFileSync(abs, tmpAbs);
+      tempFiles.push(tmpAbs);
+      const relPkg = toPosixPath(path.relative(projectRoot, targetDir));
+      pkgTargets.add(relPkg ? `./${relPkg}` : '.');
+    }
+    return {
+      command: `go test -run TestSRProbe -v ${Array.from(pkgTargets).join(' ')}`,
+      tempFiles
+    };
+  }
+
+  const nonJsProbe = probeRelPaths.find((p) => /\.(?:rs|cs|c|cc|cpp|cxx|java|kt)$/i.test(p));
+  if (nonJsProbe) {
+    const ext = path.extname(nonJsProbe).toLowerCase();
+    const hint =
+      ext === '.rs'
+        ? 'cargo test'
+        : ext === '.cs'
+          ? 'dotnet test --filter SrProbe'
+          : ext === '.java' || ext === '.kt'
+            ? 'mvn test -Dtest=SrProbe*'
+            : 'ctest --test-dir build --output-on-failure';
+    throw new SpecRuleError(
+      'PROBE_RUNNER_REQUIRED',
+      `PROBE_RUNNER_REQUIRED: Native runner required for "${nonJsProbe}" (never falls back to node --test). Run \`specrule probe ${changeId} --cmd "${hint}"\`.`
+    );
   }
 
   // Detect Vitest in package.json (write an ephemeral probe-only vitest config so user include=['tests/**'] never blocks .probes/)
@@ -348,16 +468,16 @@ function detectProbeRunnerCommand(
         const relCfg = toPosixPath(path.relative(projectRoot, tempConfigPath));
         return {
           command: `npx vitest run --config "${relCfg}"`,
-          tempConfigPath
+          tempFiles: [tempConfigPath]
         };
       }
     } catch {}
   }
 
-  // Fallback: Node built-in test runner
+  // Fallback: Node built-in test runner (JS/TS only)
   return {
     command: `"${process.execPath}" --test ${probeRelPaths.map((p) => `"${p}"`).join(' ')}`,
-    tempConfigPath: null
+    tempFiles: []
   };
 }
 
@@ -455,7 +575,7 @@ export async function runChangeProbes(
     );
   }
 
-  const { command, tempConfigPath } = detectProbeRunnerCommand(
+  const { command, tempFiles } = detectProbeRunnerCommand(
     projectRoot,
     changeId,
     probeFiles,
@@ -466,8 +586,10 @@ export async function runChangeProbes(
   try {
     runResult = await execCommandWithTimeout(command, projectRoot, options.timeoutMs ?? 60_000);
   } finally {
-    if (tempConfigPath && fs.existsSync(tempConfigPath)) {
-      fs.rmSync(tempConfigPath, { force: true });
+    for (const tmpPath of tempFiles) {
+      if (tmpPath && fs.existsSync(tmpPath)) {
+        fs.rmSync(tmpPath, { force: true });
+      }
     }
   }
 
@@ -546,6 +668,8 @@ export async function runChangeProbes(
  * Promotes `.probes/__sr_probe_*.test.*` into permanent `tests/probe-<changeId>-*.test.*`
  * regression tests, rewriting `../../../../src/` relative imports cleanly to `../src/`.
  */
+export const runProbes = runChangeProbes;
+
 export function promoteChangeProbes(
   projectRoot: string,
   changeId: string

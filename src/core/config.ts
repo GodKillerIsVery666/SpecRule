@@ -178,6 +178,50 @@ export function detectProjectVerificationCommands(projectRoot: string): Verifica
     if (!buildCommand) buildCommand = 'go build ./...';
   }
 
+  // C / C++ (CMake)
+  if ((!testCommand || !buildCommand) && fs.existsSync(path.join(projectRoot, 'CMakeLists.txt'))) {
+    if (!testCommand) testCommand = 'ctest --test-dir build --output-on-failure';
+    if (!buildCommand) buildCommand = 'cmake --build build';
+  }
+
+  // C# / .NET (*.sln or *.csproj at root)
+  if (!testCommand || !buildCommand) {
+    try {
+      const rootEntries = fs.readdirSync(projectRoot);
+      const hasDotnet = rootEntries.some((f) => /\.(?:sln|csproj|fsproj)$/i.test(f));
+      if (hasDotnet) {
+        if (!testCommand) testCommand = 'dotnet test';
+        if (!buildCommand) buildCommand = 'dotnet build';
+      }
+    } catch {
+      // Ignore unreadable root
+    }
+  }
+
+  // Java Maven (pom.xml)
+  if ((!testCommand || !buildCommand) && fs.existsSync(path.join(projectRoot, 'pom.xml'))) {
+    if (!testCommand) testCommand = 'mvn test';
+    if (!buildCommand) buildCommand = 'mvn compile';
+  }
+
+  // Java / Kotlin Gradle (build.gradle / build.gradle.kts)
+  if (
+    (!testCommand || !buildCommand) &&
+    (fs.existsSync(path.join(projectRoot, 'build.gradle')) ||
+      fs.existsSync(path.join(projectRoot, 'build.gradle.kts')))
+  ) {
+    const hasWrapper =
+      fs.existsSync(path.join(projectRoot, 'gradlew')) ||
+      fs.existsSync(path.join(projectRoot, 'gradlew.bat'));
+    const gradleCmd = hasWrapper
+      ? process.platform === 'win32'
+        ? 'gradlew.bat'
+        : './gradlew'
+      : 'gradle';
+    if (!testCommand) testCommand = `${gradleCmd} test`;
+    if (!buildCommand) buildCommand = `${gradleCmd} build -x test`;
+  }
+
   return { testCommand, lintCommand, buildCommand };
 }
 

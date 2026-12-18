@@ -51,10 +51,16 @@ jobs:
             echo "Skipping npm publish because NPM_TOKEN repository secret is not configured."
           fi
 
+      - name: Extract Release Notes from CHANGELOG.md
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          node scripts/extract-changelog.mjs "$VERSION" > release-notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
           files: |
             specrule.tgz
             ${{ env.TARBALL }}

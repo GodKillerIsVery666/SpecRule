@@ -13,7 +13,7 @@
       "name": "specrule",
       "source": "./",
       "description": "SDD x TDD deterministic framework for AI coding agents: executable living specs, mechanically verified TDD RED receipts, scenario traceability, risk-tiered review, and isolated blind probes.",
-      "version": "0.5.8",
+      "version": "0.5.9",
       "license": "MIT"
     }
   ]
