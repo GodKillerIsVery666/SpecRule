@@ -24,6 +24,7 @@ export const DEFAULT_CONFIG: SpecRuleConfig = {
     guardMode: 'warn',
     autoPromptFlow: true,
     gitignoreAdapters: false,
+    localOnly: false,
     extraArtifacts: []
   },
   verification: {
@@ -54,6 +55,10 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
         typeof overrides?.workflow?.gitignoreAdapters === 'boolean'
           ? overrides.workflow.gitignoreAdapters
           : DEFAULT_CONFIG.workflow.gitignoreAdapters,
+      localOnly:
+        typeof overrides?.workflow?.localOnly === 'boolean'
+          ? overrides.workflow.localOnly
+          : DEFAULT_CONFIG.workflow.localOnly,
       ...(Array.isArray(overrides?.workflow?.riskGlobs)
         ? {
             riskGlobs: overrides.workflow.riskGlobs.filter(

@@ -1,0 +1,46 @@
+id: add-local-stealth-mode
+title: Add Local Stealth Mode
+mode: full
+phase: archive
+createdAt: 2026-12-18T10:02:54.025Z
+updatedAt: 2026-12-18T10:15:01.128Z
+verifiedAt: 2026-12-18T10:14:59.129Z
+verifiedFingerprint: 05a98c17c8d835d8
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-18T10:03:49.458Z
+  prodFingerprintAtRed: 59b9157cd8505c5c
+  testFiles:
+    - tests/v056-local-mode.test.ts
+  failedCount: 5
+probe:
+  probeHash: 827007f9a511da66
+  codeFingerprint: 05a98c17c8d835d8
+  specHash: d799b4ae28acf8b9
+  exitCode: 1
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 5141
+  attempts: 1
+  adjudication: spec-gap
+  adjudicationNote: "UNSPECIFIED: Fixed real P0 tracked-rule deletion bug in
+    uninstallToolAdapters and added regression test; remaining line-110 git
+    status is the probe own pre-existing untracked .claude/settings.local.json
+    which must be preserved after removing SpecRule exclude block."
+  updatedAt: 2026-12-18T10:14:25.251Z
+  probeFiles:
+    - specrule/changes/add-local-stealth-mode/.probes/__sr_probe_adversarial.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 05a98c17c8d835d8
+  artifactsFingerprint: 858b1688f2791f45
+  updatedAt: 2026-12-18T10:15:00.687Z
+  notes: "Verified STRICT change (probe spec-gap adjudicated: UNSPECIFIED: Fixed
+    real P0 tracked-rule deletion bug in uninstallToolAdapters and added
+    regression test; remaining line-110 git status is the probe own pre-existing
+    untracked .claude/settings.local.json which must be preserved after removing
+    SpecRule exclude block.)."

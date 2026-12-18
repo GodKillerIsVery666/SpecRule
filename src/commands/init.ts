@@ -36,6 +36,7 @@ export interface InitCommandOptions {
   mode?: string;
   symlink?: boolean;
   gitignoreAdapters?: boolean;
+  local?: boolean;
   yes?: boolean;
   cwd?: string;
 }
@@ -153,7 +154,8 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     workflow: {
       ...currentConfig.workflow,
       gitignoreAdapters:
-        options.gitignoreAdapters ?? Boolean(currentConfig.workflow.gitignoreAdapters)
+        options.gitignoreAdapters ?? Boolean(currentConfig.workflow.gitignoreAdapters),
+      localOnly: options.local ?? Boolean(currentConfig.workflow.localOnly)
     },
     verification: mergedVerification
   });
@@ -206,7 +208,8 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     config: nextConfig,
     tools: finalTools,
     useSymlink: Boolean(options.symlink),
-    gitignoreAdapters: Boolean(nextConfig.workflow.gitignoreAdapters)
+    gitignoreAdapters: Boolean(nextConfig.workflow.gitignoreAdapters),
+    localOnly: Boolean(nextConfig.workflow.localOnly)
   });
 
   console.log(ansi.green(`✔ ${t(displayLang, 'initSuccess')}\n`));

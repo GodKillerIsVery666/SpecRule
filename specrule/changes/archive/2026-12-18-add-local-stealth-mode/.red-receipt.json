@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "changeId": "add-local-stealth-mode",
+  "recordedAt": "2026-12-18T10:03:49.458Z",
+  "command": "npx vitest run \"tests/v056-local-mode.test.ts\"",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "59b9157cd8505c5c",
+  "failedCount": 5,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v056-local-mode.test.ts:\u001b[2m166:24\u001b[22m\u001b[39m\n    \u001b[90m164|\u001b[39m\n    \u001b[90m165|\u001b[39m     const res = runCli(['init', '--yes', '--local', '--tools', 'claude…\n    \u001b[90m166|\u001b[39m     \u001b[34mexpect\u001b[39m(res\u001b[33m.\u001b[39mstatus)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[34m0\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                        \u001b[31m^\u001b[39m\n    \u001b[90m167|\u001b[39m     \u001b[34mexpect\u001b[39m(\u001b[32m`\u001b[39m\u001b[36m${\u001b[39mres\u001b[33m.\u001b[39mstdout\u001b[36m}\u001b[39m\u001b[32m\\n\u001b[39m\u001b[36m${\u001b[39mres\u001b[33m.\u001b[39mstderr\u001b[36m}\u001b[39m\u001b[32m`\u001b[39m)\u001b[33m.\u001b[39m\u001b[34mtoMatch\u001b[39m(\u001b[36m/git|exclude/i\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m168|\u001b[39m   })\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m5 failed\u001b[39m\u001b[22m\u001b[90m (5)\u001b[39m\n\u001b[2m   Start at \u001b[22m 18:03:46\n\u001b[2m   Duration \u001b[22m 2.93s\u001b[2m (tests 97%, transform 1%, import 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v056-local-mode.test.ts",
+      "sha256": "b87b52b901ebe0968927a735aebc86e582ca56b16f233807c9ea38afd5c21e0a",
+      "assertionCount": 37,
+      "blocks": [
+        {
+          "id": "[L1] keeps git status 100% clean and .gitignore untouched under specrule init --local",
+          "normalizedBody": "it('[L1] keeps git status 100% clean and .gitignore untouched under specrule init --local', () => { const dir = createGitRepo(); const gitignoreBefore = fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'); const res = runCli( ['init', '--yes', '--local', '--tools', 'claude,codex,antigravity,dsh,pi', '--lang', 'zh-CN'], dir ); expect(res.status).toBe(0); expect(gitStatusPorcelain(dir)).toBe(''); expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8')).toBe(gitignoreBefore); const excludePath = path.join(dir, '.git', 'info', 'exclude'); const excludeRaw = fs.readFileSync(excludePath, 'utf8'); expect(excludeRaw).toContain('# SPECRULE:LOCAL:START'); expect(excludeRaw).toContain('specrule/'); expect(excludeRaw).toContain('.dsh/skills/specrule-*/'); expect(excludeRaw).toContain('.pi/skills/specrule-*/'); expect(excludeRaw).toContain('.claude/settings.local.json'); expect(fs.existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(true); expect(fs.existsSync(path.join(dir, '.claude', 'settings.json'))).toBe(false); const localSettings = fs.readFileSync(path.join(dir, '.claude', 'settings.local.json'), 'utf8'); expect(localSettings).toContain('specrule-session-start.mjs'); }",
+          "assertionTokens": [
+            "expect(res.status).toBe(0)",
+            "expect(gitStatusPorcelain(dir)).toBe('')",
+            "expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8')).toBe(gitignoreBefore)",
+            "expect(excludeRaw).toContain('# SPECRULE:LOCAL:START')",
+            "expect(excludeRaw).toContain('specrule/')",
+            "expect(excludeRaw).toContain('.dsh/skills/specrule-*/')",
+            "expect(excludeRaw).toContain('.pi/skills/specrule-*/')",
+            "expect(excludeRaw).toContain('.claude/settings.local.json')",
+            "expect(fs.existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dir, '.claude', 'settings.json'))).toBe(false)",
+            "expect(localSettings).toContain('specrule-session-start.mjs')"
+          ]
+        },
+        {
+          "id": "[L2] never modifies Git-tracked AGENTS.md, CLAUDE.md, or .claude/settings.json and routes Claude to CLAUDE.local.md",
+          "normalizedBody": "it('[L2] never modifies Git-tracked AGENTS.md, CLAUDE.md, or .claude/settings.json and routes Claude to CLAUDE.local.md', () => { const teamAgents = '# Team AGENTS Rules\\nDo not modify.\\n'; const teamClaude = '# Team CLAUDE Rules\\nStrictly owned by team.\\n'; const teamSettings = JSON.stringify({ permissions: { allow: ['Bash(npm test)'] } }, null, 2) + '\\n'; const dir = createGitRepo({ 'AGENTS.md': teamAgents, 'CLAUDE.md': teamClaude, '.claude/settings.json': teamSettings }); const res = runCli( ['init', '--yes', '--local', '--tools', 'claude,codex,universal', '--lang', 'zh-CN'], dir ); expect(res.status).toBe(0); expect(gitStatusPorcelain(dir)).toBe(''); expect(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')).toBe(teamAgents); expect(fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8')).toBe(teamClaude); expect(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')).toBe(teamSettings); const claudeLocal = fs.readFileSync(path.join(dir, 'CLAUDE.local.md'), 'utf8'); expect(claudeLocal).toContain('<!-- SPECRULE:START -->'); expect(claudeLocal).toContain('Zero-Command Natural Dialogue'); expect(fs.existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(true); }",
+          "assertionTokens": [
+            "expect(res.status).toBe(0)",
+            "expect(gitStatusPorcelain(dir)).toBe('')",
+            "expect(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')).toBe(teamAgents)",
+            "expect(fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8')).toBe(teamClaude)",
+            "expect(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')).toBe(teamSettings)",
+            "expect(claudeLocal).toContain('<!-- SPECRULE:START -->')",
+            "expect(claudeLocal).toContain('Zero-Command Natural Dialogue')",
+            "expect(fs.existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(true)"
+          ]
+        },
+        {
+          "id": "[L3] preserves localOnly across specrule update and passes specrule doctor without false warnings",
+          "normalizedBody": "it('[L3] preserves localOnly across specrule update and passes specrule doctor without false warnings', () => { const dir = createGitRepo({ 'AGENTS.md': '# Team AGENTS\\n', 'CLAUDE.md': '# Team CLAUDE\\n' }); const initRes = runCli( ['init', '--yes', '--local', '--tools', 'claude,codex,universal', '--lang', 'zh-CN'], dir ); expect(initRes.status).toBe(0); const updRes = runCli(['update'], dir); expect(updRes.status).toBe(0); expect(gitStatusPorcelain(dir)).toBe(''); const docRes = runCli(['doctor', '--json'], dir); expect(docRes.status).toBe(0); const docJson = JSON.parse(docRes.stdout) as { checks: Array<{ name: string; status: string; detail: string }>; }; const warnOrFail = docJson.checks.filter((c) => c.status !== 'ok'); expect(warnOrFail).toEqual([]); expect(docJson.checks.some((c) => /local/i.test(c.name) && c.status === 'ok')).toBe(true); }",
+          "assertionTokens": [
+            "expect(initRes.status).toBe(0)",
+            "expect(updRes.status).toBe(0)",
+            "expect(gitStatusPorcelain(dir)).toBe('')",
+            "expect(docRes.status).toBe(0)",
+            "expect(warnOrFail).toEqual([])",
+            "expect(docJson.checks.some((c) => /local/i.test(c.name) && c.status === 'ok')).toBe(true)"
+          ]
+        },
+        {
+          "id": "[L4] removes managed local exclude block, CLAUDE.local.md, and local settings hooks on uninstall while keeping user exclude entries",
+          "normalizedBody": "it('[L4] removes managed local exclude block, CLAUDE.local.md, and local settings hooks on uninstall while keeping user exclude entries', () => { const dir = createGitRepo({ 'CLAUDE.md': '# Team CLAUDE\\n' }); const excludePath = path.join(dir, '.git', 'info', 'exclude'); fs.mkdirSync(path.dirname(excludePath), { recursive: true }); fs.appendFileSync(excludePath, '\\n# Custom personal rule\\nmy-secret.tmp\\n', 'utf8'); expect( runCli(['init', '--yes', '--local', '--tools', 'claude,universal', '--lang', 'zh-CN'], dir).status ).toBe(0); expect(fs.existsSync(path.join(dir, 'CLAUDE.local.md'))).toBe(true); expect(fs.existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(true); const unRes = runCli(['uninstall', '--purge-specs'], dir); expect(unRes.status).toBe(0); expect(fs.existsSync(path.join(dir, 'CLAUDE.local.md'))).toBe(false); expect(fs.existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(false); expect(fs.existsSync(path.join(dir, 'specrule'))).toBe(false); const excludeAfter = fs.readFileSync(excludePath, 'utf8'); expect(excludeAfter).not.toContain('# SPECRULE:LOCAL:START'); expect(excludeAfter).toContain('my-secret.tmp'); expect(gitStatusPorcelain(dir)).toBe(''); }",
+          "assertionTokens": [
+            "expect(",
+            "expect(fs.existsSync(path.join(dir, 'CLAUDE.local.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(true)",
+            "expect(unRes.status).toBe(0)",
+            "expect(fs.existsSync(path.join(dir, 'CLAUDE.local.md'))).toBe(false)",
+            "expect(fs.existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(false)",
+            "expect(fs.existsSync(path.join(dir, 'specrule'))).toBe(false)",
+            "expect(excludeAfter).not.toContain('# SPECRULE:LOCAL:START')",
+            "expect(excludeAfter).toContain('my-secret.tmp')",
+            "expect(gitStatusPorcelain(dir)).toBe('')"
+          ]
+        },
+        {
+          "id": "[L5] warns gracefully when --local is used in a non-Git directory without crashing",
+          "normalizedBody": "it('[L5] warns gracefully when --local is used in a non-Git directory without crashing', () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-nongit-local-')); tmpDirs.push(dir); const res = runCli(['init', '--yes', '--local', '--tools', 'claude,universal', '--lang', 'en'], dir); expect(res.status).toBe(0); expect(`${res.stdout}\\n${res.stderr}`).toMatch(/git|exclude/i); }",
+          "assertionTokens": [
+            "expect(res.status).toBe(0)",
+            "expect(`${res.stdout}\\n${res.stderr}`).toMatch(/git|exclude/i)"
+          ]
+        }
+      ]
+    }
+  ]
+}

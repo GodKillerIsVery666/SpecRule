@@ -60,6 +60,10 @@ export function createProgram(): Command {
       '--gitignore-adapters',
       'Add generated mirrored adapter files into a managed .gitignore block'
     )
+    .option(
+      '--local',
+      'Personal local stealth mode: write all SpecRule paths to .git/info/exclude without touching .gitignore or Git-tracked files'
+    )
     .option('-y, --yes', 'Skip interactive prompts and use defaults / flags')
     .action(async (opts) => {
       await runInitCommand(opts);
@@ -74,6 +78,10 @@ export function createProgram(): Command {
     .option(
       '--gitignore-adapters',
       'Add generated mirrored adapter files into a managed .gitignore block'
+    )
+    .option(
+      '--local',
+      'Personal local stealth mode: write all SpecRule paths to .git/info/exclude without touching .gitignore or Git-tracked files'
     )
     .action((opts) => {
       runUpdateCommand(opts);

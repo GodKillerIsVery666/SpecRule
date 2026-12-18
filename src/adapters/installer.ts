@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -6,11 +7,14 @@ import type {
   SpecRuleConfig,
   ToolAdapterDefinition
 } from '../types.js';
+import { loadConfigSafe } from '../core/config.js';
 import {
   removeManagedBlockFile,
   removeManagedGitignoreBlock,
+  removeManagedLocalExcludeBlock,
   upsertManagedBlockFile,
-  upsertManagedGitignoreBlock
+  upsertManagedGitignoreBlock,
+  upsertManagedLocalExcludeBlock
 } from '../core/managed-block.js';
 import {
   getBundledHooksDir,
@@ -37,6 +41,39 @@ export interface InstallAdaptersOptions {
   tools: ToolAdapterDefinition[];
   useSymlink?: boolean;
   gitignoreAdapters?: boolean;
+  localOnly?: boolean;
+}
+
+export function resolveGitInfoExcludePath(projectRoot: string): string | null {
+  try {
+    const out = execFileSync('git', ['rev-parse', '--git-path', 'info/exclude'], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
+    if (out) {
+      return path.isAbsolute(out) ? out : path.resolve(projectRoot, out);
+    }
+  } catch {
+    // Fall back to direct .git directory check
+  }
+  const directGit = path.join(projectRoot, '.git');
+  if (fs.existsSync(directGit) && fs.statSync(directGit).isDirectory()) {
+    return path.join(directGit, 'info', 'exclude');
+  }
+  return null;
+}
+
+export function isGitTrackedFile(projectRoot: string, relPosixPath: string): boolean {
+  try {
+    execFileSync('git', ['ls-files', '--error-unmatch', '--', relPosixPath], {
+      cwd: projectRoot,
+      stdio: 'ignore'
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface InstallAdaptersResult {
@@ -178,7 +215,8 @@ function installClaudeHookSupport(
   projectRoot: string,
   config: SpecRuleConfig,
   writtenFiles: string[],
-  warnings: string[]
+  warnings: string[],
+  useLocalSettings = false
 ): void {
   const hookDestDir = path.join(projectRoot, '.claude', 'hooks');
   fs.mkdirSync(hookDestDir, { recursive: true });
@@ -198,14 +236,23 @@ function installClaudeHookSupport(
     fs.rmSync(guardDest, { force: true });
   }
 
-  const settingsPath = path.join(projectRoot, '.claude', 'settings.json');
+  const settingsFileName = useLocalSettings ? 'settings.local.json' : 'settings.json';
+  const settingsRel = `.claude/${settingsFileName}`;
+  if (useLocalSettings && isGitTrackedFile(projectRoot, settingsRel)) {
+    warnings.push(
+      `Skipped Git-tracked "${settingsRel}" in --local mode to keep git status clean.`
+    );
+    return;
+  }
+
+  const settingsPath = path.join(projectRoot, '.claude', settingsFileName);
   let settings: Record<string, unknown> = {};
   if (fs.existsSync(settingsPath)) {
     try {
       settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
     } catch {
       warnings.push(
-        'Skipped updating .claude/settings.json because existing JSON could not be parsed.'
+        `Skipped updating ${settingsRel} because existing JSON could not be parsed.`
       );
       return;
     }
@@ -380,7 +427,8 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     config,
     tools,
     useSymlink = false,
-    gitignoreAdapters = Boolean(config.workflow.gitignoreAdapters)
+    gitignoreAdapters = Boolean(config.workflow.gitignoreAdapters),
+    localOnly = Boolean(config.workflow.localOnly)
   } = options;
   const skills = loadBundledSkills();
   const syncedSkillDirs: string[] = [];
@@ -392,6 +440,10 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     'specrule/protocol.json',
     'specrule/.backup/',
     'specrule/.view.html'
+  ];
+  const localExcludeEntries: string[] = [
+    'specrule/',
+    '.agents/skills/specrule-*/'
   ];
 
   const canonicalSkillsDir = path.join(projectRoot, UNIVERSAL_SKILLS_DIR);
@@ -432,6 +484,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         );
         syncedSkillDirs.push(posixDir);
         gitignoreEntries.push(`${posixDir}/specrule-*/`);
+        localExcludeEntries.push(`${posixDir}/specrule-*/`);
       }
     }
 
@@ -444,26 +497,34 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         writtenFiles
       );
       const posixCmdDir = toPosixPath(tool.commandsDir);
-      gitignoreEntries.push(
+      const cmdPattern =
         tool.commandStyle === 'claude-nested'
           ? `${posixCmdDir}/`
-          : `${posixCmdDir}/sr-*`
-      );
+          : `${posixCmdDir}/sr-*`;
+      gitignoreEntries.push(cmdPattern);
+      localExcludeEntries.push(cmdPattern);
     }
 
     if (tool.ruleFile) {
       const posixRule = toPosixPath(tool.ruleFile.path);
       if (!seenRuleFiles.has(posixRule)) {
         seenRuleFiles.add(posixRule);
-        const absRule = path.join(projectRoot, tool.ruleFile.path);
-        fs.mkdirSync(path.dirname(absRule), { recursive: true });
-        fs.writeFileSync(
-          absRule,
-          renderRuleFileContent(config, tool.ruleFile.format),
-          'utf8'
-        );
-        writtenFiles.push(posixRule);
-        gitignoreEntries.push(posixRule);
+        if (localOnly && isGitTrackedFile(projectRoot, posixRule)) {
+          warnings.push(
+            `Skipped Git-tracked "${posixRule}" in --local mode to keep git status clean.`
+          );
+        } else {
+          const absRule = path.join(projectRoot, tool.ruleFile.path);
+          fs.mkdirSync(path.dirname(absRule), { recursive: true });
+          fs.writeFileSync(
+            absRule,
+            renderRuleFileContent(config, tool.ruleFile.format),
+            'utf8'
+          );
+          writtenFiles.push(posixRule);
+          gitignoreEntries.push(posixRule);
+          localExcludeEntries.push(posixRule);
+        }
       }
     }
 
@@ -471,35 +532,68 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
       const posixInstr = toPosixPath(tool.instructionFile.path);
       if (!seenInstructionFiles.has(posixInstr)) {
         seenInstructionFiles.add(posixInstr);
-        const absInstr = path.join(projectRoot, tool.instructionFile.path);
-        const res = upsertManagedBlockFile(absInstr, instructionBody);
-        if (res.action !== 'unchanged') {
-          updatedInstructionFiles.push(posixInstr);
-        }
-        if (
-          tool.instructionFile.maxBytesHint &&
-          res.bytes > tool.instructionFile.maxBytesHint
-        ) {
-          warnings.push(
-            `${posixInstr} is ${res.bytes} bytes (exceeds ${tool.name}'s ${tool.instructionFile.maxBytesHint}-byte auto-inject limit). Keep critical rules near the top.`
-          );
+        if (localOnly && isGitTrackedFile(projectRoot, posixInstr)) {
+          if (posixInstr === 'CLAUDE.md' && !isGitTrackedFile(projectRoot, 'CLAUDE.local.md')) {
+            const absLocal = path.join(projectRoot, 'CLAUDE.local.md');
+            const res = upsertManagedBlockFile(absLocal, instructionBody);
+            if (res.action !== 'unchanged') {
+              updatedInstructionFiles.push('CLAUDE.local.md');
+            }
+            localExcludeEntries.push('CLAUDE.local.md');
+          } else {
+            warnings.push(
+              `Skipped Git-tracked "${posixInstr}" in --local mode to keep git status clean; SpecRule skills remain active under .agents/skills/.`
+            );
+          }
+        } else {
+          const absInstr = path.join(projectRoot, tool.instructionFile.path);
+          const res = upsertManagedBlockFile(absInstr, instructionBody);
+          if (res.action !== 'unchanged') {
+            updatedInstructionFiles.push(posixInstr);
+          }
+          if (localOnly) {
+            localExcludeEntries.push(posixInstr);
+          }
+          if (
+            tool.instructionFile.maxBytesHint &&
+            res.bytes > tool.instructionFile.maxBytesHint
+          ) {
+            warnings.push(
+              `${posixInstr} is ${res.bytes} bytes (exceeds ${tool.name}'s ${tool.instructionFile.maxBytesHint}-byte auto-inject limit). Keep critical rules near the top.`
+            );
+          }
         }
       }
     }
 
     if (tool.pluginStyle === 'claude') {
-      installClaudeHookSupport(projectRoot, config, writtenFiles, warnings);
+      installClaudeHookSupport(projectRoot, config, writtenFiles, warnings, localOnly);
       gitignoreEntries.push(
         '.claude/hooks/specrule-session-start.mjs',
         '.claude/hooks/specrule-pre-tool-guard.mjs'
       );
+      localExcludeEntries.push(
+        '.claude/hooks/specrule-session-start.mjs',
+        '.claude/hooks/specrule-pre-tool-guard.mjs',
+        '.claude/settings.local.json'
+      );
     } else if (tool.pluginStyle === 'antigravity') {
       installAntigravityPluginSupport(projectRoot, config, writtenFiles);
       gitignoreEntries.push('.agents/plugins/specrule/');
+      localExcludeEntries.push('.agents/plugins/specrule/');
     }
   }
 
-  if (gitignoreAdapters) {
+  if (localOnly) {
+    const excludePath = resolveGitInfoExcludePath(projectRoot);
+    if (excludePath) {
+      upsertManagedLocalExcludeBlock(excludePath, localExcludeEntries);
+    } else {
+      warnings.push(
+        'Skipped .git/info/exclude in --local mode because no Git repository was detected.'
+      );
+    }
+  } else if (gitignoreAdapters) {
     const gitignoreRes = upsertManagedGitignoreBlock(
       path.join(projectRoot, '.gitignore'),
       gitignoreEntries
@@ -529,8 +623,13 @@ function removeDirIfEmpty(dirPath: string): void {
   }
 }
 
-function unhookClaudeSettings(projectRoot: string, removedPaths: string[]): void {
-  const settingsPath = path.join(projectRoot, '.claude', 'settings.json');
+function unhookClaudeSettingsFile(
+  projectRoot: string,
+  settingsFileName: 'settings.json' | 'settings.local.json',
+  removedPaths: string[],
+  deleteIfEmpty: boolean
+): void {
+  const settingsPath = path.join(projectRoot, '.claude', settingsFileName);
   if (!fs.existsSync(settingsPath)) return;
 
   try {
@@ -567,8 +666,13 @@ function unhookClaudeSettings(projectRoot: string, removedPaths: string[]): void
       if (Object.keys(hooksObj).length === 0) {
         delete settings.hooks;
       }
-      fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
-      removedPaths.push('.claude/settings.json (unhooked)');
+      if (deleteIfEmpty && Object.keys(settings).length === 0) {
+        fs.rmSync(settingsPath, { force: true });
+        removedPaths.push(`.claude/${settingsFileName}`);
+      } else {
+        fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+        removedPaths.push(`.claude/${settingsFileName} (unhooked)`);
+      }
     }
   } catch {
     // Preserve unparseable user settings untouched
@@ -586,6 +690,7 @@ export function uninstallToolAdapters(
   const skills = loadBundledSkills();
   const removedPaths: string[] = [];
   const cleanedInstructionFiles: string[] = [];
+  const localOnly = Boolean(loadConfigSafe(projectRoot).config.workflow.localOnly);
 
   // 1. Remove synced specrule-* skills across canonical & all known tool skill dirs
   const skillDirs = new Set<string>([UNIVERSAL_SKILLS_DIR]);
@@ -631,25 +736,35 @@ export function uninstallToolAdapters(
     }
 
     if (tool.ruleFile) {
+      const ruleRel = toPosixPath(tool.ruleFile.path);
       const absRule = path.join(projectRoot, tool.ruleFile.path);
-      if (fs.existsSync(absRule)) {
+      if (fs.existsSync(absRule) && !(localOnly && isGitTrackedFile(projectRoot, ruleRel))) {
         fs.rmSync(absRule, { force: true });
-        removedPaths.push(toPosixPath(tool.ruleFile.path));
+        removedPaths.push(ruleRel);
         removeDirIfEmpty(path.dirname(absRule));
       }
     }
 
     if (tool.instructionFile && !seenInstr.has(tool.instructionFile.path)) {
       seenInstr.add(tool.instructionFile.path);
-      const absInstr = path.join(projectRoot, tool.instructionFile.path);
-      const res = removeManagedBlockFile(absInstr);
-      if (res.action !== 'not-found') {
-        cleanedInstructionFiles.push(toPosixPath(tool.instructionFile.path));
+      const instrRel = toPosixPath(tool.instructionFile.path);
+      if (!(localOnly && isGitTrackedFile(projectRoot, instrRel))) {
+        const absInstr = path.join(projectRoot, tool.instructionFile.path);
+        const res = removeManagedBlockFile(absInstr);
+        if (res.action !== 'not-found') {
+          cleanedInstructionFiles.push(instrRel);
+        }
       }
     }
   }
 
-  // Claude hooks & settings cleanup
+  // Claude local instructions, hooks & settings cleanup
+  if (!(localOnly && isGitTrackedFile(projectRoot, 'CLAUDE.local.md'))) {
+    const claudeLocalRes = removeManagedBlockFile(path.join(projectRoot, 'CLAUDE.local.md'));
+    if (claudeLocalRes.action !== 'not-found') {
+      cleanedInstructionFiles.push('CLAUDE.local.md');
+    }
+  }
   for (const hookFile of [
     '.claude/hooks/specrule-session-start.mjs',
     '.claude/hooks/specrule-pre-tool-guard.mjs'
@@ -661,7 +776,13 @@ export function uninstallToolAdapters(
     }
   }
   removeDirIfEmpty(path.join(projectRoot, '.claude', 'hooks'));
-  unhookClaudeSettings(projectRoot, removedPaths);
+  if (!(localOnly && isGitTrackedFile(projectRoot, '.claude/settings.json'))) {
+    unhookClaudeSettingsFile(projectRoot, 'settings.json', removedPaths, false);
+  }
+  if (!(localOnly && isGitTrackedFile(projectRoot, '.claude/settings.local.json'))) {
+    unhookClaudeSettingsFile(projectRoot, 'settings.local.json', removedPaths, true);
+  }
+  removeDirIfEmpty(path.join(projectRoot, '.claude'));
 
   // Antigravity plugin cleanup
   const agyPluginDir = path.join(projectRoot, '.agents', 'plugins', 'specrule');
@@ -670,11 +791,21 @@ export function uninstallToolAdapters(
     removedPaths.push('.agents/plugins/specrule');
     removeDirIfEmpty(path.join(projectRoot, '.agents', 'plugins'));
   }
+  removeDirIfEmpty(path.join(projectRoot, '.agents'));
 
-  // Remove managed adapter block from .gitignore (if present)
-  const giRes = removeManagedGitignoreBlock(path.join(projectRoot, '.gitignore'));
-  if (giRes.action !== 'not-found') {
-    cleanedInstructionFiles.push('.gitignore');
+  // Remove managed adapter block from .gitignore (if present) and local exclude block from .git/info/exclude
+  if (!(localOnly && isGitTrackedFile(projectRoot, '.gitignore'))) {
+    const giRes = removeManagedGitignoreBlock(path.join(projectRoot, '.gitignore'));
+    if (giRes.action !== 'not-found') {
+      cleanedInstructionFiles.push('.gitignore');
+    }
+  }
+  const excludePath = resolveGitInfoExcludePath(projectRoot);
+  if (excludePath) {
+    const locRes = removeManagedLocalExcludeBlock(excludePath);
+    if (locRes.action !== 'not-found') {
+      cleanedInstructionFiles.push('.git/info/exclude');
+    }
   }
 
   let purgedSpecsDir = false;

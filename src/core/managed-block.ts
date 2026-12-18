@@ -5,6 +5,8 @@ export const BLOCK_START = '<!-- SPECRULE:START -->';
 export const BLOCK_END = '<!-- SPECRULE:END -->';
 export const GITIGNORE_BLOCK_START = '# SPECRULE:ADAPTERS:START';
 export const GITIGNORE_BLOCK_END = '# SPECRULE:ADAPTERS:END';
+export const LOCAL_EXCLUDE_BLOCK_START = '# SPECRULE:LOCAL:START';
+export const LOCAL_EXCLUDE_BLOCK_END = '# SPECRULE:LOCAL:END';
 
 export interface UpsertBlockResult {
   action: 'created' | 'updated' | 'unchanged';
@@ -191,5 +193,44 @@ export function removeManagedGitignoreBlock(gitignorePath: string): RemoveBlockR
     return { action: 'deleted-empty' };
   }
   fs.writeFileSync(gitignorePath, content, 'utf8');
+  return { action: 'removed' };
+}
+
+export function upsertManagedLocalExcludeBlock(
+  excludePath: string,
+  entries: string[]
+): UpsertBlockResult {
+  const unique = Array.from(new Set(entries.map((e) => e.trim()).filter(Boolean))).sort();
+  const body = unique.join('\n');
+  const exists = fs.existsSync(excludePath);
+  const existing = exists ? fs.readFileSync(excludePath, 'utf8') : null;
+  const next = applyCustomManagedBlock(
+    existing,
+    body,
+    LOCAL_EXCLUDE_BLOCK_START,
+    LOCAL_EXCLUDE_BLOCK_END
+  );
+  if (exists && existing === next) {
+    return { action: 'unchanged', bytes: Buffer.byteLength(next, 'utf8') };
+  }
+  fs.mkdirSync(path.dirname(excludePath), { recursive: true });
+  fs.writeFileSync(excludePath, next, 'utf8');
+  return {
+    action: exists ? 'updated' : 'created',
+    bytes: Buffer.byteLength(next, 'utf8')
+  };
+}
+
+export function removeManagedLocalExcludeBlock(excludePath: string): RemoveBlockResult {
+  if (!fs.existsSync(excludePath)) return { action: 'not-found' };
+  const existing = fs.readFileSync(excludePath, 'utf8');
+  const { changed, content } = stripCustomManagedBlock(
+    existing,
+    LOCAL_EXCLUDE_BLOCK_START,
+    LOCAL_EXCLUDE_BLOCK_END
+  );
+  if (!changed) return { action: 'not-found' };
+  // Never delete Git's info/exclude file itself; write back clean remaining content
+  fs.writeFileSync(excludePath, content, 'utf8');
   return { action: 'removed' };
 }

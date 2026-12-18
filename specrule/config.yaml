@@ -20,6 +20,7 @@ workflow:
   guardMode: warn
   autoPromptFlow: true
   gitignoreAdapters: false
+  localOnly: false
   extraArtifacts: []
 verification:
   testCommand: npm test

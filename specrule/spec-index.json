@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T07:52:32.056Z",
+  "updatedAt": "2026-12-18T10:15:01.130Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -218,6 +218,127 @@
         }
       ],
       "updatedAt": "2026-12-18T07:52:32.056Z"
+    },
+    "tool-adapters": {
+      "capability": "tool-adapters",
+      "specPath": "specrule/specs/tool-adapters/spec.md",
+      "paths": [
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        "package.json",
+        "src/adapters/installer.ts",
+        "src/cli.ts",
+        "src/commands/doctor.ts",
+        "src/commands/init.ts",
+        "src/commands/update.ts",
+        "src/core/config.ts",
+        "src/core/managed-block.ts",
+        "src/types.ts"
+      ],
+      "dirPrefixes": [
+        ".claude-plugin/",
+        "src/adapters/",
+        "src/commands/",
+        "src/core/"
+      ],
+      "aliases": [],
+      "invariants": [
+        "`--local` 隐身模式严禁修改 `.gitignore` 或任何已被 Git 跟踪的文件；默认团队模式（`localOnly: false`）的全部行为必须与改动前完全一致、零回归。",
+        "Non-Destructive Managed Instruction and Gitignore Blocks: SpecRule SHALL update `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `.github/copilot-instructions.md` exclusively inside `<!-- SPECRULE:STAR...",
+        "Single-Source Protocol and Skill References Sync: SpecRule SHALL generate `specrule/protocol.json` from a single protocol renderer for zero-dependency hooks and recursively sync skill `re...",
+        "Honest Adapter Maturity Classification: Every registered tool adapter SHALL declare its verification maturity (`verified` vs `community`), surfaced in `specrule tools` and `spec...",
+        "Clean Non-Destructive Uninstallation: `specrule uninstall` SHALL remove synced skills, references, commands, hooks, rule files, and managed instruction/`.gitignore` blocks whi...",
+        "Personal Zero-Footprint Local Stealth Mode (`--local`): SpecRule SHALL support an opt-in `--local` mode on `specrule init` and `specrule update` (persisted as `workflow.localOnly: true` in `spe..."
+      ],
+      "keywords": [
+        "--gitignore-adapters",
+        "--local",
+        "--purge-specs",
+        ".agents/skills/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".git",
+        ".git/info/exclude",
+        ".github/copilot-instructions.md",
+        ".gitignore",
+        "adapter",
+        "adapters",
+        "agents",
+        "agents.md",
+        "and",
+        "antigravity",
+        "blocks",
+        "classification",
+        "claude",
+        "claude.local.md",
+        "claude.md",
+        "clean",
+        "community",
+        "config",
+        "copilot",
+        "destructive",
+        "exclude",
+        "footprint",
+        "gemini",
+        "gemini.md",
+        "git",
+        "github",
+        "gitignore",
+        "honest",
+        "info",
+        "info/exclude",
+        "instruction",
+        "instructions",
+        "json",
+        "local",
+        "localonly",
+        "managed",
+        "maturity",
+        "mode",
+        "my-secret.tmp",
+        "non",
+        "personal",
+        "pretooluse",
+        "protocol",
+        "purge",
+        "references",
+        "references/",
+        "secret",
+        "settings",
+        "single",
+        "skill",
+        "skills",
+        "source",
+        "specrule",
+        "specrule/",
+        "specrule/config.yaml",
+        "specrule/protocol.json",
+        "specrule/specs/",
+        "specs",
+        "stealth",
+        "sync",
+        "tmp",
+        "tool",
+        "tool_adapters",
+        "uninstallation",
+        "verified",
+        "yaml",
+        "zero"
+      ],
+      "contractTests": [
+        {
+          "file": "tests/v056-local-mode.test.ts",
+          "baselineTestCount": 6
+        }
+      ],
+      "recentDecisions": [
+        {
+          "changeId": "add-local-stealth-mode",
+          "summary": "Add Local Stealth Mode",
+          "updatedAt": "2026-12-18T10:15:01.130Z"
+        }
+      ],
+      "updatedAt": "2026-12-18T10:15:01.130Z"
     }
   }
 }

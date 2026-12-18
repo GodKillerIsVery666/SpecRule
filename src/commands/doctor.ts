@@ -2,10 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SkillDocument } from '../types.js';
+import { isGitTrackedFile, resolveGitInfoExcludePath } from '../adapters/installer.js';
 import { getToolById } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfigSafe } from '../core/config.js';
-import { hasManagedBlock } from '../core/managed-block.js';
+import { hasManagedBlock, LOCAL_EXCLUDE_BLOCK_START } from '../core/managed-block.js';
 import { UNIVERSAL_SKILLS_DIR } from '../core/paths.js';
 import {
   auditCompetingPlanDirs,
@@ -171,6 +172,22 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
         : `${canonicalProblems.join('; ')} — run \`specrule update\``
   });
 
+  const localOnly = Boolean(config.workflow.localOnly);
+  if (localOnly) {
+    const excludePath = resolveGitInfoExcludePath(projectRoot);
+    const hasLocalBlock =
+      Boolean(excludePath) &&
+      fs.existsSync(excludePath!) &&
+      fs.readFileSync(excludePath!, 'utf8').includes(LOCAL_EXCLUDE_BLOCK_START);
+    checks.push({
+      name: 'Local stealth mode (.git/info/exclude)',
+      status: hasLocalBlock ? 'ok' : 'warn',
+      detail: hasLocalBlock
+        ? 'Active (SpecRule paths excluded locally; .gitignore & tracked files untouched)'
+        : 'Local exclude block missing — run `specrule update --local`'
+    });
+  }
+
   for (const toolId of config.tools) {
     const adapter = getToolById(toolId);
     if (!adapter) {
@@ -193,16 +210,33 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
         missingParts.push(`${adapter.skillsDir} (${problems.join('; ')})`);
       }
     }
-    if (adapter.ruleFile && !fs.existsSync(path.join(projectRoot, adapter.ruleFile.path))) {
-      missingParts.push(adapter.ruleFile.path);
+    if (adapter.ruleFile) {
+      const ruleTrackedSkipped = localOnly && isGitTrackedFile(projectRoot, adapter.ruleFile.path);
+      if (!ruleTrackedSkipped && !fs.existsSync(path.join(projectRoot, adapter.ruleFile.path))) {
+        missingParts.push(adapter.ruleFile.path);
+      }
     }
     if (adapter.instructionFile) {
-      const instrPath = path.join(projectRoot, adapter.instructionFile.path);
-      if (
-        !fs.existsSync(instrPath) ||
-        !hasManagedBlock(fs.readFileSync(instrPath, 'utf8'))
-      ) {
-        missingParts.push(`${adapter.instructionFile.path} (managed block)`);
+      const instrRel = adapter.instructionFile.path;
+      if (localOnly && isGitTrackedFile(projectRoot, instrRel)) {
+        if (instrRel === 'CLAUDE.md' && !isGitTrackedFile(projectRoot, 'CLAUDE.local.md')) {
+          const localClaudePath = path.join(projectRoot, 'CLAUDE.local.md');
+          if (
+            !fs.existsSync(localClaudePath) ||
+            !hasManagedBlock(fs.readFileSync(localClaudePath, 'utf8'))
+          ) {
+            missingParts.push('CLAUDE.local.md (managed block)');
+          }
+        }
+        // Other Git-tracked instruction files are intentionally preserved untouched in --local mode
+      } else {
+        const instrPath = path.join(projectRoot, instrRel);
+        if (
+          !fs.existsSync(instrPath) ||
+          !hasManagedBlock(fs.readFileSync(instrPath, 'utf8'))
+        ) {
+          missingParts.push(`${instrRel} (managed block)`);
+        }
       }
     }
 

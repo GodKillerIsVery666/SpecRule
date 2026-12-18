@@ -105,7 +105,10 @@ npx github:GodKillerIsVery666/SpecRule init
 # or install globally:
 npm install -g github:GodKillerIsVery666/SpecRule
 
-# Non-interactive: Flagship trio + ZCode + Trae in Chinese (with managed .gitignore adapter entries)
+# Personal zero-footprint local stealth mode (writes to .git/info/exclude; never touches .gitignore or Git-tracked files)
+specrule init --yes --local --tools claude,codex,antigravity,dsh --lang zh-CN
+
+# Team-shared init: Flagship trio + ZCode + Trae in Chinese (with managed .gitignore adapter entries)
 specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapters
 
 # Non-interactive: All 24 supported tools
@@ -123,8 +126,8 @@ Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `s
 
 | Command | Description |
 | :--- | :--- |
-| `specrule init [--gitignore-adapters]` | Initialize `specrule/`, auto-detect verification commands, sync tools (optionally ignoring mirrored adapters) |
-| `specrule update [--gitignore-adapters]` | Safely refresh skills, references, prune orphan `specrule-*` dirs, hooks, and managed blocks |
+| `specrule init [--local\|--gitignore-adapters]` | Initialize `specrule/` & tool adapters (`--local` hides everything in `.git/info/exclude` with zero repo footprint; `--gitignore-adapters` ignores mirrored adapters) |
+| `specrule update [--local\|--gitignore-adapters]` | Safely refresh skills, references, prune orphan `specrule-*` dirs, hooks, and managed blocks |
 | `specrule uninstall [--purge-specs]` | Cleanly remove SpecRule adapters & managed blocks while preserving user rules and specs |
 | `specrule new <id> [--mode full\|quick] [--no-tasks]` | Scaffold a new change (`quick`: 10-line micro `spec.md`; `full --no-tasks`: lean 2-file flow; auto-injects top living invariants) |
 | `specrule finish <id> [--notes "..."] [--trust]` | **1-step closure**: verify + auto-review (`SECOND_PASS: skipped`) + archive on clean `quick`/`light`/`standard`; stops at first gap or `strict` probe gate |

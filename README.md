@@ -105,7 +105,10 @@ npx github:GodKillerIsVery666/SpecRule init
 # 或全局安装：
 npm install -g github:GodKillerIsVery666/SpecRule
 
-# 一键初始化：御三家 + ZCode + Trae + 全程中文输出（并自动将镜像适配器写入 .gitignore）
+# 个人本地隐身模式（公司/开源仓库零提交污染：写入 .git/info/exclude，绝不改动 .gitignore 或已跟踪文件）
+specrule init --yes --local --tools claude,codex,antigravity,dsh --lang zh-CN
+
+# 团队共享初始化：御三家 + ZCode + Trae + 全程中文输出（并自动将镜像适配器写入 .gitignore）
 specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapters
 
 # 一键初始化：御三家 + 全部国产智能体预设
@@ -126,8 +129,8 @@ specrule init --yes --tools all --lang zh-CN
 
 | 命令 | 说明 |
 | :--- | :--- |
-| `specrule init [--gitignore-adapters]` | 初始化 `specrule/`、自动探测验证命令并同步工具（可选将镜像适配器写入 `.gitignore`） |
-| `specrule update [--gitignore-adapters]` | 安全刷新技能、`references/` 模板、清理孤儿 `specrule-*` 目录、钩子与托管规则块 |
+| `specrule init [--local\|--gitignore-adapters]` | 初始化 `specrule/` 与工具适配器（`--local` 走 `.git/info/exclude` 零仓库提交污染；`--gitignore-adapters` 仅忽略镜像适配器） |
+| `specrule update [--local\|--gitignore-adapters]` | 安全刷新技能、`references/` 模板、清理孤儿 `specrule-*` 目录、钩子与托管规则块 |
 | `specrule uninstall [--purge-specs]` | 无损清理 SpecRule 适配器与托管块（默认保留用户规则与 `specrule/` 规范） |
 | `specrule new <id> [--mode full\|quick] [--no-tasks]` | 创建变更骨架（`quick` 生成 10 行微 `spec.md`；`full` 支持 `--no-tasks` 精简两文件流，自动置顶注入历史 `Invariant`） |
 | `specrule finish <id> [--notes "..."] [--trust]` | **一键闭环收尾**：`quick`/`light`/`standard` 零阻断告警一步完成验证+审查+归档；`strict` 或存在缺口时自动停在首个失败点 |

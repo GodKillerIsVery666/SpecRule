@@ -32,6 +32,7 @@ export interface WorkflowRulesConfig {
   guardMode: GuardMode;
   autoPromptFlow: boolean;
   gitignoreAdapters?: boolean;
+  localOnly?: boolean;
   riskGlobs?: string[];
   quickForbiddenPaths?: string[];
   extraArtifacts: ExtraArtifactRule[];
