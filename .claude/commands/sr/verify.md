@@ -6,6 +6,6 @@ description: "Run deterministic verification (`specrule verify`) and trace all d
 
 Load and strictly follow the `specrule-verify` skill. Run `specrule verify <change-id> --strict` after the final edit to capture fresh test/lint/build evidence in `evidence.md`.
 
-> Language Protocol: Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — including dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.
+> Language Protocol: Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — including dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.
 
 Arguments: $ARGUMENTS

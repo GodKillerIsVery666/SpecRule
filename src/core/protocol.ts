@@ -46,12 +46,12 @@ const PHASE_LABELS_ZH: Record<ChangePhase, string> = {
  */
 export function renderLanguageProtocol(language: LanguageCode): string {
   if (language === 'zh-CN') {
-    return 'Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — including dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.';
+    return 'Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — including dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.';
   }
   if (language === 'en') {
-    return 'Use **English** consistently across EVERYTHING — CLI/slash commands, dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.';
+    return 'Use **English** consistently across EVERYTHING — CLI/slash commands, dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.';
   }
-  return 'Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; match the **user conversation language consistently** across ALL user-facing output — dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes (e.g. all English for English users, all Chinese for Chinese users).';
+  return 'Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; match the **user conversation language consistently** across ALL user-facing output — dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes (e.g. all English for English users, all Chinese for Chinese users).';
 }
 
 /**

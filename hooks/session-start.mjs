@@ -147,10 +147,10 @@ function buildDynamicCard() {
 
   const langHint =
     proto.language === 'zh-CN'
-      ? 'zh-CN (English CLI/keywords; Simplified Chinese consistently for chat, steps/todo checklists, status, docs/specs)'
+      ? 'zh-CN (English CLI/keywords; Simplified Chinese consistently for chat, steps/todo, status, tool summaries, docs/specs)'
       : proto.language === 'en'
-        ? 'en (English consistently for CLI, chat, steps/todo checklists, status, docs/specs)'
-        : 'auto (English CLI/keywords; mirror user language consistently for chat, steps/todo checklists, status, docs/specs)';
+        ? 'en (English consistently for CLI, chat, steps/todo, status, tool summaries, docs/specs)'
+        : 'auto (English CLI/keywords; mirror user language consistently for chat, steps/todo, status, tool summaries, docs/specs)';
 
   const topInvs = summarizeTopInvariants(cwd);
   const lines = [
