@@ -112,7 +112,14 @@ specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapter
 specrule init --yes --tools all
 ```
 
-### Core CLI Commands (`specrule` or shorthand `sr`)
+### Zero-Command Natural Dialogue (Autopilot Mode)
+
+Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `specrule ...` commands** — just talk to your AI coding agent in plain language:
+
+- **Small localized fixes** (e.g., *"Fix the CSV quote escaping bug"*): the agent automatically runs the `quick` loop underneath (micro-spec → boundary tests → fix → `finish` archive) and reports the verified result.
+- **New features, ambiguous work, or high-risk domains** (e.g., *"Add idempotent refund handling with concurrency protection"*): the agent presents 2–5 plain-language rules + 1 non-negotiable `Invariant` for a quick confirmation, then runs the entire `new` → delta spec → TDD RED receipt → implementation → blind probe (if `strict`) → `finish` pipeline automatically under the hood.
+
+### Core CLI Commands (Executed automatically by AI agents; optional for manual inspection, shorthand `sr`)
 
 | Command | Description |
 | :--- | :--- |

@@ -92,9 +92,10 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     'This repository uses **SpecRule** (SDD Spec-Driven Governance × Disciplined TDD Execution).',
     '',
     `- **Language Protocol**: ${langRule}`,
+    '- **Zero-Command Natural Dialogue (Autopilot)**: Users NEVER need to type `specrule ...` or `/sr:*` commands. Accept plain natural-language requests, auto-select `quick` vs `full`, execute ALL `specrule` CLI commands yourself under the hood, and communicate in plain human language (for clear localized `quick` fixes, run end-to-end and summarize results; for ambiguous, multi-file, or high-risk `full` tasks, present 2–5 plain-language rules + 1 `Invariant` for a quick user confirmation before coding — never ask the user to manually type CLI commands).',
     '- **Single Source of Truth**: Keep active change artifacts strictly in `specrule/changes/<change-id>/` and durable behavior + bound contract tests in `specrule/specs/`. Never create `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.',
     '- **Living Spec Contracts & Radar (`specrule context`)**: Living-spec `Invariant`s are auto-injected at session start, `new`, `verify`, and `.review-brief.md`; `archive`/`sync` auto-binds `contractTests` into `spec-index.json` and blocks deletion/shrinkage (`CONTRACT_TEST_SHRINK`).',
-    '- **Workflow Modes**: `quick` (`specrule new <id> --mode quick` → fill 10-line micro `spec.md` with `[S1]`/`[S2]` & `Invariant` → TDD → `specrule verify <id> --close --notes "<verified boundaries>"`) or `full` (`propose` with `[S1]` happy + `[S2]` negative/boundary & `Invariant` → TDD `verify --red` → `verify` → tiered `review`/`probe` → `archive`).',
+    '- **Workflow Modes**: `quick` (`specrule new <id> --mode quick` → fill 10-line micro `spec.md` with unique `[S1]`/`[S2]` & `Invariant` → tests + code → `specrule finish <id>`) or `full` (`new <id> --mode full --no-tasks -c <cap>` → concise `proposal.md` + delta spec with unique `[S1]`/`[S2]`… & `Invariant` → TDD `verify --red` → implement → `specrule finish <id>`; `strict` runs 1 blind probe via `specrule probe <id>` then re-runs `finish`).',
     ...(autoPromptLine ? [autoPromptLine] : []),
     tddLine,
     worktreeLine,
@@ -166,33 +167,33 @@ export function renderArchivedFlowBanner(
 function buildChineseNextHint(summary: ChangeSummary): string {
   const id = summary.id;
   if (summary.phase === 'propose') {
-    return `并行一次写齐 \`proposal.md\`（含精简设计）、\`specs/*/spec.md\` 与 \`tasks.md\`，再运行 \`specrule validate ${id} --strict\``;
+    return `先用大白话和用户对齐核心规则与不变量，再并行写齐 \`proposal.md\` 与 \`specs/*/spec.md\`（AI 自动执行，无需用户敲命令）`;
   }
   if (summary.phase === 'execute') {
-    return `按 1–3 个模块组批处理 TDD 完成剩余 ${summary.tasks.pending} 项任务（\`/sr:execute ${id}\`）`;
+    return `AI 按模块批处理 TDD 完成剩余 ${summary.tasks.pending} 项任务（底层自动执行）`;
   }
   if (summary.phase === 'verify') {
     if (summary.mode === 'quick') {
-      return `运行 \`specrule verify ${id} --close --notes "简述改动与验证"\` 一步完成验证、轻审与归档`;
+      return `AI 后台运行 \`specrule finish ${id}\` 一步完成验证、轻审与归档`;
     }
     if (summary.evidenceStatus === 'failed') {
-      return `修复失败项后重跑 \`specrule verify ${id}\` 获取最新通过取证`;
+      return `修复失败项后由 AI 重跑 \`specrule finish ${id}\` 获取最新通过取证`;
     }
     if (summary.evidenceStatus === 'stale') {
-      return `代码已改动，请重跑 \`specrule verify ${id}\` 刷新指纹取证`;
+      return `代码已改动，由 AI 重跑 \`specrule finish ${id}\` 刷新指纹取证`;
     }
-    return `运行 \`specrule verify ${id}\` 完成取证并自动生成 \`.review-brief.md\``;
+    return `AI 后台运行 \`specrule finish ${id}\` 完成取证、自动审查并归档（高危路径自动触发盲探针）`;
   }
   if (summary.phase === 'review') {
     if (summary.mode === 'quick') {
-      return `运行 \`specrule verify ${id} --close --notes "简述改动与验证"\` 一步收尾`;
+      return `AI 后台运行 \`specrule finish ${id}\` 一步收尾`;
     }
-    return `查阅已生成的 \`.review-brief.md\` 完成审查，再运行 \`specrule review ${id} --stage1 pass --stage2 pass --notes "结论"\``;
+    return `查阅 \`.review-brief.md\` 完成审查（高危路径跑盲探针），再由 AI 执行 \`specrule finish ${id}\` 归档`;
   }
   if (summary.mode === 'quick') {
-    return `运行 \`specrule archive ${id} --skip-specs\` 完成 quick 归档`;
+    return `AI 后台运行 \`specrule finish ${id}\` 完成 quick 归档`;
   }
-  return `运行 \`specrule archive ${id}\` 原子合并主规范、自动全库校验并归档`;
+  return `AI 后台运行 \`specrule archive ${id}\`（或 \`specrule finish ${id}\`）合并主规范并归档`;
 }
 
 export function buildProtocolManifest(config: SpecRuleConfig): ProtocolManifest {

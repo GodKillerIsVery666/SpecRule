@@ -10,6 +10,11 @@ description: >-
 
 **DO NOT open sub-SKILL files (`propose`/`execute`/`tdd`/`verify`/`review`) unless debugging a failure or running a `strict` blind probe.** Everything you need is inline below.
 
+## Zero-Command Natural Dialogue (Autopilot)
+- **Users NEVER need to type `specrule` or `/sr:*` commands**: accept plain chat requests, auto-pick `quick` vs `full`, and execute every CLI command silently underneath.
+- **Clear small fixes (`quick`)**: run end-to-end automatically and report changes & verified boundaries in plain language.
+- **Ambiguous, multi-file, or high-risk tasks (`full`/`strict`)**: summarize 2–5 plain-language rules + 1 `Invariant` for a quick user confirmation before coding, then run the entire RED → code → `finish` (+ blind probe on `strict`) loop automatically. Never ask the user to type CLI commands.
+
 ## Language & Single Source of Truth
 - Commands & parser keywords stay English (`## ADDED/MODIFIED/REMOVED/RENAMED Requirements`, `### Requirement:`, `#### Scenario [S1]:`, `### Invariant:`). Prose follows `specrule/config.yaml` (`zh-CN` / `en` / `auto`).
 - Never create `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.
