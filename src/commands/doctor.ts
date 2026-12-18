@@ -158,19 +158,24 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
   if (parseError) return checks;
   const bundledSkills = loadBundledSkills();
 
-  const canonicalHealth = inspectSkillDirHealth(
-    path.join(projectRoot, UNIVERSAL_SKILLS_DIR),
-    bundledSkills
-  );
-  const canonicalProblems = formatSkillHealthProblems(canonicalHealth);
-  checks.push({
-    name: 'Universal skills (.agents/skills)',
-    status: canonicalProblems.length === 0 ? 'ok' : 'warn',
-    detail:
-      canonicalProblems.length === 0
-        ? `${bundledSkills.length}/${bundledSkills.length} SpecRule skills synced (SHA-256 verified)`
-        : `${canonicalProblems.join('; ')} — run \`specrule update\``
-  });
+  const needsUniversalSkills =
+    config.tools.some((id) => getToolById(id)?.skillsDir === null) ||
+    fs.existsSync(path.join(projectRoot, UNIVERSAL_SKILLS_DIR));
+  if (needsUniversalSkills) {
+    const canonicalHealth = inspectSkillDirHealth(
+      path.join(projectRoot, UNIVERSAL_SKILLS_DIR),
+      bundledSkills
+    );
+    const canonicalProblems = formatSkillHealthProblems(canonicalHealth);
+    checks.push({
+      name: 'Universal skills (.agents/skills)',
+      status: canonicalProblems.length === 0 ? 'ok' : 'warn',
+      detail:
+        canonicalProblems.length === 0
+          ? `${bundledSkills.length}/${bundledSkills.length} SpecRule skills synced (SHA-256 verified)`
+          : `${canonicalProblems.join('; ')} — run \`specrule update\``
+    });
+  }
 
   const localOnly = Boolean(config.workflow.localOnly);
   if (localOnly) {

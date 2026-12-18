@@ -38,7 +38,7 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
   }
 
   const finalTools =
-    tools.length > 0 ? tools : resolveToolSelection(['flagship']).tools;
+    tools.length > 0 ? tools : resolveToolSelection(['universal']).tools;
   config.tools = finalTools.map((tool) => tool.id);
   if (typeof options.gitignoreAdapters === 'boolean') {
     config.workflow.gitignoreAdapters = options.gitignoreAdapters;

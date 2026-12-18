@@ -410,3 +410,55 @@ export function detectToolsInWorkspace(projectRoot: string): string[] {
   }
   return detected;
 }
+
+const RUNTIME_ENV_SIGNATURES: Array<{ toolId: string; envKeys: string[] }> = [
+  { toolId: 'claude', envKeys: ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID'] },
+  { toolId: 'codex', envKeys: ['CODEX_SANDBOX', 'CODEX_CI', 'CODEX_THREAD_ID', 'OPENAI_CODEX'] },
+  {
+    toolId: 'antigravity',
+    envKeys: ['ANTIGRAVITY_AGENT', 'ANTIGRAVITY_CLI_ALIAS', 'ANTIGRAVITY_CONVERSATION_ID']
+  },
+  { toolId: 'cursor', envKeys: ['CURSOR_AGENT', 'CURSOR_TRACE_ID'] },
+  { toolId: 'windsurf', envKeys: ['WINDSURF_SESSION', 'WINDSURF_AGENT'] },
+  { toolId: 'opencode', envKeys: ['OPENCODE', 'OPENCODE_SESSION'] },
+  { toolId: 'gemini', envKeys: ['GEMINI_CLI'] },
+  { toolId: 'dsh', envKeys: ['DSH_SESSION', 'DSH_PROFILE'] },
+  { toolId: 'pi', envKeys: ['PI_CODING_AGENT'] },
+  { toolId: 'amp', envKeys: ['AMP_THREAD_ID', 'AMP_CURRENT_THREAD_ID'] },
+  { toolId: 'cline', envKeys: ['CLINE_TASK_ID'] },
+  { toolId: 'devin', envKeys: ['DEVIN_SESSION_ID'] }
+];
+
+export function detectActiveAgentTools(env: NodeJS.ProcessEnv = process.env): string[] {
+  const found: string[] = [];
+  for (const sig of RUNTIME_ENV_SIGNATURES) {
+    if (sig.envKeys.some((key) => Boolean(env[key]?.trim()))) {
+      found.push(sig.toolId);
+    }
+  }
+  return found;
+}
+
+export function detectAutoInitTools(
+  projectRoot: string,
+  env: NodeJS.ProcessEnv = process.env
+): {
+  tools: string[];
+  source: 'runtime+workspace' | 'runtime' | 'workspace' | 'fallback-universal';
+} {
+  const fromRuntime = detectActiveAgentTools(env);
+  const fromWorkspace = detectToolsInWorkspace(projectRoot);
+  const merged = new Set([...fromRuntime, ...fromWorkspace]);
+  const ordered = TOOL_ADAPTERS.map((t) => t.id).filter((id) => merged.has(id));
+
+  if (ordered.length === 0) {
+    return { tools: ['universal'], source: 'fallback-universal' };
+  }
+  const source =
+    fromRuntime.length > 0 && fromWorkspace.length > 0
+      ? 'runtime+workspace'
+      : fromRuntime.length > 0
+        ? 'runtime'
+        : 'workspace';
+  return { tools: ordered, source };
+}

@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "changeId": "detect-active-agent-env",
+  "recordedAt": "2026-12-18T10:59:21.502Z",
+  "command": "npx vitest run \"tests/v057-env-detect.test.ts\"",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "7ab9ed8de64641d7",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v057-env-detect.test.ts:\u001b[2m127:64\u001b[22m\u001b[39m\n    \u001b[90m125|\u001b[39m     const initRes = runCli(['init', '--yes', '--tools', 'claude', '--l…\n    \u001b[90m126|\u001b[39m     \u001b[34mexpect\u001b[39m(initRes\u001b[33m.\u001b[39mstatus)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[34m0\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m127|\u001b[39m     expect(fs.existsSync(path.join(dir, '.agents', 'skills'))).toBe(fa…\n    \u001b[90m   |\u001b[39m                                                                \u001b[31m^\u001b[39m\n    \u001b[90m128|\u001b[39m\n    \u001b[90m129|\u001b[39m     \u001b[35mconst\u001b[39m docRes \u001b[33m=\u001b[39m \u001b[34mrunCli\u001b[39m([\u001b[32m'doctor'\u001b[39m\u001b[33m,\u001b[39m \u001b[32m'--json'\u001b[39m]\u001b[33m,\u001b[39m dir)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (5)\u001b[39m\n\u001b[2m   Start at \u001b[22m 18:59:19\n\u001b[2m   Duration \u001b[22m 2.35s\u001b[2m (tests 95%, transform 3%, import 2%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v057-env-detect.test.ts",
+      "sha256": "81cc2a08f4d6d77afe18a24c20e10a11315b3c6dafdc704d752c4d05bddaf855",
+      "assertionCount": 38,
+      "blocks": [
+        {
+          "id": "[E1] generates ONLY Claude artifacts when running init --yes inside Claude Code env",
+          "normalizedBody": "it('[E1] generates ONLY Claude artifacts when running init --yes inside Claude Code env', () => { const dir = makeTempDir('specrule-env-claude-'); const res = runCli(['init', '--yes', '--lang', 'zh-CN'], dir, { CLAUDECODE: '1' }); expect(res.status).toBe(0); const cfg = fs.readFileSync(path.join(dir, 'specrule', 'config.yaml'), 'utf8'); expect(cfg).toContain('- claude'); expect(cfg).not.toContain('- codex'); expect(cfg).not.toContain('- antigravity'); expect(fs.existsSync(path.join(dir, 'CLAUDE.md'))).toBe(true); expect(fs.existsSync(path.join(dir, '.claude', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true); expect(fs.existsSync(path.join(dir, '.agents'))).toBe(false); expect(fs.existsSync(path.join(dir, 'AGENTS.md'))).toBe(false); }",
+          "assertionTokens": [
+            "expect(res.status).toBe(0)",
+            "expect(cfg).toContain('- claude')",
+            "expect(cfg).not.toContain('- codex')",
+            "expect(cfg).not.toContain('- antigravity')",
+            "expect(fs.existsSync(path.join(dir, 'CLAUDE.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dir, '.claude', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dir, '.agents'))).toBe(false)",
+            "expect(fs.existsSync(path.join(dir, 'AGENTS.md'))).toBe(false)"
+          ]
+        },
+        {
+          "id": "[E2] generates ONLY workspace-detected tool (.dsh / .cursor) without forcing claude/codex/antigravity",
+          "normalizedBody": "it('[E2] generates ONLY workspace-detected tool (.dsh / .cursor) without forcing claude/codex/antigravity', () => { const dshDir = makeTempDir('specrule-env-dsh-'); fs.mkdirSync(path.join(dshDir, '.dsh'), { recursive: true }); const dshRes = runCli(['init', '--yes', '--lang', 'zh-CN'], dshDir); expect(dshRes.status).toBe(0); const dshCfg = fs.readFileSync(path.join(dshDir, 'specrule', 'config.yaml'), 'utf8'); expect(dshCfg).toContain('- dsh'); expect(dshCfg).not.toContain('- claude'); expect(dshCfg).not.toContain('- antigravity'); expect(fs.existsSync(path.join(dshDir, '.dsh', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true); expect(fs.existsSync(path.join(dshDir, 'AGENTS.md'))).toBe(true); expect(fs.existsSync(path.join(dshDir, '.claude'))).toBe(false); expect(fs.existsSync(path.join(dshDir, '.agents'))).toBe(false); const cursorDir = makeTempDir('specrule-env-cursor-'); fs.mkdirSync(path.join(cursorDir, '.cursor'), { recursive: true }); const curRes = runCli(['init', '--yes', '--lang', 'en'], cursorDir); expect(curRes.status).toBe(0); expect(fs.existsSync(path.join(cursorDir, '.cursor', 'rules', 'specrule.mdc'))).toBe(true); expect(fs.existsSync(path.join(cursorDir, '.claude'))).toBe(false); expect(fs.existsSync(path.join(cursorDir, '.agents'))).toBe(false); expect(fs.existsSync(path.join(cursorDir, 'AGENTS.md'))).toBe(false); }",
+          "assertionTokens": [
+            "expect(dshRes.status).toBe(0)",
+            "expect(dshCfg).toContain('- dsh')",
+            "expect(dshCfg).not.toContain('- claude')",
+            "expect(dshCfg).not.toContain('- antigravity')",
+            "expect(fs.existsSync(path.join(dshDir, '.dsh', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dshDir, 'AGENTS.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dshDir, '.claude'))).toBe(false)",
+            "expect(fs.existsSync(path.join(dshDir, '.agents'))).toBe(false)",
+            "expect(curRes.status).toBe(0)",
+            "expect(fs.existsSync(path.join(cursorDir, '.cursor', 'rules', 'specrule.mdc'))).toBe(true)",
+            "expect(fs.existsSync(path.join(cursorDir, '.claude'))).toBe(false)",
+            "expect(fs.existsSync(path.join(cursorDir, '.agents'))).toBe(false)",
+            "expect(fs.existsSync(path.join(cursorDir, 'AGENTS.md'))).toBe(false)"
+          ]
+        },
+        {
+          "id": "[E3] falls back strictly to universal in a blank workspace with plain terminal env",
+          "normalizedBody": "it('[E3] falls back strictly to universal in a blank workspace with plain terminal env', () => { const dir = makeTempDir('specrule-env-blank-'); const res = runCli(['init', '--yes', '--lang', 'en'], dir); expect(res.status).toBe(0); const cfg = fs.readFileSync(path.join(dir, 'specrule', 'config.yaml'), 'utf8'); expect(cfg).toContain('- universal'); expect(cfg).not.toContain('- claude'); expect(cfg).not.toContain('- codex'); expect(cfg).not.toContain('- antigravity'); expect(fs.existsSync(path.join(dir, 'AGENTS.md'))).toBe(true); expect(fs.existsSync(path.join(dir, '.agents', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true); expect(fs.existsSync(path.join(dir, '.claude'))).toBe(false); expect(fs.existsSync(path.join(dir, '.agents', 'plugins'))).toBe(false); }",
+          "assertionTokens": [
+            "expect(res.status).toBe(0)",
+            "expect(cfg).toContain('- universal')",
+            "expect(cfg).not.toContain('- claude')",
+            "expect(cfg).not.toContain('- codex')",
+            "expect(cfg).not.toContain('- antigravity')",
+            "expect(fs.existsSync(path.join(dir, 'AGENTS.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dir, '.agents', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dir, '.claude'))).toBe(false)",
+            "expect(fs.existsSync(path.join(dir, '.agents', 'plugins'))).toBe(false)"
+          ]
+        },
+        {
+          "id": "[E4] passes specrule doctor cleanly for dedicated-skills single tool without .agents/skills",
+          "normalizedBody": "it('[E4] passes specrule doctor cleanly for dedicated-skills single tool without .agents/skills', () => { const dir = makeTempDir('specrule-env-doc-'); const initRes = runCli(['init', '--yes', '--tools', 'claude', '--lang', 'en'], dir); expect(initRes.status).toBe(0); expect(fs.existsSync(path.join(dir, '.agents', 'skills'))).toBe(false); const docRes = runCli(['doctor', '--json'], dir); expect(docRes.status).toBe(0); const docJson = JSON.parse(docRes.stdout) as { checks: Array<{ name: string; status: string; detail: string }>; }; const nonOk = docJson.checks.filter((c) => c.status !== 'ok' && c.name !== 'Git repository'); expect(nonOk).toEqual([]); }",
+          "assertionTokens": [
+            "expect(initRes.status).toBe(0)",
+            "expect(fs.existsSync(path.join(dir, '.agents', 'skills'))).toBe(false)",
+            "expect(docRes.status).toBe(0)",
+            "expect(nonOk).toEqual([])"
+          ]
+        },
+        {
+          "id": "[E5] preserves explicit --tools flagship and claude,codex behavior with .agents/skills generated when needed",
+          "normalizedBody": "it('[E5] preserves explicit --tools flagship and claude,codex behavior with .agents/skills generated when needed', () => { const dir = makeTempDir('specrule-env-flagship-'); const res = runCli(['init', '--yes', '--tools', 'flagship', '--lang', 'zh-CN'], dir); expect(res.status).toBe(0); expect(fs.existsSync(path.join(dir, '.claude', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true); expect(fs.existsSync(path.join(dir, '.agents', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true); expect(fs.existsSync(path.join(dir, '.agents', 'plugins', 'specrule', 'plugin.json'))).toBe(true); }",
+          "assertionTokens": [
+            "expect(res.status).toBe(0)",
+            "expect(fs.existsSync(path.join(dir, '.claude', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dir, '.agents', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dir, '.agents', 'plugins', 'specrule', 'plugin.json'))).toBe(true)"
+          ]
+        }
+      ]
+    }
+  ]
+}

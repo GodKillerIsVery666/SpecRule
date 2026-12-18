@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T10:15:01.130Z",
+  "updatedAt": "2026-12-18T11:04:47.956Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -227,13 +227,15 @@
         ".claude-plugin/plugin.json",
         "package.json",
         "src/adapters/installer.ts",
+        "src/adapters/registry.ts",
         "src/cli.ts",
         "src/commands/doctor.ts",
         "src/commands/init.ts",
         "src/commands/update.ts",
         "src/core/config.ts",
         "src/core/managed-block.ts",
-        "src/types.ts"
+        "src/types.ts",
+        "vitest.config.ts"
       ],
       "dirPrefixes": [
         ".claude-plugin/",
@@ -244,30 +246,46 @@
       "aliases": [],
       "invariants": [
         "`--local` 隐身模式严禁修改 `.gitignore` 或任何已被 Git 跟踪的文件；默认团队模式（`localOnly: false`）的全部行为必须与改动前完全一致、零回归。",
+        "自动环境探测严禁为未检测且未请求的 AI 厂商创建隐藏目录；显式传入 `--tools` 预设及 `--local` 模式的全部既有契约必须 100% 保持兼容。",
         "Non-Destructive Managed Instruction and Gitignore Blocks: SpecRule SHALL update `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `.github/copilot-instructions.md` exclusively inside `<!-- SPECRULE:STAR...",
         "Single-Source Protocol and Skill References Sync: SpecRule SHALL generate `specrule/protocol.json` from a single protocol renderer for zero-dependency hooks and recursively sync skill `re...",
         "Honest Adapter Maturity Classification: Every registered tool adapter SHALL declare its verification maturity (`verified` vs `community`), surfaced in `specrule tools` and `spec...",
         "Clean Non-Destructive Uninstallation: `specrule uninstall` SHALL remove synced skills, references, commands, hooks, rule files, and managed instruction/`.gitignore` blocks whi...",
-        "Personal Zero-Footprint Local Stealth Mode (`--local`): SpecRule SHALL support an opt-in `--local` mode on `specrule init` and `specrule update` (persisted as `workflow.localOnly: true` in `spe..."
+        "Personal Zero-Footprint Local Stealth Mode (`--local`): SpecRule SHALL support an opt-in `--local` mode on `specrule init` and `specrule update` (persisted as `workflow.localOnly: true` in `spe...",
+        "Active Agent Environment Detection and On-Demand Canonical Skills Generation: `specrule init` (when `--tools` is omitted) SHALL detect the active AI coding agent from runtime environment variables (`detectActiveAgen..."
       ],
       "keywords": [
         "--gitignore-adapters",
         "--local",
         "--purge-specs",
+        "--symlink",
+        "--tools",
+        ".agents/",
+        ".agents/plugins/",
+        ".agents/skills",
         ".agents/skills/",
+        ".claude/",
         ".claude/settings.json",
         ".claude/settings.local.json",
+        ".cursor",
+        ".cursor/",
+        ".dsh",
+        ".dsh/",
+        ".dsh/skills/",
         ".git",
         ".git/info/exclude",
         ".github/copilot-instructions.md",
         ".gitignore",
+        "active",
         "adapter",
         "adapters",
+        "agent",
         "agents",
         "agents.md",
         "and",
         "antigravity",
         "blocks",
+        "canonical",
         "classification",
         "claude",
         "claude.local.md",
@@ -276,17 +294,27 @@
         "community",
         "config",
         "copilot",
+        "cursor",
+        "demand",
         "destructive",
+        "detectactiveagenttools",
+        "detection",
+        "detecttoolsinworkspace",
+        "dsh",
+        "environment",
         "exclude",
+        "flagship",
         "footprint",
         "gemini",
         "gemini.md",
+        "generation",
         "git",
         "github",
         "gitignore",
         "honest",
         "info",
         "info/exclude",
+        "installtooladapters",
         "instruction",
         "instructions",
         "json",
@@ -298,6 +326,7 @@
         "my-secret.tmp",
         "non",
         "personal",
+        "plugins",
         "pretooluse",
         "protocol",
         "purge",
@@ -316,11 +345,14 @@
         "specrule/specs/",
         "specs",
         "stealth",
+        "symlink",
         "sync",
         "tmp",
         "tool",
         "tool_adapters",
+        "tools",
         "uninstallation",
+        "universal",
         "verified",
         "yaml",
         "zero"
@@ -329,16 +361,25 @@
         {
           "file": "tests/v056-local-mode.test.ts",
           "baselineTestCount": 6
+        },
+        {
+          "file": "tests/v057-env-detect.test.ts",
+          "baselineTestCount": 5
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "detect-active-agent-env",
+          "summary": "Detect Active Agent Env",
+          "updatedAt": "2026-12-18T11:04:47.956Z"
+        },
         {
           "changeId": "add-local-stealth-mode",
           "summary": "Add Local Stealth Mode",
           "updatedAt": "2026-12-18T10:15:01.130Z"
         }
       ],
-      "updatedAt": "2026-12-18T10:15:01.130Z"
+      "updatedAt": "2026-12-18T11:04:47.956Z"
     }
   }
 }

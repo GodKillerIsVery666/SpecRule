@@ -441,28 +441,32 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     'specrule/.backup/',
     'specrule/.view.html'
   ];
-  const localExcludeEntries: string[] = [
-    'specrule/',
-    '.agents/skills/specrule-*/'
-  ];
-
+  const needsUniversalSkills =
+    useSymlink || tools.some((tool) => tool.skillsDir === null);
+  const localExcludeEntries: string[] = ['specrule/'];
   const canonicalSkillsDir = path.join(projectRoot, UNIVERSAL_SKILLS_DIR);
-  syncSkillsToDirectory(
-    projectRoot,
-    canonicalSkillsDir,
-    skills,
-    null,
-    false,
-    prunedPaths,
-    warnings
-  );
-  syncedSkillDirs.push(toPosixPath(UNIVERSAL_SKILLS_DIR));
+  const seenSkillDirs = new Set<string>();
+
+  if (needsUniversalSkills) {
+    syncSkillsToDirectory(
+      projectRoot,
+      canonicalSkillsDir,
+      skills,
+      null,
+      false,
+      prunedPaths,
+      warnings
+    );
+    const posixUniversal = toPosixPath(UNIVERSAL_SKILLS_DIR);
+    syncedSkillDirs.push(posixUniversal);
+    seenSkillDirs.add(posixUniversal);
+    localExcludeEntries.push(`${posixUniversal}/specrule-*/`);
+  }
 
   // Emit single-source protocol.json consumed directly by zero-dependency hooks
   const manifestPath = writeProtocolManifest(projectRoot, config);
   writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
 
-  const seenSkillDirs = new Set<string>([toPosixPath(UNIVERSAL_SKILLS_DIR)]);
   const seenInstructionFiles = new Set<string>();
   const seenRuleFiles = new Set<string>();
   const instructionBody = renderManagedInstructionBody(config);
@@ -477,7 +481,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           projectRoot,
           absDir,
           skills,
-          canonicalSkillsDir,
+          needsUniversalSkills ? canonicalSkillsDir : null,
           useSymlink,
           prunedPaths,
           warnings
@@ -542,7 +546,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
             localExcludeEntries.push('CLAUDE.local.md');
           } else {
             warnings.push(
-              `Skipped Git-tracked "${posixInstr}" in --local mode to keep git status clean; SpecRule skills remain active under .agents/skills/.`
+              `Skipped Git-tracked "${posixInstr}" in --local mode to keep git status clean; SpecRule skills remain active.`
             );
           }
         } else {

@@ -4,7 +4,7 @@ import { stdin as input, stdout as output } from 'node:process';
 import type { LanguageCode, ResolvedLanguage, WorkflowMode } from '../types.js';
 import { installToolAdapters } from '../adapters/installer.js';
 import {
-  detectToolsInWorkspace,
+  detectAutoInitTools,
   resolveToolSelection
 } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
@@ -78,10 +78,8 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
       ? options.mode
       : currentConfig.defaultMode;
 
-  const detectedTools = detectToolsInWorkspace(projectRoot);
-  const defaultToolIds = Array.from(
-    new Set(['claude', 'codex', 'antigravity', ...detectedTools])
-  );
+  const autoDetected = detectAutoInitTools(projectRoot);
+  const defaultToolIds = autoDetected.tools;
 
   let rawToolTokens: string[];
   if (options.tools) {
@@ -127,7 +125,7 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     );
   }
   const finalTools =
-    tools.length > 0 ? tools : resolveToolSelection(['flagship']).tools;
+    tools.length > 0 ? tools : resolveToolSelection(['universal']).tools;
 
   const displayLang = resolveLanguage(selectedLangCode);
   const detectedVerification = detectProjectVerificationCommands(projectRoot);

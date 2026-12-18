@@ -1,0 +1,26 @@
+id: detect-active-agent-env
+title: Detect Active Agent Env
+mode: full
+phase: archive
+createdAt: 2026-12-18T10:57:57.360Z
+updatedAt: 2026-12-18T11:04:47.952Z
+verifiedAt: 2026-12-18T11:04:45.595Z
+verifiedFingerprint: 8fdc8c77628f9f28
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-18T10:59:21.502Z
+  prodFingerprintAtRed: 7ab9ed8de64641d7
+  testFiles:
+    - tests/v057-env-detect.test.ts
+  failedCount: 4
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 8fdc8c77628f9f28
+  artifactsFingerprint: 5aa0b33f7aa44b0c
+  updatedAt: 2026-12-18T11:04:47.483Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 9 prod file(s), 5
+    scenario(s) mapped, 5 test(s) added."

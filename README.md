@@ -105,8 +105,11 @@ npx github:GodKillerIsVery666/SpecRule init
 # 或全局安装：
 npm install -g github:GodKillerIsVery666/SpecRule
 
+# 按当前智能体环境自动初始化（仅生成当前运行/仓库已用的那 1 套目录，不强塞无关厂商文件夹）
+specrule init --yes --lang zh-CN
+
 # 个人本地隐身模式（公司/开源仓库零提交污染：写入 .git/info/exclude，绝不改动 .gitignore 或已跟踪文件）
-specrule init --yes --local --tools claude,codex,antigravity,dsh --lang zh-CN
+specrule init --yes --local --lang zh-CN
 
 # 团队共享初始化：御三家 + ZCode + Trae + 全程中文输出（并自动将镜像适配器写入 .gitignore）
 specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapters

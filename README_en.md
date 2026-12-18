@@ -105,8 +105,11 @@ npx github:GodKillerIsVery666/SpecRule init
 # or install globally:
 npm install -g github:GodKillerIsVery666/SpecRule
 
+# Auto-detect active agent environment (generates ONLY the active/detected tool's folder, zero unrequested vendor clutter)
+specrule init --yes
+
 # Personal zero-footprint local stealth mode (writes to .git/info/exclude; never touches .gitignore or Git-tracked files)
-specrule init --yes --local --tools claude,codex,antigravity,dsh --lang zh-CN
+specrule init --yes --local
 
 # Team-shared init: Flagship trio + ZCode + Trae in Chinese (with managed .gitignore adapter entries)
 specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapters
