@@ -6,7 +6,7 @@ description: >-
   development task, feature request, bug fix, or refactoring in a SpecRule-enabled repository.
 ---
 
-# Using SpecRule (`v0.5.3` — Lean SDD × TDD)
+# Using SpecRule (`v0.5.4` — Lean SDD × TDD)
 
 **DO NOT open sub-SKILL files (`propose`/`execute`/`tdd`/`verify`/`review`) unless debugging a failure or running a `strict` blind probe.** Everything you need is inline below.
 
