@@ -1,0 +1,23 @@
+{
+  "specrule-bootstrap": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./.agents/plugins/specrule/hooks/session-start.mjs --plain",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./.agents/plugins/specrule/hooks/pre-tool-guard.mjs --plain",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

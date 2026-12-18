@@ -92,7 +92,7 @@ describe('v0.5.1: Hard/Soft STRICT Tiering & Purity Escape', () => {
 });
 
 describe('v0.5.1: Single-Command `specrule finish`, Optional tasks.md & `specrule abandon`', () => {
-  it('closes clean quick & standard full changes in 1 `finish` command without tasks.md or manual --notes, and abandons stale changes cleanly', () => {
+  it('[V51] closes clean quick & standard full changes in 1 `finish` command without tasks.md or manual --notes, and abandons stale changes cleanly', () => {
     const dir = createTempRepo();
 
     // 1. Quick mode: auto-notes (no --notes flag), NO --red required, 1-step `finish`

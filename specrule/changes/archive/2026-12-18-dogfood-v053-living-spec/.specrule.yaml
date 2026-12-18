@@ -1,0 +1,36 @@
+id: dogfood-v053-living-spec
+title: Dogfood V053 Living Spec
+mode: full
+phase: archive
+createdAt: 2026-12-18T07:51:04.604Z
+updatedAt: 2026-12-18T07:52:32.055Z
+affects:
+  - src/commands/finish.ts
+  - src/commands/abandon.ts
+  - src/commands/verify.ts
+  - src/core/probe-runner.ts
+  - src/core/review-planner.ts
+  - src/core/validator.ts
+  - src/core/change-manager.ts
+verifiedAt: 2026-12-18T07:52:30.188Z
+verifiedFingerprint: 06a2b56b0fd76685
+redEvidence:
+  quality: weak
+  recordedAt: 2026-12-18T07:52:30.882Z
+  prodFingerprintAtRed: WAIVED
+  testFiles: []
+  failedCount: 0
+  allowNoRedReason: Living-spec sync and self-hosting alignment for already-tested
+    v0.5.1-v0.5.3 features
+review:
+  stage1: pass
+  stage2: pass
+  tier: light
+  computedTier: light
+  reviewer: host
+  fingerprint: 06a2b56b0fd76685
+  artifactsFingerprint: f43584a5ad95ecf3
+  updatedAt: 2026-12-18T07:52:31.649Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 1 prod file(s), 3
+    scenario(s) mapped, 0 test(s) added. [RED waived: Living-spec sync and
+    self-hosting alignment for already-tested v0.5.1-v0.5.3 features]"

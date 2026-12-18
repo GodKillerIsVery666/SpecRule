@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "language": "zh-CN",
+  "defaultMode": "full",
+  "guardMode": "warn",
+  "autoPromptFlow": true,
+  "languageDirective": "Keep CLI/slash commands (`/sr:*`, `specrule ...`) and skill logic in English; conduct ALL dialogue and author specs, proposals, designs, tasks, reviews, and chat flow prompts in **Simplified Chinese (简体中文)**.",
+  "guardMessage": "[SpecRule Guard] 检测到写入冲突目录。当前仓库以 SpecRule 为单一事实源，请将所有提案、技术设计、Delta Specs 与任务计划统一存放在 `specrule/changes/<change-id>/`，不要写入 `docs/plans/`、`docs/superplans/` 或 `openspec/changes/`。"
+}

@@ -1,9 +1,16 @@
 # SpecRule Configuration
 # SDD (Spec-Driven Development) x TDD (Test-Driven Development) Engineering Framework
+# language: "zh-CN" | "en" | "auto" (English commands & logic core; docs/specs/plans & chat in this language)
+# defaultMode: "full" (Proposal + Delta Specs + Design + Tasks) | "quick" (Lightweight Proposal + Tasks)
+# workflow.guardMode: "off" | "warn" | "block" (PreToolUse guard for conflicting docs/plans/ or openspec/changes/ writes)
+# workflow.autoPromptFlow: true | false (Automatically show phase tracker & next-step prompt in chat UI)
 version: 1
-language: auto
+language: zh-CN
 defaultMode: full
 tools:
+  - claude
+  - codex
+  - antigravity
   - universal
 workflow:
   requireTdd: true
@@ -12,10 +19,12 @@ workflow:
   requireVerificationEvidence: true
   guardMode: warn
   autoPromptFlow: true
+  gitignoreAdapters: false
   extraArtifacts: []
 verification:
   testCommand: npm test
   lintCommand: npm run typecheck
   buildCommand: npm run build
-  timeoutMs: 120000
+  idleTimeoutMs: 300000
+  maxTimeoutMs: 0
   inputs: []

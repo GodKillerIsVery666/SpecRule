@@ -6,3 +6,5 @@ coverage/
 Thumbs.db
 .env
 .env.*
+specrule/.backup/
+specrule/.view.html

@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 describe('v0.5.2: finish.ts RED Conservation Gate, Tasks Pre-check & Strict specHash/spec-gap', () => {
-  it('blocks tampered RED assertions in finish with exit 2 unless waived, and blocks incomplete tasks.md BEFORE writing review PASS', async () => {
+  it('[V52] blocks tampered RED assertions in finish with exit 2 unless waived, and blocks incomplete tasks.md BEFORE writing review PASS', async () => {
     const dir = createTempRepo();
     const chg = createChange(dir, { id: 'calc-tax', mode: 'full', capability: 'billing', lang: 'en' });
     fs.writeFileSync(

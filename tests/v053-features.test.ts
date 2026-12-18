@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe('v0.5.3: Duplicate [Sn] Detection & SpecRule Untracked Filter', () => {
-  it('blocks duplicate [S1]/[S2] scenario IDs inside full & quick specs while allowing same [S1] across separate capability specs', () => {
+  it('[V53] blocks duplicate [S1]/[S2] scenario IDs inside full & quick specs while allowing same [S1] across separate capability specs', () => {
     const dir = createTempRepo();
 
     // 1. Full mode: 3x [S1] + 2x [S2] in same file -> DUPLICATE_SCENARIO_ID error across validate & finish
