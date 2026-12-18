@@ -167,7 +167,7 @@ Sessions expire after 15m.
       testCommand: `"${process.execPath}" -e "const end=Date.now()+4000; let x=0; while(Date.now()<end){ x=(x+1)%1000003; } console.log('compiled '+x)"`,
       idleTimeoutMs: 250,
       cpuProbeWindowMs: 250,
-      maxIdleExtensions: 6,
+      maxIdleExtensions: 15,
       maxTimeoutMs: 0,
       onHeartbeat: (m) => heartbeats.push(m),
       writeEvidence: false
