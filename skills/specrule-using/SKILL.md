@@ -1,8 +1,8 @@
 ---
 name: specrule-using
 description: >-
-  Entry-point router and operating discipline for SpecRule (fusing OpenSpec SDD governance
-  with Superpowers TDD engineering execution). Invoke at the start of any non-trivial
+  Entry-point router and operating discipline for SpecRule (SDD x TDD deterministic
+  engineering workflow for AI coding agents). Invoke at the start of any non-trivial
   development task, feature request, bug fix, or refactoring in a SpecRule-enabled repository.
 ---
 

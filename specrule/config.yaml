@@ -1,5 +1,5 @@
 # SpecRule Configuration
-# Spec-Driven Governance (OpenSpec) x Disciplined Agentic Execution (Superpowers)
+# SDD (Spec-Driven Development) x TDD (Test-Driven Development) Engineering Framework
 version: 1
 language: auto
 defaultMode: full

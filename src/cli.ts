@@ -42,7 +42,7 @@ export function createProgram(): Command {
   program
     .name('specrule')
     .description(
-      'SpecRule — Spec-Driven Governance (OpenSpec) x Disciplined Agentic Execution (Superpowers)'
+      'SpecRule — SDD (Spec-Driven Development) x TDD (Test-Driven Development) engine for AI coding agents'
     )
     .version(getPackageVersion());
 

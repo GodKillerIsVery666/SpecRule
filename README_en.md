@@ -5,40 +5,39 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](https://nodejs.org)
 
-> **In one sentence**: SpecRule is an open-source **Spec-Driven Governance & Engineering Discipline framework** for AI coding agents that fuses OpenSpec's durable living specs with Superpowers' strict TDD, root-cause debugging, deterministic verification proofs, and independent two-stage review into one zero-conflict workflow across 22 AI coding tools.
+> **In one sentence**: SpecRule is an open-source **SDD + TDD engineering framework** for AI coding agents — combining executable living specs, mechanically verified TDD RED-to-GREEN receipts, scenario-to-test traceability, risk-tiered review, and isolated adversarial probes into one lean workflow across 22 AI coding tools.
 
-**Spec-Driven Governance ([OpenSpec](https://github.com/Fission-AI/OpenSpec)) × Disciplined Agentic Execution ([Superpowers](https://github.com/obra/superpowers))** — fused into **one unified, zero-conflict open-source framework** for AI coding agents.
+**SDD (Spec-Driven Development) × TDD (Test-Driven Development)** — a deterministic CLI-enforced quality engine for AI coding agents.
 
 ---
 
 ## Why SpecRule?
 
-Using **OpenSpec** and **Superpowers** independently leaves a gap — and stacking them naively creates duplicate plan directories (`docs/plans/` vs `openspec/changes/`), overlapping workflows, and doubled token overhead.
+In AI-assisted coding, relying on ad-hoc prompts or prose-only rules leads to **silent requirement guessing, happy-path-only tests, cross-session contract drift, and shallow test suites that miss real bugs**.
 
-| Layer | OpenSpec Only | Superpowers Only | **SpecRule (Unified)** |
-| :--- | :---: | :---: | :---: |
-| **Durable Living Specs & Brownfield Delta Specs** | Yes | No | **Yes** (`specrule/specs/` + idempotent delta merger + `specrule diff` + `specrule sync`) |
-| **Socratic Brainstorming & Trade-off Exploration** | Partial | Yes | **Yes** (`specrule-explore`) |
-| **Bite-Sized Micro-Task Planning** | Partial | Yes | **Yes** (`specrule-propose` → single `tasks.md`) |
-| **Strict TDD & Systematic Root-Cause Debugging** | No | Yes | **Yes** (`specrule-tdd`, `specrule-debug`) |
-| **Deterministic Verification Evidence & Independent Two-Stage Review** | Spec check only | Prompt-only | **Yes** (`specrule verify` content-tree fingerprint + `specrule review` blind subagent templates) |
-| **Quick Mode for Small Fixes (Anti-Bloat)** | Heavy | Heavy | **Yes** (`--mode quick` vs `--mode full`) |
-| **Native Chinese Docs + Chat-UI Auto Flow Prompting** | Partial | English only | **Yes** (English commands & logic core + user-language docs + `status --banner`) |
-| **Clean Non-Destructive Uninstall** | Partial | Manual | **Yes** (`specrule uninstall` preserves user rules & business specs, optional `--gitignore-adapters`) |
+SpecRule unites **SDD (Spec-Driven Development)** and **TDD (Test-Driven Development)** into one mechanically verifiable causal loop:
+
+| Layer | Bare Vibe Coding | Prose-Only Rule Files | **SpecRule (SDD × TDD Causal Engine)** |
+| :--- | :---: | :---: | :--- |
+| **Executable Living Specs & Brownfield Evolution** | None; cross-session drift | Stale docs detached from code | **`specrule/specs/` + `spec-index.json`**: atomic delta merges + bound `contractTests` anti-shrink guard + 4-point proactive `Invariant` injection |
+| **Ambiguity Clarification & Negative Boundaries** | Guesses silently, happy-path bias | Prompt-only reminders | **Explicit `[S1]` happy + `[S2]` negative/boundary scenarios** + `Invariant` checks; unmapped scenarios block closure |
+| **Mechanically Verified TDD (`RED → GREEN`)** | Tests written after code | Honor-system prose | **`verify --red`** snapshots failing assertion token streams & production code hash; GREEN proves prod changed without weakening RED assertions |
+| **Risk-Calibrated Profiles (Zero Unnecessary Friction)** | No guardrails | One-size-fits-all overhead | **`quick`** (10-line micro-spec + no `--red` + 1-step `finish`) / **`standard`** (1-step `finish` on 0 findings) / **`strict`** (hard security/concurrency gate) |
+| **Isolated Adversarial Probes (High-Risk Domains)** | Same-context blind spots | Prompt roleplay | **CLI first-class `specrule probe <id>`**: isolated blind probes (bans `tests/` imports, hard size caps, tamper-evident receipt, `--promote` into `tests/`) |
+| **Native Chinese Docs + Chat Flow Prompting** | Ad-hoc | Mostly English-only | **Dual-Layer Language Protocol** (English commands & logic core + user-language docs + inline 3-line flow banner) |
+| **Clean Non-Destructive Uninstall** | — | Manual cleanup | **`specrule uninstall`** strips managed blocks only, preserving user rules and business specs (`--gitignore-adapters` supported) |
 
 ---
 
-## Unified 6-Stage Workflow
+## SDD × TDD Core Loop
 
 ```text
-1. Explore / Brainstorm   (/sr:explore)  → Inspect living specs, ask focused questions, compare 2-3 options
-2. Propose & Plan         (/sr:propose)  → Create specrule/changes/<id>/ (proposal, delta specs, design, tasks) + validate + diff
-3. Isolate (Optional)     (worktree)     → Dedicated git worktree + green baseline check
-4. Execute with TDD       (/sr:execute)  → Bite-sized tasks, strict RED-GREEN-REFACTOR, systematic debugging
-5. Verify & Review        (specrule verify → Content-tree fingerprinted command proofs + Stage 1 Spec Compliance & Stage 2 Quality
-                           /sr:review)
-6. Archive & Finish       (specrule diff   → Preview Unified Diff, idempotently/atomically merge into specrule/specs/, archive & finish branch
-                           specrule archive)
+1. Explore & Clarify   (/sr:explore)    → Inspect auto-injected living Invariants, clarify ambiguities, choose quick / full
+2. Spec Modeling       (specrule new)   → quick: 10-line micro spec.md; full: concise proposal (<=15L) + Delta Spec ([S1]/[S2]/Invariant)
+3. Verified TDD        (verify --red)   → full: write [S1]/[S2]-tagged failing tests -> record RED receipt -> implement preserving assertions
+4. 1-Step Closure      (specrule finish)→ light/standard with 0 findings: verify + traceability + contract guard + review + archive in 1 command
+5. Blind Probe (Strict)(specrule probe) → strict auth/concurrency/payment changes stop for 1 isolated blind probe receipt (<=4 cases, <=12 expect)
+6. Living Spec Sync    (specrule archive)→ Atomically merge into specrule/specs/, bind contractTests baselines, auto-inject into future sessions
 ```
 
 ### Single Source of Truth Layout
@@ -47,17 +46,21 @@ Using **OpenSpec** and **Superpowers** independently leaves a gap — and stacki
 specrule/
 ├── config.yaml                  # Language protocol, default mode (full|quick), guard mode, tools, verification commands
 ├── project.md                   # Shared project architecture, conventions, and verification commands
+├── spec-index.json              # Living-spec radar: mapped paths, Invariants, bound contractTests baselines & decisions
 ├── specs/                       # Durable Living Specs (system source of truth)
 │   └── <capability>/spec.md
 └── changes/                     # Active work (protected by PreToolUse guard + archive audit against competing dirs)
     ├── <change-id>/
-    │   ├── .specrule.yaml       # Change metadata, mode, authoritative fingerprint & review record
-    │   ├── proposal.md          # Why, In/Out Scope, Impact, Success Criteria
-    │   ├── design.md            # Brainstorm trade-offs & architecture (full mode)
-    │   ├── specs/<cap>/spec.md  # Delta Specs: ADDED / MODIFIED / REMOVED / RENAMED (full mode)
-    │   ├── tasks.md             # Bite-sized (2-5 min) TDD-ready checklist
-    │   └── evidence.md          # Timestamped command proofs (via `specrule verify`) & two-stage review log
-    └── archive/                 # Completed changes archived as YYYY-MM-DD-<change-id>/
+    │   ├── .specrule.yaml       # Change metadata, mode, verified fingerprint, RED summary, probe receipt & review record
+    │   ├── spec.md              # 10-line micro-spec (quick mode)
+    │   ├── proposal.md          # Concise goal & scope (full mode, <=15 lines)
+    │   ├── specs/<cap>/spec.md  # Delta Specs: ADDED / MODIFIED / REMOVED / RENAMED + [S1]/[S2] + Invariant
+    │   ├── tasks.md / design.md # Optional
+    │   ├── .red-receipt.json    # Mechanically verifiable TDD RED assertion snapshot & prod fingerprint
+    │   ├── .review-brief.md     # Compact review packet auto-written by verify/finish (with Diff-to-Test X-Ray)
+    │   └── evidence.md          # Timestamped command proofs & review log
+    ├── archive/                 # Completed changes archived as YYYY-MM-DD-<change-id>/
+    └── abandoned/               # Stale/superseded changes cleaned via `specrule abandon`
 ```
 
 See complete worked examples in [`examples/add-jwt-refresh-en/`](./examples/add-jwt-refresh-en/) and [`examples/add-jwt-refresh-zh/`](./examples/add-jwt-refresh-zh/).
@@ -84,8 +87,8 @@ SpecRule uses `.agents/skills/specrule-*/SKILL.md` as the universal canonical st
 ## Dual-Layer Language Protocol (Chinese + Highest Instruction Fidelity)
 
 Configure `language: zh-CN` (or `en` / `auto`) in `specrule/config.yaml`:
-- **English Commands & Logic Core**: All CLI/slash commands and 10 skills keep crisp, unambiguous English procedural rules (`IRON LAW`, `HARD GATE`, `RED → GREEN → REFACTOR`) for maximum compliance across Claude, GPT/Codex, Gemini, DeepSeek, Qwen, GLM, and Kimi models.
-- **User-Language Docs & Chat Flow Prompting**: Agents converse and author `proposal.md`, `design.md`, `specs/`, `tasks.md`, and `evidence.md` in your configured language (e.g., Simplified Chinese), automatically appending the 3-line `specrule status <id> --banner` progress prompt at phase boundaries, while `specrule validate`, `specrule diff`, and `specrule archive` parse both English and Chinese spec headings seamlessly.
+- **English Commands & Logic Core**: All CLI/slash commands and core skill rules keep crisp, unambiguous English procedural directives (`IRON LAW`, `HARD GATE`, `RED → GREEN → REFACTOR`) for maximum compliance across Claude, GPT/Codex, Gemini, DeepSeek, Qwen, GLM, MiMo, and Kimi models.
+- **User-Language Docs & Chat Flow Prompting**: Agents converse and author `proposal.md`, `specs/`, and review notes in your configured language (e.g., Simplified Chinese) with automatic 3-line progress banners, while `specrule validate`, `diff`, `finish`, and `archive` parse both English and Chinese spec headings (`### Requirement:` / `### 需求:`, `#### Scenario [S1]:` / `#### 场景 [S1]:`, `### Invariant:` / `### 不变量:`).
 
 ---
 
@@ -116,23 +119,25 @@ specrule init --yes --tools all
 | `specrule init [--gitignore-adapters]` | Initialize `specrule/`, auto-detect verification commands, sync tools (optionally ignoring mirrored adapters) |
 | `specrule update [--gitignore-adapters]` | Safely refresh skills, references, prune orphan `specrule-*` dirs, hooks, and managed blocks |
 | `specrule uninstall [--purge-specs]` | Cleanly remove SpecRule adapters & managed blocks while preserving user rules and specs |
-| `specrule new <id> [--mode full\|quick]` | Scaffold a new change (`quick` creates `.specrule.yaml` + 10-line micro `spec.md`; auto-injects top living invariants) |
+| `specrule new <id> [--mode full\|quick] [--no-tasks]` | Scaffold a new change (`quick`: 10-line micro `spec.md`; `full --no-tasks`: lean 2-file flow; auto-injects top living invariants) |
+| `specrule finish <id> [--notes "..."] [--trust]` | **1-step closure**: verify + auto-review (`SECOND_PASS: skipped`) + archive on clean `quick`/`light`/`standard`; stops at first gap or `strict` probe gate |
+| `specrule abandon <id> [--reason "..."]` | Move stale or timed-out active changes to `changes/abandoned/` so they never block new tasks |
 | `specrule context [paths...] [--json]` | Active living-spec radar: surface matched invariants, bound `contractTests`, and recent decisions (`<=80` lines) |
-| `specrule mode <id> full` | One-way upgrade an active `quick` change to `full` mode (scaffolds proposal, tasks & delta spec) |
+| `specrule mode <id> full` | One-way upgrade an active `quick` change to `full` mode |
 | `specrule list [--archived\|--specs\|--json]` | List active/archived changes and living specs |
-| `specrule status [id] [--banner] [--json]` | Show 6-stage flow bar & gate status (`new`/`verify`/`review`/`archive` now inline the 3-line banner) |
-| `specrule phase [id] [--brief] [--json]` | Output a compact `<=12`-line phase card (batch files, iron laws, next commands) |
-| `specrule validate [id] [--all] [--strict]` | O(N) validate delta specs, negative/boundary scenarios, custom artifacts, conflicts, and competing dirs |
-| `specrule verify <id> [--red] [--close --notes "..."] [--refresh-review] [--trust]` | Mechanically verify TDD `--red`→GREEN receipts, `[Sn]` scenario traceability, Diff-to-Test X-Ray, living contract tests, and 1-step `quick --close` |
-| `specrule probe <id> [--promote] [--cmd "..."]` | CLI-owned isolated adversarial probe runner (bans `tests/` imports, anti-empty check, tamper-evident receipt, `--promote` into `tests/`) |
-| `specrule review <id> [--plan] [--brief] [--defer <item>] --stage1 ... --stage2 ...` | Risk-tiered review (`standard` in-session `SECOND-PASS`; `strict` hard-enforces fresh `specrule probe` receipt via `PROBE_EVIDENCE_REQUIRED`) |
+| `specrule status [id] [--banner] [--json]` | Show stage progress bar & gate status |
+| `specrule phase [id] [--brief] [--json]` | Output a compact `<=12`-line phase card |
+| `specrule validate [id] [--all] [--strict]` | O(N) validate delta specs, negative/boundary scenarios, conflicts, and competing dirs |
+| `specrule verify <id> [--red] [--close] [--refresh-review] [--trust]` | Mechanically verify TDD `--red`→GREEN assertion streams, `[Sn]` traceability, Diff-to-Test X-Ray, living contract tests, and `.review-brief.md` |
+| `specrule probe <id> [--promote] [--cmd "..."]` | CLI-owned isolated adversarial probe runner (hard caps `<=1` file / `<=4` cases / `<=12` assertions, spec tag check, tamper-evident receipt, `--promote`) |
+| `specrule review <id> [--plan] [--brief] [--adjudicate-probe spec-gap] --stage1 ... --stage2 ...` | Risk-tiered review (hard/soft `STRICT` + purity escape; `strict` hard-enforces `specrule probe` receipt & explicit adjudication) |
 | `specrule diff <id> [--json]` | Preview colored line-level Unified Diff of Delta Specs merged against living specs |
 | `specrule sync <id> [--dry-run]` | Idempotently sync stable Delta Specs into `specrule/specs/` and update `spec-index.json` |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | Atomically merge Delta Specs, update `spec-index.json`, clean `.probes/`, auto-validate `--all`, and archive |
 | `specrule view [--html [file]] [--json]` | Render terminal progress dashboard or export an offline single-file HTML overview |
 | `specrule doctor [--json]` | Diagnose runtime, SHA-256 skill sync integrity, orphan dirs, conflicts, and spec validity |
 | `specrule tools [--json]` | List all 22 supported AI tools with `verified`/`community` maturity, detection & config status |
-| `specrule migrate-openspec [--dry-run]` | Non-destructively import an existing `openspec/` repository into `specrule/` |
+| `specrule migrate-openspec [--dry-run]` | Compatibility importer: non-destructively import an existing `openspec/` directory into `specrule/` |
 
 ---
 
@@ -144,8 +149,6 @@ The repository root itself ships ready-to-install plugin manifests:
 
 ---
 
-## Credits & License
+## License & Notices
 
-Created by [GodKillerIsVery666](https://github.com/GodKillerIsVery666). Inspired by [Fission-AI/OpenSpec](https://github.com/Fission-AI/OpenSpec) (MIT) and [obra/superpowers](https://github.com/obra/superpowers) (MIT). See [NOTICE](./NOTICE) for full attributions.
-
-Licensed under the [MIT License](./LICENSE).
+Created and maintained by [GodKillerIsVery666](https://github.com/GodKillerIsVery666). Licensed under the [MIT License](./LICENSE). See [NOTICE](./NOTICE) for notices.

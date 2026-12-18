@@ -1,13 +1,13 @@
 # SpecRule Architecture
 
-SpecRule eliminates the four core friction points that appear when stacking **OpenSpec** and **Superpowers** side-by-side:
+SpecRule is a deterministic **SDD (Spec-Driven Development) × TDD (Test-Driven Development)** engine built to solve the four core failure modes of AI coding agents:
 
-| Conflict in Naive Stacking | How SpecRule Resolves It |
+| AI Coding Failure Mode | How SpecRule Solves It |
 | :--- | :--- |
-| **Duplicate plan directories** (`docs/plans/` vs `openspec/changes/`) | Single Source of Truth under `specrule/changes/<id>/` + runtime `PreToolUse` guard hook warning against competing plan folders. |
-| **Overlapping phases** (`brainstorming` vs `explore/propose`, `executing-plans` vs `apply`) | One cohesive 10-skill pipeline (`specrule-*`) with clean phase handoffs and zero conflicting directives. |
-| **Disconnected verification & archive** | `specrule verify <id>` executes real test/lint/build commands into `evidence.md`; `specrule diff <id>` previews merged spec diffs; `specrule archive <id>` enforces deterministic merge gates. |
-| **Heavy ceremony for small fixes** | First-class workflow profiles: `full` mode (Proposal + Delta Specs + Design + Tasks) vs `quick` mode (lightweight Proposal + Tasks). |
+| **Fragmented plans & cross-session drift** (`docs/plans/`, stale markdown) | Single Source of Truth under `specrule/changes/<id>/` & `specrule/specs/`, indexed in `spec-index.json` with bound `contractTests` and 4-point proactive `Invariant` injection + `PreToolUse` guard hook. |
+| **Happy-path bias & post-hoc shallow tests** | Explicit `[S1]` happy + `[S2]` negative/boundary scenarios, mechanically verified `verify --red` assertion-stream receipts, and zero-YAML 2A scenario traceability. |
+| **Self-review blind spots on high-risk code** | Hard/soft `STRICT` path+content risk tiering with purity escape, plus CLI-owned `specrule probe <id>` isolated blind adversarial probes (`<=1` file, `<=4` cases, `<=12` assertions, tamper-evident receipts, `--promote`). |
+| **Heavy ceremony on small/routine changes** | Risk-calibrated profiles (`quick` 10-line micro-spec, `standard` lean 2-file flow) and single-command `specrule finish <id>` closure + `specrule abandon <id>` stale-change recovery. |
 
 ## Repository Layout
 

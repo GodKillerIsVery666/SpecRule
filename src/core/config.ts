@@ -213,7 +213,7 @@ export function saveConfig(projectRoot: string, config: SpecRuleConfig): string 
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const header = [
     '# SpecRule Configuration',
-    '# Spec-Driven Governance (OpenSpec) x Disciplined Agentic Execution (Superpowers)',
+    '# SDD (Spec-Driven Development) x TDD (Test-Driven Development) Engineering Framework',
     '# language: "zh-CN" | "en" | "auto" (English commands & logic core; docs/specs/plans & chat in this language)',
     '# defaultMode: "full" (Proposal + Delta Specs + Design + Tasks) | "quick" (Lightweight Proposal + Tasks)',
     '# workflow.guardMode: "off" | "warn" | "block" (PreToolUse guard for conflicting docs/plans/ or openspec/changes/ writes)',

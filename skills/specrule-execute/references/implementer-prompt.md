@@ -1,6 +1,6 @@
 # SpecRule Implementer Subagent Prompt Template
 
-> Adapted from Superpowers' subagent-driven execution pattern (MIT) for SpecRule's Single Source of Truth (`specrule/changes/<change-id>/`).
+> Subagent-driven TDD execution template for SpecRule's Single Source of Truth (`specrule/changes/<change-id>/`).
 > Use this template when dispatching a fresh-context subagent to implement one atomic task (or disjoint group of tasks) from `tasks.md`.
 
 ```markdown

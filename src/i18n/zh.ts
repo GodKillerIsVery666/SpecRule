@@ -1,7 +1,7 @@
 import type { MessageCatalog } from './en.js';
 
 export const zhMessages: MessageCatalog = {
-  bannerSubtitle: '规范驱动治理（OpenSpec）× 工程纪律执行（Superpowers）一体化框架',
+  bannerSubtitle: 'SDD（规范驱动开发）× TDD（测试驱动开发）一体化 AI 工程规范引擎',
   notInitialized: '当前仓库尚未初始化 SpecRule，请先运行 `specrule init`。',
   alreadyInitialized: '检测到已初始化 SpecRule，正在安全更新配置与多端适配器...',
   initSuccess: 'SpecRule 初始化完成！',

@@ -1,5 +1,5 @@
 export const enMessages = {
-  bannerSubtitle: 'Spec-Driven Governance (OpenSpec) x Disciplined Execution (Superpowers)',
+  bannerSubtitle: 'SDD (Spec-Driven Development) x TDD (Test-Driven Development) Framework',
   notInitialized: 'SpecRule is not initialized in this repository. Run `specrule init` first.',
   alreadyInitialized: 'SpecRule is already initialized. Updating configuration and adapters...',
   initSuccess: 'SpecRule initialized successfully!',

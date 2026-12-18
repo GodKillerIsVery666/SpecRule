@@ -301,7 +301,7 @@ function installAntigravityPluginSupport(
       {
         name: 'specrule',
         description:
-          'Spec-Driven Governance (OpenSpec) meets Disciplined Agentic Execution (Superpowers).'
+          'SDD (Spec-Driven Development) x TDD (Test-Driven Development) deterministic engineering framework for AI coding agents.'
       },
       null,
       2

@@ -1,7 +1,7 @@
 {
   "name": "specrule",
   "version": "0.5.1",
-  "description": "Spec-Driven Governance meets Disciplined Agentic Execution — fusing OpenSpec and Superpowers into one unified AI engineering framework.",
+  "description": "SDD (Spec-Driven Development) x TDD (Test-Driven Development) deterministic engineering framework for AI coding agents.",
   "author": {
     "name": "GodKillerIsVery666",
     "url": "https://github.com/GodKillerIsVery666"
@@ -18,17 +18,16 @@
     "specrule",
     "ai-coding",
     "spec-driven-development",
-    "agent-skills",
+    "sdd",
     "tdd",
+    "agent-skills",
     "claude-code",
     "codex",
     "antigravity",
     "cursor",
     "opencode",
     "devin",
-    "zcode",
-    "openspec",
-    "superpowers"
+    "zcode"
   ],
   "license": "MIT",
   "type": "module",

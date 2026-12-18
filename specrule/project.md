@@ -3,7 +3,7 @@
 > SpecRule dogfoods its own specification library under `specrule/specs/`.
 
 ## Overview
-SpecRule fuses **Spec-Driven Governance (OpenSpec)** and **Disciplined Agentic Execution (Superpowers)** into a single, zero-conflict open-source framework supporting 22 AI coding tools.
+SpecRule is an open-source **SDD (Spec-Driven Development) × TDD (Test-Driven Development)** deterministic engineering framework for AI coding agents supporting 22 AI coding tools.
 
 ## Tech Stack & Structure
 - Runtime: Node.js >= 20, TypeScript (ESM, strict + `noUncheckedIndexedAccess`)
