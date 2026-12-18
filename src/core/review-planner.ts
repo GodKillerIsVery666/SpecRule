@@ -406,7 +406,9 @@ function inspectWorkspaceChanges(projectRoot: string): WorkspaceDiffSnapshot {
       }
     );
     for (const rel of untrackedRaw.split('\0').filter(Boolean)) {
-      untrackedFiles.push(toPosixPath(rel));
+      const posix = toPosixPath(rel);
+      if (posix.startsWith('specrule/')) continue;
+      untrackedFiles.push(posix);
     }
   } catch {
     // Ignore

@@ -363,6 +363,43 @@ export function findCrossChangeConflicts(
   return index.byChangeId.get(targetChangeId) ?? [];
 }
 
+const SCENARIO_HEADING_RE = /^####\s+(?:Scenario|场景)\b/i;
+const EXPLICIT_SCENARIO_ID_RE = /\[([A-Za-z][A-Za-z0-9_-]{0,15})(?::[a-z]+)?\]/;
+
+function collectDuplicateScenarioIssues(
+  markdown: string,
+  relFile: string
+): ValidationIssue[] {
+  const counts = new Map<string, { count: number; firstLine: number }>();
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!SCENARIO_HEADING_RE.test(line)) continue;
+    const match = line.match(EXPLICIT_SCENARIO_ID_RE);
+    if (!match) continue;
+    const id = match[1]!.toUpperCase();
+    const prev = counts.get(id);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      counts.set(id, { count: 1, firstLine: i + 1 });
+    }
+  }
+  const dupIssues: ValidationIssue[] = [];
+  for (const [id, info] of counts) {
+    if (info.count > 1) {
+      dupIssues.push({
+        severity: 'error',
+        code: 'DUPLICATE_SCENARIO_ID',
+        file: relFile,
+        line: info.firstLine,
+        message: `Duplicate scenario ID [${id}] appears ${info.count} times in ${relFile}. Assign a unique ascending ID per scenario (e.g. [S1], [S2], [S3]...).`
+      });
+    }
+  }
+  return dupIssues;
+}
+
 export function validateChange(
   projectRoot: string,
   changeId: string,
@@ -459,9 +496,10 @@ export function validateChange(
         severity: 'warning',
         code: 'MISSING_SCENARIO',
         file: relMicro,
-        message: 'Quick micro spec.md should define at least [S1] happy and [S2] negative/boundary scenarios.'
+        message: 'Quick micro spec.md should define unique ascending [S1], [S2]... scenarios covering happy and negative/boundary paths.'
       });
     }
+    issues.push(...collectDuplicateScenarioIssues(microRaw, relMicro));
   }
 
   const deltaCaps = listDeltaSpecCapabilities(changeDir);
@@ -480,6 +518,7 @@ export function validateChange(
     const relDeltaPath = toPosixPath(path.relative(projectRoot, deltaPath));
     const deltaRaw = fs.readFileSync(deltaPath, 'utf8');
     const parsedDelta = parseDeltaSpec(deltaRaw);
+    issues.push(...collectDuplicateScenarioIssues(deltaRaw, relDeltaPath));
 
     if (PLACEHOLDER_PATTERNS.some((re) => re.test(deltaRaw))) {
       issues.push({
