@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](https://nodejs.org)
 
-> **In one sentence**: SpecRule is an open-source **SDD + TDD engineering framework** for AI coding agents — combining executable living specs, mechanically verified TDD RED-to-GREEN receipts, scenario-to-test traceability, risk-tiered review, and isolated adversarial probes into one lean workflow across 22 AI coding tools.
+> **In one sentence**: SpecRule is an open-source **SDD + TDD engineering framework** for AI coding agents — combining executable living specs, mechanically verified TDD RED-to-GREEN receipts, scenario-to-test traceability, risk-tiered review, and isolated adversarial probes into one lean workflow across 24 AI coding tools (with Zero-Command Natural Dialogue and single-language consistency).
 
 **SDD (Spec-Driven Development) × TDD (Test-Driven Development)** — a deterministic CLI-enforced quality engine for AI coding agents.
 
@@ -67,7 +67,7 @@ See complete worked examples in [`examples/add-jwt-refresh-en/`](./examples/add-
 
 ---
 
-## Supported AI Coding Tools (22 Native Adapters)
+## Supported AI Coding Tools (24 Native Adapters)
 
 SpecRule uses `.agents/skills/specrule-*/SKILL.md` as the universal canonical store and syncs tool-specific skills, subagent `references/` templates, `/sr:*` slash commands, cross-platform hooks, native plugins, and safe `<!-- SPECRULE:START/END -->` managed instruction blocks.
 
@@ -77,10 +77,10 @@ SpecRule uses `.agents/skills/specrule-*/SKILL.md` as the universal canonical st
 - **Antigravity** (`antigravity`): `.agents/skills/` + native `.agents/plugins/specrule/` (`plugin.json`, `hooks.json`, `rules/AGENTS.md`) + `AGENTS.md`
 
 ### Tier 2 — Global Mainstream
-- **OpenCode** (`opencode`), **Devin** (`devin`, tuned for `<16 KiB` `AGENTS.md` budget), **GitHub Copilot** (`copilot`), **Cursor** (`cursor`, `.cursor/rules/specrule.mdc` + `.cursor/commands/`), **Windsurf** (`windsurf`, rules + workflows), **Gemini CLI** (`gemini`), **Cline** (`cline`), **Roo Code** (`roo`), **Amp** (`amp`)
+- **OpenCode** (`opencode`), **Devin** (`devin`, tuned for `<16 KiB` `AGENTS.md` budget), **GitHub Copilot** (`copilot`), **Cursor** (`cursor`, `.cursor/rules/specrule.mdc` + `.cursor/commands/`), **Windsurf** (`windsurf`, rules + workflows), **Gemini CLI** (`gemini`), **Cline** (`cline`), **Roo Code** (`roo`), **Amp** (`amp`), **Pi Coding Agent** (`pi`, `.pi/skills` + `AGENTS.md`)
 
-### Tier 3 — ZCode & Chinese AI Coding Agents
-- **ZCode / Z.ai** (`zcode`), **Trae** (`trae`, skills + commands + rules), **Qoder** (`qoder`, skills + commands + rules), **CodeBuddy** (`codebuddy`), **Qwen Code** (`qwen`), **Kimi Code CLI** (`kimi`), **Tongyi Lingma** (`lingma`), **Baidu Comate** (`comate`), **iFlow CLI** (`iflow`), plus **Universal** (`universal`)
+### Tier 3 — DSH, ZCode & Chinese AI Coding Agents
+- **DeepSeek Harness (DSH)** (`dsh`, `.dsh/skills` + `.agents/skills` + `AGENTS.md`), **ZCode / Z.ai** (`zcode`), **Trae** (`trae`, skills + commands + rules), **Qoder** (`qoder`, skills + commands + rules), **CodeBuddy** (`codebuddy`), **Qwen Code** (`qwen`), **Kimi Code CLI** (`kimi`), **Tongyi Lingma** (`lingma`), **Baidu Comate** (`comate`), **iFlow CLI** (`iflow`), plus **Universal** (`universal`)
 
 ---
 
@@ -108,7 +108,7 @@ npm install -g github:GodKillerIsVery666/SpecRule
 # Non-interactive: Flagship trio + ZCode + Trae in Chinese (with managed .gitignore adapter entries)
 specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapters
 
-# Non-interactive: All 22 supported tools
+# Non-interactive: All 24 supported tools
 specrule init --yes --tools all
 ```
 
@@ -143,7 +143,7 @@ Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `s
 | `specrule archive <id> [--dry-run] [--skip-specs]` | Atomically merge Delta Specs, update `spec-index.json`, clean `.probes/`, auto-validate `--all`, and archive |
 | `specrule view [--html [file]] [--json]` | Render terminal progress dashboard or export an offline single-file HTML overview |
 | `specrule doctor [--json]` | Diagnose runtime, SHA-256 skill sync integrity, orphan dirs, conflicts, and spec validity |
-| `specrule tools [--json]` | List all 22 supported AI tools with `verified`/`community` maturity, detection & config status |
+| `specrule tools [--json]` | List all 24 supported AI tools with `verified`/`community` maturity, detection & config status |
 | `specrule migrate-openspec [--dry-run]` | Compatibility importer: non-destructively import an existing `openspec/` directory into `specrule/` |
 
 ---

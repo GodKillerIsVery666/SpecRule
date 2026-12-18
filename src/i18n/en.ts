@@ -84,7 +84,7 @@ export const enMessages = {
   viewTitle: 'SpecRule Workspace Overview',
   viewHtmlWritten: 'Exported offline HTML dashboard',
   promptSelectPreset:
-    'Select AI tools preset: [1] Flagship Trio (Claude/Codex/Antigravity)  [2] Flagship + ZCode & Chinese Agents  [3] All 22 Tools  or enter comma-separated IDs',
+    'Select AI tools preset: [1] Flagship Trio (Claude/Codex/Antigravity)  [2] Flagship + ZCode & Chinese Agents  [3] All 24 Tools  or enter comma-separated IDs',
   promptSelectLang: 'Choose interaction & doc output language [zh-CN / en / auto]',
   promptSelectMode: 'Default workflow mode [full / quick]',
   errorsLabel: 'Errors',

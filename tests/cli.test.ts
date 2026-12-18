@@ -44,7 +44,7 @@ describe('specrule CLI end-to-end', () => {
     const toolsJson = JSON.parse(runBin(['tools', '--json'], dir)) as {
       tools: Array<{ id: string; configured: boolean; maturity: string }>;
     };
-    expect(toolsJson.tools).toHaveLength(22);
+    expect(toolsJson.tools).toHaveLength(24);
     expect(toolsJson.tools.find((t) => t.id === 'claude')?.maturity).toBe('verified');
     expect(toolsJson.tools.find((t) => t.id === 'trae')?.maturity).toBe('community');
     const configuredIds = toolsJson.tools.filter((t) => t.configured).map((t) => t.id);

@@ -1,6 +1,6 @@
 # tool-adapters Specification
 
-Cross-platform multi-agent installation, single-source protocol distribution, managed instruction and `.gitignore` blocks, maturity badges, and non-destructive uninstallation across 22 AI coding tools.
+Cross-platform multi-agent installation, single-source protocol distribution, managed instruction and `.gitignore` blocks, maturity badges, and non-destructive uninstallation across 24 AI coding tools.
 
 ## Requirements
 
@@ -24,7 +24,7 @@ SpecRule SHALL generate `specrule/protocol.json` from a single protocol renderer
 Every registered tool adapter SHALL declare its verification maturity (`verified` vs `community`), surfaced in `specrule tools` and `specrule tools --json`.
 
 #### Scenario: Listing tool maturity badges
-- **GIVEN** the 22 registered adapters in `TOOL_ADAPTERS`
+- **GIVEN** the 24 registered adapters in `TOOL_ADAPTERS`
 - **WHEN** `specrule tools --json` runs
 - **THEN** each tool reports an explicit `maturity` field distinguishing directly verified hosts from community convention adapters
 

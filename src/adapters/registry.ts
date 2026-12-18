@@ -166,10 +166,34 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     skillsDir: null,
     instructionFile: { path: 'AGENTS.md' }
   },
+  {
+    id: 'pi',
+    name: 'Pi Coding Agent',
+    nameZh: 'Pi Coding Agent',
+    tier: 'mainstream',
+    maturity: 'community',
+    description: 'Pi minimalist terminal coding agent (.pi/skills + .agents/skills + AGENTS.md)',
+    descriptionZh: 'Pi 极简终端编程代理（.pi/skills、.agents/skills 与 AGENTS.md）',
+    detectPaths: ['.pi'],
+    skillsDir: '.pi/skills',
+    instructionFile: { path: 'AGENTS.md' }
+  },
 
   // =========================================================================
   // Tier 3 — ZCode & Chinese AI Coding Agents (国产智能体全覆盖)
   // =========================================================================
+  {
+    id: 'dsh',
+    name: 'DeepSeek Harness (DSH)',
+    nameZh: 'DeepSeek Harness（DSH）',
+    tier: 'china',
+    maturity: 'community',
+    description: 'DeepSeek Harness (.dsh/skills + .agents/skills + AGENTS.md)',
+    descriptionZh: '深度求索 DeepSeek Harness（.dsh/skills、.agents/skills 与 AGENTS.md）',
+    detectPaths: ['.dsh'],
+    skillsDir: '.dsh/skills',
+    instructionFile: { path: 'AGENTS.md' }
+  },
   {
     id: 'zcode',
     name: 'ZCode (Z.ai)',
@@ -311,6 +335,10 @@ const TOOL_ALIASES: Record<string, string> = {
   'gemini-cli': 'gemini',
   'roo-code': 'roo',
   'z.ai': 'zcode',
+  'deepseek-harness': 'dsh',
+  'deepseek-dsh': 'dsh',
+  'pi-coding-agent': 'pi',
+  'pi-agent': 'pi',
   'qwen-code': 'qwen',
   'kimi-cli': 'kimi',
   'kimi-code': 'kimi',

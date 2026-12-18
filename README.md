@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](https://nodejs.org)
 
-> **一句话介绍**：SpecRule 是一套面向 AI 编程智能体的开源 **SDD + TDD 一体化工程规范引擎**——通过可执行活规范、可机检 TDD 红绿凭证、场景到测试追溯、风险分档审查与高危盲探针，确保 AI 写代码“做得对、做得好”，原生支持 22 个国内外主流 AI 编程工具（英文命令执行 + 中文可读文档与对话流程自动提示）。
+> **一句话介绍**：SpecRule 是一套面向 AI 编程智能体的开源 **SDD + TDD 一体化工程规范引擎**——通过可执行活规范、可机检 TDD 红绿凭证、场景到测试追溯、风险分档审查与高危盲探针，确保 AI 写代码“做得对、做得好”，原生支持 24 个国内外主流 AI 编程工具（零命令自然对话 + 全表面单语言一致输出）。
 
 **SDD（规范驱动开发）× TDD（测试驱动开发）** —— 以确定性 CLI 门禁驱动 AI 编程的高质量交付闭环。
 
@@ -67,7 +67,7 @@ specrule/
 
 ---
 
-## 全覆盖 22 个主流与国产 AI 编程工具
+## 全覆盖 24 个主流与国产 AI 编程工具
 
 SpecRule 以开放标准 `.agents/skills/specrule-*/SKILL.md` 作为统一源，通过跨平台安全同步（原生兼容 Windows / macOS / Linux）与幂等托管块（`<!-- SPECRULE:START/END -->`，绝不覆盖用户原有规则），为三大梯队工具提供开箱即用适配：
 
@@ -77,10 +77,10 @@ SpecRule 以开放标准 `.agents/skills/specrule-*/SKILL.md` 作为统一源，
 - **Antigravity**（`antigravity`）：`.agents/skills/` + 原生 `.agents/plugins/specrule/`（`plugin.json`、精确 schema `hooks.json`、`rules/AGENTS.md`）+ `AGENTS.md`
 
 ### 第二梯队 — 国际主流工具
-- **OpenCode**（`opencode`）、**Devin**（`devin`，精简控制满足 16 KiB `AGENTS.md` 上下文限制）、**GitHub Copilot**（`copilot`）、**Cursor**（`cursor`，原生 `.cursor/rules/specrule.mdc` + `.cursor/commands/`）、**Windsurf**（`windsurf`，规则 + workflows）、**Gemini CLI**（`gemini`）、**Cline**（`cline`）、**Roo Code**（`roo`）、**Amp**（`amp`）
+- **OpenCode**（`opencode`）、**Devin**（`devin`，精简控制满足 16 KiB `AGENTS.md` 上下文限制）、**GitHub Copilot**（`copilot`）、**Cursor**（`cursor`，原生 `.cursor/rules/specrule.mdc` + `.cursor/commands/`）、**Windsurf**（`windsurf`，规则 + workflows）、**Gemini CLI**（`gemini`）、**Cline**（`cline`）、**Roo Code**（`roo`）、**Amp**（`amp`）、**Pi Coding Agent**（`pi`，`.pi/skills` + `AGENTS.md`）
 
-### 第三梯队 — ZCode 与国产智能体全覆盖
-- **ZCode / 智谱 Z.ai**（`zcode`）、**Trae / 字节跳动**（`trae`，技能 + 命令 + 规则）、**Qoder / 阿里**（`qoder`，技能 + 命令 + 规则）、**CodeBuddy / 腾讯**（`codebuddy`）、**Qwen Code / 通义千问**（`qwen`）、**Kimi Code CLI / 月之暗面**（`kimi`）、**通义灵码**（`lingma`）、**百度文心快码 Comate**（`comate`）、**心流 iFlow CLI**（`iflow`），以及 **通用开放标准**（`universal`）
+### 第三梯队 — ZCode、DSH 与国产智能体全覆盖
+- **DeepSeek Harness / DSH**（`dsh`，`.dsh/skills` + `.agents/skills` + `AGENTS.md`）、**ZCode / 智谱 Z.ai**（`zcode`）、**Trae / 字节跳动**（`trae`，技能 + 命令 + 规则）、**Qoder / 阿里**（`qoder`，技能 + 命令 + 规则）、**CodeBuddy / 腾讯**（`codebuddy`）、**Qwen Code / 通义千问**（`qwen`）、**Kimi Code CLI / 月之暗面**（`kimi`）、**通义灵码**（`lingma`）、**百度文心快码 Comate**（`comate`）、**心流 iFlow CLI**（`iflow`），以及 **通用开放标准**（`universal`）
 
 ---
 
@@ -111,7 +111,7 @@ specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapter
 # 一键初始化：御三家 + 全部国产智能体预设
 specrule init --yes --tools flagship,china --lang zh-CN
 
-# 或一键适配全部 22 个工具
+# 或一键适配全部 24 个工具
 specrule init --yes --tools all --lang zh-CN
 ```
 
@@ -146,7 +146,7 @@ specrule init --yes --tools all --lang zh-CN
 | `specrule archive <id> [--dry-run] [--skip-specs]` | 原子合并主规范、更新 `spec-index.json`、清理 `.probes/`、静默全库 `validate --all` 并归档 |
 | `specrule view [--html [file]] [--json]` | 渲染终端全局看板，或导出零依赖离线单文件 HTML 工程总览报表 |
 | `specrule doctor [--json]` | 诊断 Node/Git 环境、SHA-256 技能内容一致性、孤儿目录、跨变更冲突与竞争目录 |
-| `specrule tools [--json]` | 查看全部 22 个支持工具清单（含 `已实测`/`社区适配` 成熟度与配置状态） |
+| `specrule tools [--json]` | 查看全部 24 个支持工具清单（含 `已实测`/`社区适配` 成熟度与配置状态） |
 | `specrule migrate-openspec [--dry-run]` | 兼容工具：无损将已有 `openspec/` 目录导入至 `specrule/` |
 
 ---

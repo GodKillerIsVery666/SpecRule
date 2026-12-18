@@ -23,12 +23,12 @@ afterEach(() => {
 });
 
 describe('adapters registry, installer & uninstaller', () => {
-  it('registers all 22 AI coding tools with honest maturity badges, presets, and aliases', () => {
-    expect(TOOL_ADAPTERS).toHaveLength(22);
+  it('registers all 24 AI coding tools with honest maturity badges, presets, and aliases', () => {
+    expect(TOOL_ADAPTERS).toHaveLength(24);
     const verifiedIds = TOOL_ADAPTERS.filter((t) => t.maturity === 'verified').map((t) => t.id);
     expect(verifiedIds).toEqual(['claude', 'codex', 'antigravity', 'universal']);
     const communityCount = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').length;
-    expect(communityCount).toBe(18);
+    expect(communityCount).toBe(20);
 
     const flagship = resolveToolSelection(['flagship']);
     expect(flagship.tools.map((t) => t.id)).toEqual([
@@ -39,6 +39,7 @@ describe('adapters registry, installer & uninstaller', () => {
 
     const china = resolveToolSelection(['china']);
     expect(china.tools.map((t) => t.id)).toEqual([
+      'dsh',
       'zcode',
       'trae',
       'qoder',
@@ -54,6 +55,8 @@ describe('adapters registry, installer & uninstaller', () => {
       'claude-code',
       'agy',
       'z.ai',
+      'deepseek-harness',
+      'pi-coding-agent',
       'github-copilot',
       'kimi-cli',
       'unknown-client'
@@ -62,13 +65,15 @@ describe('adapters registry, installer & uninstaller', () => {
       'claude',
       'antigravity',
       'copilot',
+      'pi',
+      'dsh',
       'zcode',
       'kimi'
     ]);
     expect(aliased.unknown).toEqual(['unknown-client']);
   });
 
-  it('installs all 22 tools cleanly and uninstalls without clobbering user files or specs', () => {
+  it('installs all 24 tools cleanly and uninstalls without clobbering user files or specs', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-adapters-'));
     tmpDirs.push(dir);
 
@@ -99,6 +104,15 @@ describe('adapters registry, installer & uninstaller', () => {
     expect(first.syncedSkillDirs).toContain('.qwen/skills');
     expect(first.syncedSkillDirs).toContain('.opencode/skills');
     expect(first.syncedSkillDirs).toContain('.devin/skills');
+    expect(first.syncedSkillDirs).toContain('.dsh/skills');
+    expect(first.syncedSkillDirs).toContain('.pi/skills');
+
+    // Verify all adapter rule & instruction surfaces inherit Zero-Command Natural Dialogue + Single-Language Consistency
+    for (const relRule of ['AGENTS.md', 'CLAUDE.md', '.cursor/rules/specrule.mdc', '.trae/rules/specrule.md']) {
+      const content = fs.readFileSync(path.join(dir, relRule), 'utf8');
+      expect(content).toContain('Zero-Command Natural Dialogue');
+      expect(content).toContain('tool/command summaries');
+    }
 
     // Claude Code: /sr:* commands + skill references + SessionStart + PreToolUse hooks + preserved settings.json
     expect(fs.existsSync(path.join(dir, '.claude/commands/sr/propose.md'))).toBe(true);

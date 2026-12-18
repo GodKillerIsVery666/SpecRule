@@ -3,7 +3,7 @@
 > SpecRule 自身全面践行并自举 `specrule/specs/` 活规范库（SDD × TDD 确定性工程约束）。
 
 ## 项目概述
-SpecRule 是一款面向 AI 编码代理的开源 **SDD（规格驱动开发）× TDD（测试驱动开发）** 确定性工程约束框架，支持 22 款主流 AI 编程工具（Claude Code、Codex、Antigravity、Cursor、OpenCode、Devin 等）。
+SpecRule 是一款面向 AI 编码代理的开源 **SDD（规格驱动开发）× TDD（测试驱动开发）** 确定性工程约束框架，支持 24 款主流 AI 编程工具（Claude Code、Codex、Antigravity、DSH、Pi、Cursor、OpenCode、Devin 等）。
 
 ## 技术栈与目录结构
 - 运行时：Node.js >= 20，TypeScript（ESM，strict + `noUncheckedIndexedAccess`）

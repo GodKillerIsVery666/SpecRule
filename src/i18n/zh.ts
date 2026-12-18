@@ -86,7 +86,7 @@ export const zhMessages: MessageCatalog = {
   viewTitle: 'SpecRule 全局工程看板',
   viewHtmlWritten: '已导出离线 HTML 全局看板',
   promptSelectPreset:
-    '请选择 AI 工具预设：[1] 御三家（Claude/Codex/Antigravity） [2] 御三家 + ZCode 与国产智能体 [3] 全部 22 个工具，或输入逗号分隔 ID',
+    '请选择 AI 工具预设：[1] 御三家（Claude/Codex/Antigravity） [2] 御三家 + ZCode 与国产智能体 [3] 全部 24 个工具，或输入逗号分隔 ID',
   promptSelectLang: '请选择对话与文档输出语言 [zh-CN / en / auto]',
   promptSelectMode: '请选择默认工作流模式 [full / quick]',
   errorsLabel: '错误',

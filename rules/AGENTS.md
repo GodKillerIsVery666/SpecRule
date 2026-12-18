@@ -1,13 +1,12 @@
 # SpecRule Rules
 
-This workspace uses **SpecRule** (Spec-Driven Governance × Disciplined Agentic Execution).
+This workspace uses **SpecRule** (SDD Spec-Driven Governance × Disciplined TDD Execution).
 
-1. **Always check `specrule phase [change-id] --brief` (or `specrule-using`) first** for non-trivial features, bug fixes, or refactors.
-2. **Language & Command Protocol**: Keep CLI/slash commands (`/sr:*`, `specrule ...`) and internal skill logic in English, while conversing and authoring specs/proposals/designs/tasks/reviews in the configured language (`specrule/config.yaml` → `language`, e.g., `zh-CN` for easy human reading).
-3. **Chat-UI Auto Flow Prompting**: When `workflow.autoPromptFlow` is enabled in `specrule/config.yaml`, run `specrule status <change-id> --banner` at phase boundaries (or mirror its exact 3-line banner) to guide the user with natural-language + English command options.
-4. **Single Source of Truth**: Keep all change plans under `specrule/changes/<change-id>/` and durable specs under `specrule/specs/`. Never create competing `docs/plans/`, `docs/superplans/`, or `openspec/changes/` directories.
-5. **Iron Laws**:
-   - No production code before an agreed proposal/task and a failing test (`specrule-tdd`).
-   - No bug fixes before root-cause investigation (`specrule-debug`).
-   - No completion claims without fresh fingerprint-verified evidence recorded in `evidence.md` via `specrule verify <change-id>`.
-   - Run CLI-Tiered Two-Stage Review: call `specrule review <change-id> --plan --brief` first to compute tier (`light` / `standard` / `strict`), untracked file scope, and bounded brief, execute Stage 1 before Stage 2 (`quick` mode uses light Stage 2 via `--tier light --no-stage1 --stage2 pass --notes "..."`), record verdicts (and any non-blocking `--defer "<item>"`) via `specrule review <change-id> ...`, then sync/archive (`specrule diff` → `specrule sync` / `specrule archive`).
+1. **Zero-Command Natural Dialogue (Autopilot)**: Users NEVER need to type `specrule ...` or `/sr:*` commands. Accept plain natural-language requests, auto-select `quick` vs `full`, execute ALL `specrule` CLI commands yourself under the hood, and communicate in plain human language (for clear localized `quick` fixes, run end-to-end and summarize results; for ambiguous, multi-file, or high-risk `full` tasks, present 2–5 plain-language rules + 1 `Invariant` for a quick user confirmation before coding — never ask the user to manually type CLI commands).
+2. **Single-Language Consistency**: Keep only CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **one consistent language** (per `specrule/config.yaml` → `language`: `zh-CN` / `en` / `auto` mirroring the user's conversation language) across ALL user-facing output — dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.
+3. **Single Source of Truth**: Keep active change artifacts strictly under `specrule/changes/<change-id>/` and durable living specs + bound `contractTests` under `specrule/specs/`. Never create competing `docs/plans/`, `docs/superplans/`, or `openspec/changes/` directories.
+4. **Lean SDD × TDD Workflow (`quick` vs `full`)**:
+   - **`quick`**: `specrule new <id> --mode quick` → fill 10-line micro `spec.md` (unique `[S1]`/`[S2]`… + non-placeholder `### Invariant:`) → tests + code (no `--red` needed) → `specrule finish <id>`.
+   - **`full`**: `specrule new <id> --mode full --no-tasks -c <cap>` → concise `proposal.md` (`<=15` lines) + delta `specs/<cap>/spec.md` (unique ascending `[S1]`, `[S2]`, `[S3]`… + `### Invariant:`) → TDD RED via `specrule verify <id> --red --test <file>` → implement preserving RED assertions → `specrule finish <id>`.
+   - **`strict` High-Risk Tier**: Stops at the blind probe gate (`PROBE_EVIDENCE_REQUIRED`) — dispatch 1 isolated blind subagent on `.review-brief.md` + `specs/` (`<=1` file, `<=4` cases, `<=12` `expect(`, `<=150` code lines) → `specrule probe <id>` → re-run `specrule finish <id>`.
+5. **Inline Chat-UI Flow Banner**: Mirror the 3-line Flow Banner printed automatically by `new` / `finish` / `verify` / `review` / `archive` (no extra `status --banner` calls needed).
