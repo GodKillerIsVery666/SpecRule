@@ -29,6 +29,7 @@ import {
   computeArtifactsFingerprint,
   computeWorkspaceFingerprint
 } from './fingerprint.js';
+import { resolveGitProjectContext } from './git-commits.js';
 import {
   CHANGE_META_FILE,
   getArchiveDir,
@@ -70,7 +71,11 @@ import {
   validateAll,
   validateChange
 } from './validator.js';
-import { checkChangeTouchGlobsConflict, normalizeGlob } from './worktree-manager.js';
+import {
+  checkChangeTouchGlobsConflict,
+  normalizeGlob,
+  pruneDeadWorktreeSlices
+} from './worktree-manager.js';
 
 export interface CreateChangeOptions {
   id: string;
@@ -1490,6 +1495,21 @@ export function archiveChange(
       }
 
       const meta = readChangeMetadata(changeDir, changeId);
+      if (meta.worktreeSlices && Object.keys(meta.worktreeSlices).length > 0) {
+        try {
+          const gitCtx = resolveGitProjectContext(projectRoot);
+          if (gitCtx.isGit) {
+            const prunedSlices = pruneDeadWorktreeSlices(gitCtx.repoRoot, meta.worktreeSlices);
+            if (prunedSlices) {
+              meta.worktreeSlices = prunedSlices;
+            } else {
+              delete meta.worktreeSlices;
+            }
+          }
+        } catch {
+          // Best-effort dead slice pruning: never block archive
+        }
+      }
       meta.phase = 'archive';
       meta.updatedAt = new Date().toISOString();
       writeFileAtomically(

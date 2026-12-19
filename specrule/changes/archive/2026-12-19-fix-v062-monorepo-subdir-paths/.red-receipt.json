@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "changeId": "fix-v062-monorepo-subdir-paths",
+  "recordedAt": "2026-12-19T06:58:38.744Z",
+  "command": "npx vitest run tests/v062-monorepo-paths.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "dccbeddf04c1a366",
+  "failedCount": 5,
+  "outputTail": "    \u001b[90m830|\u001b[39m   }\n    \u001b[90m831|\u001b[39m   \u001b[35mif\u001b[39m (status\u001b[33m.\u001b[39moutOfBoundsFiles\u001b[33m.\u001b[39mlength \u001b[33m>\u001b[39m \u001b[34m0\u001b[39m) {\n    \u001b[90m832|\u001b[39m     \u001b[35mthrow\u001b[39m \u001b[35mnew\u001b[39m \u001b[33mSpecRuleError\u001b[39m(\n    \u001b[90m   |\u001b[39m           \u001b[31m^\u001b[39m\n    \u001b[90m833|\u001b[39m       \u001b[32m'WORKTREE_WRITE_SET_CONFLICT'\u001b[39m\u001b[33m,\u001b[39m\n    \u001b[90m834|\u001b[39m       `WORKTREE_WRITE_SET_CONFLICT: Worktree \"${changeId}\" modified fi…\n\u001b[90m \u001b[2m❯\u001b[22m tests/v062-monorepo-paths.test.ts:\u001b[2m462:5\u001b[22m\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m5 failed\u001b[39m\u001b[22m\u001b[90m (5)\u001b[39m\n\u001b[2m   Start at \u001b[22m 14:58:31\n\u001b[2m   Duration \u001b[22m 7.11s\u001b[2m (tests 98%, import 1%, transform 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v062-monorepo-paths.test.ts",
+      "sha256": "7a9285747373992dd66a168124a3b3f9184cad1ac0a3c7746231d498ff8bc6b6",
+      "assertionCount": 52,
+      "blocks": [
+        {
+          "id": "existing settlement test",
+          "normalizedBody": "\"test('existing settlement test', () => {\", ' assert.equal(settle(100), 100);', '});', '' ].join('\\n') )",
+          "assertionTokens": [
+            "' assert.equal(settle(100), 100);',"
+          ],
+          "headerContext": "\"test('existing settlement test', () => {\","
+        },
+        {
+          "id": "[M1] merges sequential slices cleanly without intermediate commits and enforces out-of-bounds guards",
+          "normalizedBody": "it('[M1] merges sequential slices cleanly without intermediate commits and enforces out-of-bounds guards', () => { const { repoRoot, pkgRoot } = setupMonorepoFixture(); const changeId = 'mono-dual-slice'; createChange(pkgRoot, { id: changeId, mode: 'full', capabilities: ['ledger'], lang: 'zh-CN' }); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'chore: scaffold change']); const s1 = createChangeWorktree(pkgRoot, changeId, { slice: 's1', touchGlobs: ['src/fee-engine.mjs', 'tests/fee-engine.test.mjs'] }); const s2 = createChangeWorktree(pkgRoot, changeId, { slice: 's2', touchGlobs: ['src/idempotency.mjs', 'tests/idempotency.test.mjs'] }); writeFile( path.join(s1.worktreePath, 'packages', 'ledger', 'src', 'fee-engine.mjs'), 'export function calcFee(cents) { if (cents < 0) throw new RangeError(\"neg\"); return Math.round(cents * 0.02); }\\n' ); writeFile( path.join(s1.worktreePath, 'packages', 'ledger', 'tests', 'fee-engine.test.mjs'), [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"import { calcFee } from '../src/fee-engine.mjs';\", \"test('[S1] calculates fee', () => { assert.equal(calcFee(1000), 20); });\", \"test('[S2] rejects negative fee', () => { assert.throws(() => calcFee(-1), RangeError); });\", '' ].join('\\n') ); git(s1.worktreePath, ['add', '-A']); git(s1.worktreePath, ['commit', '-m', 'feat(s1): fee engine']); writeFile( path.join(s2.worktreePath, 'packages', 'ledger', 'src', 'idempotency.mjs'), 'export function dedupeKey(k) { if (!k) throw new Error(\"empty\"); return k.trim(); }\\n' ); writeFile( path.join(s2.worktreePath, 'packages', 'ledger', 'tests', 'idempotency.test.mjs'), [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"import { dedupeKey } from '../src/idempotency.mjs';\", \"test('[S3] trims key', () => { assert.equal(dedupeKey(' k1 '), 'k1'); });\", '' ].join('\\n') ); git(s2.worktreePath, ['add', '-A']); git(s2.worktreePath, ['commit', '-m', 'feat(s2): idempotency']); const st1 = getChangeWorktreeStatus(pkgRoot, changeId, { slice: 's1' }); expect(st1.outOfBoundsFiles).toEqual([]); const m1 = mergeChangeWorktree(pkgRoot, changeId, { slice: 's1', clean: true }); expect(m1.merged).toBe(true); expect(m1.cleaned).toBe(true); const m2 = mergeChangeWorktree(pkgRoot, changeId, { slice: 's2', clean: true }); expect(m2.merged).toBe(true); expect(m2.cleaned).toBe(true); const s3 = createChangeWorktree(pkgRoot, changeId, { slice: 's3', touchGlobs: ['src/only-this.mjs'] }); writeFile( path.join(s3.worktreePath, 'packages', 'ledger', 'src', 'settlement.mjs'), 'export function settle(amount) { return amount + 1; }\\n' ); writeFile( path.join(s3.worktreePath, 'packages', 'other', 'src', 'helper.mjs'), 'export function ping() { return \"tampered\"; }\\n' ); git(s3.worktreePath, ['add', '-A']); git(s3.worktreePath, ['commit', '-m', 'chore: out of bounds edit']); const st3 = getChangeWorktreeStatus(pkgRoot, changeId, { slice: 's3' }); expect(st3.outOfBoundsFiles.length).toBe(2); expect(() => mergeChangeWorktree(pkgRoot, changeId, { slice: 's3', clean: true })).toThrow( /WORKTREE_WRITE_SET_CONFLICT/ ); })",
+          "assertionTokens": [
+            "\"test('[S1] calculates fee', () => { assert.equal(calcFee(1000), 20); });\",",
+            "\"test('[S2] rejects negative fee', () => { assert.throws(() => calcFee(-1), RangeError); });\",",
+            "\"test('[S3] trims key', () => { assert.equal(dedupeKey(' k1 '), 'k1'); });\",",
+            "expect(st1.outOfBoundsFiles).toEqual([])",
+            "expect(m1.merged).toBe(true)",
+            "expect(m1.cleaned).toBe(true)",
+            "expect(m2.merged).toBe(true)",
+            "expect(m2.cleaned).toBe(true)",
+            "expect(st3.outOfBoundsFiles.length).toBe(2)",
+            "expect(() => mergeChangeWorktree(pkgRoot, changeId, { slice: 's3', clean: true })).toThrow("
+          ],
+          "headerContext": "it('[M1] merges sequential slices cleanly without intermediate commits and enforces out-of-bounds guards', () => {"
+        },
+        {
+          "id": "[S1] calculates fee",
+          "normalizedBody": "\"test('[S1] calculates fee', () => { assert.equal(calcFee(1000), 20); })",
+          "assertionTokens": [
+            "\"test('[S1] calculates fee', () => { assert.equal(calcFee(1000), 20); })"
+          ],
+          "headerContext": "\"test('[S1] calculates fee', () => { assert.equal(calcFee(1000), 20); });\","
+        },
+        {
+          "id": "[S2] rejects negative fee",
+          "normalizedBody": "\"test('[S2] rejects negative fee', () => { assert.throws(() => calcFee(-1), RangeError); })",
+          "assertionTokens": [
+            "\"test('[S2] rejects negative fee', () => { assert.throws(() => calcFee(-1), RangeError); })"
+          ],
+          "headerContext": "\"test('[S2] rejects negative fee', () => { assert.throws(() => calcFee(-1), RangeError); });\","
+        },
+        {
+          "id": "[S3] trims key",
+          "normalizedBody": "\"test('[S3] trims key', () => { assert.equal(dedupeKey(' k1 '), 'k1'); })",
+          "assertionTokens": [
+            "\"test('[S3] trims key', () => { assert.equal(dedupeKey(' k1 '), 'k1'); })"
+          ],
+          "headerContext": "\"test('[S3] trims key', () => { assert.equal(dedupeKey(' k1 '), 'k1'); });\","
+        },
+        {
+          "id": "[M2] excludes subdir specrule & dist from review brief while keeping src/dist and auditing sibling-package strict risk",
+          "normalizedBody": "it('[M2] excludes subdir specrule & dist from review brief while keeping src/dist and auditing sibling-package strict risk', () => { const { repoRoot, pkgRoot, otherRoot } = setupMonorepoFixture(); const changeId = 'mono-review-scope'; createChange(pkgRoot, { id: changeId, mode: 'full', capabilities: ['ledger'], lang: 'zh-CN' }); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'chore: scaffold review change']); writeFile( path.join(pkgRoot, 'src', 'dist', 'helper.mjs'), 'export function distribute(a, b) { return a + b; }\\n' ); writeFile(path.join(pkgRoot, 'dist', 'bundle.js'), 'console.log(\"compiled\");\\n'); const metaPath = path.join(getChangeDir(pkgRoot, changeId), CHANGE_META_FILE); const meta = readChangeMetadata(getChangeDir(pkgRoot, changeId), changeId); meta.updatedAt = new Date(Date.now() + 1000).toISOString(); writeFile(metaPath, YAML.stringify(meta, { indent: 2 })); git(repoRoot, ['add', 'packages/ledger/src/dist/helper.mjs', 'packages/ledger/dist/bundle.js']); const planLocal = computeReviewPlan(pkgRoot, changeId); expect(planLocal.productionFiles).toContain('src/dist/helper.mjs'); expect(planLocal.productionFiles.some((f) => f.includes('.specrule.yaml'))).toBe(false); expect(planLocal.productionFiles.some((f) => f.includes('specrule/'))).toBe(false); expect(planLocal.productionFiles.some((f) => f.includes('dist/bundle.js'))).toBe(false); const briefLocal = buildReviewBrief(pkgRoot, changeId); expect(briefLocal.text).not.toContain('.specrule.yaml'); expect(briefLocal.text).toContain('src/dist/helper.mjs'); writeFile( path.join(otherRoot, 'src', 'auth.mjs'), 'export function verifyToken(t) { return Boolean(t); }\\n' ); git(repoRoot, ['add', 'packages/other/src/auth.mjs']); const planWithSibling = computeReviewPlan(pkgRoot, changeId); expect(planWithSibling.productionFiles).toContain('packages/other/src/auth.mjs'); expect(planWithSibling.computedTier).toBe('strict'); })",
+          "assertionTokens": [
+            "expect(planLocal.productionFiles).toContain('src/dist/helper.mjs')",
+            "expect(planLocal.productionFiles.some((f) => f.includes('.specrule.yaml'))).toBe(false)",
+            "expect(planLocal.productionFiles.some((f) => f.includes('specrule/'))).toBe(false)",
+            "expect(planLocal.productionFiles.some((f) => f.includes('dist/bundle.js'))).toBe(false)",
+            "expect(briefLocal.text).not.toContain('.specrule.yaml')",
+            "expect(briefLocal.text).toContain('src/dist/helper.mjs')",
+            "expect(planWithSibling.productionFiles).toContain('packages/other/src/auth.mjs')",
+            "expect(planWithSibling.computedTier).toBe('strict')"
+          ],
+          "headerContext": "it('[M2] excludes subdir specrule & dist from review brief while keeping src/dist and auditing sibling-package strict risk', () => {"
+        },
+        {
+          "id": "[M3] computes Diff-to-Test accurately for merged, uncommitted, renamed, and non-ASCII test files without false DELETED",
+          "normalizedBody": "it('[M3] computes Diff-to-Test accurately for merged, uncommitted, renamed, and non-ASCII test files without false DELETED', () => { const { repoRoot, pkgRoot } = setupMonorepoFixture(); const changeId = 'mono-trace-audit'; createChange(pkgRoot, { id: changeId, mode: 'full', capabilities: ['ledger'], lang: 'zh-CN' }); writeFile( path.join(pkgRoot, 'tests', 'legacy.test.mjs'), [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"test('case 1', () => { assert.equal(1, 1); });\", \"test('case 2', () => { assert.equal(2, 2); });\", \"test('case 3', () => { assert.equal(3, 3); });\", '' ].join('\\n') ); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'chore: add legacy test baseline']); const s1 = createChangeWorktree(pkgRoot, changeId, { slice: 's1', touchGlobs: ['src/fee-engine.mjs', 'tests/fee-engine.test.mjs'] }); writeFile( path.join(s1.worktreePath, 'packages', 'ledger', 'src', 'fee-engine.mjs'), 'export function computeFee(x) { if (x < 0) throw new RangeError(\"bad\"); return x; }\\n' ); writeFile( path.join(s1.worktreePath, 'packages', 'ledger', 'tests', 'fee-engine.test.mjs'), [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"import { computeFee } from '../src/fee-engine.mjs';\", \"test('[S1] computes fee', () => { assert.equal(computeFee(10), 10); });\", \"test('[S2] throws on negative', () => { assert.throws(() => computeFee(-1), RangeError); });\", '' ].join('\\n') ); git(s1.worktreePath, ['add', '-A']); git(s1.worktreePath, ['commit', '-m', 'feat: add fee engine']); mergeChangeWorktree(pkgRoot, changeId, { slice: 's1', clean: true }); writeFile( path.join(pkgRoot, 'tests', '计费边界.test.mjs'), [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"test('[S3] non-ascii path test', () => { assert.equal(2 + 2, 4); });\", '' ].join('\\n') ); const meta = readChangeMetadata(getChangeDir(pkgRoot, changeId), changeId); const auditOk = computeDiffToTestAudit(pkgRoot, meta.mergedCommits); expect(auditOk.deletedTestFiles).toEqual([]); expect(auditOk.changedTestFiles).toContain('tests/fee-engine.test.mjs'); expect(auditOk.changedTestFiles).toContain('tests/计费边界.test.mjs'); expect(auditOk.addedTestCases).toBeGreaterThanOrEqual(3); expect(auditOk.shrunkTestFiles).toEqual([]); const oldPath = path.join(pkgRoot, 'tests', 'legacy.test.mjs'); const newPath = path.join(pkgRoot, 'tests', 'legacy-renamed.test.mjs'); fs.unlinkSync(oldPath); writeFile( newPath, [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"test('case 1', () => { assert.equal(1, 1); });\", '' ].join('\\n') ); git(repoRoot, ['add', 'packages/ledger/tests/legacy.test.mjs', 'packages/ledger/tests/legacy-renamed.test.mjs']); const auditShrunk = computeDiffToTestAudit(pkgRoot, meta.mergedCommits); expect(auditShrunk.deletedTestFiles).toEqual([]); expect(auditShrunk.shrunkTestFiles.some((s) => s.file === 'tests/legacy-renamed.test.mjs' && s.before === 3 && s.after === 1)).toBe(true); })",
+          "assertionTokens": [
+            "\"test('case 1', () => { assert.equal(1, 1); });\",",
+            "\"test('case 2', () => { assert.equal(2, 2); });\",",
+            "\"test('case 3', () => { assert.equal(3, 3); });\",",
+            "\"test('[S1] computes fee', () => { assert.equal(computeFee(10), 10); });\",",
+            "\"test('[S2] throws on negative', () => { assert.throws(() => computeFee(-1), RangeError); });\",",
+            "\"test('[S3] non-ascii path test', () => { assert.equal(2 + 2, 4); });\",",
+            "expect(auditOk.deletedTestFiles).toEqual([])",
+            "expect(auditOk.changedTestFiles).toContain('tests/fee-engine.test.mjs')",
+            "expect(auditOk.changedTestFiles).toContain('tests/计费边界.test.mjs')",
+            "expect(auditOk.addedTestCases).toBeGreaterThanOrEqual(3)",
+            "expect(auditOk.shrunkTestFiles).toEqual([])",
+            "\"test('case 1', () => { assert.equal(1, 1); });\",",
+            "expect(auditShrunk.deletedTestFiles).toEqual([])",
+            "expect(auditShrunk.shrunkTestFiles.some((s) => s.file === 'tests/legacy-renamed.test.mjs' && s.before === 3 && s.after === 1)).toBe(true)"
+          ],
+          "headerContext": "it('[M3] computes Diff-to-Test accurately for merged, uncommitted, renamed, and non-ASCII test files without false DELETED', () => {"
+        },
+        {
+          "id": "case 1",
+          "normalizedBody": "\"test('case 1', () => { assert.equal(1, 1); })",
+          "assertionTokens": [
+            "\"test('case 1', () => { assert.equal(1, 1); })"
+          ],
+          "headerContext": "\"test('case 1', () => { assert.equal(1, 1); });\","
+        },
+        {
+          "id": "case 2",
+          "normalizedBody": "\"test('case 2', () => { assert.equal(2, 2); })",
+          "assertionTokens": [
+            "\"test('case 2', () => { assert.equal(2, 2); })"
+          ],
+          "headerContext": "\"test('case 2', () => { assert.equal(2, 2); });\","
+        },
+        {
+          "id": "case 3",
+          "normalizedBody": "\"test('case 3', () => { assert.equal(3, 3); })",
+          "assertionTokens": [
+            "\"test('case 3', () => { assert.equal(3, 3); })"
+          ],
+          "headerContext": "\"test('case 3', () => { assert.equal(3, 3); });\","
+        },
+        {
+          "id": "[S1] computes fee",
+          "normalizedBody": "\"test('[S1] computes fee', () => { assert.equal(computeFee(10), 10); })",
+          "assertionTokens": [
+            "\"test('[S1] computes fee', () => { assert.equal(computeFee(10), 10); })"
+          ],
+          "headerContext": "\"test('[S1] computes fee', () => { assert.equal(computeFee(10), 10); });\","
+        },
+        {
+          "id": "[S2] throws on negative",
+          "normalizedBody": "\"test('[S2] throws on negative', () => { assert.throws(() => computeFee(-1), RangeError); })",
+          "assertionTokens": [
+            "\"test('[S2] throws on negative', () => { assert.throws(() => computeFee(-1), RangeError); })"
+          ],
+          "headerContext": "\"test('[S2] throws on negative', () => { assert.throws(() => computeFee(-1), RangeError); });\","
+        },
+        {
+          "id": "[S3] non-ascii path test",
+          "normalizedBody": "\"test('[S3] non-ascii path test', () => { assert.equal(2 + 2, 4); })",
+          "assertionTokens": [
+            "\"test('[S3] non-ascii path test', () => { assert.equal(2 + 2, 4); })"
+          ],
+          "headerContext": "\"test('[S3] non-ascii path test', () => { assert.equal(2 + 2, 4); });\","
+        },
+        {
+          "id": "case 1",
+          "normalizedBody": "\"test('case 1', () => { assert.equal(1, 1); })",
+          "assertionTokens": [
+            "\"test('case 1', () => { assert.equal(1, 1); })"
+          ],
+          "headerContext": "\"test('case 1', () => { assert.equal(1, 1); });\","
+        },
+        {
+          "id": "[M4] snapshots only dirty subdir tests at RED and fails closed on relative slice path or corrupt primary metadata",
+          "normalizedBody": "it('[M4] snapshots only dirty subdir tests at RED and fails closed on relative slice path or corrupt primary metadata', async () => { const { repoRoot, pkgRoot } = setupMonorepoFixture(); const changeId = 'mono-red-scope'; createChange(pkgRoot, { id: changeId, mode: 'full', capabilities: ['ledger'], lang: 'zh-CN' }); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'chore: commit change before red']); writeFile( path.join(pkgRoot, 'tests', 'fee-red.test.mjs'), [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"test('[S1] failing red assertion', () => { assert.equal(1, 2); });\", '' ].join('\\n') ); const receipt = await recordRedReceipt(pkgRoot, changeId, { testCommand: `\"${process.execPath}\" --test tests/fee-red.test.mjs` }); expect(receipt.quality).toBe('strong'); expect(receipt.testFiles.map((t) => t.relPath)).toEqual(['tests/fee-red.test.mjs']); expect(receipt.testFiles.map((t) => t.relPath)).not.toContain('tests/settlement.test.mjs'); const slice = createChangeWorktree(pkgRoot, changeId, { slice: 's1', touchGlobs: ['src/fee.mjs'] }); const slicePkgRoot = path.join(slice.worktreePath, 'packages', 'ledger'); const primaryMetaPath = path.join(getChangeDir(pkgRoot, changeId), CHANGE_META_FILE); const primaryMeta = readChangeMetadata(getChangeDir(pkgRoot, changeId), changeId); const relWorktree = path.relative(repoRoot, slice.worktreePath); primaryMeta.worktreeSlices!.s1!.worktree = relWorktree; writeFile(primaryMetaPath, YAML.stringify(primaryMeta, { indent: 2 })); await expect( recordRedReceipt(slicePkgRoot, changeId, { testCommand: `\"${process.execPath}\" --test tests/fee-red.test.mjs` }) ).rejects.toThrow(/RED_RECEIPT_INVALID/); writeFile(primaryMetaPath, ':::not-valid-yaml: [\\n'); await expect( recordRedReceipt(slicePkgRoot, changeId, { testCommand: `\"${process.execPath}\" --test tests/fee-red.test.mjs` }) ).rejects.toThrow(/RED_RECEIPT_INVALID/); })",
+          "assertionTokens": [
+            "\"test('[S1] failing red assertion', () => { assert.equal(1, 2); });\",",
+            "expect(receipt.quality).toBe('strong')",
+            "expect(receipt.testFiles.map((t) => t.relPath)).toEqual(['tests/fee-red.test.mjs'])",
+            "expect(receipt.testFiles.map((t) => t.relPath)).not.toContain('tests/settlement.test.mjs')",
+            "await expect(",
+            "await expect("
+          ],
+          "headerContext": "it('[M4] snapshots only dirty subdir tests at RED and fails closed on relative slice path or corrupt primary metadata', async () => {"
+        },
+        {
+          "id": "[S1] failing red assertion",
+          "normalizedBody": "\"test('[S1] failing red assertion', () => { assert.equal(1, 2); })",
+          "assertionTokens": [
+            "\"test('[S1] failing red assertion', () => { assert.equal(1, 2); })"
+          ],
+          "headerContext": "\"test('[S1] failing red assertion', () => { assert.equal(1, 2); });\","
+        },
+        {
+          "id": "[M5] binds contractTests cleanly on archive, prunes dead worktreeSlices, and preserves legacy prefixed contract compatibility",
+          "normalizedBody": "it('[M5] binds contractTests cleanly on archive, prunes dead worktreeSlices, and preserves legacy prefixed contract compatibility', () => { const { repoRoot, pkgRoot } = setupMonorepoFixture(); const changeId = 'mono-index-archive'; createChange(pkgRoot, { id: changeId, mode: 'full', capabilities: ['ledger'], lang: 'zh-CN' }); const changeDir = getChangeDir(pkgRoot, changeId); writeFile( path.join(changeDir, 'specs', 'ledger', 'spec.md'), [ '# ledger Delta Spec', '', '## ADDED Requirements', '', '### Requirement: Ledger Fee Calculation', '系统 MUST 按精确规则计算手续费。', '', '#### Scenario [S1]: 正常计算', '- **GIVEN** 合法金额', '- **WHEN** 调用计算', '- **THEN** 返回预期手续费', '', '#### Scenario [S2]: 非法负金额拒绝', '- **GIVEN** 负金额输入', '- **WHEN** 调用计算', '- **THEN** 抛出 RangeError', '', '### Invariant: 严禁静默接收负数金额。', '' ].join('\\n') ); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'chore: add delta spec']); const s1 = createChangeWorktree(pkgRoot, changeId, { slice: 's1', touchGlobs: ['src/fee-calc.mjs', 'tests/fee-calc.test.mjs'] }); writeFile( path.join(s1.worktreePath, 'packages', 'ledger', 'src', 'fee-calc.mjs'), 'export function feeCalc(n) { if (n < 0) throw new RangeError(\"neg\"); return n; }\\n' ); writeFile( path.join(s1.worktreePath, 'packages', 'ledger', 'tests', 'fee-calc.test.mjs'), [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"import { feeCalc } from '../src/fee-calc.mjs';\", \"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); });\", \"test('[S2] neg', () => { assert.throws(() => feeCalc(-1), RangeError); });\", '' ].join('\\n') ); git(s1.worktreePath, ['add', '-A']); git(s1.worktreePath, ['commit', '-m', 'feat: fee calc']); mergeChangeWorktree(pkgRoot, changeId, { slice: 's1', clean: true }); const metaPath = path.join(changeDir, CHANGE_META_FILE); const meta = readChangeMetadata(changeDir, changeId); meta.worktreeSlices = { deadSlice: { worktree: path.join(repoRoot, '..', 'nonexistent-dead-wt'), branch: 'specrule/nonexistent-dead-branch' } }; writeFile(metaPath, YAML.stringify(meta, { indent: 2 })); const archived = archiveChange(pkgRoot, changeId, { force: true }); const archivedMeta = readChangeMetadata(archived.archiveDir, changeId); expect(archivedMeta.worktreeSlices).toBeUndefined(); const idx = loadSpecIndex(pkgRoot); const ledgerEntry = idx.capabilities['ledger']; expect(ledgerEntry).toBeDefined(); expect(ledgerEntry!.paths).toContain('src/fee-calc.mjs'); expect(ledgerEntry!.paths.some((p) => p.includes('specrule/'))).toBe(false); expect(ledgerEntry!.contractTests).toEqual([ { file: 'tests/fee-calc.test.mjs', baselineTestCount: 2 } ]); ledgerEntry!.contractTests = [ { file: 'packages/ledger/tests/fee-calc.test.mjs', baselineTestCount: 2 } ]; writeFile(getSpecIndexPath(pkgRoot), `${JSON.stringify(idx, null, 2)}\\n`); const checkPass = checkLivingContractIntegrity(pkgRoot, ['src/fee-calc.mjs']); expect(checkPass.ok).toBe(true); expect(checkPass.checkedContracts).toBe(1); writeFile( path.join(pkgRoot, 'tests', 'fee-calc.test.mjs'), [ \"import test from 'node:test';\", \"import assert from 'node:assert/strict';\", \"import { feeCalc } from '../src/fee-calc.mjs';\", \"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); });\", '' ].join('\\n') ); const checkFail = checkLivingContractIntegrity(pkgRoot, ['src/fee-calc.mjs']); expect(checkFail.ok).toBe(false); expect(checkFail.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK'); updateSpecIndex(pkgRoot, { changeId, capabilities: ['ledger'], summary: 're-index test', mergedCommits: archivedMeta.mergedCommits }); const idx2 = loadSpecIndex(pkgRoot); expect(idx2.capabilities['ledger']!.paths.some((p) => p.includes('packages/other/'))).toBe(false); })",
+          "assertionTokens": [
+            "\"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); });\",",
+            "\"test('[S2] neg', () => { assert.throws(() => feeCalc(-1), RangeError); });\",",
+            "expect(archivedMeta.worktreeSlices).toBeUndefined()",
+            "expect(ledgerEntry).toBeDefined()",
+            "expect(ledgerEntry!.paths).toContain('src/fee-calc.mjs')",
+            "expect(ledgerEntry!.paths.some((p) => p.includes('specrule/'))).toBe(false)",
+            "expect(ledgerEntry!.contractTests).toEqual([",
+            "expect(checkPass.ok).toBe(true)",
+            "expect(checkPass.checkedContracts).toBe(1)",
+            "\"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); });\",",
+            "expect(checkFail.ok).toBe(false)",
+            "expect(checkFail.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK')",
+            "expect(idx2.capabilities['ledger']!.paths.some((p) => p.includes('packages/other/'))).toBe(false)"
+          ],
+          "headerContext": "it('[M5] binds contractTests cleanly on archive, prunes dead worktreeSlices, and preserves legacy prefixed contract compatibility', () => {"
+        },
+        {
+          "id": "[S1] calc",
+          "normalizedBody": "\"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); })",
+          "assertionTokens": [
+            "\"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); })"
+          ],
+          "headerContext": "\"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); });\","
+        },
+        {
+          "id": "[S2] neg",
+          "normalizedBody": "\"test('[S2] neg', () => { assert.throws(() => feeCalc(-1), RangeError); })",
+          "assertionTokens": [
+            "\"test('[S2] neg', () => { assert.throws(() => feeCalc(-1), RangeError); })"
+          ],
+          "headerContext": "\"test('[S2] neg', () => { assert.throws(() => feeCalc(-1), RangeError); });\","
+        },
+        {
+          "id": "[S1] calc",
+          "normalizedBody": "\"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); })",
+          "assertionTokens": [
+            "\"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); })"
+          ],
+          "headerContext": "\"test('[S1] calc', () => { assert.equal(feeCalc(10), 10); });\","
+        }
+      ]
+    }
+  ]
+}

@@ -4,7 +4,12 @@ import path from 'node:path';
 import type { MergedCommitRecord, ResolvedLanguage, SpecRuleConfig } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
-import { resolveValidMergedCommits } from './git-commits.js';
+import {
+  parseGitDiffNameStatusZ,
+  resolveGitProjectContext,
+  resolveValidMergedCommits,
+  toProjectRelPath
+} from './git-commits.js';
 import {
   getChangeDir,
   getChangesDir,
@@ -240,40 +245,18 @@ function collectGitTouchedFiles(
   const aliases = new Set<string>();
   const testFiles = new Set<string>();
 
-  let isGit = false;
-  let hasHead = false;
-  try {
-    const top = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
-      cwd: projectRoot,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim();
-    isGit = top === 'true';
-    if (isGit) {
-      try {
-        execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
-          cwd: projectRoot,
-          stdio: ['ignore', 'ignore', 'ignore']
-        });
-        hasHead = true;
-      } catch {
-        hasHead = false;
-      }
-    }
-  } catch {
-    isGit = false;
-  }
-
-  if (!isGit) {
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (!gitCtx.isGit) {
     return { paths: [], aliases: [], testFiles: [] };
   }
+  const hasHead = gitCtx.hasHead;
 
   const validMergedCommits = resolveValidMergedCommits(projectRoot, mergedCommits);
   const diffArgSets: string[][] = hasHead
-    ? [['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', 'HEAD']]
+    ? [['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', '-z', 'HEAD']]
     : [
-        ['-c', 'core.quotepath=false', 'diff', '--name-status', '-M'],
-        ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-status', '-M']
+        ['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', '-z'],
+        ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-status', '-M', '-z']
       ];
   for (const mc of validMergedCommits) {
     diffArgSets.push([
@@ -282,6 +265,7 @@ function collectGitTouchedFiles(
       'diff',
       '--name-status',
       '-M',
+      '-z',
       `${mc.baseSha}..${mc.mergeSha}`
     ]);
   }
@@ -294,25 +278,22 @@ function collectGitTouchedFiles(
         stdio: ['ignore', 'pipe', 'ignore'],
         maxBuffer: 5 * 1024 * 1024
       });
-      for (const line of raw.split(/\r?\n/)) {
-        if (!line.trim()) continue;
-        const parts = line.split('\t');
-        const status = parts[0] ?? '';
-        if (status.startsWith('R') && parts.length >= 3) {
-          const oldPath = toPosixPath(parts[1]!.trim());
-          const newPath = toPosixPath(parts[2]!.trim());
+      for (const entry of parseGitDiffNameStatusZ(raw)) {
+        const newPath = toProjectRelPath(entry.path, gitCtx.relPrefix);
+        if (!newPath) continue;
+        if (entry.status.startsWith('R') && entry.oldPath) {
+          const oldPath = toProjectRelPath(entry.oldPath, gitCtx.relPrefix);
           if (isProductionSourcePath(newPath)) {
             paths.add(newPath);
-            aliases.add(oldPath);
+            if (oldPath) aliases.add(oldPath);
           } else if (isTestSourcePath(newPath)) {
             testFiles.add(newPath);
           }
-        } else if (parts.length >= 2) {
-          const filePath = toPosixPath(parts[1]!.trim());
-          if (isProductionSourcePath(filePath)) {
-            paths.add(filePath);
-          } else if (isTestSourcePath(filePath) && !status.startsWith('D')) {
-            testFiles.add(filePath);
+        } else {
+          if (isProductionSourcePath(newPath)) {
+            paths.add(newPath);
+          } else if (isTestSourcePath(newPath) && !entry.status.startsWith('D')) {
+            testFiles.add(newPath);
           }
         }
       }
@@ -861,6 +842,7 @@ export function checkLivingContractIntegrity(
       ? querySpecContext(projectRoot, changedProdFiles)
       : querySpecContext(projectRoot, []);
 
+  const gitCtx = resolveGitProjectContext(projectRoot);
   const violations: LivingContractViolation[] = [];
   const matchedInvariants: string[] = [];
   let checkedContracts = 0;
@@ -871,7 +853,17 @@ export function checkLivingContractIntegrity(
     }
     for (const contract of spec.contractTests) {
       checkedContracts++;
-      const abs = path.join(projectRoot, ...contract.file.split('/'));
+      let abs = path.join(projectRoot, ...contract.file.split('/'));
+      if (!fs.existsSync(abs) && gitCtx.isGit && gitCtx.relPrefix) {
+        // Backward compatibility for legacy repo-root-prefixed contractTests in Monorepo subdirs
+        const stripped = toProjectRelPath(contract.file, gitCtx.relPrefix);
+        if (stripped) {
+          const fallbackAbs = path.join(projectRoot, ...stripped.split('/'));
+          if (fs.existsSync(fallbackAbs)) {
+            abs = fallbackAbs;
+          }
+        }
+      }
       if (!fs.existsSync(abs)) {
         violations.push({
           capability: spec.capability,

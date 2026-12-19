@@ -179,7 +179,7 @@ function normalizeMergedCommits(raw: unknown): MergedCommitRecord[] | undefined 
             rec.files
               .filter((f): f is string => typeof f === 'string')
               .map((f) => toPosixPath(f.trim()).replace(/^\.\//, ''))
-              .filter((f) => Boolean(f) && !/^specrule\//i.test(f))
+              .filter((f) => Boolean(f) && !/(?:^|\/)specrule\//i.test(f))
           )
         ).slice(0, MAX_MERGED_COMMIT_FILES)
       : undefined;

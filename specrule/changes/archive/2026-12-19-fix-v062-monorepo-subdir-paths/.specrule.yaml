@@ -1,0 +1,37 @@
+id: fix-v062-monorepo-subdir-paths
+title: 统一 Monorepo 子目录 Git 路径归一并修复 M1-M5 缺陷
+mode: full
+phase: archive
+createdAt: 2026-12-19T06:51:16.232Z
+updatedAt: 2026-12-19T07:20:59.540Z
+verifiedAt: 2026-12-19T07:20:57.491Z
+verifiedFingerprint: c5f65da8229ab4cc
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-19T06:58:38.744Z
+  prodFingerprintAtRed: dccbeddf04c1a366
+  testFiles:
+    - tests/v062-monorepo-paths.test.ts
+  failedCount: 5
+probe:
+  probeHash: faf54f5517c2d63d
+  codeFingerprint: c5f65da8229ab4cc
+  specHash: 3c3690edf2ef586c
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 7271
+  attempts: 1
+  updatedAt: 2026-12-19T07:19:49.750Z
+  probeFiles:
+    - specrule/changes/fix-v062-monorepo-subdir-paths/.probes/__sr_probe_adversarial.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: c5f65da8229ab4cc
+  artifactsFingerprint: 81f31a004e20b167
+  updatedAt: 2026-12-19T07:20:59.101Z
+  notes: Verified STRICT change (8 prod file(s), probe 4 cases / 11 assertions PASS).

@@ -8,6 +8,11 @@ import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
 import {
+  parseGitStatusPorcelainZ,
+  resolveGitProjectContext,
+  toProjectRelPath
+} from './git-commits.js';
+import {
   detectCommentStyle,
   findMatchingBraceEnd,
   findMatchingParenEnd,
@@ -366,26 +371,28 @@ export function classifyRedOutput(
 }
 
 function listTargetTestFiles(projectRoot: string): string[] {
-  // Prefer dirty/untracked test files from git; fall back to scanning all test files
+  // Prefer dirty/untracked test files within projectRoot from git; fall back to scanning all
+  // test files (preserves support for already-committed failing RED tests and non-git workspaces).
   const gitTests = new Set<string>();
-  try {
-    const status = execFileSync(
-      'git',
-      ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall'],
-      { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
-    );
-    for (const line of status.split(/\r?\n/)) {
-      if (line.length < 4) continue;
-      let rel = line.slice(3).trim();
-      const arrow = rel.indexOf(' -> ');
-      if (arrow !== -1) rel = rel.slice(arrow + 4).trim();
-      rel = toPosixPath(rel);
-      if (isTestSourcePath(rel) && fs.existsSync(path.join(projectRoot, ...rel.split('/')))) {
-        gitTests.add(rel);
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (gitCtx.isGit) {
+    try {
+      const status = execFileSync(
+        'git',
+        ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall', '-z'],
+        { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+      );
+      for (const entry of parseGitStatusPorcelainZ(status)) {
+        if (entry.xy.includes('D')) continue;
+        const rel = toProjectRelPath(entry.path, gitCtx.relPrefix);
+        if (!rel) continue;
+        if (isTestSourcePath(rel) && fs.existsSync(path.join(projectRoot, ...rel.split('/')))) {
+          gitTests.add(rel);
+        }
       }
+    } catch {
+      // Fall back to full scan below
     }
-  } catch {
-    // Non-git fallback below
   }
 
   if (gitTests.size > 0) {
@@ -488,8 +495,9 @@ function findRegisteredSliceWorktreeMatch(
   projectRoot: string,
   changeId: string
 ): { slice: string; branch: string } | null {
+  let out = '';
   try {
-    const out = execFileSync(
+    out = execFileSync(
       'git',
       ['rev-parse', '--git-common-dir', '--show-toplevel', '--show-prefix'],
       {
@@ -498,38 +506,65 @@ function findRegisteredSliceWorktreeMatch(
         stdio: ['ignore', 'pipe', 'ignore']
       }
     );
-    const lines = out.split(/\r?\n/);
-    const commonDirRaw = (lines[0] ?? '').trim();
-    const currentToplevel = (lines[1] ?? '').trim();
-    const prefix = (lines[2] ?? '').trim().replace(/\/+$/, '');
-    if (!commonDirRaw || !currentToplevel) return null;
+  } catch {
+    // Non-git workspace -> do not false-block
+    return null;
+  }
 
-    const commonDirAbs = path.resolve(projectRoot, commonDirRaw);
-    if (path.basename(commonDirAbs) !== '.git') return null;
+  const lines = out.split(/\r?\n/);
+  const commonDirRaw = (lines[0] ?? '').trim();
+  const currentToplevel = (lines[1] ?? '').trim();
+  const prefix = (lines[2] ?? '').trim().replace(/\/+$/, '');
+  if (!commonDirRaw || !currentToplevel) return null;
 
-    const primaryRepoRoot = path.dirname(commonDirAbs);
-    const curTopKey = normalizeRepoKey(currentToplevel);
-    const primaryTopKey = normalizeRepoKey(primaryRepoRoot);
-    // Never block the primary worktree regardless of branch name
-    if (curTopKey === primaryTopKey) return null;
+  const commonDirAbs = path.resolve(projectRoot, commonDirRaw);
+  if (path.basename(commonDirAbs) !== '.git') return null;
 
-    const candidatePrimaryRoots = prefix
-      ? [path.join(primaryRepoRoot, ...prefix.split('/')), primaryRepoRoot]
-      : [primaryRepoRoot];
+  const primaryRepoRoot = path.dirname(commonDirAbs);
+  const curTopKey = normalizeRepoKey(currentToplevel);
+  const primaryTopKey = normalizeRepoKey(primaryRepoRoot);
+  // Never block the primary worktree regardless of branch name
+  if (curTopKey === primaryTopKey) return null;
 
-    for (const primaryRoot of candidatePrimaryRoots) {
-      const primaryChangeDir = getChangeDir(primaryRoot, changeId);
-      if (!fs.existsSync(primaryChangeDir)) continue;
-      const primaryMeta = readChangeMetadata(primaryChangeDir, changeId);
-      for (const [sliceName, sliceRec] of Object.entries(primaryMeta.worktreeSlices ?? {})) {
-        if (!sliceRec?.worktree) continue;
-        if (normalizeRepoKey(sliceRec.worktree) === curTopKey) {
-          return { slice: sliceName, branch: sliceRec.branch };
-        }
+  const candidatePrimaryRoots = prefix
+    ? [path.join(primaryRepoRoot, ...prefix.split('/')), primaryRepoRoot]
+    : [primaryRepoRoot];
+
+  for (const primaryRoot of candidatePrimaryRoots) {
+    const primaryChangeDir = getChangeDir(primaryRoot, changeId);
+    const primaryMetaPath = path.join(primaryChangeDir, CHANGE_META_FILE);
+    if (!fs.existsSync(primaryMetaPath)) continue;
+
+    let parsed: unknown;
+    try {
+      parsed = YAML.parse(fs.readFileSync(primaryMetaPath, 'utf8'));
+    } catch (err) {
+      throw new SpecRuleError(
+        'RED_RECEIPT_INVALID',
+        `RED_RECEIPT_INVALID: Primary worktree metadata "${primaryMetaPath}" is unreadable or corrupt (${err instanceof Error ? err.message : String(err)}). Refusing fail-open TDD RED inside a linked worktree.`
+      );
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new SpecRuleError(
+        'RED_RECEIPT_INVALID',
+        `RED_RECEIPT_INVALID: Primary worktree metadata "${primaryMetaPath}" has invalid structure. Refusing fail-open TDD RED inside a linked worktree.`
+      );
+    }
+
+    const slices = (parsed as Record<string, unknown>).worktreeSlices;
+    if (!slices || typeof slices !== 'object' || Array.isArray(slices)) continue;
+    for (const [sliceName, rawRec] of Object.entries(slices as Record<string, unknown>)) {
+      if (!rawRec || typeof rawRec !== 'object' || Array.isArray(rawRec)) continue;
+      const sliceRec = rawRec as Record<string, unknown>;
+      if (typeof sliceRec.worktree !== 'string' || !sliceRec.worktree.trim()) continue;
+      const sliceWorktreeAbs = path.resolve(primaryRepoRoot, sliceRec.worktree);
+      if (normalizeRepoKey(sliceWorktreeAbs) === curTopKey) {
+        return {
+          slice: sliceName,
+          branch: typeof sliceRec.branch === 'string' ? sliceRec.branch : ''
+        };
       }
     }
-  } catch {
-    // Non-git workspace or unreadable worktree metadata -> do not false-block
   }
   return null;
 }

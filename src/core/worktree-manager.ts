@@ -5,7 +5,14 @@ import YAML from 'yaml';
 import type { ChangeMetadata, MergedCommitRecord, WorktreeSliceRecord } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { SpecRuleError } from './errors.js';
-import { MAX_MERGED_COMMIT_FILES, MAX_MERGED_COMMITS, normalizeCommitSha } from './git-commits.js';
+import {
+  isUnderDirPrefix,
+  MAX_MERGED_COMMIT_FILES,
+  MAX_MERGED_COMMITS,
+  normalizeCommitSha,
+  resolveGitProjectContext,
+  toProjectRelPath
+} from './git-commits.js';
 import { CHANGE_META_FILE, getChangeDir, getChangesDir, toPosixPath } from './paths.js';
 import { matchesSimpleGlob } from './review-planner.js';
 import { readChangeMetadata } from './validator.js';
@@ -328,14 +335,22 @@ function localBranchExists(repoRoot: string, branch: string): boolean {
   return res.status === 0;
 }
 
-function pruneDeadWorktreeSlices(
+export function pruneDeadWorktreeSlices(
   repoRoot: string,
   slices?: Record<string, WorktreeSliceRecord>
 ): Record<string, WorktreeSliceRecord> | undefined {
   if (!slices) return undefined;
+  const normalizedRepoRoot = path.resolve(repoRoot);
   const kept: Record<string, WorktreeSliceRecord> = {};
   for (const [key, rec] of Object.entries(slices)) {
-    const dirExists = Boolean(rec.worktree && fs.existsSync(rec.worktree));
+    const trimmedWt = (rec.worktree ?? '').trim();
+    const resolvedWt =
+      trimmedWt && trimmedWt !== '.' && trimmedWt !== './'
+        ? path.resolve(repoRoot, trimmedWt)
+        : '';
+    const dirExists = Boolean(
+      resolvedWt && path.resolve(resolvedWt) !== normalizedRepoRoot && fs.existsSync(resolvedWt)
+    );
     const branchExists = Boolean(rec.branch && localBranchExists(repoRoot, rec.branch));
     if (dirExists || branchExists) {
       kept[key] = rec;
@@ -383,7 +398,7 @@ function collectMergeSnapshotFiles(repoRoot: string, baseSha: string, mergeSha: 
     .split('\0')
     .filter(Boolean)
     .map((p) => toPosixPath(p))
-    .filter((p) => !/^specrule\//i.test(p));
+    .filter((p) => !/(?:^|\/)specrule\//i.test(p));
   return Array.from(new Set(files)).sort().slice(0, MAX_MERGED_COMMIT_FILES);
 }
 
@@ -766,14 +781,36 @@ export function getChangeWorktreeStatus(
     }
   }
 
+  const gitCtx = resolveGitProjectContext(projectRoot);
   const ownChangePrefix = `specrule/changes/${changeId}/`.toLowerCase();
+  const displayChangedFiles = Array.from(
+    new Set(changedFiles.map((f) => toProjectRelPath(f, gitCtx.relPrefix) ?? f))
+  ).sort();
   const outOfBoundsFiles =
     touchGlobs.length > 0
-      ? changedFiles.filter(
-          (f) =>
-            !f.toLowerCase().startsWith(ownChangePrefix) &&
-            !touchGlobs.some((glob) => matchesSimpleGlob(f, glob))
-        )
+      ? Array.from(
+          new Set(
+            changedFiles
+              .filter((f) => {
+                const projectRel = toProjectRelPath(f, gitCtx.relPrefix);
+                if (projectRel && projectRel.toLowerCase().startsWith(ownChangePrefix)) {
+                  return false;
+                }
+                return !touchGlobs.some((glob) => {
+                  const normGlob = normalizeGlob(glob);
+                  if (!normGlob) return false;
+                  if (projectRel !== null) {
+                    return matchesSimpleGlob(projectRel, normGlob) || matchesSimpleGlob(f, normGlob);
+                  }
+                  // Sibling/outside-package path in Monorepo: never let leading wildcards (`**/...`, `*...`)
+                  // from a subproject-scoped glob silently authorize edits outside projectRoot.
+                  if (/^[*?]/.test(normGlob)) return false;
+                  return matchesSimpleGlob(f, normGlob);
+                });
+              })
+              .map((f) => toProjectRelPath(f, gitCtx.relPrefix) ?? f)
+          )
+        ).sort()
       : [];
 
   const tasksPath = path.join(changeDir, 'tasks.md');
@@ -792,7 +829,7 @@ export function getChangeWorktreeStatus(
     branch,
     exists,
     dirty,
-    changedFiles,
+    changedFiles: displayChangedFiles,
     touchGlobs,
     outOfBoundsFiles,
     sliceConflicts,
@@ -857,7 +894,11 @@ export function mergeChangeWorktree(
       `Failed to inspect primary worktree status: ${primaryDirty.error}`
     );
   }
-  const blockingPrimaryDirty = primaryDirty.files.filter((f) => !/^specrule\//i.test(f));
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  const specrulePrefix = gitCtx.relPrefix ? `${gitCtx.relPrefix}specrule/` : 'specrule/';
+  const blockingPrimaryDirty = primaryDirty.files.filter(
+    (f) => !isUnderDirPrefix(f, specrulePrefix)
+  );
   if (blockingPrimaryDirty.length > 0) {
     throw new SpecRuleError(
       'WORKTREE_ERROR',
