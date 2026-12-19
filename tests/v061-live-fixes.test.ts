@@ -55,7 +55,8 @@ function initGitRepo(files: Record<string, string> = { 'README.md': '# demo\n' }
 function setupPyChange(repo: string, changeId: string): void {
   expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0);
   const cfgPath = path.join(repo, 'specrule', 'config.yaml');
-  const pyCmd = 'python -B -m unittest discover -s tests -v';
+  const pyBin = process.platform === 'win32' ? 'python' : 'python3';
+  const pyCmd = `${pyBin} -B -m unittest discover -s tests -v`;
   fs.writeFileSync(
     cfgPath,
     fs.readFileSync(cfgPath, 'utf8').replace(/testCommand:\s*(?:""|'')/, `testCommand: "${pyCmd}"`),
