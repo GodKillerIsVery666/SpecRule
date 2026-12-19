@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { writeFileAtomically } from './atomic-fs.js';
+import { sleepSyncMs, withFileLock, writeFileAtomically } from './atomic-fs.js';
 
 export interface TrustedCommandEntry {
   digest: string;
@@ -79,21 +79,31 @@ export function getDefaultTrustStorePath(): string {
 }
 
 function loadTrustStore(storePath: string): TrustStoreFile {
-  try {
-    if (!fs.existsSync(storePath)) {
+  const retryCodes = new Set(['EPERM', 'EBUSY', 'EACCES']);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      if (!fs.existsSync(storePath)) {
+        return { version: 1, repos: {} };
+      }
+      const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')) as Partial<TrustStoreFile>;
+      if (
+        parsed.version === 1 &&
+        parsed.repos &&
+        typeof parsed.repos === 'object' &&
+        !Array.isArray(parsed.repos)
+      ) {
+        return { version: 1, repos: parsed.repos };
+      }
+      return { version: 1, repos: {} };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code && retryCodes.has(code) && attempt < 5) {
+        sleepSyncMs(10 + Math.floor(Math.random() * 15));
+        continue;
+      }
+      // Corrupt trust store fails closed (empty trusted set)
       return { version: 1, repos: {} };
     }
-    const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')) as Partial<TrustStoreFile>;
-    if (
-      parsed.version === 1 &&
-      parsed.repos &&
-      typeof parsed.repos === 'object' &&
-      !Array.isArray(parsed.repos)
-    ) {
-      return { version: 1, repos: parsed.repos };
-    }
-  } catch {
-    // Corrupt trust store fails closed (empty trusted set)
   }
   return { version: 1, repos: {} };
 }
@@ -161,6 +171,10 @@ export function isCommandSetTrusted(
   return cleaned.every((c) => trustedSet.has(c));
 }
 
+export interface TrustWriteOptions {
+  lockTimeoutMs?: number;
+}
+
 /**
  * Adds additional explicitly trusted command(s) (e.g. `probeCommand` via `probe --trust`)
  * while preserving any existing valid trusted commands for `projectRoot`.
@@ -168,37 +182,39 @@ export function isCommandSetTrusted(
 export function trustAdditionalVerificationCommands(
   projectRoot: string,
   extraCommands: string[],
-  storePath?: string
+  storePath?: string,
+  options?: TrustWriteOptions
 ): TrustedCommandEntry | null {
   const cleanedExtra = extraCommands.map((c) => c.trim()).filter(Boolean);
   if (cleanedExtra.length === 0) return null;
   const resolvedStorePath = storePath ?? getDefaultTrustStorePath();
-  const store = loadTrustStore(resolvedStorePath);
-  const existing = store.repos[normalizeRepoKey(projectRoot)];
-  const baseCommands =
-    existing &&
-    typeof existing.digest === 'string' &&
-    Array.isArray(existing.commands) &&
-    existing.commands.every((c): c is string => typeof c === 'string') &&
-    existing.digest === computeCommandsDigest(existing.commands, projectRoot)
-      ? existing.commands
-      : [];
-  const merged = Array.from(new Set([...baseCommands, ...cleanedExtra]));
-  return trustVerificationCommands(projectRoot, merged, resolvedStorePath);
+  return withFileLock(
+    `${resolvedStorePath}.lock`,
+    () => {
+      const store = loadTrustStore(resolvedStorePath);
+      const repoKey = normalizeRepoKey(projectRoot);
+      const existing = store.repos[repoKey];
+      const baseCommands =
+        existing &&
+        typeof existing.digest === 'string' &&
+        Array.isArray(existing.commands) &&
+        existing.commands.every((c): c is string => typeof c === 'string') &&
+        existing.digest === computeCommandsDigest(existing.commands, projectRoot)
+          ? existing.commands
+          : [];
+      const merged = Array.from(new Set([...baseCommands, ...cleanedExtra]));
+      return writeTrustedEntryLocked(projectRoot, merged, resolvedStorePath, store);
+    },
+    { timeoutMs: options?.lockTimeoutMs }
+  );
 }
 
-/**
- * Persists user trust for the exact set of verification commands (bound to current
- * `package.json#scripts`) in `projectRoot`. Throws on unwritable trust store (fail-closed).
- */
-export function trustVerificationCommands(
+function writeTrustedEntryLocked(
   projectRoot: string,
-  commands: string[],
-  storePath?: string
-): TrustedCommandEntry | null {
-  const cleaned = commands.map((c) => c.trim()).filter(Boolean);
-  if (cleaned.length === 0) return null;
-  const resolvedStorePath = storePath ?? getDefaultTrustStorePath();
+  cleaned: string[],
+  resolvedStorePath: string,
+  store: TrustStoreFile
+): TrustedCommandEntry {
   const scripts = readNormalizedPackageScripts(projectRoot);
   const entry: TrustedCommandEntry = {
     digest: computeCommandsDigest(cleaned, projectRoot),
@@ -214,8 +230,31 @@ export function trustVerificationCommands(
       : {}),
     trustedAt: new Date().toISOString()
   };
-  const store = loadTrustStore(resolvedStorePath);
   store.repos[normalizeRepoKey(projectRoot)] = entry;
   saveTrustStore(resolvedStorePath, store);
   return entry;
+}
+
+/**
+ * Persists user trust for the exact set of verification commands (bound to current
+ * `package.json#scripts`) in `projectRoot`. Uses cross-process advisory file locking around
+ * read-modify-write so concurrent workers never suffer Windows `EPERM` or silent lost writes.
+ */
+export function trustVerificationCommands(
+  projectRoot: string,
+  commands: string[],
+  storePath?: string,
+  options?: TrustWriteOptions
+): TrustedCommandEntry | null {
+  const cleaned = commands.map((c) => c.trim()).filter(Boolean);
+  if (cleaned.length === 0) return null;
+  const resolvedStorePath = storePath ?? getDefaultTrustStorePath();
+  return withFileLock(
+    `${resolvedStorePath}.lock`,
+    () => {
+      const store = loadTrustStore(resolvedStorePath);
+      return writeTrustedEntryLocked(projectRoot, cleaned, resolvedStorePath, store);
+    },
+    { timeoutMs: options?.lockTimeoutMs }
+  );
 }

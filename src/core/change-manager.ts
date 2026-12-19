@@ -45,10 +45,13 @@ import {
   compareReviewTier,
   computeReviewPlan,
   hasStrictRiskSignal,
+  isHostPytestAvailable,
   isProductionSourcePath,
-  isTestSourcePath
+  isTestSourcePath,
+  PYTHON_NO_PYTEST_PROBE_HINT
 } from './review-planner.js';
 import {
+  checkForbidGuardrails,
   checkLivingContractIntegrity,
   updateSpecIndex
 } from './spec-index.js';
@@ -718,9 +721,14 @@ export function recordChangeReview(
           `PROBE_EVIDENCE_REQUIRED: Latest probe on "${changeId}" FAILED (exit ${probe?.exitCode}). Fix the defect & re-run \`specrule probe ${changeId}\`, OR if the probe hit an undefined spec gap pass --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: <explanation>".`
         );
       }
+      const probeLang = detectProjectProbeLang(projectRoot);
+      const pyNote =
+        probeLang === 'python' && !isHostPytestAvailable()
+          ? ` ${PYTHON_NO_PYTEST_PROBE_HINT}`
+          : '';
       throw new SpecRuleError(
         'PROBE_EVIDENCE_REQUIRED',
-        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing 2-4 probe cases under ${probeFileHint(detectProjectProbeLang(projectRoot))}).`
+        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing 2-4 probe cases under ${probeFileHint(probeLang)}).${pyNote}`
       );
     }
     if (probeAdjudicatedSpecGap) {
@@ -1436,12 +1444,13 @@ export function archiveChange(
     }
   }
 
-  // Living-spec executable contract integrity check (prevent silent deletion/shrinkage of historical contract tests)
+  // Living-spec executable contract integrity & forbid guardrail checks (prevent silent deletion/shrinkage or guardrail bypass)
   if (!options.force) {
     const planForContracts = computeReviewPlan(projectRoot, changeId);
     const contractCheck = checkLivingContractIntegrity(
       projectRoot,
-      planForContracts.productionFiles
+      planForContracts.productionFiles,
+      { changeId }
     );
     if (!contractCheck.ok) {
       const detail = contractCheck.violations.map((v) => `  - ${v.message}`).join('\n');
@@ -1450,6 +1459,17 @@ export function archiveChange(
         `CONTRACT_TEST_SHRINK\n${detail}`,
         detail
       );
+    }
+    const metaForGuardrails = readChangeMetadata(changeDir, changeId);
+    const guardrailCheck = checkForbidGuardrails(
+      projectRoot,
+      planForContracts.productionFiles,
+      { mergedCommits: metaForGuardrails.mergedCommits }
+    );
+    if (!guardrailCheck.ok) {
+      const primaryCode = guardrailCheck.violations[0]?.code ?? 'GUARDRAIL_VIOLATION';
+      const detail = guardrailCheck.violations.map((v) => `  - ${v.message}`).join('\n');
+      throw new SpecRuleError(primaryCode, `${primaryCode}\n${detail}`, detail);
     }
   }
 

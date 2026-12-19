@@ -24,6 +24,7 @@ import {
 } from '../core/red-receipt.js';
 import { computeReviewPlan, writeReviewBriefFile } from '../core/review-planner.js';
 import {
+  checkForbidGuardrails,
   checkLivingContractIntegrity,
   findUncoveredSpecWarnings,
   renderTopInvariantsBanner
@@ -312,7 +313,12 @@ export async function runVerifyCommand(
     const diffAudit = computeDiffToTestAudit(projectRoot, metaForAudit.mergedCommits);
     const traceability = scanScenarioTraceability(projectRoot, changeId);
     const redCheck = verifyRedReceiptAtGreen(projectRoot, changeId);
-    const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles);
+    const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles, {
+      changeId
+    });
+    const guardrailCheck = checkForbidGuardrails(projectRoot, plan.productionFiles, {
+      mergedCommits: metaForAudit.mergedCommits
+    });
     const uncoveredSpecWarnings = findUncoveredSpecWarnings(
       projectRoot,
       changeId,
@@ -360,6 +366,33 @@ export async function runVerifyCommand(
         printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
         console.error(ansi.red('\n✖ [CONTRACT_TEST_SHRINK] Living-spec contract test protection failed:'));
         for (const v of contractIntegrity.violations) {
+          console.error(ansi.red(`  - ${v.message}`));
+        }
+        console.error('');
+      }
+      process.exitCode = 1;
+      return;
+    }
+
+    // Hard Gate: Read-only store & baseline living-spec `specrule-forbid` guardrails
+    if (!guardrailCheck.ok) {
+      const primaryCode = guardrailCheck.violations[0]?.code ?? 'GUARDRAIL_VIOLATION';
+      const detail = guardrailCheck.violations.map((v) => v.message).join(' | ');
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ...result,
+              error: { code: primaryCode, message: detail, violations: guardrailCheck.violations }
+            },
+            null,
+            2
+          )
+        );
+      } else {
+        printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
+        console.error(ansi.red(`\n✖ [${primaryCode}] Read-only guardrail check failed:`));
+        for (const v of guardrailCheck.violations) {
           console.error(ansi.red(`  - ${v.message}`));
         }
         console.error('');

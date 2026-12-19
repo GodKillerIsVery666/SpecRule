@@ -16,8 +16,14 @@ import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../core/paths.js';
 import { computeChangeSpecHash, detectProjectProbeLang, probeFileHint } from '../core/probe-runner.js';
 import { renderArchivedFlowBanner } from '../core/protocol.js';
 import { verifyRedReceiptAtGreen } from '../core/red-receipt.js';
-import { computeReviewPlan, writeReviewBriefFile } from '../core/review-planner.js';
 import {
+  computeReviewPlan,
+  isHostPytestAvailable,
+  PYTHON_NO_PYTEST_PROBE_HINT,
+  writeReviewBriefFile
+} from '../core/review-planner.js';
+import {
+  checkForbidGuardrails,
   checkLivingContractIntegrity,
   findUncoveredSpecWarnings
 } from '../core/spec-index.js';
@@ -249,7 +255,12 @@ export async function runFinishCommand(
     const diffAudit = computeDiffToTestAudit(projectRoot, metaForAudit.mergedCommits);
     const traceability = scanScenarioTraceability(projectRoot, changeId);
     const redCheck = verifyRedReceiptAtGreen(projectRoot, changeId);
-    const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles);
+    const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles, {
+      changeId
+    });
+    const guardrailCheck = checkForbidGuardrails(projectRoot, plan.productionFiles, {
+      mergedCommits: metaForAudit.mergedCommits
+    });
     const uncoveredSpecWarnings = findUncoveredSpecWarnings(
       projectRoot,
       changeId,
@@ -310,6 +321,29 @@ export async function runFinishCommand(
         );
       } else {
         console.error(ansi.red(`\n✖ [CONTRACT_TEST_SHRINK] ${detail}\n`));
+      }
+      process.exitCode = 1;
+      return;
+    }
+
+    // Hard stop #1b: Read-only store & baseline living-spec `specrule-forbid` guardrails
+    if (!guardrailCheck.ok) {
+      const primaryCode = guardrailCheck.violations[0]?.code ?? 'GUARDRAIL_VIOLATION';
+      const detail = guardrailCheck.violations.map((v) => v.message).join(' | ');
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ...result,
+              finished: false,
+              error: { code: primaryCode, message: detail, violations: guardrailCheck.violations }
+            },
+            null,
+            2
+          )
+        );
+      } else {
+        console.error(ansi.red(`\n✖ [${primaryCode}] ${detail}\n`));
       }
       process.exitCode = 1;
       return;
@@ -442,6 +476,9 @@ export async function runFinishCommand(
               `\n! [PROBE_EVIDENCE_REQUIRED] STRICT changes cannot auto-archive without a blind adversarial probe receipt.`
             )
           );
+          if (plan.productionFiles.some((f) => f.toLowerCase().endsWith('.py')) && !isHostPytestAvailable()) {
+            console.error(ansi.yellow(`  ${PYTHON_NO_PYTEST_PROBE_HINT}`));
+          }
           console.log(`  ${ansi.cyan('Next')}: ${nextCmd}\n`);
         }
         process.exitCode = 2;

@@ -1,0 +1,37 @@
+id: harden-v064-locks-migrations-guardrails
+title: v0.6.4 跨进程并发锁、受控契约迁移、精准归属与只读护栏加固
+mode: full
+phase: archive
+createdAt: 2026-12-19T17:42:56.984Z
+updatedAt: 2026-12-19T18:08:55.417Z
+verifiedAt: 2026-12-19T18:08:52.491Z
+verifiedFingerprint: 25d07f3b2e8c927a
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-19T17:46:06.654Z
+  prodFingerprintAtRed: b076e512c4299f0e
+  testFiles:
+    - tests/v064-hardening.test.ts
+  failedCount: 5
+probe:
+  probeHash: 1b3f30f1b84718ab
+  codeFingerprint: 25d07f3b2e8c927a
+  specHash: c4abb786c360efb3
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 3643
+  attempts: 1
+  updatedAt: 2026-12-19T18:07:39.325Z
+  probeFiles:
+    - specrule/changes/harden-v064-locks-migrations-guardrails/.probes/__sr_probe_adversarial.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 25d07f3b2e8c927a
+  artifactsFingerprint: 21d083436a14cd65
+  updatedAt: 2026-12-19T18:08:54.661Z
+  notes: Verified STRICT change (14 prod file(s), probe 4 cases / 12 assertions PASS).

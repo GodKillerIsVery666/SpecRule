@@ -36,7 +36,11 @@ export type SpecRuleErrorCode =
   | 'DELTA_MERGE_FAILED'
   | 'WORKTREE_WRITE_SET_CONFLICT'
   | 'WORKTREE_ERROR'
-  | 'STORE_SYNC_FAILED';
+  | 'STORE_SYNC_FAILED'
+  | 'TRUST_LOCK_TIMEOUT'
+  | 'GUARDRAIL_VIOLATION'
+  | 'FORBID_INVALID_RULE'
+  | 'FORBID_RULE_TAMPER';
 
 export class SpecRuleError extends Error {
   readonly code: SpecRuleErrorCode;

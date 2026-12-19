@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import YAML from 'yaml';
 import type { MergedCommitRecord } from '../types.js';
 import {
   parseGitDiffNameStatusZ,
@@ -9,7 +10,7 @@ import {
   resolveValidMergedCommits,
   toProjectRelPath
 } from './git-commits.js';
-import { getChangeDir, toPosixPath } from './paths.js';
+import { CHANGE_META_FILE, getChangeDir, toPosixPath } from './paths.js';
 import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
 import { parseDeltaSpec } from './spec-parser.js';
 import { listDeltaSpecCapabilities } from './validator.js';
@@ -30,6 +31,8 @@ export interface ScenarioTraceMatch {
   line: number;
   declaration: string;
   skipped: boolean;
+  /** True when matched inside the change's priority test file set (RED/merged/dirty/touchGlobs). */
+  fromPriority?: boolean;
 }
 
 export interface TraceabilityReport {
@@ -40,6 +43,8 @@ export interface TraceabilityReport {
   skippedIds: string[];
   orphanTags: string[];
   hasNegativeScenario: boolean;
+  /** Deduplicated test files matched strictly inside the change's priority set (never full-repo fallback). */
+  priorityMappedFiles: string[];
 }
 
 export interface DiffToTestAudit {
@@ -106,13 +111,21 @@ export function isNegativeOrBoundaryScenario(name: string, body: string): boolea
 }
 
 /**
+ * Canonical NFKC + whitespace-collapsed key for order-preserving Invariant deduplication.
+ */
+export function normalizeInvariantKey(text: string): string {
+  return text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
  * Extracts explicit `### Invariant:` / `### 不变量:` lines from any SpecRule spec markdown
- * (ignoring HTML placeholder comments).
+ * (ignoring HTML placeholder comments and deduplicating in order via NFKC normalization).
  */
 export function extractInvariantsFromMarkdown(markdown: string): string[] {
   const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, '');
   const lines = withoutComments.replace(/\r\n/g, '\n').split('\n');
   const invariants: string[] = [];
+  const seen = new Set<string>();
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i]!.match(/^###\s+(?:Invariant|不变量)\s*[:：]?\s*(.*)$/i);
     if (!m) continue;
@@ -131,7 +144,13 @@ export function extractInvariantsFromMarkdown(markdown: string): string[] {
       inlineTitle && detail && !detail.includes(inlineTitle)
         ? `${inlineTitle}: ${detail}`
         : inlineTitle || detail;
-    if (combined) invariants.push(combined);
+    if (combined) {
+      const key = normalizeInvariantKey(combined);
+      if (!seen.has(key)) {
+        seen.add(key);
+        invariants.push(combined);
+      }
+    }
   }
   return invariants;
 }
@@ -220,10 +239,148 @@ function listAllTestFiles(projectRoot: string): string[] {
   return results.sort();
 }
 
+function simpleGlobMatches(relPosixPath: string, rawGlob: string): boolean {
+  const normGlob = toPosixPath(rawGlob.trim()).replace(/^\.\//, '');
+  if (!normGlob) return false;
+  let re = '^';
+  for (let i = 0; i < normGlob.length; i++) {
+    const ch = normGlob[i]!;
+    if (ch === '*' && normGlob[i + 1] === '*') {
+      if (normGlob[i + 2] === '/') {
+        re += '(?:.*/)?';
+        i += 2;
+      } else {
+        re += '.*';
+        i += 1;
+      }
+    } else if (ch === '*') {
+      re += '[^/]*';
+    } else if (ch === '?') {
+      re += '[^/]';
+    } else {
+      re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    }
+  }
+  re += '$';
+  try {
+    return new RegExp(re, process.platform === 'win32' ? 'i' : '').test(relPosixPath);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Collects the deterministic priority set of test files belonging to `changeId`:
+ * `.red-receipt.json` testFiles ∪ `.specrule.yaml` redEvidence.testFiles ∪ `mergedCommits` test files
+ * ∪ current git dirty/untracked test files ∪ existing test files matching `.specrule.yaml#touchGlobs`.
+ */
+export function collectChangePriorityTestFiles(
+  projectRoot: string,
+  changeId: string,
+  allTestFiles?: string[]
+): string[] {
+  const changeDir = getChangeDir(projectRoot, changeId);
+  const found = new Set<string>();
+  const addIfExistingTest = (rawRel: string) => {
+    const clean = toPosixPath(rawRel.trim()).replace(/^\.\//, '');
+    if (!clean || clean.startsWith('..') || path.isAbsolute(clean) || !isTestSourcePath(clean)) return;
+    if (fs.existsSync(path.join(projectRoot, ...clean.split('/')))) {
+      found.add(clean);
+    }
+  };
+
+  // 1. `.red-receipt.json` testFiles
+  const receiptPath = path.join(changeDir, '.red-receipt.json');
+  if (fs.existsSync(receiptPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(receiptPath, 'utf8')) as {
+        testFiles?: Array<{ relPath?: string }>;
+      };
+      for (const tf of parsed.testFiles ?? []) {
+        if (typeof tf?.relPath === 'string') addIfExistingTest(tf.relPath);
+      }
+    } catch {
+      // Ignore corrupt receipt
+    }
+  }
+
+  // 2. `.specrule.yaml`: `redEvidence.testFiles`, `mergedCommits`, `touchGlobs`
+  let mergedCommits: MergedCommitRecord[] = [];
+  let touchGlobs: string[] = [];
+  const metaPath = path.join(changeDir, CHANGE_META_FILE);
+  if (fs.existsSync(metaPath)) {
+    try {
+      const meta = YAML.parse(fs.readFileSync(metaPath, 'utf8')) as {
+        redEvidence?: { testFiles?: string[] };
+        mergedCommits?: MergedCommitRecord[];
+        touchGlobs?: string[];
+      };
+      for (const tf of meta?.redEvidence?.testFiles ?? []) {
+        if (typeof tf === 'string') addIfExistingTest(tf);
+      }
+      if (Array.isArray(meta?.mergedCommits)) mergedCommits = meta.mergedCommits;
+      if (Array.isArray(meta?.touchGlobs)) {
+        touchGlobs = meta.touchGlobs.filter((g): g is string => typeof g === 'string' && g.trim().length > 0);
+      }
+    } catch {
+      // Ignore malformed metadata
+    }
+  }
+
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (gitCtx.isGit) {
+    // 3. `mergedCommits` test files
+    for (const mc of resolveValidMergedCommits(projectRoot, mergedCommits)) {
+      try {
+        const raw = execFileSync(
+          'git',
+          ['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', '-z', `${mc.baseSha}..${mc.mergeSha}`],
+          { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+        );
+        for (const rec of parseGitDiffNameStatusZ(raw)) {
+          if (rec.status.startsWith('D')) continue;
+          const rel = toProjectRelPath(rec.path, gitCtx.relPrefix);
+          if (rel) addIfExistingTest(rel);
+        }
+      } catch {
+        // Skip unreachable range
+      }
+    }
+
+    // 4. Current git dirty / untracked test files inside projectRoot
+    try {
+      const status = execFileSync(
+        'git',
+        ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall', '-z'],
+        { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+      );
+      for (const entry of parseGitStatusPorcelainZ(status)) {
+        if (entry.xy.includes('D')) continue;
+        const rel = toProjectRelPath(entry.path, gitCtx.relPrefix);
+        if (rel) addIfExistingTest(rel);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // 5. Existing test files matching `.specrule.yaml#touchGlobs`
+  if (touchGlobs.length > 0) {
+    const candidates = allTestFiles ?? listAllTestFiles(projectRoot);
+    for (const rel of candidates) {
+      if (touchGlobs.some((g) => simpleGlobMatches(rel, g))) {
+        addIfExistingTest(rel);
+      }
+    }
+  }
+
+  return Array.from(found).sort();
+}
+
 /**
  * 2A Cross-language millisecond source scan for explicit `[S1]` / `@spec S1` scenario traceability.
- * Strictly requires tags to appear on a test declaration line or the comment line immediately above it,
- * and rejects `.skip` / `xit` / `t.Skip` declarations.
+ * Prioritizes change-scoped test files (RED receipt / mergedCommits / dirty git / touchGlobs) so
+ * unrelated capabilities sharing `[S1]`/`[S2]` never hijack attribution or leak into `contractTests`.
  */
 export function scanScenarioTraceability(
   projectRoot: string,
@@ -235,8 +392,13 @@ export function scanScenarioTraceability(
   );
   const hasNegativeScenario = scenarios.some((s) => s.isNegativeOrBoundary);
 
-  const testFiles = listAllTestFiles(projectRoot);
+  const allTestFiles = listAllTestFiles(projectRoot);
+  const priorityFiles = collectChangePriorityTestFiles(projectRoot, changeId, allTestFiles);
+  const prioritySet = new Set(priorityFiles);
+  const fallbackFiles = allTestFiles.filter((f) => !prioritySet.has(f));
+
   const tagMap = new Map<string, ScenarioTraceMatch>();
+  const priorityMatchedFilesSet = new Set<string>();
   const seenAnyTag = new Set<string>();
 
   const tagPatterns = [
@@ -260,79 +422,104 @@ export function scanScenarioTraceability(
     return found;
   };
 
-  for (const rel of testFiles) {
-    const abs = path.join(projectRoot, ...rel.split('/'));
-    let lines: string[];
-    try {
-      lines = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n').split('\n');
-    } catch {
-      continue;
-    }
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-      const isSkip = SKIP_DECL_REGEX.test(line);
-      const isDecl = TEST_DECL_REGEX.test(line) || isSkip;
-
-      // Universal fallback: explicit `@spec <ID>` on ANY comment line inside a recognized test file
-      // works across all languages (including Lua, Zig, Swift, Ruby, PHP, etc.) without false blocking.
-      const isCommentLine = /^\s*(?:\/\/|#|\/\*|\*|--)/.test(line);
-      if (!isDecl) {
-        if (isCommentLine && /@spec\s+[A-Za-z][A-Za-z0-9_-]{0,15}\b/i.test(line)) {
-          const fallbackRe = /@spec\s+([A-Za-z][A-Za-z0-9_-]{0,15})\b/gi;
-          let fm: RegExpExecArray | null;
-          while ((fm = fallbackRe.exec(line)) !== null) {
-            const tag = fm[1]!.toUpperCase();
-            if (!/^[A-Z]+-?\d+$/.test(tag)) continue;
-            seenAnyTag.add(tag);
-            const nextLine = lines[i + 1] ?? '';
-            const nextSkipped = SKIP_DECL_REGEX.test(nextLine);
-            const existing = tagMap.get(tag);
-            if (!existing || (existing.skipped && !nextSkipped)) {
-              tagMap.set(tag, {
-                scenarioId: tag,
-                file: rel,
-                line: i + 1,
-                declaration: line.trim().slice(0, 100),
-                skipped: nextSkipped
-              });
-            }
-          }
-        }
+  const scanFileList = (files: string[], fromPriority: boolean) => {
+    for (const rel of files) {
+      const abs = path.join(projectRoot, ...rel.split('/'));
+      let lines: string[];
+      try {
+        lines = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n').split('\n');
+      } catch {
         continue;
       }
 
-      // Inspect up to 2 preceding comment/attribute lines (covers C# `// [S1]\n[Fact]`, Java `@Test`, Rust `#[tokio::test]`)
-      const precedingTags: string[] = [];
-      let prevSkipped = false;
-      for (let back = 1; back <= 2 && i - back >= 0; back++) {
-        const prev = lines[i - back]!.trim();
-        if (!prev) break;
-        if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
-        if (/^(?:\/\/|#|\/\*|\*|--|\[|@)/.test(prev)) {
-          precedingTags.push(...extractTags(prev));
-        } else {
-          break;
-        }
-      }
-      const effectiveSkip = isSkip || prevSkipped;
-      const tags = [...extractTags(line), ...precedingTags];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]!;
+        const isSkip = SKIP_DECL_REGEX.test(line);
+        const isDecl = TEST_DECL_REGEX.test(line) || isSkip;
 
-      for (const tag of tags) {
-        seenAnyTag.add(tag);
-        const existing = tagMap.get(tag);
-        // Prefer an unskipped declaration over a skipped one
-        if (!existing || (existing.skipped && !effectiveSkip)) {
-          tagMap.set(tag, {
-            scenarioId: tag,
-            file: rel,
-            line: i + 1,
-            declaration: line.trim().slice(0, 100),
-            skipped: effectiveSkip
-          });
+        // Universal fallback: explicit `@spec <ID>` on ANY comment line inside a recognized test file
+        // works across all languages (including Lua, Zig, Swift, Ruby, PHP, etc.) without false blocking.
+        const isCommentLine = /^\s*(?:\/\/|#|\/\*|\*|--)/.test(line);
+        if (!isDecl) {
+          if (isCommentLine && /@spec\s+[A-Za-z][A-Za-z0-9_-]{0,15}\b/i.test(line)) {
+            const fallbackRe = /@spec\s+([A-Za-z][A-Za-z0-9_-]{0,15})\b/gi;
+            let fm: RegExpExecArray | null;
+            while ((fm = fallbackRe.exec(line)) !== null) {
+              const tag = fm[1]!.toUpperCase();
+              if (!/^[A-Z]+-?\d+$/.test(tag)) continue;
+              seenAnyTag.add(tag);
+              const nextLine = lines[i + 1] ?? '';
+              const nextSkipped = SKIP_DECL_REGEX.test(nextLine);
+              if (fromPriority && !nextSkipped) priorityMatchedFilesSet.add(rel);
+              const existing = tagMap.get(tag);
+              const shouldReplace =
+                !existing ||
+                (existing.skipped && !nextSkipped) ||
+                (!existing.fromPriority && fromPriority && !nextSkipped);
+              if (shouldReplace) {
+                tagMap.set(tag, {
+                  scenarioId: tag,
+                  file: rel,
+                  line: i + 1,
+                  declaration: line.trim().slice(0, 100),
+                  skipped: nextSkipped,
+                  fromPriority
+                });
+              }
+            }
+          }
+          continue;
+        }
+
+        // Inspect up to 2 preceding comment/attribute lines (covers C# `// [S1]\n[Fact]`, Java `@Test`, Rust `#[tokio::test]`)
+        const precedingTags: string[] = [];
+        let prevSkipped = false;
+        for (let back = 1; back <= 2 && i - back >= 0; back++) {
+          const prev = lines[i - back]!.trim();
+          if (!prev) break;
+          if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
+          if (/^(?:\/\/|#|\/\*|\*|--|\[|@)/.test(prev)) {
+            precedingTags.push(...extractTags(prev));
+          } else {
+            break;
+          }
+        }
+        const effectiveSkip = isSkip || prevSkipped;
+        const tags = [...extractTags(line), ...precedingTags];
+
+        for (const tag of tags) {
+          seenAnyTag.add(tag);
+          if (fromPriority && !effectiveSkip) priorityMatchedFilesSet.add(rel);
+          const existing = tagMap.get(tag);
+          // Prefer priority-set non-skipped declarations over fallback or skipped declarations
+          const shouldReplace =
+            !existing ||
+            (existing.skipped && !effectiveSkip) ||
+            (!existing.fromPriority && fromPriority && !effectiveSkip);
+          if (shouldReplace) {
+            tagMap.set(tag, {
+              scenarioId: tag,
+              file: rel,
+              line: i + 1,
+              declaration: line.trim().slice(0, 100),
+              skipped: effectiveSkip,
+              fromPriority
+            });
+          }
         }
       }
     }
+  };
+
+  // Phase 1: Always scan ALL change-scoped priority test files first
+  scanFileList(priorityFiles, true);
+  // Phase 2: Fall back to remaining test files ONLY for unmapped scenarios (never writes fallback files to contractTests!)
+  const hasUnresolvedPriority = explicitIds.some((id) => {
+    const hit = tagMap.get(id);
+    return !hit || hit.skipped;
+  });
+  if (hasUnresolvedPriority || explicitIds.length === 0) {
+    scanFileList(fallbackFiles, false);
   }
 
   const explicitSet = new Set(explicitIds);
@@ -356,6 +543,13 @@ export function scanScenarioTraceability(
     .filter((tag) => explicitIds.length > 0 && !explicitSet.has(tag))
     .sort();
 
+  const priorityMappedFiles = Array.from(
+    new Set([
+      ...mapped.filter((m) => !m.skipped && m.fromPriority).map((m) => m.file),
+      ...Array.from(priorityMatchedFilesSet)
+    ])
+  ).sort();
+
   return {
     scenarios,
     explicitIds,
@@ -363,7 +557,8 @@ export function scanScenarioTraceability(
     unmappedIds,
     skippedIds,
     orphanTags,
-    hasNegativeScenario
+    hasNegativeScenario,
+    priorityMappedFiles
   };
 }
 

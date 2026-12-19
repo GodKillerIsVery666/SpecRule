@@ -29,6 +29,73 @@ function normalizeBodyForCompare(body: string): string {
     .trim();
 }
 
+function normalizeInvariantTextKey(text: string): string {
+  return text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Order-preserving NFKC deduplication for both single-line (`### Invariant: ...`) and multi-line
+ * (`### Invariant:\n- ...`) invariant blocks across merged living specs so repeated delta-spec
+ * invariants never multiply or churn `specHash` on repeated merges.
+ */
+function deduplicateInvariantHeadings(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const m = line.match(/^###\s+(?:Invariant|不变量)\s*[:：]?\s*(.*)$/i);
+    if (!m) {
+      out.push(line);
+      continue;
+    }
+    const inlineTitle = m[1]!.trim();
+    const blockLines: string[] = [line];
+    let detail = '';
+    let endIdx = i;
+    // Consume multi-line invariant body lines up to the next heading or blank separator after body
+    let sawBody = false;
+    for (let j = i + 1; j < lines.length; j++) {
+      const nextRaw = lines[j]!;
+      const nextTrim = nextRaw.trim();
+      if (/^#{1,4}\s+/.test(nextTrim)) break;
+      if (!nextTrim) {
+        if (sawBody || inlineTitle) break;
+        blockLines.push(nextRaw);
+        endIdx = j;
+        continue;
+      }
+      if (!inlineTitle || /^[-*]\s+/.test(nextTrim)) {
+        sawBody = true;
+        if (!detail) detail = nextTrim.replace(/^[-*]\s+/, '');
+        blockLines.push(nextRaw);
+        endIdx = j;
+        continue;
+      }
+      break;
+    }
+
+    const cleanInline = inlineTitle.startsWith('<!--') ? '' : inlineTitle;
+    const cleanDetail = detail.startsWith('<!--') ? '' : detail;
+    const combined =
+      cleanInline && cleanDetail && !cleanDetail.includes(cleanInline)
+        ? `${cleanInline}: ${cleanDetail}`
+        : cleanInline || cleanDetail;
+
+    if (combined) {
+      const key = normalizeInvariantTextKey(combined);
+      if (seen.has(key)) {
+        i = endIdx;
+        continue;
+      }
+      seen.add(key);
+    }
+    out.push(...blockLines);
+    i = endIdx;
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
 /**
  * Deterministically merges a Delta Spec into an existing Living Spec (or creates a new one).
  * Order of operations: RENAMED -> REMOVED -> MODIFIED -> ADDED.
@@ -198,10 +265,12 @@ export function mergeDeltaSpec(
     );
   }
 
-  const mergedMarkdown = renderLivingSpec({
-    ...spec,
-    requirements
-  });
+  const mergedMarkdown = deduplicateInvariantHeadings(
+    renderLivingSpec({
+      ...spec,
+      requirements
+    })
+  );
 
   return {
     mergedMarkdown,

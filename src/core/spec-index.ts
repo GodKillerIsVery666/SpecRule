@@ -21,11 +21,15 @@ import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
 import { parseLivingSpec } from './spec-parser.js';
 import { loadCachedStoreSpecs } from './stores.js';
 import {
+  collectChangePriorityTestFiles,
   countTestCases,
   countTestCasesLegacyV1,
   extractInvariantsFromMarkdown,
+  normalizeInvariantKey,
   scanScenarioTraceability
 } from './traceability.js';
+import { stripCommentsPreservingLiterals } from './lexer.js';
+import { parseDeltaSpec, normalizeRequirementKey } from './spec-parser.js';
 import { listDeltaSpecCapabilities } from './validator.js';
 
 export const SPEC_INDEX_FILE = 'spec-index.json';
@@ -100,11 +104,45 @@ export interface LivingContractViolation {
   message: string;
 }
 
+export interface AuditedContractMigration {
+  capability: string;
+  from: string;
+  to: string;
+  oldBaselineCount: number;
+  newTestCount: number;
+  hasRemovedRequirements: boolean;
+}
+
+export interface AuditedContractRetirement {
+  capability: string;
+  file: string;
+  reason: string;
+  oldBaselineCount: number;
+}
+
 export interface LivingContractIntegrityResult {
   ok: boolean;
   checkedContracts: number;
   violations: LivingContractViolation[];
   matchedInvariants: string[];
+  appliedMigrations: AuditedContractMigration[];
+  appliedRetirements: AuditedContractRetirement[];
+}
+
+export interface ForbidGuardrailViolation {
+  code: 'GUARDRAIL_VIOLATION' | 'FORBID_INVALID_RULE' | 'FORBID_RULE_TAMPER';
+  source: string;
+  rule: string;
+  reason: string;
+  file?: string;
+  line?: number;
+  message: string;
+}
+
+export interface ForbidGuardrailResult {
+  ok: boolean;
+  checkedRules: number;
+  violations: ForbidGuardrailViolation[];
 }
 
 export function getSpecIndexPath(projectRoot: string): string {
@@ -180,7 +218,7 @@ function extractInvariantsAndKeywords(
   const parsed = parseLivingSpec(markdown);
   const explicitInvs = extractInvariantsFromMarkdown(markdown);
   const invariants: string[] = [...explicitInvs];
-  const seenInv = new Set(explicitInvs.map((s) => s.toLowerCase()));
+  const seenInv = new Set(explicitInvs.map((s) => normalizeInvariantKey(s)));
   const kwSet = new Set<string>();
 
   for (const part of capability.toLowerCase().split(/[-_./]+/)) {
@@ -198,9 +236,10 @@ function extractInvariantsAndKeywords(
         : firstNonEmpty
       : '';
     const line = compact ? `${req.name}: ${compact}` : req.name;
-    if (!seenInv.has(line.toLowerCase())) {
+    const normLine = normalizeInvariantKey(line);
+    if (!seenInv.has(normLine)) {
       invariants.push(line);
-      seenInv.add(line.toLowerCase());
+      seenInv.add(normLine);
     }
 
     for (const token of req.name.toLowerCase().split(/[^a-z0-9\u4e00-\u9fff]+/)) {
@@ -353,11 +392,294 @@ export interface UpdateSpecIndexOptions {
   mergedCommits?: readonly MergedCommitRecord[];
 }
 
+interface RawContractMigrationDirective {
+  from: string;
+  to: string;
+}
+
+interface RawContractRetirementDirective {
+  file: string;
+  reason: string;
+}
+
+function normalizeContractDirectiveRel(raw: string): string {
+  return path.posix.normalize(toPosixPath(raw.trim().replace(/^`|`$/g, '')).replace(/\\/g, '/')).replace(/^\.\//, '');
+}
+
+function contractPathCompareKey(rel: string): string {
+  const norm = normalizeContractDirectiveRel(rel);
+  return process.platform === 'win32' || process.platform === 'darwin' ? norm.toLowerCase() : norm;
+}
+
+function parseContractDirectivesFromDelta(deltaMarkdown: string): {
+  migrations: RawContractMigrationDirective[];
+  retirements: RawContractRetirementDirective[];
+} {
+  const migrations: RawContractMigrationDirective[] = [];
+  const retirements: RawContractRetirementDirective[] = [];
+  const migRe = /<!--\s*specrule-migrate-contract\s*:\s*([^\r\n>]+?)\s*->\s*([^\r\n>]+?)-->/gi;
+  for (const m of deltaMarkdown.matchAll(migRe)) {
+    const from = normalizeContractDirectiveRel(m[1] ?? '');
+    const to = normalizeContractDirectiveRel(m[2] ?? '');
+    if (from && to) migrations.push({ from, to });
+  }
+  const retRe = /<!--\s*specrule-retire-contract\s*:\s*([^|>]+?)\s*\|\s*([^>]+?)-->/gi;
+  for (const m of deltaMarkdown.matchAll(retRe)) {
+    const file = normalizeContractDirectiveRel(m[1] ?? '');
+    const reason = (m[2] ?? '').trim();
+    if (file) retirements.push({ file, reason });
+  }
+  return { migrations, retirements };
+}
+
+function isContainedRealPath(absTarget: string, projectRoot: string): boolean {
+  try {
+    const realRoot = fs.realpathSync.native(path.resolve(projectRoot));
+    const realTarget = fs.realpathSync.native(path.resolve(absTarget));
+    const normRoot = process.platform === 'win32' ? realRoot.toLowerCase() : realRoot;
+    const normTarget = process.platform === 'win32' ? realTarget.toLowerCase() : realTarget;
+    return normTarget === normRoot || normTarget.startsWith(normRoot + path.sep);
+  } catch {
+    return false;
+  }
+}
+
+function collectLivingRequirementKeys(projectRoot: string, capability: string): Set<string> {
+  const keys = new Set<string>();
+  const addFromMarkdown = (md: string) => {
+    const parsed = parseLivingSpec(md);
+    for (const req of parsed.requirements) {
+      keys.add(normalizeRequirementKey(req.name));
+    }
+  };
+  const livingAbs = path.join(getLivingSpecsDir(projectRoot), capability, 'spec.md');
+  if (fs.existsSync(livingAbs)) {
+    try {
+      addFromMarkdown(fs.readFileSync(livingAbs, 'utf8'));
+    } catch {}
+  }
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (gitCtx.isGit && gitCtx.hasHead) {
+    const relFromProj = `specrule/specs/${capability}/spec.md`;
+    const gitPath = gitCtx.relPrefix ? `${gitCtx.relPrefix}/${relFromProj}` : relFromProj;
+    try {
+      const headMd = execFileSync('git', ['show', `HEAD:${gitPath}`], {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
+      addFromMarkdown(headMd);
+    } catch {
+      // File may not exist at HEAD yet
+    }
+  }
+  return keys;
+}
+
+/**
+ * Validates delta-spec native contract migration (`specrule-migrate-contract: old -> new`)
+ * and retirement (`specrule-retire-contract: old | reason`) directives strictly for `changeId`.
+ * Enforces:
+ * - Pure ADDED changes can NEVER migrate or retire contracts.
+ * - `oldRel` must exist in `spec-index.json` for that capability (baseline read strictly from index).
+ * - `newRel` must resolve inside `projectRoot` via `realpathSync.native`, exist as a test file with >=1 case,
+ *   and must NOT be bound to another capability's `contractTests`.
+ * - MODIFIED-only (without real REMOVED matching a living requirement) requires `newCount >= oldBaselineCount`.
+ * - Retirements require real REMOVED matching a living requirement and non-echoing reason >= 8 chars.
+ */
+export function validateChangeContractDirectives(
+  projectRoot: string,
+  changeId: string,
+  indexOverride?: SpecIndexFile
+): {
+  migrations: AuditedContractMigration[];
+  retirements: AuditedContractRetirement[];
+  rejectedReasons: string[];
+} {
+  const migrations: AuditedContractMigration[] = [];
+  const retirements: AuditedContractRetirement[] = [];
+  const rejectedReasons: string[] = [];
+
+  const changeDir = getChangeDir(projectRoot, changeId);
+  if (!fs.existsSync(changeDir)) {
+    return { migrations, retirements, rejectedReasons };
+  }
+
+  const index = indexOverride ?? loadSpecIndex(projectRoot);
+  const deltaCaps = listDeltaSpecCapabilities(changeDir);
+
+  for (const cap of deltaCaps) {
+    const deltaPath = path.join(changeDir, 'specs', cap, 'spec.md');
+    if (!fs.existsSync(deltaPath)) continue;
+    const deltaMd = fs.readFileSync(deltaPath, 'utf8');
+    const rawDirectives = parseContractDirectivesFromDelta(deltaMd);
+    if (rawDirectives.migrations.length === 0 && rawDirectives.retirements.length === 0) {
+      continue;
+    }
+
+    const parsedDelta = parseDeltaSpec(deltaMd);
+    const livingReqKeys = collectLivingRequirementKeys(projectRoot, cap);
+    const validRemovedReqs = parsedDelta.removed.filter((r) =>
+      livingReqKeys.has(normalizeRequirementKey(r.name))
+    );
+    const hasValidRemoved = validRemovedReqs.length > 0;
+    const hasModified = parsedDelta.modified.length > 0;
+
+    const capContracts = index.capabilities[cap]?.contractTests ?? [];
+    const capContractMap = new Map<string, ContractTestBaseline>();
+    for (const c of capContracts) {
+      capContractMap.set(contractPathCompareKey(c.file), c);
+    }
+
+    // Build set of contract test files already owned by OTHER capabilities (case-normalized on win32/darwin)
+    const otherCapContracts = new Set<string>();
+    for (const [otherCap, entry] of Object.entries(index.capabilities)) {
+      if (otherCap === cap) continue;
+      for (const c of entry.contractTests ?? []) {
+        otherCapContracts.add(contractPathCompareKey(c.file));
+      }
+    }
+
+    // Stage valid individual migrations first so we can enforce summed-baseline conservation on many-to-one merges
+    const stagedMigrations: AuditedContractMigration[] = [];
+    const seenFromKeys = new Set<string>();
+
+    for (const mig of rawDirectives.migrations) {
+      if (!hasModified && !hasValidRemoved) {
+        rejectedReasons.push(
+          `[${cap}] migrate-contract "${mig.from} -> ${mig.to}" rejected: requires ## MODIFIED Requirements or valid ## REMOVED Requirements (disallowed on pure ADDED changes).`
+        );
+        continue;
+      }
+      const fromKey = contractPathCompareKey(mig.from);
+      if (seenFromKeys.has(fromKey)) {
+        rejectedReasons.push(
+          `[${cap}] migrate-contract "${mig.from} -> ${mig.to}" rejected: duplicate migration source "${mig.from}".`
+        );
+        continue;
+      }
+      const oldBinding = capContractMap.get(fromKey);
+      if (!oldBinding) {
+        rejectedReasons.push(
+          `[${cap}] migrate-contract "${mig.from} -> ${mig.to}" rejected: "${mig.from}" is not bound in spec-index.json for "${cap}".`
+        );
+        continue;
+      }
+      if (
+        !mig.to ||
+        mig.to === '.' ||
+        mig.to.startsWith('..') ||
+        path.isAbsolute(mig.to) ||
+        !isTestSourcePath(mig.to)
+      ) {
+        rejectedReasons.push(
+          `[${cap}] migrate-contract "${mig.from} -> ${mig.to}" rejected: invalid target test path "${mig.to}".`
+        );
+        continue;
+      }
+      const toKey = contractPathCompareKey(mig.to);
+      // Reject cross-capability hijack AND same-capability existing contract hijack (including self-migration A -> A)
+      if (otherCapContracts.has(toKey) || capContractMap.has(toKey)) {
+        rejectedReasons.push(
+          `[${cap}] migrate-contract "${mig.from} -> ${mig.to}" rejected: target "${mig.to}" is already an existing bound contract test.`
+        );
+        continue;
+      }
+      const newAbs = path.resolve(projectRoot, ...mig.to.split('/'));
+      if (!fs.existsSync(newAbs) || !fs.statSync(newAbs).isFile() || !isContainedRealPath(newAbs, projectRoot)) {
+        rejectedReasons.push(
+          `[${cap}] migrate-contract "${mig.from} -> ${mig.to}" rejected: target file does not exist inside repository root.`
+        );
+        continue;
+      }
+      const newCount = countTestsInFile(newAbs);
+      if (newCount < 1) {
+        rejectedReasons.push(
+          `[${cap}] migrate-contract "${mig.from} -> ${mig.to}" rejected: target test file has 0 active test cases.`
+        );
+        continue;
+      }
+      if (!hasValidRemoved && newCount < oldBinding.baselineTestCount) {
+        rejectedReasons.push(
+          `[${cap}] migrate-contract "${mig.from} -> ${mig.to}" rejected: test count shrank (${oldBinding.baselineTestCount} -> ${newCount}) without valid ## REMOVED Requirements.`
+        );
+        continue;
+      }
+      seenFromKeys.add(fromKey);
+      stagedMigrations.push({
+        capability: cap,
+        from: oldBinding.file,
+        to: mig.to,
+        oldBaselineCount: oldBinding.baselineTestCount,
+        newTestCount: newCount,
+        hasRemovedRequirements: hasValidRemoved
+      });
+    }
+
+    // Aggregate many-to-one migrations sharing the same target `to`: without valid REMOVED,
+    // target test count MUST be >= SUM of all merged old baselines (prevents halving 3+3 -> 3!).
+    const byTarget = new Map<string, AuditedContractMigration[]>();
+    for (const m of stagedMigrations) {
+      const tk = contractPathCompareKey(m.to);
+      const list = byTarget.get(tk) ?? [];
+      list.push(m);
+      byTarget.set(tk, list);
+    }
+    for (const group of byTarget.values()) {
+      const totalOld = group.reduce((sum, item) => sum + item.oldBaselineCount, 0);
+      const targetNewCount = group[0]!.newTestCount;
+      if (!hasValidRemoved && group.length > 1 && targetNewCount < totalOld) {
+        rejectedReasons.push(
+          `[${cap}] many-to-one migrate-contract -> "${group[0]!.to}" rejected: combined baseline shrank (${totalOld} -> ${targetNewCount}) without valid ## REMOVED Requirements.`
+        );
+        continue;
+      }
+      migrations.push(...group);
+    }
+
+    for (const ret of rawDirectives.retirements) {
+      if (!hasValidRemoved) {
+        rejectedReasons.push(
+          `[${cap}] retire-contract "${ret.file}" rejected: requires valid ## REMOVED Requirements matching an existing living requirement.`
+        );
+        continue;
+      }
+      const oldBinding = capContractMap.get(contractPathCompareKey(ret.file));
+      if (!oldBinding) {
+        rejectedReasons.push(
+          `[${cap}] retire-contract "${ret.file}" rejected: "${ret.file}" is not bound in spec-index.json for "${cap}".`
+        );
+        continue;
+      }
+      const compactReason = ret.reason.replace(/\s+/g, '');
+      const compactFile = ret.file.replace(/\s+/g, '');
+      if (
+        compactReason.length < 8 ||
+        ret.reason.trim().toLowerCase() === ret.file.trim().toLowerCase() ||
+        compactReason.toLowerCase() === compactFile.toLowerCase()
+      ) {
+        rejectedReasons.push(
+          `[${cap}] retire-contract "${ret.file}" rejected: reason must be >= 8 non-space chars and cannot merely echo the file path.`
+        );
+        continue;
+      }
+      retirements.push({
+        capability: cap,
+        file: oldBinding.file,
+        reason: ret.reason,
+        oldBaselineCount: oldBinding.baselineTestCount
+      });
+    }
+  }
+
+  return { migrations, retirements, rejectedReasons };
+}
+
 /**
  * Atomically updates `specrule/spec-index.json` when specs are synced or archived.
  * Tracks git-changed production files, renames (`-M` aliases), directory prefixes,
  * extracted Invariants, cross-language bound `contractTests` with case-count baselines,
- * and the latest <=3 change decisions per capability.
+ * audited contract migrations/retirements, and the latest <=3 change decisions per capability.
  */
 export function updateSpecIndex(
   projectRoot: string,
@@ -368,7 +690,8 @@ export function updateSpecIndex(
   const gitTouched = collectGitTouchedFiles(projectRoot, options.mergedCommits);
 
   const docPaths: string[] = [];
-  const tracedTestFiles: string[] = [];
+  const priorityTestFiles: string[] = [];
+  const fallbackTracedTestFiles: string[] = [];
   if (options.changeDir && fs.existsSync(options.changeDir)) {
     for (const doc of ['proposal.md', 'tasks.md', 'design.md', 'spec.md']) {
       const abs = path.join(options.changeDir, doc);
@@ -379,12 +702,18 @@ export function updateSpecIndex(
       }
     }
     try {
+      for (const pf of collectChangePriorityTestFiles(projectRoot, options.changeId)) {
+        priorityTestFiles.push(pf);
+      }
       const trace = scanScenarioTraceability(projectRoot, options.changeId);
+      for (const pf of trace.priorityMappedFiles) {
+        priorityTestFiles.push(pf);
+      }
       for (const m of trace.mapped) {
-        if (!m.skipped && m.file) {
+        if (!m.skipped && m.file && !m.fromPriority) {
           const norm = toPosixPath(m.file).replace(/^\.\//, '');
           if (norm && !norm.startsWith('..') && !path.isAbsolute(norm) && isTestSourcePath(norm)) {
-            tracedTestFiles.push(norm);
+            fallbackTracedTestFiles.push(norm);
           }
         }
       }
@@ -393,6 +722,9 @@ export function updateSpecIndex(
     }
   }
 
+  // Re-validate audited contract migrations/retirements right at archive/sync time (closes verify->archive tamper window)
+  const auditedDirectives = validateChangeContractDirectives(projectRoot, options.changeId, index);
+
   const combinedPaths = Array.from(
     new Set([
       ...gitTouched.paths,
@@ -400,6 +732,12 @@ export function updateSpecIndex(
       ...docPaths
     ])
   ).sort();
+
+  // Strictly bind ONLY change-scoped test files (git-touched, RED receipt, mergedCommits, touchGlobs,
+  // or explicit `<!-- specrule-contracts: ... -->`). Full-repo fallback trace matches NEVER pollute `contractTests`.
+  const effectiveTracedTests = Array.from(
+    new Set<string>([...gitTouched.testFiles, ...priorityTestFiles])
+  );
 
   for (const cap of options.capabilities) {
     const livingPath = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');
@@ -411,23 +749,51 @@ export function updateSpecIndex(
     const declaredContracts = extractDeclaredContractsFromSpec(markdown);
 
     const existing = index.capabilities[cap];
-    const mergedPaths = Array.from(
+    const rawMergedPaths = Array.from(
       new Set([...(existing?.paths ?? []), ...combinedPaths, ...specMentioned])
     ).sort();
+    // Prune physically deleted production paths into aliases so dead paths never linger as zombies
+    const mergedPaths: string[] = [];
+    const prunedAliases: string[] = [];
+    for (const p of rawMergedPaths) {
+      if (fs.existsSync(path.join(projectRoot, ...p.split('/')))) {
+        mergedPaths.push(p);
+      } else {
+        prunedAliases.push(p);
+      }
+    }
     const mergedAliases = Array.from(
-      new Set([...(existing?.aliases ?? []), ...gitTouched.aliases])
+      new Set([...(existing?.aliases ?? []), ...gitTouched.aliases, ...prunedAliases])
     ).sort();
     const dirPrefixes = computeDirPrefixes(mergedPaths);
+
+    // Apply audited migrations & retirements for this capability
+    const capMigrations = auditedDirectives.migrations.filter((m) => m.capability === cap);
+    const capRetirements = auditedDirectives.retirements.filter((r) => r.capability === cap);
+    const retiredOrMigratedOld = new Set<string>([
+      ...capMigrations.map((m) => normalizeContractDirectiveRel(m.from)),
+      ...capRetirements.map((r) => normalizeContractDirectiveRel(r.file))
+    ]);
 
     // Merge contract test baselines (v2 entries preserve highest observed non-zero baseline;
     // legacy v1 entries recalibrate cleanly to exact v2 count + counterVersion: 2 on refresh)
     const contractMap = new Map<string, ContractTestBaseline>();
     for (const c of existing?.contractTests ?? []) {
+      const normFile = normalizeContractDirectiveRel(c.file);
+      if (retiredOrMigratedOld.has(normFile)) continue;
       contractMap.set(c.file, { ...c });
     }
-    for (const testRel of new Set([...declaredContracts, ...gitTouched.testFiles, ...tracedTestFiles])) {
+    for (const mig of capMigrations) {
+      contractMap.set(mig.to, {
+        file: mig.to,
+        baselineTestCount: mig.newTestCount,
+        counterVersion: 2
+      });
+    }
+    for (const testRel of new Set([...declaredContracts, ...effectiveTracedTests])) {
       const cleanRel = toPosixPath(testRel).replace(/^\.\//, '');
       if (!cleanRel || cleanRel.startsWith('..') || path.isAbsolute(cleanRel)) continue;
+      if (retiredOrMigratedOld.has(normalizeContractDirectiveRel(cleanRel))) continue;
       const absTest = path.join(projectRoot, ...cleanRel.split('/'));
       if (!fs.existsSync(absTest)) continue;
       const count = countTestsInFile(absTest);
@@ -870,29 +1236,83 @@ export function querySpecContext(
 
 /**
  * Verifies that bound living-spec contract test files intersecting changed production files
- * have NOT been silently deleted or reduced below their indexed case baseline (`CONTRACT_TEST_SHRINK`).
- * Also returns verbatim invariant strings for immediate top-of-screen injection.
+ * (or capabilities touched by `options.changeId`) have NOT been silently deleted or reduced
+ * below their indexed case baseline (`CONTRACT_TEST_SHRINK`), while honoring audited
+ * `specrule-migrate-contract` / `specrule-retire-contract` directives in `MODIFIED`/`REMOVED` delta specs.
  */
 export function checkLivingContractIntegrity(
   projectRoot: string,
-  changedProdFiles: string[]
+  changedProdFiles: string[],
+  options: { changeId?: string } = {}
 ): LivingContractIntegrityResult {
   const ctx =
     changedProdFiles.length > 0
       ? querySpecContext(projectRoot, changedProdFiles)
       : querySpecContext(projectRoot, []);
 
+  const index = loadSpecIndex(projectRoot);
+  const audited = options.changeId
+    ? validateChangeContractDirectives(projectRoot, options.changeId, index)
+    : { migrations: [], retirements: [], rejectedReasons: [] };
+
+  // Also include capabilities explicitly declared in changeId's delta specs so destructive
+  // refactors that rename/delete all old prod files still get audited properly.
+  const matchedByCap = new Map<string, MatchedSpecContext>();
+  for (const spec of ctx.matchedSpecs) {
+    matchedByCap.set(spec.capability, spec);
+  }
+  if (options.changeId) {
+    const changeDir = getChangeDir(projectRoot, options.changeId);
+    for (const cap of listDeltaSpecCapabilities(changeDir)) {
+      if (matchedByCap.has(cap)) continue;
+      const entry = index.capabilities[cap];
+      if (!entry) continue;
+      matchedByCap.set(cap, {
+        capability: cap,
+        specPath: entry.specPath,
+        source: entry.source,
+        readOnly: entry.readOnly,
+        matchReason: 'delta-capability',
+        invariants: entry.invariants,
+        contractTests: entry.contractTests ?? [],
+        recentDecisions: entry.recentDecisions,
+        indexedPaths: entry.paths
+      });
+    }
+  }
+
   const gitCtx = resolveGitProjectContext(projectRoot);
   const violations: LivingContractViolation[] = [];
   const matchedInvariants: string[] = [];
   let checkedContracts = 0;
 
-  for (const spec of ctx.matchedSpecs) {
+  for (const spec of matchedByCap.values()) {
     for (const inv of spec.invariants.slice(0, 3)) {
       matchedInvariants.push(`[${spec.capability}] ${inv}`);
     }
+    const capMigratedOld = new Set(
+      audited.migrations
+        .filter((m) => m.capability === spec.capability)
+        .map((m) => normalizeContractDirectiveRel(m.from))
+    );
+    const capRetiredOld = new Set(
+      audited.retirements
+        .filter((r) => r.capability === spec.capability)
+        .map((r) => normalizeContractDirectiveRel(r.file))
+    );
+
     for (const contract of spec.contractTests) {
       checkedContracts++;
+      const normContractFile = normalizeContractDirectiveRel(contract.file);
+      if (capMigratedOld.has(normContractFile) || capRetiredOld.has(normContractFile)) {
+        continue;
+      }
+
+      const migrateHint =
+        ` For an authorized refactor/removal, declare ## MODIFIED/REMOVED Requirements in your delta spec with ` +
+        `\`<!-- specrule-migrate-contract: ${contract.file} -> tests/<new>.test.ts -->\` or ` +
+        `\`<!-- specrule-retire-contract: ${contract.file} | <reason> -->\`.`;
+
       let abs = path.join(projectRoot, ...contract.file.split('/'));
       if (!fs.existsSync(abs) && gitCtx.isGit && gitCtx.relPrefix) {
         // Backward compatibility for legacy repo-root-prefixed contractTests in Monorepo subdirs
@@ -909,7 +1329,7 @@ export function checkLivingContractIntegrity(
           capability: spec.capability,
           file: contract.file,
           code: 'CONTRACT_TEST_SHRINK',
-          message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" was DELETED (expected >= ${contract.baselineTestCount} test(s)).`
+          message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" was DELETED (expected >= ${contract.baselineTestCount} test(s)).${migrateHint}`
         });
         continue;
       }
@@ -931,7 +1351,7 @@ export function checkLivingContractIntegrity(
             capability: spec.capability,
             file: contract.file,
             code: 'CONTRACT_TEST_SHRINK',
-            message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" shrank (${contract.baselineTestCount} -> ${currentCount} test(s)). Restoring or explicitly migrating the spec is required.`
+            message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" shrank (${contract.baselineTestCount} -> ${currentCount} test(s)). Restoring or explicitly migrating the spec is required.${migrateHint}`
           });
         }
       }
@@ -942,7 +1362,554 @@ export function checkLivingContractIntegrity(
     ok: violations.length === 0,
     checkedContracts,
     violations,
-    matchedInvariants
+    matchedInvariants,
+    appliedMigrations: audited.migrations,
+    appliedRetirements: audited.retirements
+  };
+}
+
+interface ParsedForbidRule {
+  source: string;
+  rawDirective: string;
+  pattern: string;
+  flags: string;
+  reason: string;
+  regex: RegExp | null;
+  invalidReason?: string;
+}
+
+const MAX_FORBID_PATTERN_LEN = 200;
+const MAX_FORBID_HUNK_SCAN_LEN = 4096;
+
+function isSafeForbidRegex(pattern: string, flags: string): { safe: boolean; reason?: string } {
+  if (!pattern) return { safe: false, reason: 'empty pattern' };
+  if (pattern.length > MAX_FORBID_PATTERN_LEN) {
+    return { safe: false, reason: `pattern exceeds ${MAX_FORBID_PATTERN_LEN} chars` };
+  }
+  if (!/^[im]*$/.test(flags)) {
+    return { safe: false, reason: `unsupported regex flags "${flags}" (allowed: i, m)` };
+  }
+  if (/\\[1-9]/.test(pattern)) {
+    return { safe: false, reason: 'backreferences are forbidden in specrule-forbid rules' };
+  }
+  // Scan character-by-character tracking char classes & parenthesized groups to detect nested
+  // quantifiers (e.g. `(a+)+`, `([a-z]+)*`, `a++`) and quantified alternations (e.g. `(a|aa)+`).
+  const groupStack: Array<{ hasQuantifier: boolean; hasAlternation: boolean }> = [];
+  let inCharClass = false;
+  let prevWasQuantifier = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!;
+    if (ch === '\\') {
+      prevWasQuantifier = false;
+      i++;
+      continue;
+    }
+    if (inCharClass) {
+      if (ch === ']') inCharClass = false;
+      continue;
+    }
+    if (ch === '[') {
+      inCharClass = true;
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === '(') {
+      groupStack.push({ hasQuantifier: false, hasAlternation: false });
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === '|') {
+      if (groupStack.length > 0) {
+        groupStack[groupStack.length - 1]!.hasAlternation = true;
+      }
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === ')') {
+      const grp = groupStack.pop();
+      // Check if this closing group is immediately followed by a repeating quantifier (+, *, {m,n})
+      const next = pattern[i + 1] ?? '';
+      let groupQuantified = false;
+      if (next === '+' || next === '*') {
+        groupQuantified = true;
+      } else if (next === '{') {
+        const braceEnd = pattern.indexOf('}', i + 2);
+        if (braceEnd !== -1) {
+          const inner = pattern.slice(i + 2, braceEnd);
+          const m = inner.match(/^(\d+)(?:,(\d*))?$/);
+          if (m) {
+            const min = Number(m[1]);
+            const max = m[2] === undefined ? min : m[2] === '' ? Infinity : Number(m[2]);
+            if (max > 1) groupQuantified = true;
+          }
+        }
+      }
+      if (grp && groupQuantified && (grp.hasQuantifier || grp.hasAlternation)) {
+        return {
+          safe: false,
+          reason: 'ReDoS-prone quantified group containing inner quantifier or alternation'
+        };
+      }
+      if (grp && groupStack.length > 0) {
+        const parent = groupStack[groupStack.length - 1]!;
+        if (grp.hasQuantifier || groupQuantified) parent.hasQuantifier = true;
+        if (grp.hasAlternation) parent.hasAlternation = true;
+      }
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (ch === '+' || ch === '*' || ch === '?' || ch === '{') {
+      if (ch === '{') {
+        const braceEnd = pattern.indexOf('}', i + 1);
+        if (braceEnd !== -1 && /^\d+(?:,\d*)?$/.test(pattern.slice(i + 1, braceEnd))) {
+          if (prevWasQuantifier) {
+            return { safe: false, reason: 'nested consecutive quantifiers are forbidden' };
+          }
+          if (groupStack.length > 0) {
+            groupStack[groupStack.length - 1]!.hasQuantifier = true;
+          }
+          prevWasQuantifier = true;
+          i = braceEnd;
+          continue;
+        }
+        prevWasQuantifier = false;
+        continue;
+      }
+      // Allow single non-greedy `?` modifier right after `+`/`*`/`{...}`/`?`, or group prefix `(?`
+      if (ch === '?') {
+        const prevCh = i > 0 ? pattern[i - 1]! : '';
+        if (prevCh === '(') {
+          prevWasQuantifier = false;
+          continue;
+        }
+        if (prevWasQuantifier) {
+          prevWasQuantifier = false;
+          continue;
+        }
+        // Standalone optional quantifier (`a?` / `{0,1}`): mark enclosing group as quantified (catches `(a?){25}a{25}`)
+        if (groupStack.length > 0) {
+          groupStack[groupStack.length - 1]!.hasQuantifier = true;
+        }
+        prevWasQuantifier = true;
+        continue;
+      }
+      if (prevWasQuantifier && (ch === '+' || ch === '*')) {
+        return { safe: false, reason: 'nested consecutive quantifiers are forbidden' };
+      }
+      if (ch === '+' || ch === '*') {
+        if (groupStack.length > 0) {
+          groupStack[groupStack.length - 1]!.hasQuantifier = true;
+        }
+        prevWasQuantifier = true;
+      } else {
+        prevWasQuantifier = false;
+      }
+      continue;
+    }
+    prevWasQuantifier = false;
+  }
+  return { safe: true };
+}
+
+function parseForbidDirectiveBody(
+  body: string
+): { pattern: string; flags: string; reason: string } | null {
+  if (!body.startsWith('/')) return null;
+  let closeSlash = -1;
+  let inCharClass = false;
+  for (let i = 1; i < body.length; i++) {
+    const ch = body[i]!;
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (inCharClass) {
+      if (ch === ']') inCharClass = false;
+      continue;
+    }
+    if (ch === '[') {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === '/') {
+      closeSlash = i;
+      break;
+    }
+  }
+  if (closeSlash <= 1) return null;
+  const pattern = body.slice(1, closeSlash);
+  const tail = body.slice(closeSlash + 1);
+  const tailMatch = tail.match(/^([A-Za-z]*)\s*\|\s*(.+)$/);
+  if (!tailMatch) return null;
+  return {
+    pattern,
+    flags: tailMatch[1] ?? '',
+    reason: tailMatch[2]!.trim()
+  };
+}
+
+function extractForbidRulesFromMarkdown(source: string, markdown: string): ParsedForbidRule[] {
+  const rules: ParsedForbidRule[] = [];
+  const re = /<!--\s*specrule-forbid\s*:\s*([\s\S]*?)-->/gi;
+  for (const m of markdown.matchAll(re)) {
+    const body = (m[1] ?? '').trim();
+    const rawDirective = m[0]!.trim();
+    const parsed = parseForbidDirectiveBody(body);
+    if (!parsed) {
+      rules.push({
+        source,
+        rawDirective,
+        pattern: body,
+        flags: '',
+        reason: 'Malformed specrule-forbid directive',
+        regex: null,
+        invalidReason: 'Expected syntax: <!-- specrule-forbid: /pattern/flags | reason -->'
+      });
+      continue;
+    }
+    const { pattern, flags, reason } = parsed;
+    const safety = isSafeForbidRegex(pattern, flags);
+    if (!safety.safe) {
+      rules.push({
+        source,
+        rawDirective,
+        pattern,
+        flags,
+        reason,
+        regex: null,
+        invalidReason: safety.reason
+      });
+      continue;
+    }
+    try {
+      const compiled = new RegExp(pattern, flags);
+      rules.push({
+        source,
+        rawDirective,
+        pattern,
+        flags,
+        reason,
+        regex: compiled
+      });
+    } catch (err) {
+      rules.push({
+        source,
+        rawDirective,
+        pattern,
+        flags,
+        reason,
+        regex: null,
+        invalidReason: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+  return rules;
+}
+
+interface AddedDiffHunk {
+  file: string;
+  startLine: number;
+  lines: string[];
+}
+
+function collectAddedProdDiffHunks(
+  projectRoot: string,
+  prodFiles: string[],
+  mergedCommits?: readonly MergedCommitRecord[]
+): AddedDiffHunk[] {
+  const hunks: AddedDiffHunk[] = [];
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  const coveredFiles = new Set<string>();
+
+  const parseUnifiedZeroDiff = (rawDiff: string) => {
+    let currentFile: string | null = null;
+    let currentHunk: AddedDiffHunk | null = null;
+    let curLine = 0;
+    let inHunk = false;
+
+    const flush = () => {
+      if (currentHunk && currentHunk.lines.length > 0) {
+        hunks.push(currentHunk);
+      }
+      currentHunk = null;
+    };
+
+    for (const rawLine of rawDiff.replace(/\r\n/g, '\n').split('\n')) {
+      if (rawLine.startsWith('diff --git ')) {
+        flush();
+        currentFile = null;
+        inHunk = false;
+        continue;
+      }
+      if (!inHunk && rawLine.startsWith('+++ b/')) {
+        flush();
+        const gitRel = rawLine.slice(6).trim();
+        const projRel = toProjectRelPath(gitRel, gitCtx.relPrefix);
+        currentFile = projRel && isProductionSourcePath(projRel) ? projRel : null;
+        if (currentFile) coveredFiles.add(currentFile);
+        continue;
+      }
+      if (rawLine.startsWith('@@ ')) {
+        flush();
+        const hm = rawLine.match(/\+(\d+)(?:,\d+)?/);
+        curLine = hm ? Number(hm[1]) : 1;
+        inHunk = true;
+        continue;
+      }
+      if (!currentFile || !inHunk) continue;
+      if (rawLine.startsWith('+')) {
+        if (!currentHunk) {
+          currentHunk = { file: currentFile, startLine: curLine, lines: [] };
+        }
+        currentHunk.lines.push(rawLine.slice(1));
+        curLine++;
+      } else {
+        flush();
+      }
+    }
+    flush();
+  };
+
+  if (gitCtx.isGit) {
+    const diffArgSets: string[][] = gitCtx.hasHead
+      ? [['-c', 'core.quotepath=false', 'diff', '-U0', '--no-ext-diff', '--no-textconv', 'HEAD']]
+      : [
+          ['-c', 'core.quotepath=false', 'diff', '-U0', '--no-ext-diff', '--no-textconv'],
+          ['-c', 'core.quotepath=false', 'diff', '--cached', '-U0', '--no-ext-diff', '--no-textconv']
+        ];
+    for (const mc of resolveValidMergedCommits(projectRoot, mergedCommits)) {
+      diffArgSets.push([
+        '-c',
+        'core.quotepath=false',
+        'diff',
+        '-U0',
+        '--no-ext-diff',
+        '--no-textconv',
+        `${mc.baseSha}..${mc.mergeSha}`
+      ]);
+    }
+    for (const args of diffArgSets) {
+      try {
+        const out = execFileSync('git', args, {
+          cwd: projectRoot,
+          encoding: 'utf8',
+          maxBuffer: 20 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'ignore']
+        });
+        if (out) parseUnifiedZeroDiff(out);
+      } catch {
+        // Skip unreachable diff range
+      }
+    }
+  }
+
+  // Also scan untracked / newly added production files not yet in git diff HEAD
+  for (const rel of prodFiles) {
+    const clean = toPosixPath(rel).replace(/^\.\//, '');
+    if (!clean || !isProductionSourcePath(clean) || coveredFiles.has(clean)) continue;
+    const abs = path.join(projectRoot, ...clean.split('/'));
+    if (!fs.existsSync(abs)) continue;
+    try {
+      const content = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
+      hunks.push({ file: clean, startLine: 1, lines: content.split('\n') });
+    } catch {
+      // Ignore unreadable file
+    }
+  }
+
+  return hunks;
+}
+
+/**
+ * Deterministic mechanical guardrail checker for `<!-- specrule-forbid: /regex/flags | reason -->`
+ * declared in read-only external stores (`specrule/.stores/`) and baseline living specs
+ * (`specrule/specs/`). Fails closed on invalid/ReDoS rules (`FORBID_INVALID_RULE`), baseline
+ * rule tampering (`FORBID_RULE_TAMPER`), and production diff hits (`GUARDRAIL_VIOLATION`)
+ * while never false-triggering on comments, test files, or repos with zero forbid rules.
+ */
+export function checkForbidGuardrails(
+  projectRoot: string,
+  changedProdFiles: string[],
+  options: { mergedCommits?: readonly MergedCommitRecord[] } = {}
+): ForbidGuardrailResult {
+  const config = loadConfig(projectRoot);
+  const violations: ForbidGuardrailViolation[] = [];
+  const compiledRules: ParsedForbidRule[] = [];
+
+  // 1. Collect rules from read-only cached external stores (`specrule/.stores/`)
+  const loadedStores = loadCachedStoreSpecs(projectRoot, config);
+  for (const spec of loadedStores.specs) {
+    const rules = extractForbidRulesFromMarkdown(spec.namespacedCapability, spec.markdown);
+    for (const r of rules) {
+      if (r.regex) {
+        compiledRules.push(r);
+      } else {
+        violations.push({
+          code: 'FORBID_INVALID_RULE',
+          source: r.source,
+          rule: r.rawDirective,
+          reason: r.invalidReason ?? 'Invalid specrule-forbid regex',
+          message: `FORBID_INVALID_RULE (${r.source}): ${r.invalidReason ?? 'Invalid rule'} — ${r.rawDirective}`
+        });
+      }
+    }
+  }
+
+  // 2. Collect baseline rules from living specs (`git show HEAD:specrule/specs/...` + tamper detection)
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  const livingDir = getLivingSpecsDir(projectRoot);
+  const checkedLivingCaps = new Set<string>();
+
+  const normalizeRuleKey = (r: ParsedForbidRule) => `/${r.pattern}/${r.flags}`;
+
+  if (gitCtx.isGit && gitCtx.hasHead) {
+    const livingRel = gitCtx.relPrefix ? `${gitCtx.relPrefix}/specrule/specs` : 'specrule/specs';
+    try {
+      const headFilesRaw = execFileSync(
+        'git',
+        ['ls-tree', '-r', '--name-only', 'HEAD', '--', livingRel],
+        { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+      );
+      for (const gitPath of headFilesRaw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+        if (!gitPath.endsWith('/spec.md')) continue;
+        const projRel = toProjectRelPath(gitPath, gitCtx.relPrefix);
+        if (!projRel) continue;
+        const capMatch = projRel.match(/^specrule\/specs\/([^/]+)\/spec\.md$/);
+        if (!capMatch) continue;
+        const cap = capMatch[1]!;
+        checkedLivingCaps.add(cap);
+
+        let headMd = '';
+        try {
+          headMd = execFileSync('git', ['show', `HEAD:${gitPath}`], {
+            cwd: projectRoot,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore']
+          });
+        } catch {
+          continue;
+        }
+        const headRules = extractForbidRulesFromMarkdown(`spec:${cap}`, headMd);
+        const workingAbs = path.join(projectRoot, ...projRel.split('/'));
+        const workingMd = fs.existsSync(workingAbs) ? fs.readFileSync(workingAbs, 'utf8') : '';
+        const workingRules = extractForbidRulesFromMarkdown(`spec:${cap}`, workingMd);
+        const workingRuleKeys = new Set(workingRules.map(normalizeRuleKey));
+        const seenCapRuleKeys = new Set<string>();
+
+        for (const hr of headRules) {
+          seenCapRuleKeys.add(normalizeRuleKey(hr));
+          if (!workingRuleKeys.has(normalizeRuleKey(hr))) {
+            violations.push({
+              code: 'FORBID_RULE_TAMPER',
+              source: hr.source,
+              rule: hr.rawDirective,
+              reason: 'Baseline specrule-forbid guardrail was deleted or altered in working tree',
+              file: projRel,
+              message: `FORBID_RULE_TAMPER (${projRel}): Baseline guardrail ${hr.rawDirective} was deleted or modified.`
+            });
+          }
+          if (hr.regex) {
+            compiledRules.push(hr);
+          } else {
+            violations.push({
+              code: 'FORBID_INVALID_RULE',
+              source: hr.source,
+              rule: hr.rawDirective,
+              reason: hr.invalidReason ?? 'Invalid specrule-forbid regex',
+              message: `FORBID_INVALID_RULE (${hr.source}): ${hr.invalidReason ?? 'Invalid rule'} — ${hr.rawDirective}`
+            });
+          }
+        }
+        // Also evaluate any newly added working-tree forbid rules on this existing HEAD living spec!
+        for (const wr of workingRules) {
+          const wk = normalizeRuleKey(wr);
+          if (seenCapRuleKeys.has(wk)) continue;
+          seenCapRuleKeys.add(wk);
+          if (wr.regex) {
+            compiledRules.push(wr);
+          } else {
+            violations.push({
+              code: 'FORBID_INVALID_RULE',
+              source: wr.source,
+              rule: wr.rawDirective,
+              reason: wr.invalidReason ?? 'Invalid specrule-forbid regex',
+              message: `FORBID_INVALID_RULE (${wr.source}): ${wr.invalidReason ?? 'Invalid rule'} — ${wr.rawDirective}`
+            });
+          }
+        }
+      }
+    } catch {
+      // Fall through to filesystem scan below
+    }
+  }
+
+  // Also scan living specs not yet at HEAD (e.g. non-git or brand-new living spec)
+  if (fs.existsSync(livingDir)) {
+    for (const entry of fs.readdirSync(livingDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || checkedLivingCaps.has(entry.name)) continue;
+      const abs = path.join(livingDir, entry.name, 'spec.md');
+      if (!fs.existsSync(abs)) continue;
+      const rules = extractForbidRulesFromMarkdown(`spec:${entry.name}`, fs.readFileSync(abs, 'utf8'));
+      for (const r of rules) {
+        if (r.regex) {
+          compiledRules.push(r);
+        } else {
+          violations.push({
+            code: 'FORBID_INVALID_RULE',
+            source: r.source,
+            rule: r.rawDirective,
+            reason: r.invalidReason ?? 'Invalid specrule-forbid regex',
+            message: `FORBID_INVALID_RULE (${r.source}): ${r.invalidReason ?? 'Invalid rule'} — ${r.rawDirective}`
+          });
+        }
+      }
+    }
+  }
+
+  if (compiledRules.length === 0) {
+    return { ok: violations.length === 0, checkedRules: 0, violations };
+  }
+
+  // 3. Scan contiguous added `+` production diff hunk blocks (comment-stripped, bounded window)
+  const hunks = collectAddedProdDiffHunks(projectRoot, changedProdFiles, options.mergedCommits);
+  for (const hunk of hunks) {
+    const ext = path.extname(hunk.file).toLowerCase();
+    const commentStyle: 'python' | 'c-family' = ext === '.py' ? 'python' : 'c-family';
+    const rawBlock = hunk.lines.join('\n');
+    const strippedBlock = stripCommentsPreservingLiterals(rawBlock, commentStyle);
+
+    // Bounded window scan to guarantee linear runtime even on massive diffs
+    const reportedRulesInHunk = new Set<ParsedForbidRule>();
+    for (let offset = 0; offset < strippedBlock.length; offset += MAX_FORBID_HUNK_SCAN_LEN - 200) {
+      const windowText = strippedBlock.slice(offset, offset + MAX_FORBID_HUNK_SCAN_LEN);
+      for (const rule of compiledRules) {
+        if (!rule.regex || reportedRulesInHunk.has(rule)) continue;
+        rule.regex.lastIndex = 0;
+        const m = rule.regex.exec(windowText);
+        if (m) {
+          reportedRulesInHunk.add(rule);
+          const matchPos = offset + m.index;
+          const lineDelta = strippedBlock.slice(0, matchPos).split('\n').length - 1;
+          const exactLine = hunk.startLine + lineDelta;
+          violations.push({
+            code: 'GUARDRAIL_VIOLATION',
+            source: rule.source,
+            rule: rule.rawDirective,
+            reason: rule.reason,
+            file: hunk.file,
+            line: exactLine,
+            message: `GUARDRAIL_VIOLATION [${rule.source}] ${hunk.file}:${exactLine} matched /${rule.pattern}/${rule.flags} — ${rule.reason}`
+          });
+        }
+      }
+      if (offset + MAX_FORBID_HUNK_SCAN_LEN >= strippedBlock.length) break;
+    }
+  }
+
+  return {
+    ok: violations.length === 0,
+    checkedRules: compiledRules.length,
+    violations
   };
 }
 

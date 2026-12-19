@@ -13,7 +13,7 @@ description: >-
 ## Zero-Command Natural Dialogue (Autopilot)
 - **Users NEVER need to type `specrule` or `/sr:*` commands**: accept plain chat requests, auto-pick `quick` vs `full`, and execute every CLI command silently underneath.
 - **Clear small fixes (`quick`)**: run end-to-end automatically and report changes & verified boundaries in plain language.
-- **Ambiguous, multi-file, or high-risk tasks (`full`/`strict`)**: summarize 2–5 plain-language rules + 1 `Invariant` for a quick user confirmation before coding, then run the entire RED → code → `finish` (+ blind probe on `strict`) loop automatically. Never ask the user to type CLI commands.
+- **Ambiguous, multi-file, or high-risk tasks (`full`/`strict`)**: FIRST run `specrule new` and write a draft `proposal.md` + `specs/<cap>/spec.md` preserving exact verbatim error codes, field names, and constants from the user's request (mark as draft in your reply) BEFORE pausing with 2–5 plain-language rules + 1 `Invariant` for a quick confirmation — so follow-up or post-`/compact` turns resume deterministically without losing requirements. Then run the entire RED → code → `finish` (+ blind probe on `strict`) loop automatically. Never ask the user to type CLI commands.
 
 ## Language & Single Source of Truth
 - **Single-Language Consistency**: Keep only CLI/slash commands & spec parser keywords (`## ADDED/MODIFIED/REMOVED/RENAMED Requirements`, `### Requirement:`, `#### Scenario [S1]:`, `### Invariant:`) in English; use **one consistent language** (per `specrule/config.yaml`: `zh-CN` / `en` / `auto` mirroring the user's language) across ALL user-facing output — dialogue, UI progress steps/checklists (`Steps`/`Todo`), live status & tool/command summaries, chat flow prompts, specs, proposals, and reviews.

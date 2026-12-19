@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -17,6 +17,7 @@ import {
   toProjectRelPath
 } from './git-commits.js';
 import { getChangeDir, toPosixPath } from './paths.js';
+import { validateChangeContractDirectives } from './spec-index.js';
 import { parseDeltaSpec } from './spec-parser.js';
 import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
 
@@ -1075,6 +1076,38 @@ function collectDeltaSpecOutline(changeDir: string): string[] {
   return outline;
 }
 
+export interface BuildReviewBriefOptions {
+  extraContextLines?: string[];
+  pythonHasPytestOverride?: boolean;
+}
+
+let cachedPytestAvailable: boolean | null = null;
+
+export function isHostPytestAvailable(): boolean {
+  if (cachedPytestAvailable !== null) return cachedPytestAvailable;
+  const bins = process.platform === 'win32' ? ['python', 'python3', 'py'] : ['python3', 'python'];
+  for (const bin of bins) {
+    try {
+      const res = spawnSync(bin, ['-m', 'pytest', '--version'], {
+        stdio: 'ignore',
+        windowsHide: true,
+        timeout: 4_000
+      });
+      if (!res.error && res.status === 0) {
+        cachedPytestAvailable = true;
+        return true;
+      }
+    } catch {
+      // Try next python binary
+    }
+  }
+  cachedPytestAvailable = false;
+  return false;
+}
+
+export const PYTHON_NO_PYTEST_PROBE_HINT =
+  'Python Probe Note: pytest not installed on host; write unittest.TestCase subclasses in .probes/__sr_probe_*.py (bare def test_* functions fail unittest discovery with exit 5).';
+
 /**
  * Builds a bounded single-packet review brief (`<= maxLines`, default 250) combining the
  * deterministic review plan, delta spec outline, untracked files with line counts, tracked
@@ -1085,8 +1118,14 @@ export function buildReviewBrief(
   projectRoot: string,
   changeId: string,
   maxLines = 250,
-  extraContextLines: string[] = []
+  extraContextOrOptions: string[] | BuildReviewBriefOptions = []
 ): ReviewBrief {
+  const extraContextLines = Array.isArray(extraContextOrOptions)
+    ? extraContextOrOptions
+    : (extraContextOrOptions.extraContextLines ?? []);
+  const pythonHasPytestOverride = Array.isArray(extraContextOrOptions)
+    ? undefined
+    : extraContextOrOptions.pythonHasPytestOverride;
   const limit = Math.max(20, maxLines);
   const { plan, untrackedAbsPathByRel } = computeReviewPlanWithPaths(projectRoot, changeId);
   const changeDir = getChangeDir(projectRoot, changeId);
@@ -1094,6 +1133,32 @@ export function buildReviewBrief(
   const { statLines, prodDiffs } = collectGitDiffSummary(projectRoot, meta.mergedCommits);
   const deltaOutline = collectDeltaSpecOutline(changeDir);
   const truncatedFilesSet = new Set<string>();
+
+  const autoSignalLines: string[] = [...extraContextLines];
+  try {
+    const audited = validateChangeContractDirectives(projectRoot, changeId);
+    for (const m of audited.migrations) {
+      autoSignalLines.push(
+        `Contract Migration [${m.capability}]: ${m.from} -> ${m.to} (${m.oldBaselineCount} -> ${m.newTestCount} test(s)${m.hasRemovedRequirements ? ', REMOVED authorized' : ', MODIFIED count preserved'})`
+      );
+    }
+    for (const r of audited.retirements) {
+      autoSignalLines.push(
+        `Contract Retirement [${r.capability}]: ${r.file} (was ${r.oldBaselineCount} test(s); reason: ${r.reason})`
+      );
+    }
+  } catch {
+    // Non-fatal in review brief
+  }
+
+  const hasPythonProd = plan.productionFiles.some((f) => f.toLowerCase().endsWith('.py'));
+  if (hasPythonProd) {
+    const hasPytest =
+      pythonHasPytestOverride !== undefined ? pythonHasPytestOverride : isHostPytestAvailable();
+    if (!hasPytest) {
+      autoSignalLines.push(PYTHON_NO_PYTEST_PROBE_HINT);
+    }
+  }
 
   const rawLines: string[] = [
     `=== SpecRule Review Brief — ${changeId} ===`,
@@ -1119,9 +1184,9 @@ export function buildReviewBrief(
     }
   }
 
-  if (extraContextLines.length > 0) {
+  if (autoSignalLines.length > 0) {
     rawLines.push('Quality & Living-Spec Signals:');
-    for (const cl of extraContextLines.slice(0, 18)) {
+    for (const cl of autoSignalLines.slice(0, 22)) {
       rawLines.push(`  ${cl}`);
     }
   }
