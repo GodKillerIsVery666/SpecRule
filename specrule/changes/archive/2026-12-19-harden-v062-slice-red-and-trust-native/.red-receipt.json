@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "changeId": "harden-v062-slice-red-and-trust-native",
+  "recordedAt": "2026-12-19T06:11:49.362Z",
+  "command": "npx vitest run tests/v062-hardening.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "d9b110fb8c97c1b4",
+  "failedCount": 2,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v062-hardening.test.ts:\u001b[2m142:32\u001b[22m\u001b[39m\n    \u001b[90m140|\u001b[39m     \u001b[35mconst\u001b[39m nativeSpy \u001b[33m=\u001b[39m vi\u001b[33m.\u001b[39m\u001b[34mspyOn\u001b[39m(fs\u001b[33m.\u001b[39mrealpathSync\u001b[33m,\u001b[39m \u001b[32m'native'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m141|\u001b[39m     const normalizeFn = (trustMod as { normalizeRepoKey?: (p: string) …\n    \u001b[90m142|\u001b[39m     \u001b[34mexpect\u001b[39m(\u001b[35mtypeof\u001b[39m normalizeFn)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'function'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                \u001b[31m^\u001b[39m\n    \u001b[90m143|\u001b[39m\n    \u001b[90m144|\u001b[39m     \u001b[35mconst\u001b[39m keyFromReal \u001b[33m=\u001b[39m \u001b[34mnormalizeFn\u001b[39m\u001b[33m!\u001b[39m(realRepo)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m2 failed\u001b[39m\u001b[22m\u001b[90m (2)\u001b[39m\n\u001b[2m   Start at \u001b[22m 14:11:46\n\u001b[2m   Duration \u001b[22m 3.29s\u001b[2m (tests 97%, transform 1%, import 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v062-hardening.test.ts",
+      "sha256": "eaa2010a838220b385e35a9449f5352550b3444e7e8c1d0119bb3a75ac382d21",
+      "assertionCount": 20,
+      "blocks": [
+        {
+          "id": "[H1] blocks RED recording inside registered slice worktrees (including detached HEAD & monorepo subdir) while allowing primary & ordinary developer worktrees",
+          "normalizedBody": "it('[H1] blocks RED recording inside registered slice worktrees (including detached HEAD & monorepo subdir) while allowing primary & ordinary developer worktrees', () => { const repo = initGitRepo({ 'packages/api/src/a.mjs': 'export function a() { return 0; }\\n', 'packages/api/tests/a.test.mjs': 'import test from \"node:test\"; import assert from \"node:assert\"; import { a } from \"../src/a.mjs\"; test(\"[S1] a\", () => { assert.equal(a(), 1); });\\n' }); const apiRoot = path.join(repo, 'packages', 'api'); expect(runBin(['init', '--yes', '--tools', 'claude'], apiRoot).status).toBe(0); expect(runBin(['new', 'slice-guard', '--mode', 'full', '--no-tasks', '-c', 'core'], apiRoot).status).toBe(0); writeFiles(apiRoot, { 'specrule/changes/slice-guard/specs/core/spec.md': [ '## ADDED Requirements', '### Requirement: A', '#### Scenario [S1]: returns 1', '- **GIVEN** a', '- **WHEN** called', '- **THEN** returns 1', '#### Scenario [S2]: rejects bad', '- **GIVEN** bad', '- **WHEN** called', '- **THEN** rejects', '### Invariant: never crashes' ].join('\\n') + '\\n' }); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'spec'], { cwd: repo, stdio: 'ignore' }); const wtRes = runBin( ['worktree', 'create', 'slice-guard', '--slice', 'mod-a', '--touch', 'packages/api/src/a.mjs', '--json'], apiRoot ); expect(wtRes.status).toBe(0); const sliceRoot = (JSON.parse(wtRes.stdout) as { worktreePath: string }).worktreePath; const sliceApiRoot = path.join(sliceRoot, 'packages', 'api'); const redTestCmd = `\"${process.execPath}\" --test tests/a.test.mjs`; const onBranch = runBin(['verify', 'slice-guard', '--red', '--test', redTestCmd], sliceApiRoot); expect(onBranch.status).not.toBe(0); expect(onBranch.combined).toContain('RED_RECEIPT_INVALID'); execFileSync('git', ['checkout', '--detach'], { cwd: sliceRoot, stdio: 'ignore' }); const detached = runBin(['verify', 'slice-guard', '--red', '--test', redTestCmd], sliceApiRoot); expect(detached.status).not.toBe(0); expect(detached.combined).toContain('RED_RECEIPT_INVALID'); const devWt = path.join(path.dirname(repo), 'dev-checkout'); execFileSync('git', ['worktree', 'add', '-b', 'feature/dev-v062', devWt], { cwd: repo, stdio: 'ignore' }); const devRed = runBin( ['verify', 'slice-guard', '--red', '--test', redTestCmd], path.join(devWt, 'packages', 'api') ); expect(devRed.status).toBe(0); execFileSync('git', ['checkout', '-b', 'specrule/slice-guard-manual'], { cwd: repo, stdio: 'ignore' }); const primaryRed = runBin(['verify', 'slice-guard', '--red', '--test', redTestCmd], apiRoot); expect(primaryRed.status).toBe(0); })",
+          "assertionTokens": [
+            "'import test from \"node:test\"; import assert from \"node:assert\"; import { a } from \"../src/a.mjs\"; test(\"[S1] a\", () => { assert.equal(a(), 1); });\\n'",
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], apiRoot).status).toBe(0)",
+            "expect(runBin(['new', 'slice-guard', '--mode', 'full', '--no-tasks', '-c', 'core'], apiRoot).status).toBe(0)",
+            "expect(wtRes.status).toBe(0)",
+            "expect(onBranch.status).not.toBe(0)",
+            "expect(onBranch.combined).toContain('RED_RECEIPT_INVALID')",
+            "expect(detached.status).not.toBe(0)",
+            "expect(detached.combined).toContain('RED_RECEIPT_INVALID')",
+            "expect(devRed.status).toBe(0)",
+            "expect(primaryRed.status).toBe(0)"
+          ],
+          "headerContext": "it('[H1] blocks RED recording inside registered slice worktrees (including detached HEAD & monorepo subdir) while allowing primary & ordinary developer worktrees', () => {"
+        },
+        {
+          "id": "[S1] a",
+          "normalizedBody": "test(\"[S1] a\", () => { assert.equal(a(), 1); })",
+          "assertionTokens": [
+            "test(\"[S1] a\", () => { assert.equal(a(), 1); })"
+          ],
+          "headerContext": "test(\"[S1] a\", () => { assert.equal(a(), 1); });\\n'"
+        },
+        {
+          "id": "[H2] canonicalizes trust repo keys via fs.realpathSync.native without blindly lowercasing POSIX case-sensitive paths",
+          "normalizedBody": "it('[H2] canonicalizes trust repo keys via fs.realpathSync.native without blindly lowercasing POSIX case-sensitive paths', () => { const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v062-trust-')); tmpDirs.push(parent); const realRepo = path.join(parent, 'MixedCaseRepo'); fs.mkdirSync(realRepo, { recursive: true }); const storePath = path.join(parent, 'trusted-commands.json'); const nativeSpy = vi.spyOn(fs.realpathSync, 'native'); const normalizeFn = (trustMod as { normalizeRepoKey?: (p: string) => string }).normalizeRepoKey; expect(typeof normalizeFn).toBe('function'); const keyFromReal = normalizeFn!(realRepo); expect(nativeSpy).toHaveBeenCalled(); const linkRepo = path.join(parent, 'symlink-repo'); fs.symlinkSync(realRepo, linkRepo, process.platform === 'win32' ? 'junction' : 'dir'); trustVerificationCommands(linkRepo, ['echo ok'], storePath); expect(normalizeFn!(linkRepo)).toBe(keyFromReal); expect(isCommandSetTrusted(realRepo, ['echo ok'], storePath)).toBe(true); const lowerAlias = path.join(parent, 'mixedcaserepo'); if (fs.existsSync(lowerAlias)) { expect(normalizeFn!(lowerAlias)).toBe(keyFromReal); expect(isCommandSetTrusted(lowerAlias, ['echo ok'], storePath)).toBe(true); if (process.platform !== 'win32') { expect(keyFromReal).toBe(fs.realpathSync.native(realRepo)); expect(keyFromReal).toContain('MixedCaseRepo'); } } else { fs.mkdirSync(lowerAlias, { recursive: true }); expect(normalizeFn!(lowerAlias)).not.toBe(keyFromReal); expect(isCommandSetTrusted(lowerAlias, ['echo ok'], storePath)).toBe(false); } })",
+          "assertionTokens": [
+            "expect(typeof normalizeFn).toBe('function')",
+            "expect(nativeSpy).toHaveBeenCalled()",
+            "expect(normalizeFn!(linkRepo)).toBe(keyFromReal)",
+            "expect(isCommandSetTrusted(realRepo, ['echo ok'], storePath)).toBe(true)",
+            "expect(normalizeFn!(lowerAlias)).toBe(keyFromReal)",
+            "expect(isCommandSetTrusted(lowerAlias, ['echo ok'], storePath)).toBe(true)",
+            "expect(keyFromReal).toBe(fs.realpathSync.native(realRepo))",
+            "expect(keyFromReal).toContain('MixedCaseRepo')",
+            "expect(normalizeFn!(lowerAlias)).not.toBe(keyFromReal)",
+            "expect(isCommandSetTrusted(lowerAlias, ['echo ok'], storePath)).toBe(false)"
+          ],
+          "headerContext": "it('[H2] canonicalizes trust repo keys via fs.realpathSync.native without blindly lowercasing POSIX case-sensitive paths', () => {"
+        }
+      ]
+    }
+  ]
+}

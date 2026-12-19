@@ -16,12 +16,19 @@ interface TrustStoreFile {
   repos: Record<string, TrustedCommandEntry>;
 }
 
-function normalizeRepoKey(projectRoot: string): string {
+export function normalizeRepoKey(projectRoot: string): string {
   let resolved = path.resolve(projectRoot);
   try {
-    resolved = fs.realpathSync(resolved);
+    resolved =
+      typeof fs.realpathSync.native === 'function'
+        ? fs.realpathSync.native(resolved)
+        : fs.realpathSync(resolved);
   } catch {
-    // Non-existent path in unit tests falls back safely to path.resolve
+    try {
+      resolved = fs.realpathSync(resolved);
+    } catch {
+      // Non-existent path in unit tests falls back safely to path.resolve
+    }
   }
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }

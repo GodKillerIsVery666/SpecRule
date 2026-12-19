@@ -16,6 +16,7 @@ import {
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from './paths.js';
 import { terminateProcessTree } from './process-monitor.js';
 import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
+import { normalizeRepoKey } from './trust.js';
 import { readChangeMetadata } from './validator.js';
 
 export const RED_RECEIPT_FILE = '.red-receipt.json';
@@ -483,30 +484,69 @@ function resolveRedCommand(projectRoot: string, rawCmd: string): string {
   return trimmed;
 }
 
+function findRegisteredSliceWorktreeMatch(
+  projectRoot: string,
+  changeId: string
+): { slice: string; branch: string } | null {
+  try {
+    const out = execFileSync(
+      'git',
+      ['rev-parse', '--git-common-dir', '--show-toplevel', '--show-prefix'],
+      {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore']
+      }
+    );
+    const lines = out.split(/\r?\n/);
+    const commonDirRaw = (lines[0] ?? '').trim();
+    const currentToplevel = (lines[1] ?? '').trim();
+    const prefix = (lines[2] ?? '').trim().replace(/\/+$/, '');
+    if (!commonDirRaw || !currentToplevel) return null;
+
+    const commonDirAbs = path.resolve(projectRoot, commonDirRaw);
+    if (path.basename(commonDirAbs) !== '.git') return null;
+
+    const primaryRepoRoot = path.dirname(commonDirAbs);
+    const curTopKey = normalizeRepoKey(currentToplevel);
+    const primaryTopKey = normalizeRepoKey(primaryRepoRoot);
+    // Never block the primary worktree regardless of branch name
+    if (curTopKey === primaryTopKey) return null;
+
+    const candidatePrimaryRoots = prefix
+      ? [path.join(primaryRepoRoot, ...prefix.split('/')), primaryRepoRoot]
+      : [primaryRepoRoot];
+
+    for (const primaryRoot of candidatePrimaryRoots) {
+      const primaryChangeDir = getChangeDir(primaryRoot, changeId);
+      if (!fs.existsSync(primaryChangeDir)) continue;
+      const primaryMeta = readChangeMetadata(primaryChangeDir, changeId);
+      for (const [sliceName, sliceRec] of Object.entries(primaryMeta.worktreeSlices ?? {})) {
+        if (!sliceRec?.worktree) continue;
+        if (normalizeRepoKey(sliceRec.worktree) === curTopKey) {
+          return { slice: sliceName, branch: sliceRec.branch };
+        }
+      }
+    }
+  } catch {
+    // Non-git workspace or unreadable worktree metadata -> do not false-block
+  }
+  return null;
+}
+
 export async function recordRedReceipt(
   projectRoot: string,
   changeId: string,
   options: { testCommand?: string; timeoutMs?: number } = {}
 ): Promise<RedReceipt> {
-  // Block recording TDD RED inside a SpecRule slice linked worktree (`specrule/<changeId>-<slice>`),
-  // without ever blocking ordinary developer git worktrees (e.g. `feature/*`).
-  const dotGitPath = path.join(projectRoot, '.git');
-  try {
-    if (fs.lstatSync(dotGitPath).isFile()) {
-      const curBranch = execFileSync('git', ['branch', '--show-current'], {
-        cwd: projectRoot,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore']
-      }).trim();
-      if (curBranch.startsWith(`specrule/${changeId}-`)) {
-        throw new SpecRuleError(
-          'RED_RECEIPT_INVALID',
-          `RED_RECEIPT_INVALID: Cannot record TDD RED inside slice worktree branch "${curBranch}". Record 1 TDD RED receipt on the primary worktree branch BEFORE creating slice worktrees, then implement GREEN strictly inside each slice worktree.`
-        );
-      }
-    }
-  } catch (err) {
-    if (err instanceof SpecRuleError) throw err;
+  // Block recording TDD RED inside a registered SpecRule slice worktree (including detached HEAD
+  // and monorepo subdirectories), while never blocking the primary worktree or ordinary developer worktrees.
+  const sliceMatch = findRegisteredSliceWorktreeMatch(projectRoot, changeId);
+  if (sliceMatch) {
+    throw new SpecRuleError(
+      'RED_RECEIPT_INVALID',
+      `RED_RECEIPT_INVALID: Cannot record TDD RED inside registered slice worktree "${sliceMatch.slice}" (${sliceMatch.branch}). Record 1 TDD RED receipt on the primary worktree branch BEFORE creating slice worktrees, then implement GREEN strictly inside each slice worktree.`
+    );
   }
 
   const changeDir = getChangeDir(projectRoot, changeId);

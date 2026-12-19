@@ -1,0 +1,37 @@
+id: harden-v062-slice-red-and-trust-native
+title: v0.6.2 切片 RED 路径精确守卫与原生 realpath 信任键规范化
+mode: full
+phase: archive
+createdAt: 2026-12-19T06:10:57.220Z
+updatedAt: 2026-12-19T06:21:43.871Z
+verifiedAt: 2026-12-19T06:21:41.968Z
+verifiedFingerprint: 20fd199441025ba8
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-19T06:11:49.362Z
+  prodFingerprintAtRed: d9b110fb8c97c1b4
+  testFiles:
+    - tests/v062-hardening.test.ts
+  failedCount: 2
+probe:
+  probeHash: 8624f77ac6c290a2
+  codeFingerprint: 20fd199441025ba8
+  specHash: dba712137efd832b
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 4614
+  attempts: 1
+  updatedAt: 2026-12-19T06:20:07.597Z
+  probeFiles:
+    - specrule/changes/harden-v062-slice-red-and-trust-native/.probes/__sr_probe_adversarial.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 20fd199441025ba8
+  artifactsFingerprint: 6f7bc3b93255f8ea
+  updatedAt: 2026-12-19T06:21:43.467Z
+  notes: Verified STRICT change (5 prod file(s), probe 4 cases / 11 assertions PASS).

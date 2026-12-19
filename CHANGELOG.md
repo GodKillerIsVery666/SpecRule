@@ -5,6 +5,12 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2] - 2026-12-19
+
+### Fixed (Slice Worktree Realpath RED Guard & Native Realpath Trust Key)
+- **Exact Slice Worktree RED Guard (`src/core/red-receipt.ts`)**: Replaced branch-prefix + `.git`-file heuristic with primary-worktree `.specrule.yaml` `worktreeSlices[*].worktree` canonical path matching (`git rev-parse --git-common-dir --show-toplevel --show-prefix`), reliably blocking accidental `verify --red` inside registered slice worktrees even in **detached HEAD** or **monorepo subdirectories**, while eliminating any possibility of false positives on the primary worktree or ordinary developer git worktrees.
+- **Native Realpath Trust Key Canonicalization (`src/core/trust.ts`)**: Upgraded `normalizeRepoKey` to use `fs.realpathSync.native` (keeping `.toLowerCase()` strictly on `win32`) so macOS default case-insensitive APFS volumes align to true on-disk canonical casing without ever causing cross-repository trust key collisions on case-sensitive APFS or Linux volumes.
+
 ## [0.6.1] - 2026-12-19
 
 ### Added & Improved (Polyglot Probe Mounting, Python `unittest` Fallback & On-Demand Subagent Playbook)

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T03:22:03.536Z",
+  "updatedAt": "2026-12-19T06:21:43.873Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -68,7 +68,7 @@
         "零外部原生/WASM 依赖，词法与多语言增强绝不得破坏既有 JS/TS/Python 全部 91 项单测与既有 RED 守恒/契约防删/探针硬上限门禁。",
         "严禁在仓库根创建 `.specrule/` 隐藏目录；Worktree 与写集编排不得破坏单分支常规 `quick`/`full` 流程，且对脏工作树与合并冲突必须 fail-closed 保护主工作区。",
         "`specrule worktree merge --clean` 绝不得导致 `computeReviewPlan` 绕过 `STRICT` 审查门禁或丢失 `spec-index.json` 路径/契约绑定，且精准合并区间绝不得把无关主分支提交混入当前变更。",
-        "`specrule probe` 与 `recordRedReceipt` 的放宽与护栏严禁放行未声明场景标签、无标签用例或永真水探针，严禁产生 `__pycache__` 污染，且绝不误伤开发者自带的普通 git worktree。",
+        "`recordRedReceipt` 的切片守卫严禁误伤主工作树或普通开发者 git worktree；`normalizeRepoKey` 严禁在 POSIX/macOS 上盲目 `toLowerCase()` 导致大小写敏感卷跨仓信任键碰撞。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -99,7 +99,6 @@
         "../evil",
         "./gradlew",
         ".probes/",
-        ".probes/__sr_probe_adversarial.test_security.py",
         ".probes/receipt.json",
         ".py",
         ".review-brief.md",
@@ -114,7 +113,6 @@
         "active",
         "adapter",
         "added",
-        "adversarial",
         "allow",
         "and",
         "app",
@@ -229,6 +227,7 @@
         "forbidden",
         "force",
         "from",
+        "fs.realpathsync.native",
         "full",
         "gap",
         "gates",
@@ -254,6 +253,7 @@
         "invariant",
         "invariants",
         "invariantx",
+        "iscommandsettrusted",
         "isolated",
         "isproductionsourcepath",
         "istestsourcepath",
@@ -280,14 +280,17 @@
         "mergedcommits",
         "merging",
         "metadata",
+        "mixedcaserepo",
         "mjs",
         "mod",
         "modified",
         "modules",
         "mounting",
         "multi",
+        "native",
         "new",
         "normalization",
+        "normalizerepokey",
         "notes",
         "outofboundsfiles",
         "package",
@@ -302,7 +305,6 @@
         "pkg",
         "pkg/auth_test.go",
         "planner",
-        "playbook",
         "polyglot",
         "pom",
         "pom.xml",
@@ -310,7 +312,6 @@
         "prevention",
         "probe",
         "probe_evidence_required",
-        "probe_invalid",
         "probe_runner_required",
         "probe_tag_unspecified",
         "probefilehint",
@@ -330,6 +331,8 @@
         "quick_risk_exceeded",
         "quickforbiddenpaths",
         "radar",
+        "realpathsync",
+        "realpathsync.native",
         "receipt",
         "receipts",
         "recordredreceipt",
@@ -366,7 +369,6 @@
         "scripts.test",
         "second",
         "second-pass",
-        "security",
         "session",
         "session-start.mjs",
         "set",
@@ -385,7 +387,6 @@
         "spechash",
         "specrule",
         "specrule-worktree",
-        "specrule-worktree/skill.md",
         "specrule/",
         "specrule/changes/abandoned/",
         "specrule/config.yaml",
@@ -419,8 +420,6 @@
         "status",
         "strict",
         "structured",
-        "subagent",
-        "subagent-playbook.md",
         "subagents",
         "support",
         "sync",
@@ -451,6 +450,7 @@
         "traceability",
         "truncatedfiles",
         "trust",
+        "trustverificationcommands",
         "two",
         "txt",
         "typeerror",
@@ -470,6 +470,7 @@
         "verification.testcommand",
         "verified",
         "verify",
+        "win32",
         "with",
         "workflow",
         "workflow.quickforbiddenpaths",
@@ -524,9 +525,18 @@
         {
           "file": "tests/v061-probe-mounts-subagent.test.ts",
           "baselineTestCount": 26
+        },
+        {
+          "file": "tests/v062-hardening.test.ts",
+          "baselineTestCount": 3
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "harden-v062-slice-red-and-trust-native",
+          "summary": "v0.6.2 切片 RED 路径精确守卫与原生 realpath 信任键规范化",
+          "updatedAt": "2026-12-19T06:21:43.873Z"
+        },
         {
           "changeId": "harden-v061-python-probe-and-worktree-red",
           "summary": "加固 v0.6.1 Python 探针加载器与多切片 Worktree RED 流程",
@@ -536,14 +546,9 @@
           "changeId": "add-v061-probe-mounts-and-subagent-playbook",
           "summary": "多语言严格探针轻量挂载与宿主无关 Subagent 编排剧本",
           "updatedAt": "2026-12-19T02:22:06.342Z"
-        },
-        {
-          "changeId": "fix-v060-worktree-review-baseline",
-          "summary": "修复 worktree merge 后审查定级降级与分片元数据残留",
-          "updatedAt": "2026-12-19T00:19:10.555Z"
         }
       ],
-      "updatedAt": "2026-12-19T03:22:03.536Z"
+      "updatedAt": "2026-12-19T06:21:43.873Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",
