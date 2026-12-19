@@ -20,7 +20,12 @@ import {
 import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
 import { parseLivingSpec } from './spec-parser.js';
 import { loadCachedStoreSpecs } from './stores.js';
-import { extractInvariantsFromMarkdown, scanScenarioTraceability } from './traceability.js';
+import {
+  countTestCases,
+  countTestCasesLegacyV1,
+  extractInvariantsFromMarkdown,
+  scanScenarioTraceability
+} from './traceability.js';
 import { listDeltaSpecCapabilities } from './validator.js';
 
 export const SPEC_INDEX_FILE = 'spec-index.json';
@@ -34,6 +39,8 @@ export interface SpecDecisionEntry {
 export interface ContractTestBaseline {
   file: string;
   baselineTestCount: number;
+  /** Counter schema version (`2` = extension-gated 8-language comment/skip-aware counter; omitted = legacy v1). */
+  counterVersion?: number;
 }
 
 export interface SpecIndexEntry {
@@ -140,10 +147,7 @@ export function loadSpecIndex(projectRoot: string): SpecIndexFile {
 function countTestsInFile(absPath: string): number {
   try {
     const content = fs.readFileSync(absPath, 'utf8');
-    const matches = content.match(
-      /(?:^|[^\w.])(?:it|test)(?:\.(?:only|each))?\s*\(|\bdef\s+test_[a-zA-Z0-9_]+\s*\(|\bfunc\s+Test[a-zA-Z0-9_]+\s*\(|#\[test\]/gm
-    );
-    return matches ? matches.length : 0;
+    return countTestCases(content, absPath);
   } catch {
     return 0;
   }
@@ -415,10 +419,11 @@ export function updateSpecIndex(
     ).sort();
     const dirPrefixes = computeDirPrefixes(mergedPaths);
 
-    // Merge contract test baselines (preserve highest observed non-zero baseline per bound test file)
-    const contractMap = new Map<string, number>();
+    // Merge contract test baselines (v2 entries preserve highest observed non-zero baseline;
+    // legacy v1 entries recalibrate cleanly to exact v2 count + counterVersion: 2 on refresh)
+    const contractMap = new Map<string, ContractTestBaseline>();
     for (const c of existing?.contractTests ?? []) {
-      contractMap.set(c.file, c.baselineTestCount);
+      contractMap.set(c.file, { ...c });
     }
     for (const testRel of new Set([...declaredContracts, ...gitTouched.testFiles, ...tracedTestFiles])) {
       const cleanRel = toPosixPath(testRel).replace(/^\.\//, '');
@@ -427,13 +432,21 @@ export function updateSpecIndex(
       if (!fs.existsSync(absTest)) continue;
       const count = countTestsInFile(absTest);
       if (count > 0) {
-        const prev = contractMap.get(cleanRel) ?? 0;
-        contractMap.set(cleanRel, Math.max(prev, count));
+        const prev = contractMap.get(cleanRel);
+        const baselineTestCount =
+          prev && (prev.counterVersion ?? 1) >= 2
+            ? Math.max(prev.baselineTestCount, count)
+            : count;
+        contractMap.set(cleanRel, {
+          file: cleanRel,
+          baselineTestCount,
+          counterVersion: 2
+        });
       }
     }
-    const contractTests: ContractTestBaseline[] = Array.from(contractMap.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([file, baselineTestCount]) => ({ file, baselineTestCount }));
+    const contractTests: ContractTestBaseline[] = Array.from(contractMap.values()).sort((a, b) =>
+      a.file.localeCompare(b.file)
+    );
 
     const priorDecisions = (existing?.recentDecisions ?? []).filter(
       (d) => d.changeId !== options.changeId
@@ -557,27 +570,38 @@ function buildEffectiveEntries(projectRoot: string): {
       const markdown = fs.readFileSync(abs, 'utf8');
       const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
       const specMentioned = extractMentionedPathsFromText(markdown);
-      const declaredContracts = extractDeclaredContractsFromSpec(markdown)
+      const declaredContracts: ContractTestBaseline[] = extractDeclaredContractsFromSpec(markdown)
         .filter((f) => fs.existsSync(path.join(projectRoot, ...f.split('/'))))
         .map((file) => ({
           file,
-          baselineTestCount: countTestsInFile(path.join(projectRoot, ...file.split('/')))
+          baselineTestCount: countTestsInFile(path.join(projectRoot, ...file.split('/'))),
+          counterVersion: 2
         }));
 
       const existing = map.get(cap);
       if (existing) {
-        const mergedContracts = new Map<string, number>();
-        for (const c of [...(existing.contractTests ?? []), ...declaredContracts]) {
-          mergedContracts.set(c.file, Math.max(mergedContracts.get(c.file) ?? 0, c.baselineTestCount));
+        const mergedContracts = new Map<string, ContractTestBaseline>();
+        for (const c of existing.contractTests ?? []) {
+          mergedContracts.set(c.file, { ...c });
+        }
+        for (const c of declaredContracts) {
+          const prev = mergedContracts.get(c.file);
+          if (!prev) {
+            mergedContracts.set(c.file, c);
+          } else if ((prev.counterVersion ?? 1) >= 2) {
+            mergedContracts.set(c.file, {
+              file: c.file,
+              baselineTestCount: Math.max(prev.baselineTestCount, c.baselineTestCount),
+              counterVersion: Math.max(prev.counterVersion ?? 2, c.counterVersion ?? 2)
+            });
+          }
+          // Legacy v1 entries (counterVersion < 2) are preserved verbatim until recalibrated by updateSpecIndex.
         }
         map.set(cap, {
           ...existing,
           invariants: invariants.length > 0 ? invariants : existing.invariants,
           keywords: Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort(),
-          contractTests: Array.from(mergedContracts.entries()).map(([file, baselineTestCount]) => ({
-            file,
-            baselineTestCount
-          }))
+          contractTests: Array.from(mergedContracts.values())
         });
       } else {
         map.set(cap, {
@@ -889,14 +913,27 @@ export function checkLivingContractIntegrity(
         });
         continue;
       }
-      const currentCount = countTestsInFile(abs);
+      let currentContent = '';
+      try {
+        currentContent = fs.readFileSync(abs, 'utf8');
+      } catch {
+        currentContent = '';
+      }
+      const currentCount = countTestCases(currentContent, abs);
       if (currentCount < contract.baselineTestCount) {
-        violations.push({
-          capability: spec.capability,
-          file: contract.file,
-          code: 'CONTRACT_TEST_SHRINK',
-          message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" shrank (${contract.baselineTestCount} -> ${currentCount} test(s)). Restoring or explicitly migrating the spec is required.`
-        });
+        // Legacy v1 baseline compatibility: if an unversioned v1 baseline drops solely because v2
+        // strips comments/skips while the frozen v1 count has NOT shrunk, allow seamless migration
+        // without false-blocking; real test deletions still fail frozen v1 count and block.
+        const isLegacyV1 = (contract.counterVersion ?? 1) < 2;
+        const legacyCount = isLegacyV1 ? countTestCasesLegacyV1(currentContent) : currentCount;
+        if (!isLegacyV1 || legacyCount < contract.baselineTestCount) {
+          violations.push({
+            capability: spec.capability,
+            file: contract.file,
+            code: 'CONTRACT_TEST_SHRINK',
+            message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" shrank (${contract.baselineTestCount} -> ${currentCount} test(s)). Restoring or explicitly migrating the spec is required.`
+          });
+        }
       }
     }
   }

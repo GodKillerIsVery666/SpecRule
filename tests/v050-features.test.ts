@@ -304,7 +304,8 @@ describe('v0.5.0: Executable Living-Spec Contracts (2A) & CLI First-Class `specr
     const idx = loadSpecIndex(dir);
     expect(idx.capabilities['csv-core']?.contractTests?.[0]).toEqual({
       file: 'tests/csv.test.ts',
-      baselineTestCount: 2
+      baselineTestCount: 2,
+      counterVersion: 2
     });
     expect(idx.capabilities['csv-core']?.invariants[0]).toContain('CSV delimiter MUST never');
 

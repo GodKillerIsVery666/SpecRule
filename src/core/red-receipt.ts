@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -370,26 +370,119 @@ export function classifyRedOutput(
   };
 }
 
+const EXPLICIT_TEST_FLAG_KEYS = new Set(['--test', '--test-file', '--tests', '--file', '-t']);
+
+function stripWinLongPathPrefix(p: string): string {
+  return process.platform === 'win32' && p.startsWith('\\\\?\\') ? p.slice(4) : p;
+}
+
+function isContainedInRoot(absFile: string, resolvedRoot: string): boolean {
+  const normFile = stripWinLongPathPrefix(path.resolve(absFile));
+  const normRoot = stripWinLongPathPrefix(path.resolve(resolvedRoot));
+  const cmpFile = process.platform === 'win32' ? normFile.toLowerCase() : normFile;
+  const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
+  return cmpFile === cmpRoot || cmpFile.startsWith(cmpRoot + path.sep);
+}
+
+function tokenizeCommandLine(command: string): Array<{ raw: string; unclosedQuote: boolean }> {
+  const tokens: Array<{ raw: string; unclosedQuote: boolean }> = [];
+  let i = 0;
+  const len = command.length;
+  while (i < len) {
+    while (i < len && /\s/.test(command[i]!)) i++;
+    if (i >= len) break;
+    let raw = '';
+    let quote: '"' | "'" | null = null;
+    while (i < len) {
+      const ch = command[i]!;
+      if (quote) {
+        if (ch === quote) quote = null;
+        raw += ch;
+        i++;
+      } else if (/\s/.test(ch)) {
+        break;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+        raw += ch;
+        i++;
+      } else {
+        raw += ch;
+        i++;
+      }
+    }
+    if (raw) tokens.push({ raw, unclosedQuote: quote !== null });
+  }
+  return tokens;
+}
+
+function unwrapStrictQuotedValue(val: string): string | null {
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
+    const q = trimmed[0]!;
+    if (trimmed.length < 2 || !trimmed.endsWith(q)) return null;
+    const inner = trimmed.slice(1, -1);
+    // Reject trailing garbage or unescaped embedded matching quotes like `"junit"tests/foo.ts`
+    if (inner.includes(q)) return null;
+    return inner.trim() || null;
+  }
+  // Reject partially quoted garbage tokens like `foo"bar"`
+  if (trimmed.includes('"') || trimmed.includes("'")) return null;
+  return trimmed;
+}
+
 function extractExplicitTestFilesFromCommand(projectRoot: string, testCommand?: string): string[] {
   if (!testCommand?.trim()) return [];
   const found = new Set<string>();
-  const resolvedRoot = path.resolve(projectRoot);
-  // Match quoted or unquoted whitespace-delimited command arguments
-  const tokenRe = /"([^"]+)"|'([^']+)'|(\S+)/g;
-  let m: RegExpExecArray | null;
-  while ((m = tokenRe.exec(testCommand)) !== null) {
-    const raw = (m[1] ?? m[2] ?? m[3] ?? '').trim();
-    if (!raw || raw.startsWith('-')) continue;
-    const rel = toPosixPath(raw).replace(/^\.\//, '');
-    if (!rel || rel.startsWith('..') || path.isAbsolute(raw) || !isTestSourcePath(rel)) continue;
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = fs.realpathSync.native(canonicalRoot);
+  } catch {
+    // Keep resolved root
+  }
+
+  for (const tok of tokenizeCommandLine(testCommand)) {
+    if (tok.unclosedQuote) continue;
+    let candidate: string | null = null;
+    if (tok.raw.startsWith('-')) {
+      const eqIdx = tok.raw.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = tok.raw.slice(0, eqIdx);
+      // Strict exact-key whitelist (rejects `--test-timeout=...`, `-Dtest=...`, `--reporter=...`, `-test=...`)
+      if (!EXPLICIT_TEST_FLAG_KEYS.has(key)) continue;
+      candidate = unwrapStrictQuotedValue(tok.raw.slice(eqIdx + 1));
+    } else {
+      candidate = unwrapStrictQuotedValue(tok.raw);
+      if (candidate && candidate.startsWith('-')) continue;
+    }
+
+    if (!candidate) continue;
+    if (path.isAbsolute(candidate) || /^[A-Za-z]:/.test(candidate)) continue;
+    const slashNorm = toPosixPath(candidate).replace(/\\/g, '/');
+    const rel = path.posix.normalize(slashNorm).replace(/^\.\//, '');
+    if (
+      !rel ||
+      rel === '.' ||
+      rel === '..' ||
+      rel.startsWith('../') ||
+      path.isAbsolute(rel) ||
+      !isTestSourcePath(rel)
+    ) {
+      continue;
+    }
     const abs = path.resolve(projectRoot, ...rel.split('/'));
-    if (!abs.startsWith(resolvedRoot + path.sep) && abs !== resolvedRoot) continue;
+    if (!isContainedInRoot(abs, projectRoot)) continue;
     try {
-      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-        found.add(rel);
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
+      const realAbs = fs.realpathSync.native(abs);
+      if (!isContainedInRoot(realAbs, canonicalRoot)) continue;
+      const canonicalRel = toPosixPath(path.relative(canonicalRoot, realAbs));
+      if (!canonicalRel || canonicalRel.startsWith('..') || !isTestSourcePath(canonicalRel)) {
+        continue;
       }
+      found.add(canonicalRel);
     } catch {
-      // Ignore inaccessible path token
+      // Ignore inaccessible or escaping symlink token
     }
   }
   return Array.from(found).sort();
@@ -523,6 +616,164 @@ function resolveRedCommand(projectRoot: string, rawCmd: string): string {
   return trimmed;
 }
 
+export const MAX_BARE_SIBLING_WORKTREES = 32;
+
+export interface GitWorktreeListEntry {
+  worktree: string;
+  bare: boolean;
+  prunable: boolean;
+}
+
+function unquoteGitCPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (!(trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2)) {
+    return trimmed;
+  }
+  const inner = trimmed.slice(1, -1);
+  const bytes: number[] = [];
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i]!;
+    if (ch === '\\' && i + 1 < inner.length) {
+      const next = inner[i + 1]!;
+      if (/[0-7]/.test(next) && i + 3 < inner.length && /^[0-7]{3}$/.test(inner.slice(i + 1, i + 4))) {
+        bytes.push(parseInt(inner.slice(i + 1, i + 4), 8));
+        i += 3;
+        continue;
+      }
+      const escMap: Record<string, number> = {
+        '"': 0x22,
+        '\\': 0x5c,
+        n: 0x0a,
+        r: 0x0d,
+        t: 0x09,
+        b: 0x08,
+        f: 0x0c,
+        a: 0x07,
+        v: 0x0b
+      };
+      if (escMap[next] !== undefined) {
+        bytes.push(escMap[next]!);
+        i += 1;
+        continue;
+      }
+    }
+    const cp = inner.codePointAt(i)!;
+    const buf = Buffer.from(String.fromCodePoint(cp), 'utf8');
+    for (const b of buf) bytes.push(b);
+    if (cp > 0xffff) i += 1;
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+/**
+ * Parses `git worktree list --porcelain -z` (NUL-terminated records separated by empty NUL tokens)
+ * or legacy `git worktree list --porcelain` (line-delimited records separated by blank lines).
+ */
+export function parseGitWorktreeListPorcelain(
+  raw: string,
+  nulDelimited: boolean
+): GitWorktreeListEntry[] {
+  const tokens = nulDelimited ? raw.split('\0') : raw.replace(/\r\n/g, '\n').split('\n');
+  const entries: GitWorktreeListEntry[] = [];
+  let current: GitWorktreeListEntry | null = null;
+
+  const flush = () => {
+    if (current && current.worktree) {
+      entries.push(current);
+    }
+    current = null;
+  };
+
+  for (const token of tokens) {
+    if (!token) {
+      flush();
+      continue;
+    }
+    if (token.startsWith('worktree ')) {
+      flush();
+      const rawPath = token.slice('worktree '.length);
+      current = {
+        worktree: nulDelimited ? rawPath : unquoteGitCPath(rawPath),
+        bare: false,
+        prunable: false
+      };
+    } else if (current) {
+      if (token === 'bare') {
+        current.bare = true;
+      } else if (token === 'prunable' || token.startsWith('prunable ')) {
+        current.prunable = true;
+      }
+    }
+  }
+  flush();
+  return entries;
+}
+
+function canonicalRealPath(p: string): string {
+  const resolved = path.resolve(p);
+  try {
+    return fs.realpathSync.native(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function inspectPrimaryMetaForSliceMatch(
+  candidateRoot: string,
+  baseRepoRoot: string,
+  changeId: string,
+  curTopKey: string
+): { slice: string; branch: string } | null {
+  const primaryChangeDir = getChangeDir(candidateRoot, changeId);
+  const primaryMetaPath = path.join(primaryChangeDir, CHANGE_META_FILE);
+
+  let rawText: string;
+  try {
+    rawText = fs.readFileSync(primaryMetaPath, 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') {
+      return null;
+    }
+    throw new SpecRuleError(
+      'RED_RECEIPT_INVALID',
+      `RED_RECEIPT_INVALID: Primary worktree metadata "${primaryMetaPath}" is unreadable (${err instanceof Error ? err.message : String(err)}). Refusing fail-open TDD RED inside a linked worktree.`
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = YAML.parse(rawText);
+  } catch (err) {
+    throw new SpecRuleError(
+      'RED_RECEIPT_INVALID',
+      `RED_RECEIPT_INVALID: Primary worktree metadata "${primaryMetaPath}" is corrupt (${err instanceof Error ? err.message : String(err)}). Refusing fail-open TDD RED inside a linked worktree.`
+    );
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new SpecRuleError(
+      'RED_RECEIPT_INVALID',
+      `RED_RECEIPT_INVALID: Primary worktree metadata "${primaryMetaPath}" has invalid structure. Refusing fail-open TDD RED inside a linked worktree.`
+    );
+  }
+
+  const slices = (parsed as Record<string, unknown>).worktreeSlices;
+  if (!slices || typeof slices !== 'object' || Array.isArray(slices)) return null;
+  for (const [sliceName, rawRec] of Object.entries(slices as Record<string, unknown>)) {
+    if (!rawRec || typeof rawRec !== 'object' || Array.isArray(rawRec)) continue;
+    const sliceRec = rawRec as Record<string, unknown>;
+    if (typeof sliceRec.worktree !== 'string' || !sliceRec.worktree.trim()) continue;
+    const sliceWorktreeAbs = path.resolve(baseRepoRoot, sliceRec.worktree);
+    if (normalizeRepoKey(sliceWorktreeAbs) === curTopKey) {
+      return {
+        slice: sliceName,
+        branch: typeof sliceRec.branch === 'string' ? sliceRec.branch : ''
+      };
+    }
+  }
+  return null;
+}
+
 function findRegisteredSliceWorktreeMatch(
   projectRoot: string,
   changeId: string
@@ -531,7 +782,7 @@ function findRegisteredSliceWorktreeMatch(
   try {
     out = execFileSync(
       'git',
-      ['rev-parse', '--git-common-dir', '--show-toplevel', '--show-prefix'],
+      ['rev-parse', '--is-inside-work-tree', '--git-dir', '--git-common-dir', '--show-toplevel', '--show-prefix'],
       {
         cwd: projectRoot,
         encoding: 'utf8',
@@ -544,66 +795,152 @@ function findRegisteredSliceWorktreeMatch(
   }
 
   const lines = out.split(/\r?\n/);
-  const commonDirRaw = (lines[0] ?? '').trim();
-  const currentToplevel = (lines[1] ?? '').trim();
-  const prefix = (lines[2] ?? '').trim().replace(/\/+$/, '');
-  if (!commonDirRaw || !currentToplevel) return null;
+  const inside = (lines[0] ?? '').trim() === 'true';
+  const gitDirRaw = (lines[1] ?? '').trim();
+  const commonDirRaw = (lines[2] ?? '').trim();
+  const currentToplevel = (lines[3] ?? '').trim();
+  const prefix = (lines[4] ?? '').trim().replace(/\/+$/, '');
+  if (!inside || !gitDirRaw || !commonDirRaw || !currentToplevel) return null;
 
-  const commonDirAbs = path.resolve(projectRoot, commonDirRaw);
-  if (path.basename(commonDirAbs) !== '.git') return null;
-
-  let primaryRepoRoot = path.dirname(commonDirAbs);
-  try {
-    primaryRepoRoot = fs.realpathSync.native(primaryRepoRoot);
-  } catch {
-    // Keep resolved dirname
+  const gitDirAbs = canonicalRealPath(path.resolve(projectRoot, gitDirRaw));
+  const commonDirAbs = canonicalRealPath(path.resolve(projectRoot, commonDirRaw));
+  // Across ALL Git layouts (standard, --separate-git-dir, submodule), primary working tree has
+  // gitDir === gitCommonDir. Never block the primary worktree regardless of branch name!
+  if (normalizeRepoKey(gitDirAbs) === normalizeRepoKey(commonDirAbs)) {
+    return null;
   }
-  const curTopKey = normalizeRepoKey(currentToplevel);
-  const primaryTopKey = normalizeRepoKey(primaryRepoRoot);
-  // Never block the primary worktree regardless of branch name
-  if (curTopKey === primaryTopKey) return null;
 
-  const candidatePrimaryRoots = prefix
-    ? [path.join(primaryRepoRoot, ...prefix.split('/')), primaryRepoRoot]
-    : [primaryRepoRoot];
+  // Query `git worktree list --porcelain -z` (Git 2.36+), falling back ONLY when old Git lacks `-z`
+  let entries: GitWorktreeListEntry[] = [];
+  const zRes = spawnSync('git', ['worktree', 'list', '--porcelain', '-z'], {
+    cwd: projectRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  if (zRes.status === 0) {
+    entries = parseGitWorktreeListPorcelain(zRes.stdout ?? '', true);
+  } else {
+    const errText = `${zRes.stderr ?? ''}\n${zRes.stdout ?? ''}`;
+    const unsupportedZ = zRes.status === 129 || /unknown (?:switch|option)|usage:/i.test(errText);
+    if (!unsupportedZ) {
+      throw new SpecRuleError(
+        'RED_RECEIPT_INVALID',
+        `RED_RECEIPT_INVALID: Failed to inspect git worktree topology (${errText.trim()}). Refusing fail-open TDD RED.`
+      );
+    }
+    const legacyRes = spawnSync(
+      'git',
+      ['-c', 'core.quotepath=false', 'worktree', 'list', '--porcelain'],
+      {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe']
+      }
+    );
+    if (legacyRes.status !== 0) {
+      throw new SpecRuleError(
+        'RED_RECEIPT_INVALID',
+        `RED_RECEIPT_INVALID: Failed to inspect legacy git worktree topology (${(legacyRes.stderr || '').trim()}). Refusing fail-open TDD RED.`
+      );
+    }
+    entries = parseGitWorktreeListPorcelain(legacyRes.stdout ?? '', false);
+  }
 
-  for (const primaryRoot of candidatePrimaryRoots) {
-    const primaryChangeDir = getChangeDir(primaryRoot, changeId);
-    const primaryMetaPath = path.join(primaryChangeDir, CHANGE_META_FILE);
-    if (!fs.existsSync(primaryMetaPath)) continue;
+  if (entries.length === 0) {
+    throw new SpecRuleError(
+      'RED_RECEIPT_INVALID',
+      'RED_RECEIPT_INVALID: Empty git worktree list in Git repository. Refusing fail-open TDD RED.'
+    );
+  }
 
-    let parsed: unknown;
+  const curTopKey = normalizeRepoKey(canonicalRealPath(currentToplevel));
+  const commonDirKey = normalizeRepoKey(commonDirAbs);
+  const curEntryExists = entries.some(
+    (e) => !e.bare && normalizeRepoKey(canonicalRealPath(e.worktree)) === curTopKey
+  );
+  if (!curEntryExists) {
+    throw new SpecRuleError(
+      'RED_RECEIPT_INVALID',
+      'RED_RECEIPT_INVALID: Current worktree not found in git worktree list. Refusing fail-open TDD RED.'
+    );
+  }
+
+  // Collect candidate repo roots to check for primary `.specrule.yaml` slice registration
+  const repoRootsToInspect: string[] = [];
+  const seenRootKeys = new Set<string>();
+  const addInspectRoot = (dirPath: string) => {
+    const canon = canonicalRealPath(dirPath);
+    const key = normalizeRepoKey(canon);
+    if (key === curTopKey || key === commonDirKey || seenRootKeys.has(key)) return;
+    seenRootKeys.add(key);
+    repoRootsToInspect.push(canon);
+  };
+
+  // 1. Check slice-private admin marker (`<sliceGitDir>/specrule-slice.json`, written on `worktree create --slice`)
+  //    so `--separate-git-dir` repos (where Git's external gitdir has no back-pointer to primary working tree) resolve cleanly.
+  const sliceMarkerPath = path.join(gitDirAbs, 'specrule-slice.json');
+  if (fs.existsSync(sliceMarkerPath)) {
+    let marker: unknown;
     try {
-      parsed = YAML.parse(fs.readFileSync(primaryMetaPath, 'utf8'));
+      marker = JSON.parse(fs.readFileSync(sliceMarkerPath, 'utf8'));
     } catch (err) {
       throw new SpecRuleError(
         'RED_RECEIPT_INVALID',
-        `RED_RECEIPT_INVALID: Primary worktree metadata "${primaryMetaPath}" is unreadable or corrupt (${err instanceof Error ? err.message : String(err)}). Refusing fail-open TDD RED inside a linked worktree.`
+        `RED_RECEIPT_INVALID: Slice worktree marker "${sliceMarkerPath}" is unreadable or corrupt (${err instanceof Error ? err.message : String(err)}). Refusing fail-open TDD RED.`
       );
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    if (
+      !marker ||
+      typeof marker !== 'object' ||
+      Array.isArray(marker) ||
+      typeof (marker as Record<string, unknown>).primaryRepoRoot !== 'string' ||
+      !(marker as { primaryRepoRoot: string }).primaryRepoRoot.trim()
+    ) {
       throw new SpecRuleError(
         'RED_RECEIPT_INVALID',
-        `RED_RECEIPT_INVALID: Primary worktree metadata "${primaryMetaPath}" has invalid structure. Refusing fail-open TDD RED inside a linked worktree.`
+        `RED_RECEIPT_INVALID: Slice worktree marker "${sliceMarkerPath}" has invalid structure (missing primaryRepoRoot). Refusing fail-open TDD RED.`
       );
     }
+    addInspectRoot((marker as { primaryRepoRoot: string }).primaryRepoRoot.trim());
+  }
 
-    const slices = (parsed as Record<string, unknown>).worktreeSlices;
-    if (!slices || typeof slices !== 'object' || Array.isArray(slices)) continue;
-    for (const [sliceName, rawRec] of Object.entries(slices as Record<string, unknown>)) {
-      if (!rawRec || typeof rawRec !== 'object' || Array.isArray(rawRec)) continue;
-      const sliceRec = rawRec as Record<string, unknown>;
-      if (typeof sliceRec.worktree !== 'string' || !sliceRec.worktree.trim()) continue;
-      const sliceWorktreeAbs = path.resolve(primaryRepoRoot, sliceRec.worktree);
-      if (normalizeRepoKey(sliceWorktreeAbs) === curTopKey) {
-        return {
-          slice: sliceName,
-          branch: typeof sliceRec.branch === 'string' ? sliceRec.branch : ''
-        };
-      }
+  // 2. Inspect topology from `git worktree list --porcelain`
+  const first = entries[0]!;
+  if (!first.bare) {
+    if (first.prunable) {
+      throw new SpecRuleError(
+        'RED_RECEIPT_INVALID',
+        `RED_RECEIPT_INVALID: Primary worktree "${first.worktree}" is marked prunable; cannot verify slice registration safely.`
+      );
+    }
+    addInspectRoot(first.worktree);
+  } else {
+    // Bare repository with linked worktrees: inspect sibling non-bare worktrees (capped fail-closed)
+    const siblings = entries
+      .slice(1)
+      .filter((e) => !e.bare && normalizeRepoKey(canonicalRealPath(e.worktree)) !== curTopKey);
+    if (siblings.length > MAX_BARE_SIBLING_WORKTREES) {
+      throw new SpecRuleError(
+        'RED_RECEIPT_INVALID',
+        `RED_RECEIPT_INVALID: Bare repository has ${siblings.length} sibling worktrees (exceeds safety limit ${MAX_BARE_SIBLING_WORKTREES}); refusing fail-open TDD RED.`
+      );
+    }
+    for (const sib of siblings) {
+      addInspectRoot(sib.worktree);
     }
   }
-  return null;
+
+  let foundMatch: { slice: string; branch: string } | null = null;
+  for (const baseRepoRoot of repoRootsToInspect) {
+    const candidateRoots = prefix
+      ? [path.join(baseRepoRoot, ...prefix.split('/')), baseRepoRoot]
+      : [baseRepoRoot];
+    for (const cand of candidateRoots) {
+      const m = inspectPrimaryMetaForSliceMatch(cand, baseRepoRoot, changeId, curTopKey);
+      if (m && !foundMatch) foundMatch = m;
+    }
+  }
+  return foundMatch;
 }
 
 export async function recordRedReceipt(

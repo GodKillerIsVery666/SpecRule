@@ -580,6 +580,18 @@ export function createChangeWorktree(
   }
 
   if (slice) {
+    // Persist a lightweight back-pointer inside the slice's private git admin dir (auto-cleaned by
+    // `git worktree remove`, zero working-tree/git-status impact) so even `--separate-git-dir`
+    // repos (whose external git dir has no back-pointer to primary working tree) can resolve primary metadata.
+    try {
+      const sliceGitDir = resolveGitDir(worktreePath);
+      writeFileAtomically(
+        path.join(sliceGitDir, 'specrule-slice.json'),
+        `${JSON.stringify({ changeId, slice, branch, primaryRepoRoot: repoRoot, worktree: worktreePath }, null, 2)}\n`
+      );
+    } catch {
+      // Best-effort metadata pointer
+    }
     const sliceRec: WorktreeSliceRecord = {
       worktree: worktreePath,
       branch,

@@ -105,12 +105,42 @@ const NON_PRODUCTION_PATTERNS: RegExp[] = [
 
 // Hard-strict paths: security, auth, secrets, crypto, schema migrations always require STRICT review
 const HARD_STRICT_PATH_REGEX =
-  /(?:^|\/)(?:auth|oauth|jwt|rbac|acl|permission|permissions|security|crypto|cipher|secret|secrets|credential|credentials|migration|migrations)(?:[./_-]|$)/i;
+  /(?:^|\/)(?:auth|authentication|authorization|oauth|jwt|rbac|acl|permission|permissions|security|crypto|cipher|secret|secrets|credential|credentials|migration|migrations)(?:[./_-]|$)/i;
+
+const HARD_STRICT_PATH_TOKENS = new Set([
+  'auth',
+  'authentication',
+  'authorization',
+  'oauth',
+  'jwt',
+  'rbac',
+  'acl',
+  'permission',
+  'permissions',
+  'security',
+  'crypto',
+  'cipher',
+  'secret',
+  'secrets',
+  'credential',
+  'credentials',
+  'migration',
+  'migrations'
+]);
 
 // Soft-strict paths: financial/payment domains stay STANDARD when pure in-memory math,
 // and escalate to STRICT only when paired with external I/O, concurrency, auth, secrets, or persistence risk.
 const SOFT_STRICT_PATH_REGEX =
   /(?:^|\/)(?:payment|payments|billing|checkout|refund|refunds)(?:[./_-]|$)/i;
+
+const SOFT_STRICT_PATH_TOKENS = new Set([
+  'payment',
+  'payments',
+  'billing',
+  'checkout',
+  'refund',
+  'refunds'
+]);
 
 const SOFT_STRICT_CONTENT_REGEX =
   /\b(?:async\s+(?:function|\w+\s*\()|await\s+|Promise\.all|mutex|semaphore|lock|transaction|verifyAuth\w*|authHeader|timingSafeEqual|createHmac|jwt\.(?:sign|verify)|process\.env|fetch\s*\(|createClient|redis|prisma|knex|sequelize)\b|from\s+['"]node:(?:fs|net|http|https|child_process)['"]|\bstore\.(?:read|write|save|update|delete)\s*\(|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
@@ -120,6 +150,79 @@ const STRICT_CONTENT_REGEX =
 
 const STANDARD_PATH_REGEX =
   /(?:^|\/)(?:ledger|wallet|currency|money|price|pricing|decimal|tax|prorate|exchange|discount|coupon|invoice|settlement|workflow|state[-_]?machine|lock|mutex|queue|store|storage|parser|protocol)(?:[./_-]|$)/i;
+
+const STANDARD_PATH_TOKENS = new Set([
+  'ledger',
+  'wallet',
+  'currency',
+  'money',
+  'price',
+  'pricing',
+  'decimal',
+  'tax',
+  'prorate',
+  'exchange',
+  'discount',
+  'coupon',
+  'invoice',
+  'settlement',
+  'workflow',
+  'lock',
+  'mutex',
+  'queue',
+  'store',
+  'storage',
+  'parser',
+  'protocol'
+]);
+
+function extractPathRiskTokens(rawPath: string): Set<string> {
+  const tokens = new Set<string>();
+  const norm = rawPath.replace(/\\/g, '/');
+  for (const rawSeg of norm.split(/[^A-Za-z0-9]+/)) {
+    if (!rawSeg) continue;
+    // Keep OAuth / OAuth2 intact before acronym-aware CamelCase splitting
+    const protectedSeg = rawSeg.replace(/OAuth(\d*)(?=$|[A-Z])/g, ' Oauth ');
+    const parts = protectedSeg
+      .replace(/([a-z0-9])([A-Z][a-z])/g, '$1 $2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .replace(/([a-z0-9])([A-Z]+(?=$|\s|\d))/g, '$1 $2')
+      .split(/\s+/);
+    for (const part of parts) {
+      if (!part) continue;
+      // ASCII-only lowercasing to avoid locale-dependent dotted-I surprises
+      const lower = part.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+      tokens.add(lower);
+      // Strip trailing digits ONLY for known security acronym forms (OAuth2, JWT2, RBAC2, ACL2)
+      if (/^(?:oauth|jwt|rbac|acl)\d+$/.test(lower)) {
+        tokens.add(lower.replace(/\d+$/, ''));
+      }
+    }
+  }
+  return tokens;
+}
+
+function hasAnyRiskToken(tokens: Set<string>, dict: Set<string>): boolean {
+  for (const t of tokens) {
+    if (dict.has(t)) return true;
+  }
+  return false;
+}
+
+function isHardStrictPath(relPosixPath: string): boolean {
+  const clean = relPosixPath.replace(/\\/g, '/');
+  return HARD_STRICT_PATH_REGEX.test(clean) || hasAnyRiskToken(extractPathRiskTokens(clean), HARD_STRICT_PATH_TOKENS);
+}
+
+function isSoftStrictPath(relPosixPath: string): boolean {
+  const clean = relPosixPath.replace(/\\/g, '/');
+  return SOFT_STRICT_PATH_REGEX.test(clean) || hasAnyRiskToken(extractPathRiskTokens(clean), SOFT_STRICT_PATH_TOKENS);
+}
+
+function isStandardRiskPath(relPosixPath: string): boolean {
+  const clean = relPosixPath.replace(/\\/g, '/');
+  return STANDARD_PATH_REGEX.test(clean) || hasAnyRiskToken(extractPathRiskTokens(clean), STANDARD_PATH_TOKENS);
+}
 
 const STANDARD_CONTENT_REGEX =
   /\b(?:Math\.round|toFixed|Intl\.NumberFormat|currency|exchangeRate|idempoten\w*|transaction)\b/i;
@@ -175,7 +278,7 @@ export function detectBehaviorDomains(
     if (NUMERIC_DOMAIN_REGEX.test(rel) || (added && NUMERIC_DOMAIN_REGEX.test(added))) {
       domains.add('numeric');
     }
-    if (HARD_STRICT_PATH_REGEX.test(rel) && /(?:auth|oauth|jwt|rbac|acl|permission|security|crypto|secret|credential|token)/i.test(rel)) {
+    if (isHardStrictPath(rel) && !/(?:^|\/)migrations?(?:[./_-]|$)/i.test(rel.replace(/\\/g, '/'))) {
       domains.add('auth');
     } else if (added && /\b(?:timingSafeEqual|createHmac|verifyAuth|jwt\.verify|UNAUTHORIZED|FORBIDDEN)\b/i.test(added)) {
       domains.add('auth');
@@ -249,10 +352,11 @@ export function hasStrictRiskSignal(
   addedText: string,
   customRiskGlobs: string[] = []
 ): boolean {
-  if (customRiskGlobs.some((g) => matchesSimpleGlob(relPosixPath, g))) return true;
-  if (HARD_STRICT_PATH_REGEX.test(relPosixPath)) return true;
+  const clean = relPosixPath.replace(/\\/g, '/');
+  if (customRiskGlobs.some((g) => matchesSimpleGlob(clean, g))) return true;
+  if (isHardStrictPath(clean)) return true;
   if (addedText && STRICT_CONTENT_REGEX.test(addedText)) return true;
-  if (SOFT_STRICT_PATH_REGEX.test(relPosixPath) && addedText && SOFT_STRICT_CONTENT_REGEX.test(addedText)) {
+  if (isSoftStrictPath(clean) && addedText && SOFT_STRICT_CONTENT_REGEX.test(addedText)) {
     return true;
   }
   return false;
@@ -585,7 +689,7 @@ function computeReviewPlanWithPaths(
       continue;
     }
 
-    if (HARD_STRICT_PATH_REGEX.test(rel)) {
+    if (isHardStrictPath(rel)) {
       riskFloor = maxReviewTier(riskFloor, 'strict');
       riskHits.push({
         file: rel,
@@ -606,7 +710,7 @@ function computeReviewPlanWithPaths(
       continue;
     }
 
-    if (SOFT_STRICT_PATH_REGEX.test(rel)) {
+    if (isSoftStrictPath(rel)) {
       if (addedText && SOFT_STRICT_CONTENT_REGEX.test(addedText)) {
         riskFloor = maxReviewTier(riskFloor, 'strict');
         riskHits.push({
@@ -625,7 +729,7 @@ function computeReviewPlanWithPaths(
       continue;
     }
 
-    if (STANDARD_PATH_REGEX.test(rel)) {
+    if (isStandardRiskPath(rel)) {
       riskFloor = maxReviewTier(riskFloor, 'standard');
       riskHits.push({
         file: rel,
@@ -775,41 +879,69 @@ function collectGitDiffSummary(
 
   const validMergedCommits = resolveValidMergedCommits(projectRoot, mergedCommits);
 
-  const pushFilteredStatLines = (raw: string, prefixTag = '') => {
-    const kept: string[] = [];
-    let fileCount = 0;
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      // Exclude SpecRule metadata diff noise (including ellipsis-truncated `.../.specrule.yaml`) from Tracked Diff Stat
-      const pipeIdx = line.indexOf('|');
-      if (pipeIdx !== -1) {
-        const pathCol = toPosixPath(line.slice(0, pipeIdx).trim());
-        if (/(?:^|\/)specrule\/|(?:^|\/)\.specrule\.yaml$/i.test(pathCol)) continue;
-        fileCount++;
-      }
-      kept.push(prefixTag ? `${prefixTag} ${line}` : line);
+  // Build zero-truncation Tracked Diff Stat strictly from `git diff --numstat --no-renames --no-ext-diff --no-textconv -z`
+  // so ultra-deep Monorepo `specrule/` paths are ALWAYS filtered cleanly without ever excluding user `docs/spec.md`.
+  // Note: `--no-renames` represents renames as delete + add entries for unambiguous literal path reporting.
+  const MAX_RENDERED_STAT_FILES = 40;
+  const pushNumstatZLines = (raw: string, prefixTag = '') => {
+    const rows: Array<{ displayPath: string; added: number; deleted: number; binary: boolean }> = [];
+    for (const record of raw.split('\0')) {
+      if (!record) continue;
+      const t1 = record.indexOf('\t');
+      if (t1 === -1) continue;
+      const t2 = record.indexOf('\t', t1 + 1);
+      if (t2 === -1) continue;
+      const addedStr = record.slice(0, t1);
+      const deletedStr = record.slice(t1 + 1, t2);
+      const filePart = record.slice(t2 + 1);
+      if (!filePart) continue;
+      const rawPosix = toPosixPath(filePart).replace(/\\/g, '/');
+      if (/(?:^|\/)specrule\//i.test(rawPosix)) continue;
+      const displayPath = toProjectRelPath(rawPosix, gitCtx.relPrefix) ?? rawPosix;
+      const binary = addedStr === '-' && deletedStr === '-';
+      rows.push({
+        displayPath,
+        added: binary ? 0 : Number(addedStr) || 0,
+        deleted: binary ? 0 : Number(deletedStr) || 0,
+        binary
+      });
     }
-    if (fileCount > 0) {
-      statLines.push(...kept);
+    if (rows.length === 0) return;
+    const tagPrefix = prefixTag ? `${prefixTag} ` : '';
+    let totalAdded = 0;
+    let totalDeleted = 0;
+    for (const r of rows) {
+      totalAdded += r.added;
+      totalDeleted += r.deleted;
     }
+    const visible = rows.slice(0, MAX_RENDERED_STAT_FILES);
+    for (const r of visible) {
+      const delta = r.binary ? 'Bin' : `+${r.added} -${r.deleted}`;
+      statLines.push(`${tagPrefix}${r.displayPath} | ${delta}`);
+    }
+    if (rows.length > MAX_RENDERED_STAT_FILES) {
+      statLines.push(`${tagPrefix}... (+${rows.length - MAX_RENDERED_STAT_FILES} more file(s))`);
+    }
+    statLines.push(
+      `${tagPrefix}${rows.length} file(s) changed, +${totalAdded} -${totalDeleted}`
+    );
   };
 
   try {
     const statArgs = hasHead
-      ? ['-c', 'core.quotepath=false', 'diff', '--stat=200,160', 'HEAD']
-      : ['-c', 'core.quotepath=false', 'diff', '--stat=200,160'];
+      ? ['-c', 'core.quotepath=false', 'diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', 'HEAD']
+      : ['-c', 'core.quotepath=false', 'diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '-z'];
     const rawStat = execFileSync('git', statArgs, {
       cwd: projectRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       maxBuffer: 5 * 1024 * 1024
     });
-    pushFilteredStatLines(rawStat);
+    pushNumstatZLines(rawStat);
     if (!hasHead) {
       const cachedStat = execFileSync(
         'git',
-        ['-c', 'core.quotepath=false', 'diff', '--cached', '--stat=200,160'],
+        ['-c', 'core.quotepath=false', 'diff', '--cached', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '-z'],
         {
           cwd: projectRoot,
           encoding: 'utf8',
@@ -817,12 +949,22 @@ function collectGitDiffSummary(
           maxBuffer: 5 * 1024 * 1024
         }
       );
-      pushFilteredStatLines(cachedStat, '[staged]');
+      pushNumstatZLines(cachedStat, '[staged]');
     }
     for (const mc of validMergedCommits) {
       const mergedStat = execFileSync(
         'git',
-        ['-c', 'core.quotepath=false', 'diff', '--stat=200,160', `${mc.baseSha}..${mc.mergeSha}`],
+        [
+          '-c',
+          'core.quotepath=false',
+          'diff',
+          '--numstat',
+          '--no-renames',
+          '--no-ext-diff',
+          '--no-textconv',
+          '-z',
+          `${mc.baseSha}..${mc.mergeSha}`
+        ],
         {
           cwd: projectRoot,
           encoding: 'utf8',
@@ -831,7 +973,7 @@ function collectGitDiffSummary(
         }
       );
       const tag = mc.slice ? `[merged:${mc.slice}]` : '[merged]';
-      pushFilteredStatLines(mergedStat, tag);
+      pushNumstatZLines(mergedStat, tag);
     }
   } catch {
     // Ignore git diff stat error

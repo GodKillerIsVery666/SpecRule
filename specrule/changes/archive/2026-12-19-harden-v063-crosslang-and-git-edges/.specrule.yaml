@@ -1,0 +1,37 @@
+id: harden-v063-crosslang-and-git-edges
+title: v0.6.3 跨语言风险分词、8 语言统一契约计数与非标准 Git 边界加固
+mode: full
+phase: archive
+createdAt: 2026-12-19T14:04:06.047Z
+updatedAt: 2026-12-19T14:38:06.811Z
+verifiedAt: 2026-12-19T14:38:04.468Z
+verifiedFingerprint: 265565f6ba11eb0a
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-19T14:05:27.920Z
+  prodFingerprintAtRed: 3a2304371ac98f36
+  testFiles:
+    - tests/v063-hardening.test.ts
+  failedCount: 5
+probe:
+  probeHash: cd139ffaf87af80a
+  codeFingerprint: 265565f6ba11eb0a
+  specHash: 0e16753475b640a9
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 4
+  durationMs: 5471
+  attempts: 1
+  updatedAt: 2026-12-19T14:34:12.872Z
+  probeFiles:
+    - specrule/changes/harden-v063-crosslang-and-git-edges/.probes/__sr_probe_adversarial.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 265565f6ba11eb0a
+  artifactsFingerprint: c4eca3af47d95c68
+  updatedAt: 2026-12-19T14:38:06.298Z
+  notes: Verified STRICT change (8 prod file(s), probe 4 cases / 4 assertions PASS).

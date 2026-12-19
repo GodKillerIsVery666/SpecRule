@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "changeId": "harden-v063-crosslang-and-git-edges",
+  "recordedAt": "2026-12-19T14:05:27.920Z",
+  "command": "npx vitest run tests/v063-hardening.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "3a2304371ac98f36",
+  "failedCount": 5,
+  "outputTail": "    \u001b[90m 50|\u001b[39m\n    \u001b[90m 51|\u001b[39m \u001b[35mfunction\u001b[39m \u001b[34mgit\u001b[39m(cwd\u001b[33m:\u001b[39m string\u001b[33m,\u001b[39m args\u001b[33m:\u001b[39m string[])\u001b[33m:\u001b[39m string {\n    \u001b[90m 52|\u001b[39m   \u001b[35mreturn\u001b[39m \u001b[34mexecFileSync\u001b[39m(\u001b[32m'git'\u001b[39m\u001b[33m,\u001b[39m args\u001b[33m,\u001b[39m {\n    \u001b[90m   |\u001b[39m          \u001b[31m^\u001b[39m\n    \u001b[90m 53|\u001b[39m     cwd\u001b[33m,\u001b[39m\n    \u001b[90m 54|\u001b[39m     encoding\u001b[33m:\u001b[39m \u001b[32m'utf8'\u001b[39m\u001b[33m,\u001b[39m\n\u001b[90m \u001b[2m❯\u001b[22m tests/v063-hardening.test.ts:\u001b[2m462:5\u001b[22m\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m5 failed\u001b[39m\u001b[22m\u001b[90m (5)\u001b[39m\n\u001b[2m   Start at \u001b[22m 22:05:26\n\u001b[2m   Duration \u001b[22m 1.66s\u001b[2m (tests 69%, transform 25%, import 6%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v063-hardening.test.ts",
+      "sha256": "83838ff778ae20bf8d5e8d7dae76799a708ed9d41a51da0328354576cfb52c3a",
+      "assertionCount": 53,
+      "blocks": [
+        {
+          "id": "[G1] detects PascalCase/CamelCase risk filenames accurately while preventing false positives on similar words",
+          "normalizedBody": "it('[G1] detects PascalCase/CamelCase risk filenames accurately while preventing false positives on similar words', () => { expect(hasStrictRiskSignal('src/AuthController.java', '')).toBe(true); expect(hasStrictRiskSignal('src/AuthenticationService.java', '')).toBe(true); expect(hasStrictRiskSignal('src/AuthorizationFilter.cs', '')).toBe(true); expect(hasStrictRiskSignal('src/SecurityFilter.java', '')).toBe(true); expect(hasStrictRiskSignal('src/JWTVerifier.java', '')).toBe(true); expect(hasStrictRiskSignal('src/OAuth2Client.java', '')).toBe(true); expect(hasStrictRiskSignal('src\\\\AuthController.java', '')).toBe(true); expect(hasStrictRiskSignal('src/PaymentService.cs', 'public int Add(int a, int b) { return a + b; }')).toBe(false); expect(hasStrictRiskSignal('src/PaymentService.cs', 'public async Task Charge() { await store.save(); }')).toBe(true); for (const safePath of [ 'src/AuthorService.java', 'src/authentic.ts', 'src/ClockService.ts', 'src/Syntax.ts', 'src/Restore.ts', 'src/Tokenizer.ts', 'src/Secretary.java', 'src/i18n.ts' ]) { expect(hasStrictRiskSignal(safePath, '')).toBe(false); } const { repoRoot } = setupSimpleRepo(); writeFile(path.join(repoRoot, 'src', 'reconcile', 'LedgerPager.java'), 'public class LedgerPager {}\\n'); writeFile(path.join(repoRoot, 'src', 'AuthorService.java'), 'public class AuthorService {}\\n'); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'init']); createChange(repoRoot, { id: 'java-ledger-risk', mode: 'full', capability: 'reconcile', lang: 'zh-CN' }); writeFile( path.join(repoRoot, 'src', 'reconcile', 'LedgerPager.java'), 'public class LedgerPager { int pageSize() { return 10; } }\\n' ); const planLedger = computeReviewPlan(repoRoot, 'java-ledger-risk'); expect(planLedger.computedTier).toBe('standard'); git(repoRoot, ['checkout', '--', 'src/reconcile/LedgerPager.java']); writeFile( path.join(repoRoot, 'src', 'AuthorService.java'), 'public class AuthorService { String name() { return \"a\"; } }\\n' ); const planAuthor = computeReviewPlan(repoRoot, 'java-ledger-risk'); expect(planAuthor.computedTier).toBe('light'); })",
+          "assertionTokens": [
+            "expect(hasStrictRiskSignal('src/AuthController.java', '')).toBe(true)",
+            "expect(hasStrictRiskSignal('src/AuthenticationService.java', '')).toBe(true)",
+            "expect(hasStrictRiskSignal('src/AuthorizationFilter.cs', '')).toBe(true)",
+            "expect(hasStrictRiskSignal('src/SecurityFilter.java', '')).toBe(true)",
+            "expect(hasStrictRiskSignal('src/JWTVerifier.java', '')).toBe(true)",
+            "expect(hasStrictRiskSignal('src/OAuth2Client.java', '')).toBe(true)",
+            "expect(hasStrictRiskSignal('src\\\\AuthController.java', '')).toBe(true)",
+            "expect(hasStrictRiskSignal('src/PaymentService.cs', 'public int Add(int a, int b) { return a + b; }')).toBe(false)",
+            "expect(hasStrictRiskSignal('src/PaymentService.cs', 'public async Task Charge() { await store.save(); }')).toBe(true)",
+            "expect(hasStrictRiskSignal(safePath, '')).toBe(false)",
+            "expect(planLedger.computedTier).toBe('standard')",
+            "expect(planAuthor.computedTier).toBe('light')"
+          ],
+          "headerContext": "it('[G1] detects PascalCase/CamelCase risk filenames accurately while preventing false positives on similar words', () => {"
+        },
+        {
+          "id": "[G2] counts tests uniformly across 8 languages (stripping comments/skips/literals) and migrates legacy v1 spec-index safely",
+          "normalizedBody": "it('[G2] counts tests uniformly across 8 languages (stripping comments/skips/literals) and migrates legacy v1 spec-index safely', () => { const tsCode = [ \"describe('suite', () => {\", \" // it('commented out', () => {});\", \" /* test('block comment', () => {}); */\", \" it('real 1', () => { const s = '@Test def test_fake(): TEST(A, B)'; });\", \" test.each([1, 2])('param %i', (n) => {});\", \" it.skip('skipped 1', () => {});\", \" it.skip.each([1])('skipped param', () => {});\", \" test.skipIf(true)('skipped cond', () => {});\", \" xit('skipped xit', () => {});\", '});' ].join('\\n'); expect(countTestCases(tsCode, 'tests/sample.test.ts')).toBe(2); const pyCode = [ 'import unittest', '# def test_commented(self): pass', 'class MyTest(unittest.TestCase):', ' def test_one(self):', ' self.assertEqual(1, 1)', ' @unittest.skip(\"wip\")', ' def test_skipped(self):', ' pass', ' @pytest.mark.skipif(True, reason=\"os\")', ' def test_skipped2(self):', ' pass', ' async def test_two(self):', ' assert True' ].join('\\n'); expect(countTestCases(pyCode, 'tests/test_sample.py')).toBe(2); const rsCode = [ '// #[test]', '#[test]', 'fn normal_test() { assert_eq!(1, 1); }', '#[tokio::test]', 'async fn async_test() { assert_eq!(2, 2); }', '#[test]', '#[ignore = \"slow\"]', 'fn ignored_below() {}', '#[ignore]', '#[test]', 'fn ignored_above() {}' ].join('\\n'); expect(countTestCases(rsCode, 'tests/wal.rs')).toBe(2); const javaCode = [ 'public class LedgerPagerTest {', ' // @Test', ' @Test', ' public void testOne() {}', ' @ParameterizedTest', ' public void testParam() {}', ' @Disabled(\"flaky\")', ' @Test', ' public void testDisabledAbove() {}', ' @Test', ' @Ignore', ' public void testIgnoredBelow() {}', '}' ].join('\\n'); expect(countTestCases(javaCode, 'tests/LedgerPagerTest.java')).toBe(2); const csCode = [ '[Fact] public void A() {}', '[Theory] public void B() {}', '[Fact(Skip = \"later\")] public void C() {}', '[Ignore]\\n[Test] public void D() {}' ].join('\\n'); expect(countTestCases(csCode, 'Tests/LedgerTests.cs')).toBe(2); const cppCode = [ 'TEST(Ledger, Adds) {}', 'TEST_F(LedgerFix, DISABLED_Skipped) {}', 'TEST_CASE(\"checks\") {}' ].join('\\n'); expect(countTestCases(cppCode, 'tests/ledger_test.cpp')).toBe(2); const goCode = [ 'func TestLedger(t *testing.T) {', ' t.Run(\"sub1\", func(t *testing.T) {})', '}' ].join('\\n'); expect(countTestCases(goCode, 'ledger_test.go')).toBe(2); const { repoRoot } = setupSimpleRepo(); writeFile(path.join(repoRoot, 'src', 'reconcile', 'LedgerPager.java'), 'public class LedgerPager {}\\n'); writeFile(path.join(repoRoot, 'tests', 'LedgerPagerTest.java'), javaCode + '\\n'); writeFile( path.join(repoRoot, 'specrule', 'specs', 'reconcile', 'spec.md'), '# reconcile\\n\\n### Invariant: never drop entries.\\n' ); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'init java']); writeFile(path.join(repoRoot, 'tests', 'LedgerPagerTest.java'), javaCode + '\\n// touch\\n'); const idx = updateSpecIndex(repoRoot, { changeId: 'java-bind', capabilities: ['reconcile'], summary: 'bind java contracts', explicitPaths: ['src/reconcile/LedgerPager.java'] }); expect(idx.capabilities['reconcile']?.contractTests).toEqual([ { file: 'tests/LedgerPagerTest.java', baselineTestCount: 2, counterVersion: 2 } ]); const legacyTs = \"// it('fake comment', () => {});\\nit('real', () => { expect(1).toBe(1); });\\n\"; expect(countTestCasesLegacyV1(legacyTs)).toBe(2); expect(countTestCases(legacyTs, 'tests/legacy.test.ts')).toBe(1); writeFile(path.join(repoRoot, 'tests', 'legacy.test.ts'), legacyTs); idx.capabilities['reconcile']!.contractTests = [ { file: 'tests/legacy.test.ts', baselineTestCount: 2 } ]; writeFile(getSpecIndexPath(repoRoot), `${JSON.stringify(idx, null, 2)}\\n`); const legacyOk = checkLivingContractIntegrity(repoRoot, ['src/reconcile/LedgerPager.java']); expect(legacyOk.ok).toBe(true); writeFile(path.join(repoRoot, 'tests', 'legacy.test.ts'), \"// it('fake comment', () => {});\\n\"); const legacyShrunk = checkLivingContractIntegrity(repoRoot, ['src/reconcile/LedgerPager.java']); expect(legacyShrunk.ok).toBe(false); expect(legacyShrunk.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK'); })",
+          "assertionTokens": [
+            "expect(countTestCases(tsCode, 'tests/sample.test.ts')).toBe(2)",
+            "' self.assertEqual(1, 1)',",
+            "expect(countTestCases(pyCode, 'tests/test_sample.py')).toBe(2)",
+            "'fn normal_test() { assert_eq!(1, 1); }',",
+            "'async fn async_test() { assert_eq!(2, 2); }',",
+            "expect(countTestCases(rsCode, 'tests/wal.rs')).toBe(2)",
+            "expect(countTestCases(javaCode, 'tests/LedgerPagerTest.java')).toBe(2)",
+            "expect(countTestCases(csCode, 'Tests/LedgerTests.cs')).toBe(2)",
+            "expect(countTestCases(cppCode, 'tests/ledger_test.cpp')).toBe(2)",
+            "expect(countTestCases(goCode, 'ledger_test.go')).toBe(2)",
+            "expect(idx.capabilities['reconcile']?.contractTests).toEqual([",
+            "const legacyTs = \"// it('fake comment', () => {});\\nit('real', () => { expect(1).toBe(1); });\\n\"",
+            "expect(countTestCasesLegacyV1(legacyTs)).toBe(2)",
+            "expect(countTestCases(legacyTs, 'tests/legacy.test.ts')).toBe(1)",
+            "expect(legacyOk.ok).toBe(true)",
+            "expect(legacyShrunk.ok).toBe(false)",
+            "expect(legacyShrunk.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK')"
+          ],
+          "headerContext": "it('[G2] counts tests uniformly across 8 languages (stripping comments/skips/literals) and migrates legacy v1 spec-index safely', () => {"
+        },
+        {
+          "id": "commented out",
+          "normalizedBody": "it('commented out', () => {})",
+          "assertionTokens": [],
+          "headerContext": "it('commented out', () => {});\","
+        },
+        {
+          "id": "block comment",
+          "normalizedBody": "test('block comment', () => {})",
+          "assertionTokens": [],
+          "headerContext": "test('block comment', () => {}); */\","
+        },
+        {
+          "id": "real 1",
+          "normalizedBody": "it('real 1', () => { const s = '@Test def test_fake(): TEST(A, B)'; })",
+          "assertionTokens": [],
+          "headerContext": "it('real 1', () => { const s = '@Test def test_fake(): TEST(A, B)'; });\","
+        },
+        {
+          "id": "fake comment",
+          "normalizedBody": "it('fake comment', () => {})",
+          "assertionTokens": [],
+          "headerContext": "// Legacy v1 migration test: TS file with 1 real test + 1 commented test (legacyV1Count=2, v2Count=1) it('fake comment', () => {});\\nit('real', () => { expect(1).toBe(1); });\\n\";"
+        },
+        {
+          "id": "fake comment",
+          "normalizedBody": "it('fake comment', () => {})",
+          "assertionTokens": [],
+          "headerContext": "// Real deletion of the test MUST STILL trigger CONTRACT_TEST_SHRINK even on legacy v1 entry! it('fake comment', () => {});\\n\");"
+        },
+        {
+          "id": "[G3] enforces slice RED guard on --separate-git-dir, bare repos, prunable primary, and old-Git porcelain fallback",
+          "normalizedBody": "it('[G3] enforces slice RED guard on --separate-git-dir, bare repos, prunable primary, and old-Git porcelain fallback', async () => { const zRaw = 'worktree /repo/main\\0HEAD aaa\\0branch refs/heads/main\\0\\0' + 'worktree /repo/wt space\\0HEAD bbb\\0detached\\0prunable gitdir file points to non-existent location\\0\\0'; const parsedZ = parseGitWorktreeListPorcelain(zRaw, true); expect(parsedZ).toEqual([ { worktree: '/repo/main', bare: false, prunable: false }, { worktree: '/repo/wt space', bare: false, prunable: true } ]); const legacyRaw = 'worktree /repo/bare.git\\nbare\\n\\n' + 'worktree \"/repo/wt \\\\\"quoted\\\\\" dir\"\\nHEAD bbb\\nbranch refs/heads/feat\\n\\n'; const parsedLegacy = parseGitWorktreeListPorcelain(legacyRaw, false); expect(parsedLegacy).toEqual([ { worktree: '/repo/bare.git', bare: true, prunable: false }, { worktree: '/repo/wt \"quoted\" dir', bare: false, prunable: false } ]); const parent = createTempDir('specrule-v063-sep-'); const sepGitDir = path.join(parent, 'external-git-storage'); const repoRoot = path.join(parent, 'app-repo'); fs.mkdirSync(repoRoot, { recursive: true }); git(repoRoot, ['init', '-b', 'main', `--separate-git-dir=${sepGitDir}`]); git(repoRoot, ['config', 'user.email', 'test@specrule.dev']); git(repoRoot, ['config', 'user.name', 'SpecRule Test']); fs.mkdirSync(path.join(repoRoot, 'specrule', 'specs'), { recursive: true }); fs.mkdirSync(path.join(repoRoot, 'specrule', 'changes'), { recursive: true }); saveConfig(repoRoot, createDefaultConfig({ tools: ['universal'], language: 'zh-CN' })); writeFile(path.join(repoRoot, 'src', 'a.mjs'), 'export const a = 0;\\n'); writeFile( path.join(repoRoot, 'tests', 'a.test.mjs'), \"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('[S1] fails', () => { assert.equal(1, 2); });\\n\" ); createChange(repoRoot, { id: 'sep-change', mode: 'full', capability: 'core', lang: 'zh-CN' }); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'init sep-git-dir']); const primaryRed = await recordRedReceipt(repoRoot, 'sep-change', { testCommand: `\"${process.execPath}\" --test tests/a.test.mjs` }); expect(primaryRed.quality).toBe('strong'); const slice = createChangeWorktree(repoRoot, 'sep-change', { slice: 's1', touchGlobs: ['src/a.mjs'] }); try { await expect( recordRedReceipt(slice.worktreePath, 'sep-change', { testCommand: `\"${process.execPath}\" --test tests/a.test.mjs` }) ).rejects.toThrow(/RED_RECEIPT_INVALID/); const devWt = path.join(parent, 'dev-ordinary-wt'); git(repoRoot, ['worktree', 'add', '-b', 'feat/ordinary', devWt]); try { const devRed = await recordRedReceipt(devWt, 'sep-change', { testCommand: `\"${process.execPath}\" --test tests/a.test.mjs` }); expect(devRed.quality).toBe('strong'); } finally { git(repoRoot, ['worktree', 'remove', '--force', devWt]); } } finally { git(repoRoot, ['worktree', 'remove', '--force', slice.worktreePath]); } const bareParent = createTempDir('specrule-v063-bare-'); const bareDir = path.join(bareParent, 'origin.git'); git(bareParent, ['clone', '--bare', repoRoot, bareDir]); const mainWt = path.join(bareParent, 'wt-main'); const sliceWt = path.join(bareParent, 'wt-slice'); git(bareDir, ['worktree', 'add', mainWt, 'main']); git(bareDir, ['worktree', 'add', '-b', 'specrule/sep-change-b1', sliceWt, 'main']); try { const metaPath = path.join(getChangeDir(mainWt, 'sep-change'), CHANGE_META_FILE); const metaRaw = YAML.parse(fs.readFileSync(metaPath, 'utf8')) as Record<string, unknown>; metaRaw.worktreeSlices = { b1: { worktree: sliceWt, branch: 'specrule/sep-change-b1' } }; writeFile(metaPath, YAML.stringify(metaRaw, { indent: 2 })); await expect( recordRedReceipt(sliceWt, 'sep-change', { testCommand: `\"${process.execPath}\" --test tests/a.test.mjs` }) ).rejects.toThrow(/RED_RECEIPT_INVALID/); const bareMainRed = await recordRedReceipt(mainWt, 'sep-change', { testCommand: `\"${process.execPath}\" --test tests/a.test.mjs` }); expect(bareMainRed.quality).toBe('strong'); } finally { try { git(bareDir, ['worktree', 'remove', '--force', sliceWt]); } catch {} try { git(bareDir, ['worktree', 'remove', '--force', mainWt]); } catch {} } })",
+          "assertionTokens": [
+            "expect(parsedZ).toEqual([",
+            "expect(parsedLegacy).toEqual([",
+            "\"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('[S1] fails', () => { assert.equal(1, 2); });\\n\"",
+            "expect(primaryRed.quality).toBe('strong')",
+            "await expect(",
+            "expect(devRed.quality).toBe('strong')",
+            "await expect(",
+            "expect(bareMainRed.quality).toBe('strong')"
+          ],
+          "headerContext": "it('[G3] enforces slice RED guard on --separate-git-dir, bare repos, prunable primary, and old-Git porcelain fallback', async () => {"
+        },
+        {
+          "id": "[G4] scopes committed RED via whitelisted --test= flags (quoted spaces & backslashes) while rejecting unrelated flags & traversal",
+          "normalizedBody": "it('[G4] scopes committed RED via whitelisted --test= flags (quoted spaces & backslashes) while rejecting unrelated flags & traversal', async () => { const { parent, repoRoot } = setupSimpleRepo(); writeFile( path.join(repoRoot, 'tests', 'untouched.test.mjs'), \"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('ok', () => { assert.equal(1, 1); });\\n\" ); writeFile( path.join(repoRoot, 'tests', 'committed.test.mjs'), \"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('[S1] fail', () => { assert.equal(1, 2); });\\n\" ); writeFile( path.join(repoRoot, 'tests', 'with space.test.mjs'), \"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('[S2] space fail', () => { assert.equal(2, 3); });\\n\" ); writeFile( path.join(parent, 'outside.test.mjs'), \"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('outside', () => { assert.equal(1, 2); });\\n\" ); createChange(repoRoot, { id: 'flag-scope', mode: 'full', capability: 'core', lang: 'zh-CN' }); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'commit all tests']); const runArg = (extraFlag: string) => `\"${process.execPath}\" -e \"console.error('AssertionError: Expected: 1 Received: 2'); process.exit(1)\" ${extraFlag}`; const r1 = await recordRedReceipt(repoRoot, 'flag-scope', { testCommand: runArg('--test=tests/committed.test.mjs') }); expect(r1.testFiles.map((f) => f.relPath)).toEqual(['tests/committed.test.mjs']); const r2 = await recordRedReceipt(repoRoot, 'flag-scope', { testCommand: runArg('--test=\"tests/with space.test.mjs\"') }); expect(r2.testFiles.map((f) => f.relPath)).toEqual(['tests/with space.test.mjs']); const r3 = await recordRedReceipt(repoRoot, 'flag-scope', { testCommand: runArg('--file=tests\\\\committed.test.mjs') }); expect(r3.testFiles.map((f) => f.relPath)).toEqual(['tests/committed.test.mjs']); const r4 = await recordRedReceipt(repoRoot, 'flag-scope', { testCommand: runArg('--reporter=tests/committed.test.mjs --test= --test=../outside.test.mjs') }); expect(r4.testFiles.map((f) => f.relPath)).toEqual([ 'tests/committed.test.mjs', 'tests/untouched.test.mjs', 'tests/with space.test.mjs' ]); })",
+          "assertionTokens": [
+            "\"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('ok', () => { assert.equal(1, 1); });\\n\"",
+            "\"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('[S1] fail', () => { assert.equal(1, 2); });\\n\"",
+            "\"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('[S2] space fail', () => { assert.equal(2, 3); });\\n\"",
+            "\"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\ntest('outside', () => { assert.equal(1, 2); });\\n\"",
+            "expect(r1.testFiles.map((f) => f.relPath)).toEqual(['tests/committed.test.mjs'])",
+            "expect(r2.testFiles.map((f) => f.relPath)).toEqual(['tests/with space.test.mjs'])",
+            "expect(r3.testFiles.map((f) => f.relPath)).toEqual(['tests/committed.test.mjs'])",
+            "expect(r4.testFiles.map((f) => f.relPath)).toEqual(["
+          ],
+          "headerContext": "it('[G4] scopes committed RED via whitelisted --test= flags (quoted spaces & backslashes) while rejecting unrelated flags & traversal', async () => {"
+        },
+        {
+          "id": "[G5] builds zero-truncation Tracked Diff Stat from numstat -z excluding ultra-deep specrule paths while keeping docs/spec.md & binary",
+          "normalizedBody": "it('[G5] builds zero-truncation Tracked Diff Stat from numstat -z excluding ultra-deep specrule paths while keeping docs/spec.md & binary', () => { const parent = createTempDir('specrule-v063-deep-'); const repoRoot = path.join(parent, 'mono'); const deepSub = path.join( repoRoot, 'packages', 'enterprise-financial-core-services', 'submodules', 'ledger-settlement-engine-v2', 'workspace-pkg' ); fs.mkdirSync(deepSub, { recursive: true }); git(repoRoot, ['init', '-b', 'main']); git(repoRoot, ['config', 'user.email', 'test@specrule.dev']); git(repoRoot, ['config', 'user.name', 'SpecRule Test']); fs.mkdirSync(path.join(deepSub, 'specrule', 'specs'), { recursive: true }); fs.mkdirSync(path.join(deepSub, 'specrule', 'changes'), { recursive: true }); saveConfig(deepSub, createDefaultConfig({ tools: ['universal'], language: 'zh-CN' })); const longId = 'very-long-monorepo-change-identifier-exceeding-160-chars-total'; createChange(deepSub, { id: longId, mode: 'full', capability: 'core', lang: 'zh-CN' }); writeFile(path.join(deepSub, 'src', 'calc.ts'), 'export const x = 1;\\n'); writeFile(path.join(deepSub, 'docs', 'spec.md'), '# User Docs Spec\\n'); writeFile(path.join(deepSub, 'assets', 'logo.bin'), Buffer.from([0, 1, 2, 3, 255, 0])); writeFile(path.join(getChangeDir(deepSub, longId), 'evidence.md'), '# Evidence v1\\n'); git(repoRoot, ['add', '-A']); git(repoRoot, ['commit', '-m', 'init deep monorepo']); writeFile(path.join(getChangeDir(deepSub, longId), 'evidence.md'), '# Evidence v2\\nupdated\\n'); writeFile(path.join(getChangeDir(deepSub, longId), 'proposal.md'), '# Proposal updated\\n'); writeFile(path.join(deepSub, 'src', 'calc.ts'), 'export const x = 2;\\nexport const y = 3;\\n'); writeFile(path.join(deepSub, 'docs', 'spec.md'), '# User Docs Spec v2\\n'); writeFile(path.join(deepSub, 'assets', 'logo.bin'), Buffer.from([0, 1, 2, 3, 4, 5, 0])); const brief = buildReviewBrief(deepSub, longId); const statSectionIdx = brief.text.indexOf('Tracked Diff Stat:'); expect(statSectionIdx).toBeGreaterThan(-1); const statSection = brief.text.slice(statSectionIdx, brief.text.indexOf('Production Diff')); expect(statSection).not.toContain('evidence.md'); expect(statSection).not.toContain('proposal.md'); expect(statSection).not.toContain('.specrule.yaml'); expect(statSection).toContain('src/calc.ts'); expect(statSection).toContain('docs/spec.md'); expect(statSection).toContain('assets/logo.bin'); expect(statSection).toContain('Bin'); })",
+          "assertionTokens": [
+            "expect(statSectionIdx).toBeGreaterThan(-1)",
+            "expect(statSection).not.toContain('evidence.md')",
+            "expect(statSection).not.toContain('proposal.md')",
+            "expect(statSection).not.toContain('.specrule.yaml')",
+            "expect(statSection).toContain('src/calc.ts')",
+            "expect(statSection).toContain('docs/spec.md')",
+            "expect(statSection).toContain('assets/logo.bin')",
+            "expect(statSection).toContain('Bin')"
+          ],
+          "headerContext": "it('[G5] builds zero-truncation Tracked Diff Stat from numstat -z excluding ultra-deep specrule paths while keeping docs/spec.md & binary', () => {"
+        }
+      ]
+    }
+  ]
+}

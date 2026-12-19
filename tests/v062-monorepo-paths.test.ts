@@ -497,7 +497,7 @@ describe('v0.6.2 Monorepo subdirectory unified Git path normalization (M1-M5)', 
     expect(ledgerEntry!.paths).toContain('src/fee-calc.mjs');
     expect(ledgerEntry!.paths.some((p) => p.includes('specrule/'))).toBe(false);
     expect(ledgerEntry!.contractTests).toEqual([
-      { file: 'tests/fee-calc.test.mjs', baselineTestCount: 2 }
+      { file: 'tests/fee-calc.test.mjs', baselineTestCount: 2, counterVersion: 2 }
     ]);
 
     // Backward compatibility: legacy prefixed entry `packages/ledger/tests/fee-calc.test.mjs` still resolves & guards shrink
@@ -699,7 +699,7 @@ describe('v0.6.2 Monorepo subdirectory unified Git path normalization (M1-M5)', 
     archiveChange(pkgRoot, changeId, { force: true });
     const idx = loadSpecIndex(pkgRoot);
     expect(idx.capabilities['ledger']?.contractTests).toEqual([
-      { file: 'tests/committed-fee.test.mjs', baselineTestCount: 2 }
+      { file: 'tests/committed-fee.test.mjs', baselineTestCount: 2, counterVersion: 2 }
     ]);
   });
 });
