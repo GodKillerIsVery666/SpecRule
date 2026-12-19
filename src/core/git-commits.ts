@@ -83,8 +83,8 @@ export function resolveGitProjectContext(projectRoot: string): GitProjectContext
 }
 
 export function isUnderDirPrefix(relPosixPath: string, dirPrefix: string): boolean {
-  const clean = toPosixPath(relPosixPath).replace(/^\.\//, '').replace(/^\/+/, '');
-  const cleanPrefix = toPosixPath(dirPrefix).replace(/^\.\//, '').replace(/^\/+/, '');
+  const clean = toPosixPath(relPosixPath).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  const cleanPrefix = toPosixPath(dirPrefix).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
   if (!cleanPrefix) return true;
   const normPrefix = cleanPrefix.endsWith('/') ? cleanPrefix : `${cleanPrefix}/`;
   if (IS_CASE_INSENSITIVE_OS) {
@@ -102,9 +102,9 @@ export function isUnderDirPrefix(relPosixPath: string, dirPrefix: string): boole
  * NEVER pass `git ls-files` outputs (already cwd-relative) to avoid double-stripping.
  */
 export function toProjectRelPath(gitRootRelPath: string, relPrefix: string): string | null {
-  const clean = toPosixPath(gitRootRelPath).replace(/^\.\//, '').replace(/^\/+/, '');
+  const clean = toPosixPath(gitRootRelPath).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
   if (!clean) return null;
-  const cleanPrefix = toPosixPath(relPrefix).replace(/^\.\//, '').replace(/^\/+/, '');
+  const cleanPrefix = toPosixPath(relPrefix).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
   if (!cleanPrefix) return clean;
   const normPrefix = cleanPrefix.endsWith('/') ? cleanPrefix : `${cleanPrefix}/`;
   const matches = IS_CASE_INSENSITIVE_OS

@@ -28,7 +28,13 @@ import {
 const tempDirs: string[] = [];
 
 function createTempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const raw = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  let dir = raw;
+  try {
+    dir = fs.realpathSync.native(raw);
+  } catch {
+    // Keep raw path
+  }
   tempDirs.push(dir);
   return dir;
 }

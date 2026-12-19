@@ -552,7 +552,12 @@ function findRegisteredSliceWorktreeMatch(
   const commonDirAbs = path.resolve(projectRoot, commonDirRaw);
   if (path.basename(commonDirAbs) !== '.git') return null;
 
-  const primaryRepoRoot = path.dirname(commonDirAbs);
+  let primaryRepoRoot = path.dirname(commonDirAbs);
+  try {
+    primaryRepoRoot = fs.realpathSync.native(primaryRepoRoot);
+  } catch {
+    // Keep resolved dirname
+  }
   const curTopKey = normalizeRepoKey(currentToplevel);
   const primaryTopKey = normalizeRepoKey(primaryRepoRoot);
   // Never block the primary worktree regardless of branch name
