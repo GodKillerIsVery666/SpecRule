@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T07:20:59.542Z",
+  "updatedAt": "2026-12-19T07:38:31.724Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -78,6 +78,7 @@
         "`specrule worktree merge --clean` 绝不得导致 `computeReviewPlan` 绕过 `STRICT` 审查门禁或丢失 `spec-index.json` 路径/契约绑定，且精准合并区间绝不得把无关主分支提交混入当前变更。",
         "`recordRedReceipt` 的切片守卫严禁误伤主工作树或普通开发者 git worktree；`normalizeRepoKey` 严禁在 POSIX/macOS 上盲目 `toLowerCase()` 导致大小写敏感卷跨仓信任键碰撞。",
         "Monorepo 子目录 Git 路径归一化严禁对 `git ls-files` 二次去前缀，严禁因跳过同级包改动而漏审跨包高风险修改，且严禁破坏既有单仓根路径与活规范契约保护。",
+        "`updateSpecIndex` 纳入场景追踪测试文件时绝不得绑定不存在的幽灵文件或跨越子项目边界，且 `recordRedReceipt` 在未显式传入测试文件时必须保留既有全量扫描兼容行为。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -89,7 +90,8 @@
         "Isolated Git Worktree Lifecycle and Static Write-Set Conflict Prevention for Parallel Subagents: SpecRule SHALL expose a single aggregated `specrule worktree <create|list|status|merge|remove>` CLI command alongside `specrule new --tou...",
         "Post-Merge Worktree Review Baseline, Diff-to-Test Fidelity, and Stale Slice Metadata Pruning: Whenever `specrule worktree merge` merges a change or slice branch into the primary branch, SpecRule SHALL persist the exact merge commit...",
         "Lightweight Polyglot Probe Mounting and Python unittest Fallback: `specrule probe` SHALL automatically fall back to Python's stdlib `unittest` using an `importlib.util.spec_from_file_location` loader (`p...",
-        "Monorepo Subdirectory Git Path Normalization and Lifecycle Closure: 系统 MUST 在同根 Monorepo 子目录（`projectRoot` 为 Git 仓库根目录下的子包目录，如 `packages/ledger/`）中通过统一 Git 上下文与 NUL 分隔（`-z`）解析器对齐仓根相对路径与子项目相对路径，确保 Worktree ..."
+        "Monorepo Subdirectory Git Path Normalization and Lifecycle Closure: 系统 MUST 在同根 Monorepo 子目录（`projectRoot` 为 Git 仓库根目录下的子包目录，如 `packages/ledger/`）中通过统一 Git 上下文与 NUL 分隔（`-z`）解析器对齐仓根相对路径与子项目相对路径，确保 Worktree ...",
+        "Deep Monorepo Diff-Stat Filtering, Trace-Backed Contract Binding, and Committed-RED Scoping: 系统 MUST 在深层 Monorepo 路径与「主分支提交 RED 测试 → 切片工作树仅改生产代码 → 归档」工作流中保持 `.review-brief.md` 零 `.specrule.yaml` 泄漏、`spec-index.json#contractTests` ..."
       ],
       "keywords": [
         "--allow-no-red",
@@ -104,6 +106,7 @@
         "--promote",
         "--refresh-review",
         "--slice",
+        "--test",
         "--trust",
         "-u3",
         "../evil",
@@ -139,10 +142,12 @@
         "assertions.assertequals",
         "auth",
         "authtest",
+        "backed",
         "baseline",
         "bbbb",
         "billing",
         "billing.tests/taxtests.cs",
+        "binding",
         "blocking",
         "boundary",
         "bounded",
@@ -173,6 +178,7 @@
         "code",
         "codefingerprint",
         "command",
+        "committed",
         "computeartifactsfingerprint",
         "computedifftotestaudit",
         "computedtier",
@@ -236,6 +242,7 @@
         "fee",
         "fidelity",
         "file",
+        "filtering",
         "finally",
         "fingerprinting",
         "finish",
@@ -293,6 +300,7 @@
         "location",
         "lock",
         "login",
+        "long",
         "max",
         "max_timeout",
         "maxtimeoutms",
@@ -309,6 +317,7 @@
         "monorepo",
         "mounting",
         "multi",
+        "name",
         "native",
         "new",
         "normalization",
@@ -322,6 +331,7 @@
         "packages/ledger/",
         "packages/ledger/dist/bundle.js",
         "packages/ledger/specrule/",
+        "packages/ledger/specrule/changes/very-long-monorepo-change-name/.specrule.yaml",
         "packages/ledger/src/dist/helper.ts",
         "packages/ledger/tests/...",
         "packages/other/src/auth.ts",
@@ -394,6 +404,7 @@
         "scanscenariotraceability",
         "scenario",
         "scenario_trace_incomplete",
+        "scoping",
         "screen",
         "scripts",
         "scripts.build",
@@ -422,6 +433,7 @@
         "specrule",
         "specrule-worktree",
         "specrule/",
+        "specrule/changes/",
         "specrule/changes/abandoned/",
         "specrule/config.yaml",
         "specrule/feat-wt",
@@ -433,6 +445,7 @@
         "sr_probe_auth_test.go",
         "sr_probe_auth_test.rs",
         "src",
+        "src/",
         "src/auth/",
         "src/auth/jwt.ts",
         "src/auth/login.ts",
@@ -452,6 +465,7 @@
         "stale_change",
         "standard",
         "start",
+        "stat",
         "static",
         "status",
         "strict",
@@ -479,8 +493,10 @@
         "tests/",
         "tests/a.test.ts",
         "tests/b.test.ts",
+        "tests/fee-committed.test.mjs",
         "tests/fee-engine.test.ts",
         "tests/foo_test.c",
+        "tests/settlement.test.mjs",
         "tests/settlement.test.ts",
         "tiered",
         "timeout",
@@ -509,6 +525,7 @@
         "verification.testcommand",
         "verified",
         "verify",
+        "very",
         "win32",
         "with",
         "workflow",
@@ -571,10 +588,15 @@
         },
         {
           "file": "tests/v062-monorepo-paths.test.ts",
-          "baselineTestCount": 23
+          "baselineTestCount": 27
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "polish-v062-monorepo-run2-findings",
+          "summary": "修复 Run2 单仓实战发现的简报截断、契约绑定与已提交 RED 收敛缺陷",
+          "updatedAt": "2026-12-19T07:38:31.724Z"
+        },
         {
           "changeId": "fix-v062-monorepo-subdir-paths",
           "summary": "统一 Monorepo 子目录 Git 路径归一并修复 M1-M5 缺陷",
@@ -584,14 +606,9 @@
           "changeId": "harden-v062-slice-red-and-trust-native",
           "summary": "v0.6.2 切片 RED 路径精确守卫与原生 realpath 信任键规范化",
           "updatedAt": "2026-12-19T06:21:43.873Z"
-        },
-        {
-          "changeId": "harden-v061-python-probe-and-worktree-red",
-          "summary": "加固 v0.6.1 Python 探针加载器与多切片 Worktree RED 流程",
-          "updatedAt": "2026-12-19T03:22:03.536Z"
         }
       ],
-      "updatedAt": "2026-12-19T07:20:59.542Z"
+      "updatedAt": "2026-12-19T07:38:31.724Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

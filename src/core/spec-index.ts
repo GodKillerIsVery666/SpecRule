@@ -20,7 +20,7 @@ import {
 import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
 import { parseLivingSpec } from './spec-parser.js';
 import { loadCachedStoreSpecs } from './stores.js';
-import { extractInvariantsFromMarkdown } from './traceability.js';
+import { extractInvariantsFromMarkdown, scanScenarioTraceability } from './traceability.js';
 import { listDeltaSpecCapabilities } from './validator.js';
 
 export const SPEC_INDEX_FILE = 'spec-index.json';
@@ -364,6 +364,7 @@ export function updateSpecIndex(
   const gitTouched = collectGitTouchedFiles(projectRoot, options.mergedCommits);
 
   const docPaths: string[] = [];
+  const tracedTestFiles: string[] = [];
   if (options.changeDir && fs.existsSync(options.changeDir)) {
     for (const doc of ['proposal.md', 'tasks.md', 'design.md', 'spec.md']) {
       const abs = path.join(options.changeDir, doc);
@@ -372,6 +373,19 @@ export function updateSpecIndex(
           docPaths.push(...extractMentionedPathsFromText(fs.readFileSync(abs, 'utf8')));
         } catch {}
       }
+    }
+    try {
+      const trace = scanScenarioTraceability(projectRoot, options.changeId);
+      for (const m of trace.mapped) {
+        if (!m.skipped && m.file) {
+          const norm = toPosixPath(m.file).replace(/^\.\//, '');
+          if (norm && !norm.startsWith('..') && !path.isAbsolute(norm) && isTestSourcePath(norm)) {
+            tracedTestFiles.push(norm);
+          }
+        }
+      }
+    } catch {
+      // Non-fatal fallback
     }
   }
 
@@ -406,13 +420,15 @@ export function updateSpecIndex(
     for (const c of existing?.contractTests ?? []) {
       contractMap.set(c.file, c.baselineTestCount);
     }
-    for (const testRel of [...declaredContracts, ...gitTouched.testFiles]) {
-      const absTest = path.join(projectRoot, ...testRel.split('/'));
+    for (const testRel of new Set([...declaredContracts, ...gitTouched.testFiles, ...tracedTestFiles])) {
+      const cleanRel = toPosixPath(testRel).replace(/^\.\//, '');
+      if (!cleanRel || cleanRel.startsWith('..') || path.isAbsolute(cleanRel)) continue;
+      const absTest = path.join(projectRoot, ...cleanRel.split('/'));
       if (!fs.existsSync(absTest)) continue;
       const count = countTestsInFile(absTest);
       if (count > 0) {
-        const prev = contractMap.get(testRel) ?? 0;
-        contractMap.set(testRel, Math.max(prev, count));
+        const prev = contractMap.get(cleanRel) ?? 0;
+        contractMap.set(cleanRel, Math.max(prev, count));
       }
     }
     const contractTests: ContractTestBaseline[] = Array.from(contractMap.entries())

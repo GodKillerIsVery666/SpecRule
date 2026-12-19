@@ -1,0 +1,26 @@
+id: polish-v062-monorepo-run2-findings
+title: 修复 Run2 单仓实战发现的简报截断、契约绑定与已提交 RED 收敛缺陷
+mode: full
+phase: archive
+createdAt: 2026-12-19T07:35:07.664Z
+updatedAt: 2026-12-19T07:38:31.721Z
+verifiedAt: 2026-12-19T07:38:29.697Z
+verifiedFingerprint: 7fa1468cb32704e9
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-19T07:36:05.189Z
+  prodFingerprintAtRed: 71bdc7e6277e1f2e
+  testFiles:
+    - tests/v062-monorepo-paths.test.ts
+  failedCount: 1
+review:
+  stage1: pass
+  stage2: pass
+  tier: light
+  computedTier: light
+  reviewer: host
+  fingerprint: 7fa1468cb32704e9
+  artifactsFingerprint: 58da8a3a2e8a0e3f
+  updatedAt: 2026-12-19T07:38:31.247Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 3 prod file(s), 3
+    scenario(s) mapped, 4 test(s) added."

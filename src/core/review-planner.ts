@@ -781,11 +781,11 @@ function collectGitDiffSummary(
     for (const line of raw.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed) continue;
-      // Exclude SpecRule metadata diff noise from Tracked Diff Stat in .review-brief.md
+      // Exclude SpecRule metadata diff noise (including ellipsis-truncated `.../.specrule.yaml`) from Tracked Diff Stat
       const pipeIdx = line.indexOf('|');
       if (pipeIdx !== -1) {
         const pathCol = toPosixPath(line.slice(0, pipeIdx).trim());
-        if (/(?:^|\/)specrule\//i.test(pathCol)) continue;
+        if (/(?:^|\/)specrule\/|(?:^|\/)\.specrule\.yaml$/i.test(pathCol)) continue;
         fileCount++;
       }
       kept.push(prefixTag ? `${prefixTag} ${line}` : line);
@@ -797,8 +797,8 @@ function collectGitDiffSummary(
 
   try {
     const statArgs = hasHead
-      ? ['-c', 'core.quotepath=false', 'diff', '--stat', 'HEAD']
-      : ['-c', 'core.quotepath=false', 'diff', '--stat'];
+      ? ['-c', 'core.quotepath=false', 'diff', '--stat=200,160', 'HEAD']
+      : ['-c', 'core.quotepath=false', 'diff', '--stat=200,160'];
     const rawStat = execFileSync('git', statArgs, {
       cwd: projectRoot,
       encoding: 'utf8',
@@ -809,7 +809,7 @@ function collectGitDiffSummary(
     if (!hasHead) {
       const cachedStat = execFileSync(
         'git',
-        ['-c', 'core.quotepath=false', 'diff', '--cached', '--stat'],
+        ['-c', 'core.quotepath=false', 'diff', '--cached', '--stat=200,160'],
         {
           cwd: projectRoot,
           encoding: 'utf8',
@@ -822,7 +822,7 @@ function collectGitDiffSummary(
     for (const mc of validMergedCommits) {
       const mergedStat = execFileSync(
         'git',
-        ['-c', 'core.quotepath=false', 'diff', '--stat', `${mc.baseSha}..${mc.mergeSha}`],
+        ['-c', 'core.quotepath=false', 'diff', '--stat=200,160', `${mc.baseSha}..${mc.mergeSha}`],
         {
           cwd: projectRoot,
           encoding: 'utf8',

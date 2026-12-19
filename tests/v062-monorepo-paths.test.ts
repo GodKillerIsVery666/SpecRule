@@ -609,4 +609,91 @@ describe('v0.6.2 Monorepo subdirectory unified Git path normalization (M1-M5)', 
     });
     expect(pruned).toBeUndefined();
   });
+
+  it('[R1] [R2] [R3] prevents long-path stat .specrule.yaml leaks, binds trace-mapped contractTests after committed-RED slice merge, and scopes committed RED snapshots', async () => {
+    const { repoRoot, pkgRoot } = setupMonorepoFixture();
+    const changeId = 'very-long-monorepo-fee-idempotency-change';
+    createChange(pkgRoot, { id: changeId, mode: 'full', capability: 'ledger', lang: 'zh-CN' });
+    const changeDir = getChangeDir(pkgRoot, changeId);
+    writeFile(
+      path.join(changeDir, 'specs', 'ledger', 'spec.md'),
+      [
+        '# ledger Delta Spec',
+        '',
+        '## ADDED Requirements',
+        '',
+        '### Requirement: Committed RED Slice Fee',
+        '系统 MUST 精确计算并返回手续费。',
+        '',
+        '#### Scenario [S1]: 合法金额计算',
+        '- **GIVEN** 正整数分金额',
+        '- **WHEN** 调用计算函数',
+        '- **THEN** 返回预期手续费',
+        '',
+        '#### Scenario [S2]: 负数输入拒绝',
+        '- **GIVEN** 负数金额',
+        '- **WHEN** 调用计算函数',
+        '- **THEN** 抛出 RangeError',
+        '',
+        '### Invariant: 严禁静默接受负数金额。',
+        ''
+      ].join('\n')
+    );
+    writeFile(
+      path.join(pkgRoot, 'src', 'committed-fee.mjs'),
+      'export function committedFee(_n) { throw new Error("Not implemented"); }\n'
+    );
+    writeFile(
+      path.join(pkgRoot, 'tests', 'committed-fee.test.mjs'),
+      [
+        "import test from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        "import { committedFee } from '../src/committed-fee.mjs';",
+        "test('[S1] calculates fee', () => { assert.equal(committedFee(100), 5); });",
+        "test('[S2] rejects negative', () => { assert.throws(() => committedFee(-1), RangeError); });",
+        ''
+      ].join('\n')
+    );
+    // Commit RED test & spec BEFORE running verify --red (exact 1-Pass Primary-Branch RED workflow!)
+    git(repoRoot, ['add', '-A']);
+    git(repoRoot, ['commit', '-m', 'test: commit RED spec and failing tests before slices']);
+
+    // [R3] Committed RED with explicit test path in command MUST snapshot ONLY targeted test (not unrelated settlement.test.mjs)
+    const redReceipt = await recordRedReceipt(pkgRoot, changeId, {
+      testCommand: `"${process.execPath}" --test tests/committed-fee.test.mjs`
+    });
+    expect(redReceipt.quality).toBe('strong');
+    expect(redReceipt.testFiles.map((f) => f.relPath)).toEqual(['tests/committed-fee.test.mjs']);
+    // Negative boundary: nonexistent path token in command falls back safely without crashing
+    const redFallback = await recordRedReceipt(pkgRoot, changeId, {
+      testCommand: `"${process.execPath}" --test tests/committed-fee.test.mjs && echo tests/does-not-exist.test.mjs`
+    });
+    expect(redFallback.testFiles.map((f) => f.relPath)).toEqual(['tests/committed-fee.test.mjs']);
+
+    // Create slice worktree that modifies ONLY src/ (NOT tests/!)
+    const wt = createChangeWorktree(pkgRoot, changeId, {
+      slice: 'fee-slice',
+      touchGlobs: ['src/committed-fee.mjs']
+    });
+    writeFile(
+      path.join(wt.worktreePath, 'packages', 'ledger', 'src', 'committed-fee.mjs'),
+      'export function committedFee(n) { if (n < 0) throw new RangeError("neg"); return Math.round(n * 0.05); }\n'
+    );
+    git(wt.worktreePath, ['add', '-A']);
+    git(wt.worktreePath, ['commit', '-m', 'feat: implement committedFee in slice']);
+    mergeChangeWorktree(pkgRoot, changeId, { slice: 'fee-slice', clean: true });
+
+    // [R1] Even with deep long change ID where git diff --stat would truncate to `.../changes/.../.specrule.yaml`,
+    // .review-brief.md MUST contain ZERO `.specrule.yaml` leakage!
+    const brief = buildReviewBrief(pkgRoot, changeId);
+    expect(brief.text).not.toContain('.specrule.yaml');
+    expect(brief.text).toContain('src/committed-fee.mjs');
+
+    // [R2] Archiving when neither git diff HEAD nor mergedCommits touched tests/ MUST still bind trace-mapped contractTests
+    archiveChange(pkgRoot, changeId, { force: true });
+    const idx = loadSpecIndex(pkgRoot);
+    expect(idx.capabilities['ledger']?.contractTests).toEqual([
+      { file: 'tests/committed-fee.test.mjs', baselineTestCount: 2 }
+    ]);
+  });
 });

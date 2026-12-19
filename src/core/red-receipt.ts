@@ -370,9 +370,33 @@ export function classifyRedOutput(
   };
 }
 
-function listTargetTestFiles(projectRoot: string): string[] {
-  // Prefer dirty/untracked test files within projectRoot from git; fall back to scanning all
-  // test files (preserves support for already-committed failing RED tests and non-git workspaces).
+function extractExplicitTestFilesFromCommand(projectRoot: string, testCommand?: string): string[] {
+  if (!testCommand?.trim()) return [];
+  const found = new Set<string>();
+  const resolvedRoot = path.resolve(projectRoot);
+  // Match quoted or unquoted whitespace-delimited command arguments
+  const tokenRe = /"([^"]+)"|'([^']+)'|(\S+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(testCommand)) !== null) {
+    const raw = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!raw || raw.startsWith('-')) continue;
+    const rel = toPosixPath(raw).replace(/^\.\//, '');
+    if (!rel || rel.startsWith('..') || path.isAbsolute(raw) || !isTestSourcePath(rel)) continue;
+    const abs = path.resolve(projectRoot, ...rel.split('/'));
+    if (!abs.startsWith(resolvedRoot + path.sep) && abs !== resolvedRoot) continue;
+    try {
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        found.add(rel);
+      }
+    } catch {
+      // Ignore inaccessible path token
+    }
+  }
+  return Array.from(found).sort();
+}
+
+function listTargetTestFiles(projectRoot: string, testCommand?: string): string[] {
+  // 1. Prefer dirty/untracked test files within projectRoot from git
   const gitTests = new Set<string>();
   const gitCtx = resolveGitProjectContext(projectRoot);
   if (gitCtx.isGit) {
@@ -391,13 +415,21 @@ function listTargetTestFiles(projectRoot: string): string[] {
         }
       }
     } catch {
-      // Fall back to full scan below
+      // Fall back below
     }
   }
 
   if (gitTests.size > 0) {
     return Array.from(gitTests).sort();
   }
+
+  // 2. For already-committed RED tests, prefer explicit existing test files referenced in `--test`
+  const explicitTests = extractExplicitTestFilesFromCommand(projectRoot, testCommand);
+  if (explicitTests.length > 0) {
+    return explicitTests;
+  }
+
+  // 3. Final fallback: scan all test files in projectRoot
 
   const allTests: string[] = [];
   const walk = (dir: string) => {
@@ -601,7 +633,7 @@ export async function recordRedReceipt(
     );
   }
 
-  const testRelPaths = listTargetTestFiles(projectRoot);
+  const testRelPaths = listTargetTestFiles(projectRoot, cmd);
   if (testRelPaths.length === 0) {
     throw new SpecRuleError(
       'RED_RECEIPT_INVALID',
