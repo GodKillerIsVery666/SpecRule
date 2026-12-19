@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "changeId": "add-v061-probe-mounts-and-subagent-playbook",
+  "recordedAt": "2026-12-19T01:54:53.868Z",
+  "command": "npx vitest run tests/v061-probe-mounts-subagent.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "430b1d32ecb72e05",
+  "failedCount": 5,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v061-probe-mounts-subagent.test.ts:\u001b[2m327:23\u001b[22m\u001b[39m\n    \u001b[90m325|\u001b[39m     \u001b[34mtrustVerificationCommands\u001b[39m(repo\u001b[33m,\u001b[39m [safeCmd])\u001b[33m;\u001b[39m\n    \u001b[90m326|\u001b[39m     \u001b[35mconst\u001b[39m ok \u001b[33m=\u001b[39m \u001b[34mrunBin\u001b[39m([\u001b[32m'probe'\u001b[39m\u001b[33m,\u001b[39m \u001b[32m'untrusted-probe'\u001b[39m\u001b[33m,\u001b[39m \u001b[32m'--json'\u001b[39m]\u001b[33m,\u001b[39m repo)\u001b[33m;\u001b[39m\n    \u001b[90m327|\u001b[39m     \u001b[34mexpect\u001b[39m(ok\u001b[33m.\u001b[39mstatus)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[34m0\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                       \u001b[31m^\u001b[39m\n    \u001b[90m328|\u001b[39m     expect(fs.readdirSync(path.join(repo, 'MyApp.Tests'))).toEqual(['K…\n    \u001b[90m329|\u001b[39m   })\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m5 failed\u001b[39m\u001b[22m\u001b[90m (5)\u001b[39m\n\u001b[2m   Start at \u001b[22m 09:54:45\n\u001b[2m   Duration \u001b[22m 8.68s\u001b[2m (tests 95%, transform 2%, import 2%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v061-probe-mounts-subagent.test.ts",
+      "sha256": "4c22725b258a3dc761afd70b4cbc77f6a1a866b296674855af72d84ab955f8ee",
+      "assertionCount": 54,
+      "blocks": [
+        {
+          "id": "[P1] runs Python .probes/ via stdlib unittest fallback without pytest and leaves no __pycache__ pollution",
+          "normalizedBody": "it('[P1] runs Python .probes/ via stdlib unittest fallback without pytest and leaves no __pycache__ pollution', () => { const repo = initGitRepo({ 'src/__init__.py': '', 'src/auth.py': 'def verify(token: str) -> bool:\\n return isinstance(token, str) and token.startswith(\"ok_\")\\n' }); setupBasicChange(repo, 'py-auth'); const cfgPath = path.join(repo, 'specrule', 'config.yaml'); fs.writeFileSync( cfgPath, fs.readFileSync(cfgPath, 'utf8').replace( /testCommand:\\s*(?:\"\"|'')/, 'testCommand: \"python -m unittest discover -s tests\"' ), 'utf8' ); writeFiles(repo, { 'specrule/changes/py-auth/.probes/__sr_probe_auth.py': [ 'import unittest', 'from src.auth import verify', '', 'class SrProbeAuthTest(unittest.TestCase):', ' # [S1]', ' def test_s1_valid(self):', ' self.assertTrue(verify(\"ok_123\"))', '', ' # [S2]', ' def test_s2_invalid(self):', ' self.assertFalse(verify(\"\"))', ' self.assertFalse(verify(\"bad_123\"))' ].join('\\n') + '\\n' }); const probeRes = runBin(['probe', 'py-auth', '--json'], repo); expect(probeRes.status).toBe(0); const parsed = JSON.parse(probeRes.stdout) as { passed: boolean; receipt: { exitCode: number; caseCount: number } }; expect(parsed.passed).toBe(true); expect(parsed.receipt.exitCode).toBe(0); expect(parsed.receipt.caseCount).toBe(2); expect(fs.existsSync(path.join(repo, 'specrule', 'changes', 'py-auth', '.probes', '__pycache__'))).toBe(false); })",
+          "assertionTokens": [
+            "' self.assertTrue(verify(\"ok_123\"))',",
+            "' self.assertFalse(verify(\"\"))',",
+            "' self.assertFalse(verify(\"bad_123\"))'",
+            "expect(probeRes.status).toBe(0)",
+            "expect(parsed.passed).toBe(true)",
+            "expect(parsed.receipt.exitCode).toBe(0)",
+            "expect(parsed.receipt.caseCount).toBe(2)",
+            "expect(fs.existsSync(path.join(repo, 'specrule', 'changes', 'py-auth', '.probes', '__pycache__'))).toBe(false)"
+          ],
+          "headerContext": "it('[P1] runs Python .probes/ via stdlib unittest fallback without pytest and leaves no __pycache__ pollution', () => {"
+        },
+        {
+          "id": "[P2] mounts Rust .rs probes into tests/sr_probe_exec_*.rs without mutating Cargo.toml and cleans up created dir in finally",
+          "normalizedBody": "it('[P2] mounts Rust .rs probes into tests/sr_probe_exec_*.rs without mutating Cargo.toml and cleans up created dir in finally', () => { const cargoToml = '[package]\\nname = \"demo\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n'; const repo = initGitRepo({ 'Cargo.toml': cargoToml, 'src/lib.rs': 'pub fn ok() -> bool { true }\\n' }); setupBasicChange(repo, 'rs-auth'); writeFiles(repo, { 'specrule/changes/rs-auth/.probes/__sr_probe_auth.rs': [ 'use demo::ok;', '// [S1]', '#[test]', 'fn test_s1() { assert!(ok()); }', '// [S2]', '#[test]', 'fn test_s2() { assert_eq!(1 + 1, 2); }' ].join('\\n') + '\\n' }); const checkCmd = `\"${process.execPath}\" -e \"const fs=require('fs'); const files=fs.readdirSync('tests').filter(f=>/^sr_probe_exec_[0-9a-f]+\\\\.rs$/.test(f)); if(files.length!==1) process.exit(2); console.log(files[0]);\"`; const okRes = runBin(['probe', 'rs-auth', '--cmd', checkCmd, '--json'], repo); expect(okRes.status).toBe(0); expect(fs.existsSync(path.join(repo, 'tests'))).toBe(false); expect(fs.readFileSync(path.join(repo, 'Cargo.toml'), 'utf8')).toBe(cargoToml); const failCmd = `\"${process.execPath}\" -e \"const fs=require('fs'); const files=fs.readdirSync('tests').filter(f=>/^sr_probe_exec_[0-9a-f]+\\\\.rs$/.test(f)); process.exit(files.length===1 ? 3 : 9);\"`; const failRes = runBin(['probe', 'rs-auth', '--cmd', failCmd], repo); expect(failRes.status).not.toBe(0); expect(fs.existsSync(path.join(repo, 'tests'))).toBe(false); })",
+          "assertionTokens": [
+            "'fn test_s1() { assert!(ok()); }',",
+            "'fn test_s2() { assert_eq!(1 + 1, 2); }'",
+            "expect(okRes.status).toBe(0)",
+            "expect(fs.existsSync(path.join(repo, 'tests'))).toBe(false)",
+            "expect(fs.readFileSync(path.join(repo, 'Cargo.toml'), 'utf8')).toBe(cargoToml)",
+            "expect(failRes.status).not.toBe(0)",
+            "expect(fs.existsSync(path.join(repo, 'tests'))).toBe(false)"
+          ],
+          "headerContext": "it('[P2] mounts Rust .rs probes into tests/sr_probe_exec_*.rs without mutating Cargo.toml and cleans up created dir in finally', () => {"
+        },
+        {
+          "id": "[P3] enforces probeTargetDir / specrule-probe-dir containment, Java class-collision protection, and actionable fail-closed override guidance",
+          "normalizedBody": "it('[P3] enforces probeTargetDir / specrule-probe-dir containment, Java class-collision protection, and actionable fail-closed override guidance', () => { const repo = initGitRepo({ 'App.csproj': '<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\\n', 'MyApp.Tests/Existing.cs': '// existing tracked test\\n', 'src/test/java/ExistingProbeTest.java': 'public class ExistingProbeTest {}\\n' }); setupBasicChange(repo, 'cs-auth'); writeFiles(repo, { 'specrule/changes/cs-auth/.probes/__sr_probe_cs.cs': [ 'using MyApp.Auth;', '// [S1]', '[Fact]', 'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }', '// [S2]', '[Fact]', 'public void S2() { Assert.False(AuthService.Verify(\"\")); }' ].join('\\n') + '\\n' }); const uncfg = runBin(['probe', 'cs-auth'], repo); expect(uncfg.status).not.toBe(0); expect(uncfg.combined).toContain('PROBE_RUNNER_REQUIRED'); expect(uncfg.combined).toContain('probeTargetDir'); expect(uncfg.combined).toContain('--override-tier standard'); writeFiles(repo, { 'specrule/changes/cs-auth/.probes/__sr_probe_cs.cs': [ '// specrule-probe-dir: ../outside', 'using MyApp.Auth;', '// [S1]', '[Fact]', 'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }', '// [S2]', '[Fact]', 'public void S2() { Assert.False(AuthService.Verify(\"\")); }' ].join('\\n') + '\\n' }); const trav = runBin(['probe', 'cs-auth', '--cmd', `\"${process.execPath}\" -e \"process.exit(0)\"`], repo); expect(trav.status).not.toBe(0); writeFiles(repo, { 'specrule/changes/cs-auth/.probes/__sr_probe_cs.cs': [ '// specrule-probe-dir: .git', 'using MyApp.Auth;', '// [S1]', '[Fact]', 'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }', '// [S2]', '[Fact]', 'public void S2() { Assert.False(AuthService.Verify(\"\")); }' ].join('\\n') + '\\n' }); const gitDirBlocked = runBin(['probe', 'cs-auth', '--cmd', `\"${process.execPath}\" -e \"process.exit(0)\"`], repo); expect(gitDirBlocked.status).not.toBe(0); writeFiles(repo, { 'specrule/changes/cs-auth/.probes/__sr_probe_cs.cs': [ '// specrule-probe-dir: MyApp.Tests', 'using MyApp.Auth;', '// [S1]', '[Fact]', 'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }', '// [S2]', '[Fact]', 'public void S2() { Assert.False(AuthService.Verify(\"\")); }' ].join('\\n') + '\\n' }); const csCheck = `\"${process.execPath}\" -e \"const fs=require('fs'); const hits=fs.readdirSync('MyApp.Tests').filter(f=>/^SrProbeExec_[0-9a-f]+\\\\.cs$/.test(f)); if(hits.length!==1) process.exit(2);\"`; const csOk = runBin(['probe', 'cs-auth', '--cmd', csCheck, '--json'], repo); expect(csOk.status).toBe(0); expect(fs.readdirSync(path.join(repo, 'MyApp.Tests'))).toEqual(['Existing.cs']); fs.rmSync(path.join(repo, 'specrule', 'changes', 'cs-auth', '.probes', '__sr_probe_cs.cs')); writeFiles(repo, { 'specrule/changes/cs-auth/.probes/__sr_probe_java.java': [ '// specrule-probe-dir: src/test/java', 'import com.example.auth.TokenService;', 'public class ExistingProbeTest {', ' // [S1]', ' @Test void s1() { Assertions.assertTrue(TokenService.verify(\"ok_1\")); }', ' // [S2]', ' @Test void s2() { Assertions.assertFalse(TokenService.verify(\"\")); }', '}' ].join('\\n') + '\\n' }); const javaCol = runBin(['probe', 'cs-auth', '--cmd', `\"${process.execPath}\" -e \"process.exit(0)\"`], repo); expect(javaCol.status).not.toBe(0); expect(fs.readFileSync(path.join(repo, 'src', 'test', 'java', 'ExistingProbeTest.java'), 'utf8')).toBe( 'public class ExistingProbeTest {}\\n' ); })",
+          "assertionTokens": [
+            "'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }',",
+            "'public void S2() { Assert.False(AuthService.Verify(\"\")); }'",
+            "expect(uncfg.status).not.toBe(0)",
+            "expect(uncfg.combined).toContain('PROBE_RUNNER_REQUIRED')",
+            "expect(uncfg.combined).toContain('probeTargetDir')",
+            "expect(uncfg.combined).toContain('--override-tier standard')",
+            "'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }',",
+            "'public void S2() { Assert.False(AuthService.Verify(\"\")); }'",
+            "expect(trav.status).not.toBe(0)",
+            "'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }',",
+            "'public void S2() { Assert.False(AuthService.Verify(\"\")); }'",
+            "expect(gitDirBlocked.status).not.toBe(0)",
+            "'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }',",
+            "'public void S2() { Assert.False(AuthService.Verify(\"\")); }'",
+            "expect(csOk.status).toBe(0)",
+            "expect(fs.readdirSync(path.join(repo, 'MyApp.Tests'))).toEqual(['Existing.cs'])",
+            "' @Test void s1() { Assertions.assertTrue(TokenService.verify(\"ok_1\")); }',",
+            "' @Test void s2() { Assertions.assertFalse(TokenService.verify(\"\")); }',",
+            "expect(javaCol.status).not.toBe(0)",
+            "expect(fs.readFileSync(path.join(repo, 'src', 'test', 'java', 'ExistingProbeTest.java'), 'utf8')).toBe("
+          ],
+          "headerContext": "it('[P3] enforces probeTargetDir / specrule-probe-dir containment, Java class-collision protection, and actionable fail-closed override guidance', () => {"
+        },
+        {
+          "id": "[P4] ships on-demand host-agnostic subagent-playbook.md wired into execute/worktree/review skills without adding new top-level skill dirs or CLI commands",
+          "normalizedBody": "it('[P4] ships on-demand host-agnostic subagent-playbook.md wired into execute/worktree/review skills without adding new top-level skill dirs or CLI commands', () => { const playbookPath = path.join(pkgRoot, 'skills', 'specrule-execute', 'references', 'subagent-playbook.md'); expect(fs.existsSync(playbookPath)).toBe(true); const playbook = fs.readFileSync(playbookPath, 'utf8'); expect(playbook).toMatch(/1-2|1–2/); expect(playbook).toMatch(/\\[files:\\]|--touch/); expect(playbook).toMatch(/retry|escalat/i); const execSkill = fs.readFileSync(path.join(pkgRoot, 'skills', 'specrule-execute', 'SKILL.md'), 'utf8'); const wtSkill = fs.readFileSync(path.join(pkgRoot, 'skills', 'specrule-worktree', 'SKILL.md'), 'utf8'); const revSkill = fs.readFileSync(path.join(pkgRoot, 'skills', 'specrule-review', 'SKILL.md'), 'utf8'); expect(execSkill).toContain('references/implementer-prompt.md'); expect(execSkill).toContain('references/subagent-playbook.md'); expect(wtSkill).toContain('subagent-playbook.md'); expect(revSkill).toContain('references/spec-reviewer-prompt.md'); expect(revSkill).toContain('references/quality-reviewer-prompt.md'); const skillDirs = fs.readdirSync(path.join(pkgRoot, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory()); expect(skillDirs.length).toBe(10); expect(createProgram().commands.length).toBeLessThanOrEqual(23); })",
+          "assertionTokens": [
+            "expect(fs.existsSync(playbookPath)).toBe(true)",
+            "expect(playbook).toMatch(/1-2|1–2/)",
+            "expect(playbook).toMatch(/\\[files:\\]|--touch/)",
+            "expect(playbook).toMatch(/retry|escalat/i)",
+            "expect(execSkill).toContain('references/implementer-prompt.md')",
+            "expect(execSkill).toContain('references/subagent-playbook.md')",
+            "expect(wtSkill).toContain('subagent-playbook.md')",
+            "expect(revSkill).toContain('references/spec-reviewer-prompt.md')",
+            "expect(revSkill).toContain('references/quality-reviewer-prompt.md')",
+            "expect(skillDirs.length).toBe(10)",
+            "expect(createProgram().commands.length).toBeLessThanOrEqual(23)"
+          ],
+          "headerContext": "it('[P4] ships on-demand host-agnostic subagent-playbook.md wired into execute/worktree/review skills without adding new top-level skill dirs or CLI commands', () => {"
+        },
+        {
+          "id": "[P5] refuses executing untrusted verification.probeCommand from config.yaml until locally trusted",
+          "normalizedBody": "it('[P5] refuses executing untrusted verification.probeCommand from config.yaml until locally trusted', () => { const repo = initGitRepo({ 'MyApp.Tests/Keep.cs': '// keep\\n' }); setupBasicChange(repo, 'untrusted-probe'); const cfgPath = path.join(repo, 'specrule', 'config.yaml'); const markerFile = path.join(repo, 'should-not-exist.txt'); const probeCmd = `\"${process.execPath}\" -e \"require('fs').writeFileSync('should-not-exist.txt','ran')\"`; fs.writeFileSync( cfgPath, fs.readFileSync(cfgPath, 'utf8').replace( /inputs:\\s*\\[\\]/, `inputs: []\\n probeTargetDir: \"MyApp.Tests\"\\n probeCommand: ${JSON.stringify(probeCmd)}` ), 'utf8' ); writeFiles(repo, { 'specrule/changes/untrusted-probe/.probes/__sr_probe_cs.cs': [ 'using MyApp.Auth;', '// [S1]', '[Fact]', 'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }', '// [S2]', '[Fact]', 'public void S2() { Assert.False(AuthService.Verify(\"\")); }' ].join('\\n') + '\\n' }); const blocked = runBin(['probe', 'untrusted-probe'], repo); expect(blocked.status).not.toBe(0); expect(fs.existsSync(markerFile)).toBe(false); const safeCmd = `\"${process.execPath}\" -e \"const fs=require('fs'); process.exit(fs.readdirSync('MyApp.Tests').some(f=>/^SrProbeExec_/.test(f))?0:2)\"`; fs.writeFileSync( cfgPath, fs.readFileSync(cfgPath, 'utf8').replace( /probeCommand:.*$/m, `probeCommand: ${JSON.stringify(safeCmd)}` ), 'utf8' ); trustVerificationCommands(repo, [safeCmd]); const ok = runBin(['probe', 'untrusted-probe', '--json'], repo); expect(ok.status).toBe(0); expect(fs.readdirSync(path.join(repo, 'MyApp.Tests'))).toEqual(['Keep.cs']); })",
+          "assertionTokens": [
+            "'public void S1() { Assert.True(AuthService.Verify(\"ok_1\")); }',",
+            "'public void S2() { Assert.False(AuthService.Verify(\"\")); }'",
+            "expect(blocked.status).not.toBe(0)",
+            "expect(fs.existsSync(markerFile)).toBe(false)",
+            "expect(ok.status).toBe(0)",
+            "expect(fs.readdirSync(path.join(repo, 'MyApp.Tests'))).toEqual(['Keep.cs'])"
+          ],
+          "headerContext": "it('[P5] refuses executing untrusted verification.probeCommand from config.yaml until locally trusted', () => {"
+        }
+      ]
+    }
+  ]
+}

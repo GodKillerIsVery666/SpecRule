@@ -1,13 +1,16 @@
 import path from 'node:path';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
+import { isSpecRuleError } from '../core/errors.js';
 import { toPosixPath } from '../core/paths.js';
 import { promoteChangeProbes, runChangeProbes } from '../core/probe-runner.js';
+import { trustAdditionalVerificationCommands } from '../core/trust.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface ProbeCommandOptions {
   promote?: boolean;
   cmd?: string;
+  trust?: boolean;
   timeout?: string;
   json?: boolean;
   lang?: string;
@@ -45,6 +48,10 @@ export async function runProbeCommand(
         ansi.dim(`  Next: re-run \`specrule verify ${changeId}\` to verify promoted regression tests.\n`)
       );
       return;
+    }
+
+    if (options.trust && !options.cmd?.trim() && config.verification.probeCommand?.trim()) {
+      trustAdditionalVerificationCommands(projectRoot, [config.verification.probeCommand.trim()]);
     }
 
     const parsedTimeout = options.timeout ? Number(options.timeout) : undefined;
@@ -86,12 +93,13 @@ export async function runProbeCommand(
       console.log('');
     }
   } catch (err) {
+    const code = isSpecRuleError(err) ? err.code : 'PROBE_ERROR';
     const msg = err instanceof Error ? err.message : String(err);
     if (options.json) {
-      console.log(JSON.stringify({ error: { message: msg } }, null, 2));
+      console.log(JSON.stringify({ error: { code, message: msg } }, null, 2));
     } else {
       console.error(ansi.red(`✖ ${msg}`));
     }
-    process.exitCode = 1;
+    process.exitCode = code === 'VERIFY_COMMANDS_UNTRUSTED' ? 3 : 1;
   }
 }

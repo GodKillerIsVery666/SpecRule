@@ -26,8 +26,8 @@ import {
   scanScenarioTraceability
 } from '../core/traceability.js';
 import {
-  isVerificationTrusted,
-  trustVerificationCommands
+  isCommandSetTrusted,
+  trustAdditionalVerificationCommands
 } from '../core/trust.js';
 import { readChangeMetadata } from '../core/validator.js';
 import { verifyChange } from '../core/verifier.js';
@@ -117,7 +117,7 @@ export async function runFinishCommand(
     return;
   }
 
-  // Trust gate identical to verify
+  // Trust gate identical to verify (only checks commands about to execute; --trust merges probeCommand too)
   const configCommands = [
     options.test ? '' : config.verification.testCommand ?? '',
     options.lint ? '' : config.verification.lintCommand ?? '',
@@ -125,78 +125,80 @@ export async function runFinishCommand(
   ]
     .map((c) => c.trim())
     .filter(Boolean);
+  const commandsToTrust = [
+    ...configCommands,
+    ...(config.verification.probeCommand?.trim() ? [config.verification.probeCommand.trim()] : [])
+  ];
 
-  if (configCommands.length > 0) {
-    if (options.trust) {
-      try {
-        trustVerificationCommands(projectRoot, configCommands);
-      } catch (err) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        if (options.json) {
-          console.log(
-            JSON.stringify({ error: { code: 'TRUST_STORE_ERROR', message: errMsg } }, null, 2)
-          );
-        } else {
-          console.error(ansi.red(`✖ ${errMsg}`));
-        }
-        process.exitCode = 3;
-        return;
+  if (options.trust && commandsToTrust.length > 0) {
+    try {
+      trustAdditionalVerificationCommands(projectRoot, commandsToTrust);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (options.json) {
+        console.log(
+          JSON.stringify({ error: { code: 'TRUST_STORE_ERROR', message: errMsg } }, null, 2)
+        );
+      } else {
+        console.error(ansi.red(`✖ ${errMsg}`));
       }
-    } else if (!isVerificationTrusted(projectRoot, configCommands)) {
-      if (process.stdin.isTTY && !options.json) {
-        console.log(ansi.yellow(`\n! ${t(lang, 'verifyUntrustedTitle')}`));
-        for (const cmd of configCommands) {
-          console.log(`    $ ${ansi.cyan(cmd)}`);
-        }
-        const rl = readline.createInterface({ input, output });
-        try {
-          const answer = (
-            await rl.question(`\n${t(lang, 'verifyTrustPrompt')} [y/N]: `)
-          )
-            .trim()
-            .toLowerCase();
-          if (answer !== 'y' && answer !== 'yes') {
-            console.error(ansi.red(t(lang, 'verifyTrustDeclined')));
-            process.exitCode = 3;
-            return;
-          }
-          trustVerificationCommands(projectRoot, configCommands);
-        } catch (err) {
-          console.error(ansi.red(err instanceof Error ? err.message : String(err)));
+      process.exitCode = 3;
+      return;
+    }
+  } else if (configCommands.length > 0 && !isCommandSetTrusted(projectRoot, configCommands)) {
+    if (process.stdin.isTTY && !options.json) {
+      console.log(ansi.yellow(`\n! ${t(lang, 'verifyUntrustedTitle')}`));
+      for (const cmd of configCommands) {
+        console.log(`    $ ${ansi.cyan(cmd)}`);
+      }
+      const rl = readline.createInterface({ input, output });
+      try {
+        const answer = (
+          await rl.question(`\n${t(lang, 'verifyTrustPrompt')} [y/N]: `)
+        )
+          .trim()
+          .toLowerCase();
+        if (answer !== 'y' && answer !== 'yes') {
+          console.error(ansi.red(t(lang, 'verifyTrustDeclined')));
           process.exitCode = 3;
           return;
-        } finally {
-          rl.close();
         }
-      } else {
-        const fixCmd = `specrule finish ${changeId} --trust`;
-        if (options.json) {
-          console.log(
-            JSON.stringify(
-              {
-                error: {
-                  code: 'VERIFY_COMMANDS_UNTRUSTED',
-                  message: t(lang, 'verifyUntrustedNonTty'),
-                  commands: configCommands,
-                  fix: fixCmd
-                }
-              },
-              null,
-              2
-            )
-          );
-        } else {
-          console.error(
-            ansi.red(`✖ [VERIFY_COMMANDS_UNTRUSTED] ${t(lang, 'verifyUntrustedNonTty')}`)
-          );
-          for (const cmd of configCommands) {
-            console.error(`    $ ${cmd}`);
-          }
-          console.error(ansi.yellow(`  Fix: ${fixCmd}`));
-        }
+        trustAdditionalVerificationCommands(projectRoot, configCommands);
+      } catch (err) {
+        console.error(ansi.red(err instanceof Error ? err.message : String(err)));
         process.exitCode = 3;
         return;
+      } finally {
+        rl.close();
       }
+    } else {
+      const fixCmd = `specrule finish ${changeId} --trust`;
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            {
+              error: {
+                code: 'VERIFY_COMMANDS_UNTRUSTED',
+                message: t(lang, 'verifyUntrustedNonTty'),
+                commands: configCommands,
+                fix: fixCmd
+              }
+            },
+            null,
+            2
+          )
+        );
+      } else {
+        console.error(
+          ansi.red(`✖ [VERIFY_COMMANDS_UNTRUSTED] ${t(lang, 'verifyUntrustedNonTty')}`)
+        );
+        for (const cmd of configCommands) {
+          console.error(`    $ ${cmd}`);
+        }
+        console.error(ansi.yellow(`  Fix: ${fixCmd}`));
+      }
+      process.exitCode = 3;
+      return;
     }
   }
 

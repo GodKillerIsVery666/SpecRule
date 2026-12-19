@@ -1,0 +1,41 @@
+id: add-v061-probe-mounts-and-subagent-playbook
+title: 多语言严格探针轻量挂载与宿主无关 Subagent 编排剧本
+mode: full
+phase: archive
+createdAt: 2026-12-19T01:49:07.349Z
+updatedAt: 2026-12-19T02:22:06.340Z
+verifiedAt: 2026-12-19T02:22:04.420Z
+verifiedFingerprint: 79566faa4c0b8549
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-19T01:54:53.868Z
+  prodFingerprintAtRed: 430b1d32ecb72e05
+  testFiles:
+    - tests/v061-probe-mounts-subagent.test.ts
+  failedCount: 5
+  allowNoRedReason: Fixed CLI flag typo in [P3] from --override-tier standard to
+    real --tier standard --override-tier
+probe:
+  probeHash: 3c8d6a3d6e57e980
+  codeFingerprint: 79566faa4c0b8549
+  specHash: 880dd304951b76a4
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 1870
+  attempts: 1
+  updatedAt: 2026-12-19T02:20:46.180Z
+  probeFiles:
+    - specrule/changes/add-v061-probe-mounts-and-subagent-playbook/.probes/__sr_probe_v061_adversarial.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 79566faa4c0b8549
+  artifactsFingerprint: c662c32abd34ff7d
+  updatedAt: 2026-12-19T02:22:05.932Z
+  notes: "Verified STRICT change (11 prod file(s), probe 4 cases / 11 assertions
+    PASS). [RED waived: Fixed CLI flag typo in [P3] from --override-tier
+    standard to real --tier standard --override-tier]"

@@ -24,7 +24,7 @@ SpecRule 将 **SDD（Spec-Driven Development）** 与 **TDD（Test-Driven Develo
 | **可机检 TDD（RED → GREEN 守恒）** | 先写实现后补水测试 | 仅口头要求先写测试 | **`verify --red`** 录制断言失败凭证与生产代码指纹，GREEN 阶段机械验证生产代码真实变更且未删弱既有断言 |
 | **大小任务按风险分层（告别过度流程税）** | 无护栏 | 一刀切重流程 | **`quick`**（10 行微规格 + 零 `--red` + `specrule finish` 一步归档）/ **`standard`**（`finish` 零告警直通）/ **`strict`**（真高危硬门禁） |
 | **高危域独立对抗审查（防自写自证）** | 同上下文自查盲区 | 靠 Prompt 角色扮演 | **CLI 一等公民 `specrule probe <id>`**：隔离盲探针（禁导 `tests/`、物理上限、防篡改回执、`--promote` 晋升回归测试） |
-| **并发 Worktree 写集隔离与多仓共享规范** | 多智能体并发改文件易冲突，跨仓规范靠口传 | 无并发隔离或跨仓共享 | **`specrule worktree` + `--touch` / `[files:]`** 静态写集防撞与安全合并 + **`stores:`** 多仓只读共享规范缓存与 `Invariant` 自动注入 |
+| **并发 Worktree 写集隔离与多仓共享规范** | 多智能体并发改文件易冲突，跨仓规范靠口传 | 无并发隔离或跨仓共享 | **`specrule worktree` + `--touch` / `[files:]`** 静态写集防撞与安全合并 + 按需加载 **`subagent-playbook.md`** 编排剧本（1–2 文件零税直通）+ **`stores:`** 多仓只读共享规范缓存与 `Invariant` 自动注入 |
 | **原生中文文档 + 对话界面流程自动提示** | 无结构化流程 | 多为纯英文 | **双层语言协议**（英文命令与逻辑骨架 + 中文文档/计划 + 内联 3 行流程提示条） |
 | **装得方便、卸得干净** | — | 手动清理 | **按需生成 + `--local` 零痕迹隐身 + 无损卸载**（按当前智能体环境生成单套目录，`.agents/skills/` 按需同步；支持 `--local`/`--no-local` 与 `--gitignore-adapters`/`--no-gitignore-adapters`） |
 
@@ -94,12 +94,12 @@ SpecRule 采用轻量零依赖词法状态机（跳过字符串/URL/模板/注�
 | 语言 | 验证命令自动探测 | 场景 `[Sn]` 追溯与块提取 | 断言计数与 RED 守恒 | 盲探针执行（`specrule probe`） |
 | :--- | :---: | :---: | :---: | :--- |
 | **JavaScript / TypeScript** | npm / pnpm / yarn / bun（`bun run`） | `it` / `test`（含单行箭头函数） | `expect` / `assert` | Vitest / `node --test` 自动运行 |
-| **Python** | `pyproject.toml`（`pytest` / `ruff`） | `def test_*`（含 `unittest.TestCase`） | 裸 `assert` / `self.assert*` / `pytest.raises` | `pytest` 自动运行 |
+| **Python** | `pyproject.toml`（`pytest` / `ruff`） | `def test_*`（含 `unittest.TestCase`） | 裸 `assert` / `self.assert*` / `pytest.raises` | `pytest` 自动运行；无 `pytest` 或配置 `unittest` 时自动零残留回退 `python -B -m unittest discover` |
 | **Go** | `go.mod`（`go test` / `go vet` / `go build`） | `func Test*` / `t.Run` | `t.Error`/`t.Fatal` / `require.*`/`assert.*` | 包目录临时副本 `go test`（`finally` 自动清理） |
-| **Rust** | `Cargo.toml`（`cargo test`/`clippy`/`build`） | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | `--cmd "cargo test ..."` |
-| **C / C++** | `CMakeLists.txt`（`ctest` / `cmake --build`） | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE` | `--cmd "ctest ..."` |
-| **C# / .NET** | `*.sln` / `*.csproj`（`dotnet test`/`build`） | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*` | `--cmd "dotnet test --filter SrProbe"` |
-| **Java / Kotlin** | `pom.xml` / `build.gradle*`（`mvn`/`gradle`） | `@Test` | `Assertions.*` / `Assert.*` | `--cmd "mvn test -Dtest=SrProbe*"` |
+| **Rust** | `Cargo.toml`（`cargo test`/`clippy`/`build`） | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | 零配置挂载 `tests/sr_probe_exec_*.rs` 并运行 `cargo test --test`（零改 `Cargo.toml`，`finally` 自动清理） |
+| **C / C++** | `CMakeLists.txt`（`ctest` / `cmake --build`） | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE` | `probeTargetDir` / `// specrule-probe-dir:` 临时挂载 + `--cmd` / 受信任 `probeCommand`（禁覆盖、`finally` 清理） |
+| **C# / .NET** | `*.sln` / `*.csproj`（`dotnet test`/`build`） | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*` | `probeTargetDir` / `// specrule-probe-dir:` 临时挂载 + `--cmd "dotnet test --filter SrProbe"` / `probeCommand` |
+| **Java / Kotlin** | `pom.xml` / `build.gradle*`（`mvn`/`gradle`） | `@Test` | `Assertions.*` / `Assert.*` | `probeTargetDir` 临时挂载（自动对齐 `public class` 文件名并禁覆盖既有文件）+ `--cmd "mvn test -Dtest=SrProbe*"` |
 | **其他任意语言**（Zig/Swift/Ruby/PHP/Lua…） | 在 `specrule/config.yaml` 配置任意命令 | 测试文件注释写 `@spec S1` 通用兜底 | 文件级 SHA-256 守恒 | `--cmd "<原生测试命令>"` |
 
 ---
@@ -166,7 +166,7 @@ specrule init --yes --tools all --lang zh-CN
 | `specrule phase [id] [--brief] [--json]` | 输出针对当前阶段的精简单屏阶段卡（`<=12` 行） |
 | `specrule validate [id] [--all] [--strict]` | O(N) 确定性校验 Delta Specs、负向/边界场景、跨变更冲突与竞争目录 |
 | `specrule verify <id> [--red] [--close] [--refresh-review] [--trust]` | 机械验签 TDD `--red`→GREEN 断言流、`[Sn]` 场景追溯、Diff-to-Test 透视、活规范契约防缩水与 `.review-brief.md` 生成 |
-| `specrule probe <id> [--promote] [--cmd "..."]` | 高危 `strict` 档独立黑盒对抗探针执行器（单文件/≤4 用例/≤12 断言物理上限、spec 标签校验、防篡改回执、`--promote` 晋升进 `tests/`） |
+| `specrule probe <id> [--promote] [--cmd "..."] [--trust]` | 高危 `strict` 档独立黑盒对抗探针执行器（Python 自动回退 `unittest`、Rust 零配置挂载、C#/Java/C++ 受控 `probeTargetDir` 挂载与信任门禁、`--promote` 晋升回归测试） |
 | `specrule review <id> [--plan] [--brief] [--adjudicate-probe spec-gap] --stage1 ... --stage2 ...` | 风险分档审查（硬/软 `STRICT` 路径分层 + 纯度逃生；`strict` 硬门禁核验 `specrule probe` 回执与显式裁决） |
 | `specrule diff <id> [--json]` | 彩色行级 Unified Diff 预览 Delta Spec 归档合并后的主规范变化 |
 | `specrule sync <id> [--dry-run]` | 幂等地将稳定 Delta Specs 中途同步到主规范库并更新 `spec-index.json` |

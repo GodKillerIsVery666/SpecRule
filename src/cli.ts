@@ -304,9 +304,10 @@ export function createProgram(): Command {
 
   program
     .command('probe <change-id>')
-    .description('Run isolated adversarial probe tests (.probes/__sr_probe_*.test.*) and write tamper-evident receipt')
+    .description('Run isolated adversarial probe tests (.probes/__sr_probe_*) and write tamper-evident receipt')
     .option('--promote', 'Promote .probes/ tests into permanent tests/ regression files')
     .option('--cmd <command>', 'Custom command to run probe files')
+    .option('--trust', 'Explicitly trust configured verification.probeCommand on this machine')
     .option('--timeout <ms>', 'Maximum probe execution timeout in ms (default 60000)')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')

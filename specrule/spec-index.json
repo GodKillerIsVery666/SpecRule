@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T00:19:10.555Z",
+  "updatedAt": "2026-12-19T02:22:06.342Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -24,6 +24,7 @@
         "src/commands/finish.ts",
         "src/commands/init.ts",
         "src/commands/new.ts",
+        "src/commands/probe.ts",
         "src/commands/uninstall.ts",
         "src/commands/update.ts",
         "src/commands/verify.ts",
@@ -41,6 +42,7 @@
         "src/core/spec-index.ts",
         "src/core/stores.ts",
         "src/core/traceability.ts",
+        "src/core/trust.ts",
         "src/core/validator.ts",
         "src/core/worktree-manager.ts",
         "src/mod-a/a.ts",
@@ -66,6 +68,7 @@
         "零外部原生/WASM 依赖，词法与多语言增强绝不得破坏既有 JS/TS/Python 全部 91 项单测与既有 RED 守恒/契约防删/探针硬上限门禁。",
         "严禁在仓库根创建 `.specrule/` 隐藏目录；Worktree 与写集编排不得破坏单分支常规 `quick`/`full` 流程，且对脏工作树与合并冲突必须 fail-closed 保护主工作区。",
         "`specrule worktree merge --clean` 绝不得导致 `computeReviewPlan` 绕过 `STRICT` 审查门禁或丢失 `spec-index.json` 路径/契约绑定，且精准合并区间绝不得把无关主分支提交混入当前变更。",
+        "`specrule probe` 的任何临时挂载严禁修改用户构建文件（`Cargo.toml`/`.csproj`/`CMakeLists.txt`/`pom.xml`/`build.gradle`）、严禁覆盖或删除任何既有/已跟踪文件、严禁静默降级或执行未受信任的 `config.yaml` 命令，且临时文件必须在 `finally` 100% 清理。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -75,7 +78,8 @@
         "Verification Trust Display, Safe Config Normalization, Accurate Fingerprinting, and Finish/Hook Consistency: `specrule finish` SHALL display repository verification commands before interactive trust prompts (catching store errors with exit code 3...",
         "Zero-Dependency Lexical Scanner and Multi-Language Verification, Traceability & Probe Support: SpecRule SHALL use a zero-dependency lexical scanner (`src/core/lexer.ts`) to strip comments and match brace/block boundaries while prese...",
         "Isolated Git Worktree Lifecycle and Static Write-Set Conflict Prevention for Parallel Subagents: SpecRule SHALL expose a single aggregated `specrule worktree <create|list|status|merge|remove>` CLI command alongside `specrule new --tou...",
-        "Post-Merge Worktree Review Baseline, Diff-to-Test Fidelity, and Stale Slice Metadata Pruning: Whenever `specrule worktree merge` merges a change or slice branch into the primary branch, SpecRule SHALL persist the exact merge commit..."
+        "Post-Merge Worktree Review Baseline, Diff-to-Test Fidelity, and Stale Slice Metadata Pruning: Whenever `specrule worktree merge` merges a change or slice branch into the primary branch, SpecRule SHALL persist the exact merge commit...",
+        "Lightweight Polyglot Probe Mounting and Python unittest Fallback: `specrule probe` SHALL automatically fall back to Python's stdlib `unittest` (`python -B -m unittest discover`) when running `.py` probes..."
       ],
       "keywords": [
         "--allow-no-red",
@@ -93,14 +97,22 @@
         "--trust",
         "-u3",
         "../evil",
+        "../outside",
         "./gradlew",
+        ".csproj",
+        ".git",
         ".probes/",
+        ".probes/__sr_probe_py.py",
+        ".probes/__sr_probe_rs.rs",
         ".probes/receipt.json",
+        ".py",
         ".review-brief.md",
+        ".rs",
         ".specrule.yaml",
         ".specrule/",
         "124",
         "125",
+        "__pycache__",
         "aaaa",
         "abandoned",
         "accurate",
@@ -138,6 +150,8 @@
         "bun.lock",
         "calc",
         "cards",
+        "cargo",
+        "cargo.toml",
         "change",
         "changes",
         "changesummary",
@@ -160,6 +174,7 @@
         "computereviewplan",
         "computeworkspacefingerprint",
         "config",
+        "config.yaml",
         "conflict",
         "consistency",
         "context",
@@ -198,11 +213,13 @@
         "evidence.md",
         "evil",
         "exceeded",
+        "execute",
         "expect",
         "expect_eq",
         "explicit",
         "explore",
         "extracttestblocks",
+        "fallback",
         "false",
         "fast",
         "feat",
@@ -247,6 +264,7 @@
         "lexical",
         "lifecycle",
         "light",
+        "lightweight",
         "lint",
         "living",
         "loadconfig",
@@ -263,11 +281,13 @@
         "mjs",
         "mod",
         "modified",
+        "mounting",
         "multi",
         "new",
         "normalization",
         "notes",
         "outofboundsfiles",
+        "outside",
         "package",
         "package.json",
         "parallel",
@@ -280,6 +300,8 @@
         "pkg",
         "pkg/auth_test.go",
         "planner",
+        "playbook",
+        "polyglot",
         "pom",
         "pom.xml",
         "post",
@@ -287,13 +309,18 @@
         "probe",
         "probe_evidence_required",
         "probe_runner_required",
+        "probecommand",
         "probes",
+        "probetargetdir",
         "productionfiles",
         "promote",
         "proposal",
         "proposal.md",
         "pruning",
         "purity",
+        "pycache",
+        "pytest",
+        "python",
         "quick",
         "quick_boundary_check_required",
         "quick_forbidden_path",
@@ -305,6 +332,7 @@
         "red",
         "red_receipt_invalid",
         "red_receipt_required",
+        "references",
         "refresh",
         "remove",
         "removed",
@@ -341,7 +369,12 @@
         "shrink",
         "single",
         "skill",
+        "skill.md",
         "skills",
+        "skills/",
+        "skills/specrule-execute/references/subagent-playbook.md",
+        "skills/specrule-execute/skill.md",
+        "skills/specrule-review/skill.md",
         "skills/specrule-worktree/skill.md",
         "slice",
         "sln",
@@ -386,6 +419,8 @@
         "status",
         "strict",
         "structured",
+        "subagent",
+        "subagent-playbook.md",
         "subagents",
         "support",
         "sync",
@@ -400,6 +435,7 @@
         "test_calc.py",
         "test_f",
         "testcase",
+        "testcommand",
         "tests",
         "tests/",
         "tests/a.test.ts",
@@ -407,6 +443,7 @@
         "tests/foo_test.c",
         "tiered",
         "timeout",
+        "toml",
         "touchglobs",
         "trace",
         "traceability",
@@ -426,6 +463,9 @@
         "updatespecindex",
         "validatechange",
         "verification",
+        "verification.probecommand",
+        "verification.probetargetdir",
+        "verification.testcommand",
         "verified",
         "verify",
         "with",
@@ -443,6 +483,10 @@
         "zh-cn"
       ],
       "contractTests": [
+        {
+          "file": "tests/probe-add-v061-probe-mounts-and-subagent-playbook-v061_adversarial.test.ts",
+          "baselineTestCount": 8
+        },
         {
           "file": "tests/v051-features.test.ts",
           "baselineTestCount": 15
@@ -470,9 +514,18 @@
         {
           "file": "tests/v060-worktree-stores.test.ts",
           "baselineTestCount": 14
+        },
+        {
+          "file": "tests/v061-probe-mounts-subagent.test.ts",
+          "baselineTestCount": 26
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "add-v061-probe-mounts-and-subagent-playbook",
+          "summary": "多语言严格探针轻量挂载与宿主无关 Subagent 编排剧本",
+          "updatedAt": "2026-12-19T02:22:06.342Z"
+        },
         {
           "changeId": "fix-v060-worktree-review-baseline",
           "summary": "修复 worktree merge 后审查定级降级与分片元数据残留",
@@ -482,14 +535,9 @@
           "changeId": "add-v060-worktree-and-stores",
           "summary": "v0.6.0 Worktree 写集并发编排与多仓只读 Stores",
           "updatedAt": "2026-12-18T17:08:57.160Z"
-        },
-        {
-          "changeId": "harden-v059-lexer-multilang-docs",
-          "summary": "v0.5.9 词法状态机、多语言闭环与发布文档体系",
-          "updatedAt": "2026-12-18T13:38:44.992Z"
         }
       ],
-      "updatedAt": "2026-12-19T00:19:10.555Z"
+      "updatedAt": "2026-12-19T02:22:06.342Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

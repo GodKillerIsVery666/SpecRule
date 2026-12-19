@@ -72,7 +72,12 @@ function loadTrustStore(storePath: string): TrustStoreFile {
       return { version: 1, repos: {} };
     }
     const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')) as Partial<TrustStoreFile>;
-    if (parsed.version === 1 && parsed.repos && typeof parsed.repos === 'object') {
+    if (
+      parsed.version === 1 &&
+      parsed.repos &&
+      typeof parsed.repos === 'object' &&
+      !Array.isArray(parsed.repos)
+    ) {
       return { version: 1, repos: parsed.repos };
     }
   } catch {
@@ -107,6 +112,67 @@ export function isVerificationTrusted(
   const entry = store.repos[normalizeRepoKey(projectRoot)];
   if (!entry) return false;
   return entry.digest === computeCommandsDigest(cleaned, projectRoot);
+}
+
+/**
+ * Checks whether every command in `requiredCommands` is part of the locally trusted,
+ * integrity-verified command set for `projectRoot` (allowing e.g. `probeCommand` trusted
+ * either standalone or alongside `testCommand`/`lintCommand`/`buildCommand` via `verify --trust`).
+ * Fails closed if the trust entry is missing, tampered, or `package.json#scripts` changed.
+ */
+export function isCommandSetTrusted(
+  projectRoot: string,
+  requiredCommands: string[],
+  storePath?: string
+): boolean {
+  const cleaned = requiredCommands.map((c) => c.trim()).filter(Boolean);
+  if (cleaned.length === 0) return true;
+  let resolvedStorePath: string;
+  try {
+    resolvedStorePath = storePath ?? getDefaultTrustStorePath();
+  } catch {
+    return false;
+  }
+  const store = loadTrustStore(resolvedStorePath);
+  const entry = store.repos[normalizeRepoKey(projectRoot)];
+  if (
+    !entry ||
+    typeof entry.digest !== 'string' ||
+    !Array.isArray(entry.commands) ||
+    entry.commands.length === 0 ||
+    !entry.commands.every((c): c is string => typeof c === 'string')
+  ) {
+    return false;
+  }
+  if (entry.digest !== computeCommandsDigest(entry.commands, projectRoot)) return false;
+  const trustedSet = new Set(entry.commands.map((c) => c.trim()).filter(Boolean));
+  return cleaned.every((c) => trustedSet.has(c));
+}
+
+/**
+ * Adds additional explicitly trusted command(s) (e.g. `probeCommand` via `probe --trust`)
+ * while preserving any existing valid trusted commands for `projectRoot`.
+ */
+export function trustAdditionalVerificationCommands(
+  projectRoot: string,
+  extraCommands: string[],
+  storePath?: string
+): TrustedCommandEntry | null {
+  const cleanedExtra = extraCommands.map((c) => c.trim()).filter(Boolean);
+  if (cleanedExtra.length === 0) return null;
+  const resolvedStorePath = storePath ?? getDefaultTrustStorePath();
+  const store = loadTrustStore(resolvedStorePath);
+  const existing = store.repos[normalizeRepoKey(projectRoot)];
+  const baseCommands =
+    existing &&
+    typeof existing.digest === 'string' &&
+    Array.isArray(existing.commands) &&
+    existing.commands.every((c): c is string => typeof c === 'string') &&
+    existing.digest === computeCommandsDigest(existing.commands, projectRoot)
+      ? existing.commands
+      : [];
+  const merged = Array.from(new Set([...baseCommands, ...cleanedExtra]));
+  return trustVerificationCommands(projectRoot, merged, resolvedStorePath);
 }
 
 /**

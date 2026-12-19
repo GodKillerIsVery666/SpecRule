@@ -52,6 +52,19 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
     storesOnMissing: rawStoresOnMissing,
     ...restWorkflow
   } = rawWorkflow ?? {};
+  const {
+    probeTargetDir: rawProbeTargetDir,
+    probeCommand: rawProbeCommand,
+    ...restVerification
+  } = rawVerification ?? {};
+  const normalizedProbeTargetDir =
+    typeof rawProbeTargetDir === 'string' && rawProbeTargetDir.trim()
+      ? rawProbeTargetDir.trim()
+      : undefined;
+  const normalizedProbeCommand =
+    typeof rawProbeCommand === 'string' && rawProbeCommand.trim()
+      ? rawProbeCommand.trim()
+      : undefined;
   const normalizedStores = Array.isArray(rawStores)
     ? normalizeStoresConfig(rawStores)
     : undefined;
@@ -100,7 +113,9 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
     },
     verification: {
       ...DEFAULT_CONFIG.verification,
-      ...(rawVerification ?? {}),
+      ...restVerification,
+      ...(normalizedProbeTargetDir ? { probeTargetDir: normalizedProbeTargetDir } : {}),
+      ...(normalizedProbeCommand ? { probeCommand: normalizedProbeCommand } : {}),
       idleTimeoutMs:
         typeof rawVerification?.idleTimeoutMs === 'number' &&
         Number.isFinite(rawVerification.idleTimeoutMs) &&

@@ -5,6 +5,20 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-19
+
+### Added & Improved (Polyglot Probe Mounting, Python `unittest` Fallback & On-Demand Subagent Playbook)
+- **Python `unittest` Zero-Config Probe Fallback (`src/core/probe-runner.ts`)**:
+  - Automatically falls back to `python -B -m unittest discover` (with `PYTHONPATH` prepending `projectRoot` and `PYTHONDONTWRITEBYTECODE=1`) when `pytest` is unavailable or `verification.testCommand` prefers `unittest`, leaving zero `__pycache__` pollution and failing closed if 0 tests are discovered.
+  - Widened `PROBE_FILE_REGEX` to accept `__sr_probe_*.{py,go,rs,c,cc,cpp,cxx,cs,java,kt}` alongside existing language-idiomatic probe filenames, and recognized Rust integration-test crate imports (`use <crate>::...`) in static probe audits.
+- **Rust Zero-Config Integration Test Mounting & General Compiled Probe Mounts (`src/core/probe-runner.ts`, `src/types.ts`, `src/core/config.ts`, `src/core/trust.ts`, `src/commands/probe.ts`, `verify.ts`, `finish.ts`)**:
+  - Rust (`Cargo.toml`): automatically mounts `.rs` probes as `tests/sr_probe_exec_<rand>.rs`, runs `cargo test --test <stem>` without touching `Cargo.toml`, and removes both temp files and newly created empty `tests/` directories in `finally`.
+  - C# / Java / Kotlin / C / C++: supports explicit repository-contained mount directories via `// specrule-probe-dir: <rel-dir>` or `verification.probeTargetDir`, paired with `--cmd` or locally trusted `verification.probeCommand` (`VERIFY_COMMANDS_UNTRUSTED` fail-closed trust gate + `specrule probe --trust` / `verify --trust`).
+  - Hard security guardrails: zero-shell-injection `argv` (`shell: false`) execution for CLI-generated runners + strict `[A-Za-z0-9._-]*` probe filename validation, segment-by-segment `lstatSync` symlink & Windows trailing-dot rejection, `realpathSync` containment checks blocking `..`/absolute paths/`.git`/`specrule`, atomic `COPYFILE_EXCL` no-overwrite mounting (including Java `package` subdir + `public class <Name>.java` alignment & Windows reserved device name guard, Rust virtual `[workspace]` guard), fail-closed corrupt trust store handling, and actionable `PROBE_RUNNER_REQUIRED` hints including copy-pasteable `--tier standard --override-tier "<reason>"` guidance.
+- **On-Demand Host-Agnostic Subagent Orchestration Playbook (`skills/specrule-execute/references/subagent-playbook.md`)**:
+  - Added a compact (~55-line) on-demand orchestration playbook with hard trigger gates (skip subagents on 1–2 file tasks; dispatch only for `>=2` disjoint `[files:]` slices / `>=3` files or `STRICT` blind probes), minimal context packets, single-session role-separated fallback, and retry/escalation caps (`1` implementer retry / `2` review-probe attempts) with `mergedCommits` closure.
+  - Wired explicit references to `subagent-playbook.md`, `implementer-prompt.md`, `spec-reviewer-prompt.md`, and `quality-reviewer-prompt.md` across `specrule-execute`, `specrule-worktree`, and `specrule-review` without adding new top-level skill directories or CLI subcommands.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added (Worktree Write-Set Orchestration & Multi-Repo Read-Only Shared Spec Stores)

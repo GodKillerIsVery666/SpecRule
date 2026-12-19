@@ -24,7 +24,7 @@ SpecRule unites **SDD (Spec-Driven Development)** and **TDD (Test-Driven Develop
 | **Mechanically Verified TDD (`RED → GREEN`)** | Tests written after code | Honor-system prose | **`verify --red`** snapshots failing assertion token streams & production code hash; GREEN proves prod changed without weakening RED assertions |
 | **Risk-Calibrated Profiles (Zero Unnecessary Friction)** | No guardrails | One-size-fits-all overhead | **`quick`** (10-line micro-spec + no `--red` + 1-step `finish`) / **`standard`** (1-step `finish` on 0 findings) / **`strict`** (hard security/concurrency gate) |
 | **Isolated Adversarial Probes (High-Risk Domains)** | Same-context blind spots | Prompt roleplay | **CLI first-class `specrule probe <id>`**: isolated blind probes (bans `tests/` imports, hard size caps, tamper-evident receipt, `--promote` into `tests/`) |
-| **Parallel Worktree Isolation & Multi-Repo Stores** | Concurrent edits collide; cross-repo rules drift | No write-set guard or shared stores | **`specrule worktree` + `--touch` / `[files:]`** static write-set conflict guard & safe merge + **`stores:`** read-only multi-repo shared spec caching & `Invariant` auto-injection |
+| **Parallel Worktree Isolation & Multi-Repo Stores** | Concurrent edits collide; cross-repo rules drift | No write-set guard or shared stores | **`specrule worktree` + `--touch` / `[files:]`** static write-set conflict guard & safe merge + on-demand **`subagent-playbook.md`** (0 overhead on 1–2 file tasks) + **`stores:`** read-only multi-repo shared spec caching & `Invariant` auto-injection |
 | **Native Chinese Docs + Chat Flow Prompting** | Ad-hoc | Mostly English-only | **Dual-Layer Language Protocol** (English commands & logic core + user-language docs + inline 3-line flow banner) |
 | **Clean Non-Destructive Uninstall** | — | Manual cleanup | **`specrule uninstall`** strips managed blocks only, preserving user rules and business specs (`--gitignore-adapters` supported) |
 
@@ -94,12 +94,12 @@ SpecRule uses a lightweight, zero-dependency lexical scanner (preserving string/
 | Language | Auto-Detected Verification | `[Sn]` Traceability & Block Extraction | Assertion & RED Conservation | Adversarial Probes (`specrule probe`) |
 | :--- | :---: | :---: | :---: | :--- |
 | **JavaScript / TypeScript** | npm / pnpm / yarn / bun (`bun run`) | `it` / `test` (incl. single-line arrows) | `expect` / `assert` | Auto-runs Vitest or `node --test` |
-| **Python** | `pyproject.toml` (`pytest` / `ruff`) | `def test_*` (incl. `unittest.TestCase`) | bare `assert` / `self.assert*` / `pytest.raises` | Auto-runs `pytest` |
+| **Python** | `pyproject.toml` (`pytest` / `ruff`) | `def test_*` (incl. `unittest.TestCase`) | bare `assert` / `self.assert*` / `pytest.raises` | Auto-runs `pytest`; falls back to `python -B -m unittest discover` with zero `__pycache__` when `pytest` is absent or `unittest` is configured |
 | **Go** | `go.mod` (`go test` / `go vet` / `go build`) | `func Test*` / `t.Run` | `t.Error`/`t.Fatal` / `require.*`/`assert.*` | Package-dir temp copy + `go test` (`finally` cleanup) |
-| **Rust** | `Cargo.toml` (`cargo test`/`clippy`/`build`) | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | `--cmd "cargo test ..."` |
-| **C / C++** | `CMakeLists.txt` (`ctest` / `cmake --build`) | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE` | `--cmd "ctest ..."` |
-| **C# / .NET** | `*.sln` / `*.csproj` (`dotnet test`/`build`) | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*` | `--cmd "dotnet test --filter SrProbe"` |
-| **Java / Kotlin** | `pom.xml` / `build.gradle*` (`mvn`/`gradle`) | `@Test` | `Assertions.*` / `Assert.*` | `--cmd "mvn test -Dtest=SrProbe*"` |
+| **Rust** | `Cargo.toml` (`cargo test`/`clippy`/`build`) | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | Zero-config temp integration test mount (`tests/sr_probe_exec_*.rs`) + `cargo test --test` (zero `Cargo.toml` edits, `finally` cleanup) |
+| **C / C++** | `CMakeLists.txt` (`ctest` / `cmake --build`) | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE` | Safe `probeTargetDir` / `// specrule-probe-dir:` mount + `--cmd` or trusted `probeCommand` (no-overwrite, `finally` cleanup) |
+| **C# / .NET** | `*.sln` / `*.csproj` (`dotnet test`/`build`) | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*` | Safe `probeTargetDir` / `// specrule-probe-dir:` mount + `--cmd "dotnet test --filter SrProbe"` or trusted `probeCommand` |
+| **Java / Kotlin** | `pom.xml` / `build.gradle*` (`mvn`/`gradle`) | `@Test` | `Assertions.*` / `Assert.*` | Safe `probeTargetDir` mount (aligns `public class` filename, never overwrites existing files) + `--cmd "mvn test -Dtest=SrProbe*"` |
 | **Any other language** (Zig/Swift/Ruby/PHP/Lua…) | Custom commands in `specrule/config.yaml` | Universal `@spec S1` comment marker in test files | File-level SHA-256 conservation | `--cmd "<native test cmd>"` |
 
 ---
@@ -163,7 +163,7 @@ Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `s
 | `specrule phase [id] [--brief] [--json]` | Output a compact `<=12`-line phase card |
 | `specrule validate [id] [--all] [--strict]` | O(N) validate delta specs, negative/boundary scenarios, conflicts, and competing dirs |
 | `specrule verify <id> [--red] [--close] [--refresh-review] [--trust]` | Mechanically verify TDD `--red`→GREEN assertion streams, `[Sn]` traceability, Diff-to-Test X-Ray, living contract tests, and `.review-brief.md` |
-| `specrule probe <id> [--promote] [--cmd "..."]` | CLI-owned isolated adversarial probe runner (hard caps `<=1` file / `<=4` cases / `<=12` assertions, spec tag check, tamper-evident receipt, `--promote`) |
+| `specrule probe <id> [--promote] [--cmd "..."] [--trust]` | CLI-owned isolated adversarial probe runner (Python `unittest` fallback, Rust zero-config mount, C#/Java/C++ contained `probeTargetDir` + trust gate, `--promote`) |
 | `specrule review <id> [--plan] [--brief] [--adjudicate-probe spec-gap] --stage1 ... --stage2 ...` | Risk-tiered review (hard/soft `STRICT` + purity escape; `strict` hard-enforces `specrule probe` receipt & explicit adjudication) |
 | `specrule diff <id> [--json]` | Preview colored line-level Unified Diff of Delta Specs merged against living specs |
 | `specrule sync <id> [--dry-run]` | Idempotently sync stable Delta Specs into `specrule/specs/` and update `spec-index.json` |

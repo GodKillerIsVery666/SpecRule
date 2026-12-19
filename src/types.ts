@@ -57,6 +57,10 @@ export interface VerificationConfig {
   testCommand?: string;
   lintCommand?: string;
   buildCommand?: string;
+  /** Optional repo-contained directory for mounting compiled-language adversarial probes (C#/Java/Kotlin/C++/Rust). */
+  probeTargetDir?: string;
+  /** Optional custom command for executing adversarial probes (protected by local trust gate). */
+  probeCommand?: string;
   /** Idle silence hang-detection threshold in ms (default 300000 = 5m; 0 disables). */
   idleTimeoutMs?: number;
   /** Optional hard wall-clock ceiling in ms (default 0 = unlimited). */

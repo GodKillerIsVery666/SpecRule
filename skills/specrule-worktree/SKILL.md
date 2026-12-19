@@ -5,7 +5,7 @@ description: >-
   prevention (`--touch` / `[files:]`) for parallel changes and subagent decomposition.
 ---
 
-# SpecRule Git Worktree & Parallel Subagent Orchestration (`v0.6.0`)
+# SpecRule Git Worktree & Parallel Subagent Orchestration (`v0.6.1`)
 
 Isolate changes or parallel subagent slices in sibling Git worktrees while letting SpecRule's CLI mechanically prevent overlapping write sets (`WORKTREE_WRITE_SET_CONFLICT`) and corrupted merges.
 
@@ -23,7 +23,7 @@ Isolate changes or parallel subagent slices in sibling Git worktrees while letti
 - Run `specrule worktree status <id>` before fanning out to confirm zero `sliceConflicts` and zero `crossChangeConflicts`.
 
 ## 2. Host-Agnostic Parallel Subagent Loop
-Keep the main conversation strictly for **planning, write-set slicing, merging, and final verification**; delegate isolated module implementation to native subagents (Claude Code, Antigravity, Codex, Cursor, etc.):
+Keep the main conversation strictly for **planning, write-set slicing, merging, and final verification**; load `../specrule-execute/references/subagent-playbook.md` (and `implementer-prompt.md`) for hard trigger gates, minimal context packets, retry/escalation caps, and single-session fallback across Claude Code, Antigravity, Codex, Cursor, etc.:
 1. **Create isolated worktree(s)**:
    ```bash
    specrule worktree create <change-id> --touch "src/module-a/**"
@@ -39,7 +39,7 @@ Keep the main conversation strictly for **planning, write-set slicing, merging, 
    specrule worktree merge <change-id> --clean
    ```
    - `status` flags any `outOfBoundsFiles` modified outside `touchGlobs`.
-   - `merge` rejects dirty worktrees or out-of-bounds edits, aborts conflicted merges atomically (`git merge --abort`) so the primary working tree stays clean, and removes worktree + branch when `--clean` is passed.
+   - `merge` rejects dirty worktrees or out-of-bounds edits, aborts conflicted merges atomically (`git merge --abort`) so the primary working tree stays clean, records `mergedCommits` so post-merge review tier & diff remain accurate, and removes worktree + branch when `--clean` is passed.
 4. **Master Closure**: Run `specrule finish <change-id>` on the merged primary branch for full verification, scenario traceability, living-contract checks, and `strict` blind probes.
 
 ## 3. Safe Cleanup
