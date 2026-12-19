@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T17:08:57.160Z",
+  "updatedAt": "2026-12-19T00:19:10.555Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -13,7 +13,9 @@
         "scripts/extract-changelog.mjs",
         "src/adapters/installer.ts",
         "src/adapters/registry.ts",
+        "src/auth/jwt.ts",
         "src/auth/login.ts",
+        "src/auth/unrelated.ts",
         "src/billing/calc.ts",
         "src/cli.ts",
         "src/commands/abandon.ts",
@@ -30,6 +32,7 @@
         "src/core/config.ts",
         "src/core/errors.ts",
         "src/core/fingerprint.ts",
+        "src/core/git-commits.ts",
         "src/core/lexer.ts",
         "src/core/probe-runner.ts",
         "src/core/protocol.ts",
@@ -40,6 +43,8 @@
         "src/core/traceability.ts",
         "src/core/validator.ts",
         "src/core/worktree-manager.ts",
+        "src/mod-a/a.ts",
+        "src/mod-b/b.ts",
         "src/types.ts"
       ],
       "dirPrefixes": [
@@ -50,7 +55,9 @@
         "src/auth/",
         "src/billing/",
         "src/commands/",
-        "src/core/"
+        "src/core/",
+        "src/mod-a/",
+        "src/mod-b/"
       ],
       "aliases": [],
       "invariants": [
@@ -58,6 +65,7 @@
         "确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。",
         "零外部原生/WASM 依赖，词法与多语言增强绝不得破坏既有 JS/TS/Python 全部 91 项单测与既有 RED 守恒/契约防删/探针硬上限门禁。",
         "严禁在仓库根创建 `.specrule/` 隐藏目录；Worktree 与写集编排不得破坏单分支常规 `quick`/`full` 流程，且对脏工作树与合并冲突必须 fail-closed 保护主工作区。",
+        "`specrule worktree merge --clean` 绝不得导致 `computeReviewPlan` 绕过 `STRICT` 审查门禁或丢失 `spec-index.json` 路径/契约绑定，且精准合并区间绝不得把无关主分支提交混入当前变更。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -66,7 +74,8 @@
         "Single-Command Finish, Hard/Soft STRICT Purity Escape, Multi-Language Probes, and Duplicate Scenario Guard: SpecRule SHALL provide single-command `specrule finish <id>` (delegating `quick` to `verify --close`; enforcing full-mode TDD RED conserv...",
         "Verification Trust Display, Safe Config Normalization, Accurate Fingerprinting, and Finish/Hook Consistency: `specrule finish` SHALL display repository verification commands before interactive trust prompts (catching store errors with exit code 3...",
         "Zero-Dependency Lexical Scanner and Multi-Language Verification, Traceability & Probe Support: SpecRule SHALL use a zero-dependency lexical scanner (`src/core/lexer.ts`) to strip comments and match brace/block boundaries while prese...",
-        "Isolated Git Worktree Lifecycle and Static Write-Set Conflict Prevention for Parallel Subagents: SpecRule SHALL expose a single aggregated `specrule worktree <create|list|status|merge|remove>` CLI command alongside `specrule new --tou..."
+        "Isolated Git Worktree Lifecycle and Static Write-Set Conflict Prevention for Parallel Subagents: SpecRule SHALL expose a single aggregated `specrule worktree <create|list|status|merge|remove>` CLI command alongside `specrule new --tou...",
+        "Post-Merge Worktree Review Baseline, Diff-to-Test Fidelity, and Stale Slice Metadata Pruning: Whenever `specrule worktree merge` merges a change or slice branch into the primary branch, SpecRule SHALL persist the exact merge commit..."
       ],
       "keywords": [
         "--allow-no-red",
@@ -75,10 +84,12 @@
         "--defer",
         "--defer-approved",
         "--force",
+        "--inject",
         "--json",
         "--notes",
         "--promote",
         "--refresh-review",
+        "--slice",
         "--trust",
         "-u3",
         "../evil",
@@ -111,6 +122,7 @@
         "assertions.assertequals",
         "auth",
         "authtest",
+        "baseline",
         "bbbb",
         "billing",
         "billing.tests/taxtests.cs",
@@ -121,6 +133,7 @@
         "build",
         "build.gradle",
         "buildchinesenexthint",
+        "buildreviewbrief",
         "bun",
         "bun.lock",
         "calc",
@@ -142,6 +155,8 @@
         "codefingerprint",
         "command",
         "computeartifactsfingerprint",
+        "computedifftotestaudit",
+        "computedtier",
         "computereviewplan",
         "computeworkspacefingerprint",
         "config",
@@ -168,6 +183,7 @@
         "design.md",
         "detectprojectverificationcommands",
         "deterministic",
+        "diff",
         "disabled",
         "disabled_",
         "display",
@@ -191,6 +207,7 @@
         "fast",
         "feat",
         "feat-wt",
+        "fidelity",
         "finally",
         "fingerprinting",
         "finish",
@@ -216,6 +233,7 @@
         "idle_timeout",
         "incomplete",
         "index",
+        "inject",
         "invalid",
         "invariant",
         "isolated",
@@ -223,6 +241,7 @@
         "istestsourcepath",
         "java",
         "json",
+        "jwt",
         "language",
         "lexer",
         "lexical",
@@ -237,8 +256,12 @@
         "max_timeout",
         "maxtimeoutms",
         "mechanically",
+        "merge",
+        "mergedcommits",
         "merging",
+        "metadata",
         "mjs",
+        "mod",
         "modified",
         "multi",
         "new",
@@ -265,9 +288,11 @@
         "probe_evidence_required",
         "probe_runner_required",
         "probes",
+        "productionfiles",
         "promote",
         "proposal",
         "proposal.md",
+        "pruning",
         "purity",
         "quick",
         "quick_boundary_check_required",
@@ -281,6 +306,7 @@
         "red_receipt_invalid",
         "red_receipt_required",
         "refresh",
+        "remove",
         "removed",
         "renamed",
         "require",
@@ -314,6 +340,10 @@
         "set",
         "shrink",
         "single",
+        "skill",
+        "skills",
+        "skills/specrule-worktree/skill.md",
+        "slice",
         "sln",
         "soft",
         "spec",
@@ -322,6 +352,7 @@
         "spec.md",
         "spechash",
         "specrule",
+        "specrule-worktree",
         "specrule/",
         "specrule/changes/abandoned/",
         "specrule/config.yaml",
@@ -334,9 +365,14 @@
         "sr_probe_auth_test.go",
         "sr_probe_auth_test.rs",
         "src",
+        "src/auth/",
+        "src/auth/jwt.ts",
         "src/auth/login.ts",
+        "src/auth/unrelated.ts",
         "src/billing/calc.ts",
         "src/core/lexer.ts",
+        "src/mod-a/a.ts",
+        "src/mod-b/b.ts",
         "src/parser_test.cpp",
         "src/test/java/authtest.java",
         "srprobeauthtests",
@@ -366,6 +402,8 @@
         "testcase",
         "tests",
         "tests/",
+        "tests/a.test.ts",
+        "tests/b.test.ts",
         "tests/foo_test.c",
         "tiered",
         "timeout",
@@ -382,8 +420,10 @@
         "uncovered_spec_requirement",
         "unittest",
         "unittest.testcase",
+        "unrelated",
         "untrackedfiles",
         "updatedat",
+        "updatespecindex",
         "validatechange",
         "verification",
         "verified",
@@ -395,6 +435,7 @@
         "workflow.riskglobs",
         "worktree",
         "worktree_write_set_conflict",
+        "worktreeslices",
         "write",
         "xml",
         "yaml",
@@ -423,11 +464,20 @@
           "baselineTestCount": 16
         },
         {
+          "file": "tests/v060-worktree-postmerge.test.ts",
+          "baselineTestCount": 10
+        },
+        {
           "file": "tests/v060-worktree-stores.test.ts",
           "baselineTestCount": 14
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "fix-v060-worktree-review-baseline",
+          "summary": "修复 worktree merge 后审查定级降级与分片元数据残留",
+          "updatedAt": "2026-12-19T00:19:10.555Z"
+        },
         {
           "changeId": "add-v060-worktree-and-stores",
           "summary": "v0.6.0 Worktree 写集并发编排与多仓只读 Stores",
@@ -437,14 +487,9 @@
           "changeId": "harden-v059-lexer-multilang-docs",
           "summary": "v0.5.9 词法状态机、多语言闭环与发布文档体系",
           "updatedAt": "2026-12-18T13:38:44.992Z"
-        },
-        {
-          "changeId": "fix-v058-hardening",
-          "summary": "v0.5.8 核心缺陷与安全边界加固",
-          "updatedAt": "2026-12-18T12:16:15.212Z"
         }
       ],
-      "updatedAt": "2026-12-18T17:08:57.160Z"
+      "updatedAt": "2026-12-19T00:19:10.555Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

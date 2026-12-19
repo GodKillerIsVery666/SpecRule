@@ -1,0 +1,37 @@
+id: fix-v060-worktree-review-baseline
+title: 修复 worktree merge 后审查定级降级与分片元数据残留
+mode: full
+phase: archive
+createdAt: 2026-12-18T23:55:16.806Z
+updatedAt: 2026-12-19T00:19:10.553Z
+verifiedAt: 2026-12-19T00:19:08.666Z
+verifiedFingerprint: ba78608caa213c3a
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-18T23:56:42.239Z
+  prodFingerprintAtRed: 6d84f2e98d4ffd17
+  testFiles:
+    - tests/v060-worktree-postmerge.test.ts
+  failedCount: 4
+probe:
+  probeHash: 16657d5f476fad15
+  codeFingerprint: ba78608caa213c3a
+  specHash: d7439c66c1da1b8c
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 10
+  durationMs: 9701
+  attempts: 1
+  updatedAt: 2026-12-19T00:16:54.711Z
+  probeFiles:
+    - specrule/changes/fix-v060-worktree-review-baseline/.probes/__sr_probe_postmerge.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: ba78608caa213c3a
+  artifactsFingerprint: 1d83425835236f43
+  updatedAt: 2026-12-19T00:19:10.213Z
+  notes: Verified STRICT change (10 prod file(s), probe 4 cases / 10 assertions PASS).

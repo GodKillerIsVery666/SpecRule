@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ResolvedLanguage, SpecRuleConfig } from '../types.js';
+import type { MergedCommitRecord, ResolvedLanguage, SpecRuleConfig } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
+import { resolveValidMergedCommits } from './git-commits.js';
 import {
   getChangeDir,
   getChangesDir,
@@ -227,7 +228,10 @@ function extractMentionedPathsFromText(text: string): string[] {
   return Array.from(found).sort();
 }
 
-function collectGitTouchedFiles(projectRoot: string): {
+function collectGitTouchedFiles(
+  projectRoot: string,
+  mergedCommits?: readonly MergedCommitRecord[]
+): {
   paths: string[];
   aliases: string[];
   testFiles: string[];
@@ -264,12 +268,23 @@ function collectGitTouchedFiles(projectRoot: string): {
     return { paths: [], aliases: [], testFiles: [] };
   }
 
-  const diffArgSets = hasHead
+  const validMergedCommits = resolveValidMergedCommits(projectRoot, mergedCommits);
+  const diffArgSets: string[][] = hasHead
     ? [['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', 'HEAD']]
     : [
         ['-c', 'core.quotepath=false', 'diff', '--name-status', '-M'],
         ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-status', '-M']
       ];
+  for (const mc of validMergedCommits) {
+    diffArgSets.push([
+      '-c',
+      'core.quotepath=false',
+      'diff',
+      '--name-status',
+      '-M',
+      `${mc.baseSha}..${mc.mergeSha}`
+    ]);
+  }
 
   for (const args of diffArgSets) {
     try {
@@ -350,6 +365,7 @@ export interface UpdateSpecIndexOptions {
   summary: string;
   explicitPaths?: string[];
   changeDir?: string;
+  mergedCommits?: readonly MergedCommitRecord[];
 }
 
 /**
@@ -364,7 +380,7 @@ export function updateSpecIndex(
 ): SpecIndexFile {
   const index = loadSpecIndex(projectRoot);
   const now = new Date().toISOString();
-  const gitTouched = collectGitTouchedFiles(projectRoot);
+  const gitTouched = collectGitTouchedFiles(projectRoot, options.mergedCommits);
 
   const docPaths: string[] = [];
   if (options.changeDir && fs.existsSync(options.changeDir)) {

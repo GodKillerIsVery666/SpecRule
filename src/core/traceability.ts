@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { MergedCommitRecord } from '../types.js';
+import { resolveValidMergedCommits } from './git-commits.js';
 import { getChangeDir, toPosixPath } from './paths.js';
 import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
 import { parseDeltaSpec } from './spec-parser.js';
@@ -386,10 +388,15 @@ function extractExportedSymbols(code: string): string[] {
  * 2. Added throw/error guard lines vs negative test assertions;
  * 3. Test file additions, deletions, and shrunk test counts vs HEAD.
  */
-export function computeDiffToTestAudit(projectRoot: string): DiffToTestAudit {
-  const changedProdFiles: string[] = [];
-  const changedTestFiles: string[] = [];
-  const deletedTestFiles: string[] = [];
+export function computeDiffToTestAudit(
+  projectRoot: string,
+  mergedCommits?: readonly MergedCommitRecord[]
+): DiffToTestAudit {
+  const changedProdSet = new Set<string>();
+  const changedTestSet = new Set<string>();
+  const deletedTestSet = new Set<string>();
+  const firstMergedBaseByTestFile = new Map<string, string>();
+  const renameOriginByTestFile = new Map<string, { baseSha: string; origPath: string }>();
   const shrunkTestFiles: Array<{ file: string; before: number; after: number }> = [];
 
   let addedProdText = '';
@@ -421,6 +428,77 @@ export function computeDiffToTestAudit(projectRoot: string): DiffToTestAudit {
   }
 
   if (isGit) {
+    const validMergedCommits = resolveValidMergedCommits(projectRoot, mergedCommits);
+
+    // 1. Include exact merged worktree commit ranges first so post-merge baseline is preserved
+    for (const mc of validMergedCommits) {
+      try {
+        const nsRaw = execFileSync(
+          'git',
+          ['-c', 'core.quotepath=false', 'diff', '--name-status', '-M25%', `${mc.baseSha}..${mc.mergeSha}`],
+          { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 5 * 1024 * 1024 }
+        );
+        for (const line of nsRaw.split(/\r?\n/)) {
+          if (!line.trim()) continue;
+          const parts = line.split('\t');
+          const status = parts[0] ?? '';
+          const isRename = status.startsWith('R') && parts.length >= 3;
+          const oldRel = isRename ? toPosixPath(parts[1]!.trim()) : '';
+          const rel = toPosixPath((isRename ? parts[2]! : parts[1] ?? '').trim());
+          if (!rel) continue;
+          const abs = path.join(projectRoot, ...rel.split('/'));
+          if (isTestSourcePath(rel)) {
+            if (!firstMergedBaseByTestFile.has(rel)) {
+              firstMergedBaseByTestFile.set(rel, mc.baseSha);
+            }
+            if (isRename && oldRel && isTestSourcePath(oldRel) && !renameOriginByTestFile.has(rel)) {
+              renameOriginByTestFile.set(rel, { baseSha: mc.baseSha, origPath: oldRel });
+            }
+            if (status.startsWith('D') || !fs.existsSync(abs)) {
+              deletedTestSet.add(rel);
+              changedTestSet.delete(rel);
+            } else {
+              changedTestSet.add(rel);
+              deletedTestSet.delete(rel);
+            }
+          } else if (isProductionSourcePath(rel) && fs.existsSync(abs)) {
+            changedProdSet.add(rel);
+          }
+        }
+      } catch {
+        // Ignore git diff error
+      }
+
+      try {
+        const rawMergedDiff = execFileSync(
+          'git',
+          ['-c', 'core.quotepath=false', 'diff', '-U0', `${mc.baseSha}..${mc.mergeSha}`],
+          { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 10 * 1024 * 1024 }
+        );
+        let currentFile: string | null = null;
+        let inHeader = false;
+        for (const line of rawMergedDiff.split(/\r?\n/)) {
+          if (line.startsWith('diff --git ')) {
+            currentFile = null;
+            inHeader = true;
+          } else if (inHeader && line.startsWith('+++ b/')) {
+            currentFile = toPosixPath(line.slice(6).trim());
+          } else if (inHeader && line.startsWith('+++ /dev/null')) {
+            currentFile = null;
+          } else if (line.startsWith('@@ ')) {
+            inHeader = false;
+          } else if (!inHeader && line.startsWith('+') && currentFile) {
+            const content = line.slice(1);
+            if (isProductionSourcePath(currentFile)) addedProdText += `${content}\n`;
+            else if (isTestSourcePath(currentFile)) addedTestText += `${content}\n`;
+          }
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 2. Include uncommitted working tree changes against HEAD
     try {
       const statusRaw = execFileSync(
         'git',
@@ -431,43 +509,56 @@ export function computeDiffToTestAudit(projectRoot: string): DiffToTestAudit {
         if (line.length < 4) continue;
         const xy = line.slice(0, 2);
         let rel = line.slice(3).trim();
+        let oldRel = '';
         const arrow = rel.indexOf(' -> ');
-        if (arrow !== -1) rel = rel.slice(arrow + 4).trim();
+        if (arrow !== -1) {
+          oldRel = toPosixPath(rel.slice(0, arrow).trim());
+          rel = rel.slice(arrow + 4).trim();
+        }
         rel = toPosixPath(rel);
         const abs = path.join(projectRoot, ...rel.split('/'));
         if (isTestSourcePath(rel)) {
+          if (oldRel && isTestSourcePath(oldRel) && hasHead && !renameOriginByTestFile.has(rel)) {
+            renameOriginByTestFile.set(rel, { baseSha: 'HEAD', origPath: oldRel });
+          }
           if (xy.includes('D') || !fs.existsSync(abs)) {
-            deletedTestFiles.push(rel);
+            deletedTestSet.add(rel);
+            changedTestSet.delete(rel);
           } else {
-            changedTestFiles.push(rel);
+            changedTestSet.add(rel);
+            deletedTestSet.delete(rel);
           }
         } else if (isProductionSourcePath(rel) && fs.existsSync(abs)) {
-          changedProdFiles.push(rel);
+          changedProdSet.add(rel);
         }
       }
     } catch {
       // Ignore
     }
 
-    // Check shrunk test files vs HEAD
-    if (hasHead) {
-      for (const rel of changedTestFiles) {
-        try {
-          const headContent = execFileSync('git', ['show', `HEAD:${rel}`], {
-            cwd: projectRoot,
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'ignore']
-          });
-          const curContent = fs.readFileSync(path.join(projectRoot, ...rel.split('/')), 'utf8');
-          const before = countTestCases(headContent);
-          const after = countTestCases(curContent);
-          if (after < before) {
-            shrunkTestFiles.push({ file: rel, before, after });
-          } else {
-            addedTestCases += Math.max(0, after - before);
-          }
-        } catch {
-          // Newly added test file (not in HEAD)
+    // Check shrunk & added test counts against exact pre-change baseline (handling renames via origPath)
+    for (const rel of changedTestSet) {
+      const renameOrigin = renameOriginByTestFile.get(rel);
+      const baselineRef = renameOrigin?.baseSha ?? firstMergedBaseByTestFile.get(rel) ?? (hasHead ? 'HEAD' : null);
+      const baselinePath = renameOrigin?.origPath ?? rel;
+      if (!baselineRef) continue;
+      try {
+        const baseContent = execFileSync('git', ['show', `${baselineRef}:${baselinePath}`], {
+          cwd: projectRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore']
+        });
+        const curContent = fs.readFileSync(path.join(projectRoot, ...rel.split('/')), 'utf8');
+        const before = countTestCases(baseContent);
+        const after = countTestCases(curContent);
+        if (after < before) {
+          shrunkTestFiles.push({ file: rel, before, after });
+        } else {
+          addedTestCases += Math.max(0, after - before);
+        }
+      } catch {
+        // Newly added test file (or shallow boundary missing baselinePath) -> count safely without false shrink
+        if (!renameOrigin) {
           try {
             const curContent = fs.readFileSync(path.join(projectRoot, ...rel.split('/')), 'utf8');
             addedTestCases += countTestCases(curContent);
@@ -476,7 +567,7 @@ export function computeDiffToTestAudit(projectRoot: string): DiffToTestAudit {
       }
     }
 
-    // Collect added lines from git diff
+    // Collect added lines from working-tree git diff
     try {
       const diffArgs = hasHead
         ? ['-c', 'core.quotepath=false', 'diff', '-U0', 'HEAD']
@@ -488,10 +579,18 @@ export function computeDiffToTestAudit(projectRoot: string): DiffToTestAudit {
         maxBuffer: 10 * 1024 * 1024
       });
       let currentFile: string | null = null;
+      let inHeader = false;
       for (const line of rawDiff.split(/\r?\n/)) {
-        if (line.startsWith('+++ b/')) {
+        if (line.startsWith('diff --git ')) {
+          currentFile = null;
+          inHeader = true;
+        } else if (inHeader && line.startsWith('+++ b/')) {
           currentFile = toPosixPath(line.slice(6).trim());
-        } else if (line.startsWith('+') && !line.startsWith('+++') && currentFile) {
+        } else if (inHeader && line.startsWith('+++ /dev/null')) {
+          currentFile = null;
+        } else if (line.startsWith('@@ ')) {
+          inHeader = false;
+        } else if (!inHeader && line.startsWith('+') && currentFile) {
           const content = line.slice(1);
           if (isProductionSourcePath(currentFile)) addedProdText += `${content}\n`;
           else if (isTestSourcePath(currentFile)) addedTestText += `${content}\n`;
@@ -520,6 +619,10 @@ export function computeDiffToTestAudit(projectRoot: string): DiffToTestAudit {
       }
     } catch {}
   }
+
+  const changedProdFiles = Array.from(changedProdSet);
+  const changedTestFiles = Array.from(changedTestSet);
+  const deletedTestFiles = Array.from(deletedTestSet);
 
   // Fallback for non-git or already-committed test text scanning
   const allTests = listAllTestFiles(projectRoot);

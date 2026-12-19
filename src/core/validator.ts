@@ -4,6 +4,7 @@ import YAML from 'yaml';
 import type {
   ChangeMetadata,
   ChangeReviewRecord,
+  MergedCommitRecord,
   ProbeReceiptSummary,
   RedEvidenceSummary,
   ValidationIssue,
@@ -14,6 +15,12 @@ import type {
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
 import { computeWorkspaceFingerprint } from './fingerprint.js';
+import {
+  isValidCommitSha,
+  MAX_MERGED_COMMIT_FILES,
+  MAX_MERGED_COMMITS,
+  normalizeCommitSha
+} from './git-commits.js';
 import {
   CHANGE_META_FILE,
   getChangeDir,
@@ -90,6 +97,7 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
         worktree: typeof parsed.worktree === 'string' ? parsed.worktree : undefined,
         baseSha: typeof parsed.baseSha === 'string' ? parsed.baseSha : undefined,
         worktreeSlices: normalizeWorktreeSlices(parsed.worktreeSlices),
+        mergedCommits: normalizeMergedCommits(parsed.mergedCommits),
         touchGlobs: Array.isArray(parsed.touchGlobs)
           ? parsed.touchGlobs.filter((g): g is string => typeof g === 'string' && Boolean(g.trim()))
           : undefined,
@@ -149,6 +157,45 @@ function normalizeWorktreeSlices(
     };
   }
   return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function normalizeMergedCommits(raw: unknown): MergedCommitRecord[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const result: MergedCommitRecord[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    if (!isValidCommitSha(rec.baseSha) || !isValidCommitSha(rec.mergeSha)) continue;
+    const baseSha = normalizeCommitSha(rec.baseSha);
+    const mergeSha = normalizeCommitSha(rec.mergeSha);
+    if (baseSha === mergeSha) continue;
+    const key = `${baseSha}:${mergeSha}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const files = Array.isArray(rec.files)
+      ? Array.from(
+          new Set(
+            rec.files
+              .filter((f): f is string => typeof f === 'string')
+              .map((f) => toPosixPath(f.trim()).replace(/^\.\//, ''))
+              .filter((f) => Boolean(f) && !/^specrule\//i.test(f))
+          )
+        ).slice(0, MAX_MERGED_COMMIT_FILES)
+      : undefined;
+    result.push({
+      baseSha,
+      mergeSha,
+      ...(typeof rec.branch === 'string' && rec.branch.trim() ? { branch: rec.branch.trim() } : {}),
+      ...(typeof rec.slice === 'string' && rec.slice.trim() ? { slice: rec.slice.trim() } : {}),
+      ...(typeof rec.mergedAt === 'string' && rec.mergedAt.trim()
+        ? { mergedAt: rec.mergedAt.trim() }
+        : {}),
+      ...(files && files.length > 0 ? { files } : {})
+    });
+  }
+  const bounded = result.length > MAX_MERGED_COMMITS ? result.slice(-MAX_MERGED_COMMITS) : result;
+  return bounded.length > 0 ? bounded : undefined;
 }
 
 function normalizeRedEvidence(raw: unknown): RedEvidenceSummary | undefined {

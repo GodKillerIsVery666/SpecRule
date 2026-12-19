@@ -242,8 +242,9 @@ export async function runFinishCommand(
       return;
     }
 
+    const metaForAudit = readChangeMetadata(changeDir, changeId);
     const plan = computeReviewPlan(projectRoot, changeId);
-    const diffAudit = computeDiffToTestAudit(projectRoot);
+    const diffAudit = computeDiffToTestAudit(projectRoot, metaForAudit.mergedCommits);
     const traceability = scanScenarioTraceability(projectRoot, changeId);
     const redCheck = verifyRedReceiptAtGreen(projectRoot, changeId);
     const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles);

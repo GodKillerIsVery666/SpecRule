@@ -1501,7 +1501,8 @@ export function archiveChange(
             capabilities: plannedWrites.map((w) => w.capability),
             summary: meta.title,
             explicitPaths: meta.affects,
-            changeDir
+            changeDir,
+            mergedCommits: meta.mergedCommits
           });
         } catch {
           // Non-fatal index update
@@ -1632,7 +1633,8 @@ export function syncChangeSpecs(
         capabilities: plannedWrites.map((w) => w.capability),
         summary: meta.title,
         explicitPaths: meta.affects,
-        changeDir
+        changeDir,
+        mergedCommits: meta.mergedCommits
       });
     } catch {
       // Non-fatal index update

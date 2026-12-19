@@ -1,10 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { BehaviorDomain, ReviewTier, WorkflowMode } from '../types.js';
+import type {
+  BehaviorDomain,
+  MergedCommitRecord,
+  ReviewTier,
+  WorkflowMode
+} from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
+import { inspectMergedCommits, resolveValidMergedCommits } from './git-commits.js';
 import { getChangeDir, toPosixPath } from './paths.js';
 import { parseDeltaSpec } from './spec-parser.js';
 import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
@@ -259,42 +265,64 @@ function countFileLines(absPath: string): number {
   }
 }
 
-function readAddedDiffLinesByFile(projectRoot: string, hasHead: boolean): Map<string, string> {
-  const addedByFile = new Map<string, string>();
-  try {
-    const args = hasHead
-      ? ['-c', 'core.quotepath=false', 'diff', '-U0', 'HEAD']
-      : ['-c', 'core.quotepath=false', 'diff', '-U0'];
-    const raw = execFileSync('git', args, {
-      cwd: projectRoot,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: 10 * 1024 * 1024
-    });
-
-    let currentFile: string | null = null;
-    let bucket: string[] = [];
-    const flush = () => {
-      if (currentFile && bucket.length > 0) {
-        addedByFile.set(currentFile, bucket.join('\n'));
-      }
-      bucket = [];
-    };
-
-    for (const line of raw.split(/\r?\n/)) {
-      if (line.startsWith('+++ b/')) {
-        flush();
-        currentFile = toPosixPath(line.slice(6).trim());
-      } else if (line.startsWith('+++ /dev/null')) {
-        flush();
-        currentFile = null;
-      } else if (currentFile && line.startsWith('+') && !line.startsWith('+++')) {
-        bucket.push(line.slice(1));
-      }
+function parseAddedLinesFromUnifiedDiff(raw: string, target: Map<string, string>): void {
+  let currentFile: string | null = null;
+  let inHeader = false;
+  let bucket: string[] = [];
+  const flush = () => {
+    if (currentFile && bucket.length > 0) {
+      const prev = target.get(currentFile);
+      target.set(currentFile, prev ? `${prev}\n${bucket.join('\n')}` : bucket.join('\n'));
     }
-    flush();
-  } catch {
-    // Non-git or empty diff
+    bucket = [];
+  };
+
+  for (const line of raw.split(/\r?\n/)) {
+    if (line.startsWith('diff --git ')) {
+      flush();
+      currentFile = null;
+      inHeader = true;
+    } else if (inHeader && line.startsWith('+++ b/')) {
+      flush();
+      currentFile = toPosixPath(line.slice(6).trim());
+    } else if (inHeader && line.startsWith('+++ /dev/null')) {
+      flush();
+      currentFile = null;
+    } else if (line.startsWith('@@ ')) {
+      inHeader = false;
+    } else if (!inHeader && currentFile && line.startsWith('+')) {
+      bucket.push(line.slice(1));
+    }
+  }
+  flush();
+}
+
+function readAddedDiffLinesByFile(
+  projectRoot: string,
+  hasHead: boolean,
+  validMergedCommits: readonly MergedCommitRecord[]
+): Map<string, string> {
+  const addedByFile = new Map<string, string>();
+  const argSets: string[][] = [
+    hasHead
+      ? ['-c', 'core.quotepath=false', 'diff', '-U0', 'HEAD']
+      : ['-c', 'core.quotepath=false', 'diff', '-U0']
+  ];
+  for (const mc of validMergedCommits) {
+    argSets.push(['-c', 'core.quotepath=false', 'diff', '-U0', `${mc.baseSha}..${mc.mergeSha}`]);
+  }
+  for (const args of argSets) {
+    try {
+      const raw = execFileSync('git', args, {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        maxBuffer: 10 * 1024 * 1024
+      });
+      parseAddedLinesFromUnifiedDiff(raw, addedByFile);
+    } catch {
+      // Non-git or empty diff
+    }
   }
   return addedByFile;
 }
@@ -305,7 +333,24 @@ interface WorkspaceDiffSnapshot {
   addedTextByFile: Map<string, string>;
 }
 
-function inspectWorkspaceChanges(projectRoot: string): WorkspaceDiffSnapshot {
+function parseNumstatIntoMap(raw: string, trackedChangedLines: Map<string, number>): void {
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = line.split('\t');
+    if (parts.length < 3) continue;
+    const added = parts[0] === '-' ? 0 : Number(parts[0]) || 0;
+    const deleted = parts[1] === '-' ? 0 : Number(parts[1]) || 0;
+    const filePart = parts.slice(2).join('\t').trim();
+    if (!filePart) continue;
+    const relPosix = toPosixPath(filePart);
+    trackedChangedLines.set(relPosix, (trackedChangedLines.get(relPosix) ?? 0) + added + deleted);
+  }
+}
+
+function inspectWorkspaceChanges(
+  projectRoot: string,
+  mergedCommits?: readonly MergedCommitRecord[]
+): WorkspaceDiffSnapshot {
   const trackedChangedLines = new Map<string, number>();
   const untrackedFiles: string[] = [];
 
@@ -341,35 +386,29 @@ function inspectWorkspaceChanges(projectRoot: string): WorkspaceDiffSnapshot {
     };
   }
 
+  const mergedInfo = inspectMergedCommits(projectRoot, mergedCommits);
+  const validMergedCommits = mergedInfo.valid;
+
   // 1. Tracked modifications (unstaged + staged against HEAD, or unstaged if unborn HEAD)
+  //    plus exact recorded worktree merge commit pairs (`baseSha..mergeSha`).
+  //    Always pass `--no-renames` so renamed paths emit real literal paths (never `{old => new}`).
   try {
     const numstatArgs = hasHead
-      ? ['-c', 'core.quotepath=false', 'diff', '--numstat', 'HEAD']
-      : ['-c', 'core.quotepath=false', 'diff', '--numstat'];
+      ? ['-c', 'core.quotepath=false', 'diff', '--numstat', '--no-renames', 'HEAD']
+      : ['-c', 'core.quotepath=false', 'diff', '--numstat', '--no-renames'];
     const numstatRaw = execFileSync('git', numstatArgs, {
       cwd: projectRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       maxBuffer: 10 * 1024 * 1024
     });
-
-    for (const line of numstatRaw.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const parts = line.split('\t');
-      if (parts.length < 3) continue;
-      const added = parts[0] === '-' ? 0 : Number(parts[0]) || 0;
-      const deleted = parts[1] === '-' ? 0 : Number(parts[1]) || 0;
-      const filePart = parts.slice(2).join('\t').trim();
-      if (!filePart) continue;
-      const relPosix = toPosixPath(filePart);
-      trackedChangedLines.set(relPosix, (trackedChangedLines.get(relPosix) ?? 0) + added + deleted);
-    }
+    parseNumstatIntoMap(numstatRaw, trackedChangedLines);
 
     // If unborn HEAD, also include staged files via --cached
     if (!hasHead) {
       const cachedRaw = execFileSync(
         'git',
-        ['-c', 'core.quotepath=false', 'diff', '--cached', '--numstat'],
+        ['-c', 'core.quotepath=false', 'diff', '--cached', '--numstat', '--no-renames'],
         {
           cwd: projectRoot,
           encoding: 'utf8',
@@ -377,23 +416,42 @@ function inspectWorkspaceChanges(projectRoot: string): WorkspaceDiffSnapshot {
           maxBuffer: 10 * 1024 * 1024
         }
       );
-      for (const line of cachedRaw.split(/\r?\n/)) {
-        if (!line.trim()) continue;
-        const parts = line.split('\t');
-        if (parts.length < 3) continue;
-        const added = parts[0] === '-' ? 0 : Number(parts[0]) || 0;
-        const deleted = parts[1] === '-' ? 0 : Number(parts[1]) || 0;
-        const filePart = parts.slice(2).join('\t').trim();
-        if (!filePart) continue;
-        const relPosix = toPosixPath(filePart);
-        trackedChangedLines.set(
-          relPosix,
-          (trackedChangedLines.get(relPosix) ?? 0) + added + deleted
-        );
-      }
+      parseNumstatIntoMap(cachedRaw, trackedChangedLines);
     }
   } catch {
     // Ignore git diff failure
+  }
+
+  for (const mc of validMergedCommits) {
+    try {
+      const mergedNumstat = execFileSync(
+        'git',
+        [
+          '-c',
+          'core.quotepath=false',
+          'diff',
+          '--numstat',
+          '--no-renames',
+          `${mc.baseSha}..${mc.mergeSha}`
+        ],
+        {
+          cwd: projectRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          maxBuffer: 10 * 1024 * 1024
+        }
+      );
+      parseNumstatIntoMap(mergedNumstat, trackedChangedLines);
+    } catch {
+      // Isolated per-commit catch so one failed diff never drops subsequent merged commits
+    }
+  }
+
+  // Shallow-clone fail-closed fallback: preserve recorded merge-time file snapshots when Git objects are missing
+  for (const fallbackRel of mergedInfo.shallowFallbackFiles) {
+    if (!trackedChangedLines.has(fallbackRel)) {
+      trackedChangedLines.set(fallbackRel, 1);
+    }
   }
 
   // 2. Untracked files (including newly created TDD source & test files!)
@@ -417,7 +475,7 @@ function inspectWorkspaceChanges(projectRoot: string): WorkspaceDiffSnapshot {
     // Ignore
   }
 
-  const addedTextByFile = readAddedDiffLinesByFile(projectRoot, hasHead);
+  const addedTextByFile = readAddedDiffLinesByFile(projectRoot, hasHead, validMergedCommits);
   for (const rel of untrackedFiles) {
     if (!isProductionSourcePath(rel)) continue;
     const abs = path.join(projectRoot, ...rel.split('/'));
@@ -463,7 +521,7 @@ export function computeReviewPlan(projectRoot: string, changeId: string): Review
 
   const config = loadConfig(projectRoot);
   const meta = readChangeMetadata(changeDir, changeId);
-  const snapshot = inspectWorkspaceChanges(projectRoot);
+  const snapshot = inspectWorkspaceChanges(projectRoot, meta.mergedCommits);
   const scenarioCount = countChangeScenarios(changeDir);
 
   const allChangedSet = new Set<string>([
@@ -674,7 +732,10 @@ interface ProductionFileDiff {
   lines: string[];
 }
 
-function collectGitDiffSummary(projectRoot: string): {
+function collectGitDiffSummary(
+  projectRoot: string,
+  mergedCommits?: readonly MergedCommitRecord[]
+): {
   statLines: string[];
   prodDiffs: ProductionFileDiff[];
 } {
@@ -701,6 +762,8 @@ function collectGitDiffSummary(projectRoot: string): {
   } catch {
     return { statLines, prodDiffs };
   }
+
+  const validMergedCommits = resolveValidMergedCommits(projectRoot, mergedCommits);
 
   try {
     const statArgs = hasHead
@@ -730,17 +793,36 @@ function collectGitDiffSummary(projectRoot: string): {
         if (line.trim()) statLines.push(`[staged] ${line}`);
       }
     }
+    for (const mc of validMergedCommits) {
+      const mergedStat = execFileSync(
+        'git',
+        ['-c', 'core.quotepath=false', 'diff', '--stat', `${mc.baseSha}..${mc.mergeSha}`],
+        {
+          cwd: projectRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          maxBuffer: 5 * 1024 * 1024
+        }
+      );
+      const tag = mc.slice ? `[merged:${mc.slice}]` : '[merged]';
+      for (const line of mergedStat.split(/\r?\n/)) {
+        if (line.trim()) statLines.push(`${tag} ${line}`);
+      }
+    }
   } catch {
     // Ignore git diff stat error
   }
 
   try {
-    const diffArgSets = hasHead
+    const diffArgSets: string[][] = hasHead
       ? [['-c', 'core.quotepath=false', 'diff', '-U3', 'HEAD']]
       : [
           ['-c', 'core.quotepath=false', 'diff', '-U3'],
           ['-c', 'core.quotepath=false', 'diff', '--cached', '-U3']
         ];
+    for (const mc of validMergedCommits) {
+      diffArgSets.push(['-c', 'core.quotepath=false', 'diff', '-U3', `${mc.baseSha}..${mc.mergeSha}`]);
+    }
 
     const diffMap = new Map<string, string[]>();
 
@@ -754,12 +836,14 @@ function collectGitDiffSummary(projectRoot: string): {
 
       let currentFile: string | null = null;
       let capturing = false;
+      let inHeader = false;
 
       for (const line of rawDiff.split(/\r?\n/)) {
         if (line.startsWith('diff --git ')) {
           currentFile = null;
           capturing = false;
-        } else if (line.startsWith('+++ b/')) {
+          inHeader = true;
+        } else if (inHeader && line.startsWith('+++ b/')) {
           const candidate = toPosixPath(line.slice(6).trim());
           if (isProductionSourcePath(candidate)) {
             currentFile = candidate;
@@ -771,16 +855,16 @@ function collectGitDiffSummary(projectRoot: string): {
             currentFile = null;
             capturing = false;
           }
-        } else if (line.startsWith('+++ /dev/null')) {
+        } else if (inHeader && line.startsWith('+++ /dev/null')) {
           currentFile = null;
           capturing = false;
-        } else if (capturing && currentFile) {
-          if (
-            line.startsWith('@@ ') ||
-            line.startsWith('+') ||
-            line.startsWith('-') ||
-            line.startsWith(' ')
-          ) {
+        } else if (line.startsWith('@@ ')) {
+          inHeader = false;
+          if (capturing && currentFile) {
+            diffMap.get(currentFile)!.push(line);
+          }
+        } else if (!inHeader && capturing && currentFile) {
+          if (line.startsWith('+') || line.startsWith('-') || line.startsWith(' ')) {
             diffMap.get(currentFile)!.push(line);
           }
         }
@@ -839,7 +923,8 @@ export function buildReviewBrief(
   const limit = Math.max(20, maxLines);
   const plan = computeReviewPlan(projectRoot, changeId);
   const changeDir = getChangeDir(projectRoot, changeId);
-  const { statLines, prodDiffs } = collectGitDiffSummary(projectRoot);
+  const meta = readChangeMetadata(changeDir, changeId);
+  const { statLines, prodDiffs } = collectGitDiffSummary(projectRoot, meta.mergedCommits);
   const deltaOutline = collectDeltaSpecOutline(changeDir);
   const truncatedFilesSet = new Set<string>();
 

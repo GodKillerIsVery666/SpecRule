@@ -125,6 +125,15 @@ export interface WorktreeSliceRecord {
   touchGlobs?: string[];
 }
 
+export interface MergedCommitRecord {
+  baseSha: string;
+  mergeSha: string;
+  branch?: string;
+  slice?: string;
+  mergedAt?: string;
+  files?: string[];
+}
+
 export interface ChangeMetadata {
   id: string;
   title: string;
@@ -136,6 +145,7 @@ export interface ChangeMetadata {
   worktree?: string;
   baseSha?: string;
   worktreeSlices?: Record<string, WorktreeSliceRecord>;
+  mergedCommits?: MergedCommitRecord[];
   touchGlobs?: string[];
   affects?: string[];
   verifiedAt?: string;

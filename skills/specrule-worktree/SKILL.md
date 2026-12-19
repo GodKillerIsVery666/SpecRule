@@ -9,6 +9,10 @@ description: >-
 
 Isolate changes or parallel subagent slices in sibling Git worktrees while letting SpecRule's CLI mechanically prevent overlapping write sets (`WORKTREE_WRITE_SET_CONFLICT`) and corrupted merges.
 
+## When to Use (and When NOT to Use)
+- **USE worktrees** for **true parallel subagent execution**, **concurrent team branches**, or **risky multi-file refactors** that need branch isolation.
+- **SKIP worktrees** for **single-agent small 1–2 file tasks** — edit directly on the primary branch with normal `quick`/`full` flow to avoid unnecessary git/worktree turnaround overhead.
+
 ## 1. Declare Non-Overlapping Write Sets First
 - **Cross-change isolation**: declare target globs at creation time via `specrule new <id> --mode full -c <cap> --touch "src/auth/**"`. SpecRule rejects overlapping globs across active changes before touching Git.
 - **Single-change parallel slices**: in `tasks.md`, tag parallel items with `[files: path/or/glob, ...]`:

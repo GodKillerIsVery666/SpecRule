@@ -304,8 +304,9 @@ export async function runVerifyCommand(
     }
 
     // Deterministic SDD + TDD Quality X-Ray signals
+    const metaForAudit = readChangeMetadata(changeDir, changeId);
     const plan = computeReviewPlan(projectRoot, changeId);
-    const diffAudit = computeDiffToTestAudit(projectRoot);
+    const diffAudit = computeDiffToTestAudit(projectRoot, metaForAudit.mergedCommits);
     const traceability = scanScenarioTraceability(projectRoot, changeId);
     const redCheck = verifyRedReceiptAtGreen(projectRoot, changeId);
     const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles);

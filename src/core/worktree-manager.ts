@@ -2,9 +2,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import type { ChangeMetadata, WorktreeSliceRecord } from '../types.js';
+import type { ChangeMetadata, MergedCommitRecord, WorktreeSliceRecord } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { SpecRuleError } from './errors.js';
+import { MAX_MERGED_COMMIT_FILES, MAX_MERGED_COMMITS, normalizeCommitSha } from './git-commits.js';
 import { CHANGE_META_FILE, getChangeDir, getChangesDir, toPosixPath } from './paths.js';
 import { matchesSimpleGlob } from './review-planner.js';
 import { readChangeMetadata } from './validator.js';
@@ -327,6 +328,65 @@ function localBranchExists(repoRoot: string, branch: string): boolean {
   return res.status === 0;
 }
 
+function pruneDeadWorktreeSlices(
+  repoRoot: string,
+  slices?: Record<string, WorktreeSliceRecord>
+): Record<string, WorktreeSliceRecord> | undefined {
+  if (!slices) return undefined;
+  const kept: Record<string, WorktreeSliceRecord> = {};
+  for (const [key, rec] of Object.entries(slices)) {
+    const dirExists = Boolean(rec.worktree && fs.existsSync(rec.worktree));
+    const branchExists = Boolean(rec.branch && localBranchExists(repoRoot, rec.branch));
+    if (dirExists || branchExists) {
+      kept[key] = rec;
+    }
+  }
+  return Object.keys(kept).length > 0 ? kept : undefined;
+}
+
+function mergeMergedCommitLists(
+  a?: readonly MergedCommitRecord[],
+  b?: readonly MergedCommitRecord[],
+  extra?: MergedCommitRecord
+): MergedCommitRecord[] | undefined {
+  const combined: MergedCommitRecord[] = [];
+  const seen = new Set<string>();
+  const add = (rec: MergedCommitRecord | undefined) => {
+    if (!rec || !rec.baseSha || !rec.mergeSha) return;
+    const baseSha = normalizeCommitSha(rec.baseSha);
+    const mergeSha = normalizeCommitSha(rec.mergeSha);
+    if (baseSha === mergeSha) return;
+    const key = `${baseSha}:${mergeSha}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    combined.push({ ...rec, baseSha, mergeSha });
+  };
+  for (const r of a ?? []) add(r);
+  for (const r of b ?? []) add(r);
+  if (extra) add(extra);
+  const bounded =
+    combined.length > MAX_MERGED_COMMITS ? combined.slice(-MAX_MERGED_COMMITS) : combined;
+  return bounded.length > 0 ? bounded : undefined;
+}
+
+function collectMergeSnapshotFiles(repoRoot: string, baseSha: string, mergeSha: string): string[] {
+  const res = spawnSync(
+    'git',
+    ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', '-z', `${baseSha}..${mergeSha}`],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8'
+    }
+  );
+  if (res.status !== 0) return [];
+  const files = (res.stdout ?? '')
+    .split('\0')
+    .filter(Boolean)
+    .map((p) => toPosixPath(p))
+    .filter((p) => !/^specrule\//i.test(p));
+  return Array.from(new Set(files)).sort().slice(0, MAX_MERGED_COMMIT_FILES);
+}
+
 function getGitDirtyFilesStrict(cwd: string): { ok: boolean; files: string[]; error?: string } {
   const res = spawnSync(
     'git',
@@ -522,6 +582,12 @@ export function createChangeWorktree(
     if (effectiveTouchGlobs.length > 0) {
       meta.touchGlobs = effectiveTouchGlobs;
     }
+  }
+  const prunedSlices = pruneDeadWorktreeSlices(repoRoot, meta.worktreeSlices);
+  if (prunedSlices) {
+    meta.worktreeSlices = prunedSlices;
+  } else {
+    delete meta.worktreeSlices;
   }
   meta.updatedAt = new Date().toISOString();
   writeFileAtomically(
@@ -799,6 +865,10 @@ export function mergeChangeWorktree(
     );
   }
 
+  const changeDir = getChangeDir(projectRoot, changeId);
+  const preMergeMeta = readChangeMetadata(changeDir, changeId);
+  const preMergeSha = getHeadSha(repoRoot);
+
   const mergeMsg = slice
     ? `Merge specrule change ${changeId} (slice ${slice})`
     : `Merge specrule change ${changeId}`;
@@ -817,6 +887,24 @@ export function mergeChangeWorktree(
     );
   }
 
+  const postMergeSha = getHeadSha(repoRoot);
+  const now = new Date().toISOString();
+  const snapshotFiles =
+    preMergeSha && postMergeSha && preMergeSha !== postMergeSha
+      ? collectMergeSnapshotFiles(repoRoot, preMergeSha, postMergeSha)
+      : [];
+  const newMergedCommit: MergedCommitRecord | undefined =
+    preMergeSha && postMergeSha && preMergeSha !== postMergeSha
+      ? {
+          baseSha: normalizeCommitSha(preMergeSha),
+          mergeSha: normalizeCommitSha(postMergeSha),
+          branch: status.branch,
+          ...(slice ? { slice } : {}),
+          mergedAt: now,
+          ...(snapshotFiles.length > 0 ? { files: snapshotFiles } : {})
+        }
+      : undefined;
+
   let cleaned = false;
   if (options.clean) {
     if (status.worktreePath && fs.existsSync(status.worktreePath)) {
@@ -825,6 +913,16 @@ export function mergeChangeWorktree(
         encoding: 'utf8'
       });
       if (rmRes.status !== 0) {
+        // Persist completed merge commit on top of authoritative preMergeMeta before throwing
+        const errMeta: ChangeMetadata = {
+          ...preMergeMeta,
+          mergedCommits: mergeMergedCommitLists(preMergeMeta.mergedCommits, undefined, newMergedCommit),
+          updatedAt: now
+        };
+        writeFileAtomically(
+          path.join(changeDir, CHANGE_META_FILE),
+          YAML.stringify(errMeta, { indent: 2 })
+        );
         throw new SpecRuleError(
           'WORKTREE_ERROR',
           `Merged "${status.branch}", but failed to remove worktree "${status.worktreePath}": ${(rmRes.stderr || rmRes.stdout || '').trim()}`
@@ -835,26 +933,66 @@ export function mergeChangeWorktree(
     if (localBranchExists(repoRoot, status.branch)) {
       spawnSync('git', ['branch', '-d', '--', status.branch], { cwd: repoRoot, stdio: 'ignore' });
     }
-    const changeDir = getChangeDir(projectRoot, changeId);
-    const meta = readChangeMetadata(changeDir, changeId);
-    if (slice) {
-      if (meta.worktreeSlices) {
-        delete meta.worktreeSlices[slice];
-        if (Object.keys(meta.worktreeSlices).length === 0) {
-          delete meta.worktreeSlices;
-        }
-      }
-    } else {
-      delete meta.worktree;
-      delete meta.branch;
-      delete meta.baseSha;
-    }
-    meta.updatedAt = new Date().toISOString();
-    writeFileAtomically(
-      path.join(changeDir, CHANGE_META_FILE),
-      YAML.stringify(meta, { indent: 2 })
-    );
   }
+
+  // Reconcile metadata using authoritative primary-branch `preMergeMeta` as base so an outdated or
+  // missing `.specrule.yaml` inside the merged worktree branch can never clobber review/probe/verified state.
+  let postMergeMeta: ChangeMetadata | null = null;
+  try {
+    if (fs.existsSync(path.join(changeDir, CHANGE_META_FILE))) {
+      postMergeMeta = readChangeMetadata(changeDir, changeId);
+    }
+  } catch {
+    postMergeMeta = null;
+  }
+
+  const reconciledMeta: ChangeMetadata = {
+    ...preMergeMeta,
+    mergedCommits: mergeMergedCommitLists(
+      preMergeMeta.mergedCommits,
+      postMergeMeta?.mergedCommits,
+      newMergedCommit
+    )
+  };
+  if (postMergeMeta?.redEvidence) {
+    if (
+      !reconciledMeta.redEvidence ||
+      postMergeMeta.redEvidence.recordedAt > reconciledMeta.redEvidence.recordedAt
+    ) {
+      reconciledMeta.redEvidence = postMergeMeta.redEvidence;
+    }
+  }
+  const mergedTouchGlobs = Array.from(
+    new Set([...(preMergeMeta.touchGlobs ?? []), ...(postMergeMeta?.touchGlobs ?? [])])
+  );
+  if (mergedTouchGlobs.length > 0) {
+    reconciledMeta.touchGlobs = mergedTouchGlobs;
+  }
+
+  const combinedSlices: Record<string, WorktreeSliceRecord> = {
+    ...(postMergeMeta?.worktreeSlices ?? {}),
+    ...(preMergeMeta.worktreeSlices ?? {})
+  };
+  if (options.clean && slice) {
+    delete combinedSlices[slice];
+  }
+  const prunedSlices = pruneDeadWorktreeSlices(repoRoot, combinedSlices);
+  if (prunedSlices) {
+    reconciledMeta.worktreeSlices = prunedSlices;
+  } else {
+    delete reconciledMeta.worktreeSlices;
+  }
+
+  if (options.clean && !slice) {
+    delete reconciledMeta.worktree;
+    delete reconciledMeta.branch;
+    delete reconciledMeta.baseSha;
+  }
+  reconciledMeta.updatedAt = now;
+  writeFileAtomically(
+    path.join(changeDir, CHANGE_META_FILE),
+    YAML.stringify(reconciledMeta, { indent: 2 })
+  );
 
   return {
     changeId,
@@ -945,6 +1083,12 @@ export function removeChangeWorktree(
       delete meta.branch;
       delete meta.baseSha;
     }
+  }
+  const prunedSlices = pruneDeadWorktreeSlices(repoRoot, meta.worktreeSlices);
+  if (prunedSlices) {
+    meta.worktreeSlices = prunedSlices;
+  } else {
+    delete meta.worktreeSlices;
   }
   meta.updatedAt = new Date().toISOString();
   writeFileAtomically(

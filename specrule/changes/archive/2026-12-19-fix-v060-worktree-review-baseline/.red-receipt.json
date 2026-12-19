@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "changeId": "fix-v060-worktree-review-baseline",
+  "recordedAt": "2026-12-18T23:56:42.239Z",
+  "command": "npx vitest run tests/v060-worktree-postmerge.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "6d84f2e98d4ffd17",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v060-worktree-postmerge.test.ts:\u001b[2m256:23\u001b[22m\u001b[39m\n    \u001b[90m254|\u001b[39m\n    \u001b[90m255|\u001b[39m     const skillText = fs.readFileSync(path.join(pkgRoot, 'skills', 'sp…\n    \u001b[90m256|\u001b[39m     \u001b[34mexpect\u001b[39m(skillText)\u001b[33m.\u001b[39m\u001b[34mtoMatch\u001b[39m(\u001b[36m/single-agent|small|overhead/i\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                       \u001b[31m^\u001b[39m\n    \u001b[90m257|\u001b[39m   })\u001b[33m;\u001b[39m\n    \u001b[90m258|\u001b[39m })\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 07:56:24\n\u001b[2m   Duration \u001b[22m 17.57s\u001b[2m (tests 98%, transform 1%, import 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v060-worktree-postmerge.test.ts",
+      "sha256": "a8ee787c404126635d70f4bb05ec1fa92c9c59a553ceb1dcd4c290c5a8b3430e",
+      "assertionCount": 41,
+      "blocks": [
+        {
+          "id": "[M1] retains STRICT review tier and production diff after merging high-risk src/auth/ worktree with --clean",
+          "normalizedBody": "it('[M1] retains STRICT review tier and production diff after merging high-risk src/auth/ worktree with --clean', () => { const repo = initGitRepo({ 'src/app.ts': 'export const app = 1;\\n' }); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' }); expect( runBin(['new', 'auth-wt', '--mode', 'full', '--no-tasks', '-c', 'auth', '--touch', 'src/auth/**,tests/**'], repo) .status ).toBe(0); const created = JSON.parse(runBin(['worktree', 'create', 'auth-wt', '--json'], repo).stdout) as { worktreePath: string; }; writeFiles(created.worktreePath, { 'src/auth/jwt.ts': [ 'export function verifyToken(token: string): boolean {', ' if (!token) throw new Error(\"UNAUTHORIZED\");', ' return token.startsWith(\"v1.\");', '}' ].join('\\n') + '\\n', 'tests/jwt.test.ts': [ 'import { it, expect } from \"vitest\";', 'it(\"[S1] validates token\", () => { expect(true).toBe(true); });' ].join('\\n') + '\\n' }); execFileSync('git', ['add', '-A'], { cwd: created.worktreePath, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'feat(auth): add jwt verifier'], { cwd: created.worktreePath, stdio: 'ignore' }); const mergeRes = runBin(['worktree', 'merge', 'auth-wt', '--clean', '--json'], repo); expect(mergeRes.status).toBe(0); const plan = computeReviewPlan(repo, 'auth-wt'); expect(plan.computedTier).toBe('strict'); expect(plan.productionFiles).toContain('src/auth/jwt.ts'); expect(plan.changedProductionLines).toBeGreaterThan(0); const brief = buildReviewBrief(repo, 'auth-wt'); expect(brief.text).toContain('Tier: STRICT'); expect(brief.text).toContain('src/auth/jwt.ts'); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(",
+            "'it(\"[S1] validates token\", () => { expect(true).toBe(true); });'",
+            "expect(mergeRes.status).toBe(0)",
+            "expect(plan.computedTier).toBe('strict')",
+            "expect(plan.productionFiles).toContain('src/auth/jwt.ts')",
+            "expect(plan.changedProductionLines).toBeGreaterThan(0)",
+            "expect(brief.text).toContain('Tier: STRICT')",
+            "expect(brief.text).toContain('src/auth/jwt.ts')"
+          ],
+          "headerContext": "it('[M1] retains STRICT review tier and production diff after merging high-risk src/auth/ worktree with --clean', () => {"
+        },
+        {
+          "id": "[S1] validates token",
+          "normalizedBody": "'it(\"[S1] validates token\", () => { expect(true).toBe(true); })",
+          "assertionTokens": [
+            "'it(\"[S1] validates token\", () => { expect(true).toBe(true); })"
+          ],
+          "headerContext": "'it(\"[S1] validates token\", () => { expect(true).toBe(true); });'"
+        },
+        {
+          "id": "[M2] aggregates multiple merged slices accurately while isolating unrelated main-branch commits and binding spec-index + diff-to-test",
+          "normalizedBody": "it('[M2] aggregates multiple merged slices accurately while isolating unrelated main-branch commits and binding spec-index + diff-to-test', () => { const repo = initGitRepo({ 'src/core.ts': 'export const v = 1;\\n' }); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' }); expect(runBin(['new', 'multi-slice', '--mode', 'full', '--no-tasks', '-c', 'modules'], repo).status).toBe(0); const sa = JSON.parse( runBin( ['worktree', 'create', 'multi-slice', '--slice', 'a', '--touch', 'src/mod-a/**,tests/a.test.ts', '--json'], repo ).stdout ) as { worktreePath: string }; writeFiles(sa.worktreePath, { 'src/mod-a/a.ts': 'export function calcA(x: number): number { if (x < 0) throw new Error(\"neg\"); return x + 1; }\\n', 'tests/a.test.ts': 'import { it, expect } from \"vitest\";\\nimport { calcA } from \"../src/mod-a/a.js\";\\nit(\"[S1] calcA\", () => { expect(calcA(1)).toBe(2); expect(() => calcA(-1)).toThrow(); });\\n' }); execFileSync('git', ['add', '-A'], { cwd: sa.worktreePath, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'feat(a): add mod-a'], { cwd: sa.worktreePath, stdio: 'ignore' }); expect(runBin(['worktree', 'merge', 'multi-slice', '--slice', 'a', '--clean'], repo).status).toBe(0); writeFiles(repo, { 'src/auth/unrelated.ts': 'export function unrelatedAuth(): boolean { return true; }\\n' }); execFileSync('git', ['add', 'src/auth/unrelated.ts'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'chore: unrelated auth commit by teammate'], { cwd: repo, stdio: 'ignore' }); const sb = JSON.parse( runBin( ['worktree', 'create', 'multi-slice', '--slice', 'b', '--touch', 'src/mod-b/**,tests/b.test.ts', '--json'], repo ).stdout ) as { worktreePath: string }; writeFiles(sb.worktreePath, { 'src/mod-b/b.ts': 'export function calcB(x: number): number { return x * 2; }\\n', 'tests/b.test.ts': 'import { it, expect } from \"vitest\";\\nimport { calcB } from \"../src/mod-b/b.js\";\\nit(\"[S2] calcB\", () => { expect(calcB(3)).toBe(6); });\\n' }); execFileSync('git', ['add', '-A'], { cwd: sb.worktreePath, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'feat(b): add mod-b'], { cwd: sb.worktreePath, stdio: 'ignore' }); expect(runBin(['worktree', 'merge', 'multi-slice', '--slice', 'b', '--clean'], repo).status).toBe(0); const plan = computeReviewPlan(repo, 'multi-slice'); expect(plan.productionFiles).toContain('src/mod-a/a.ts'); expect(plan.productionFiles).toContain('src/mod-b/b.ts'); expect(plan.productionFiles).not.toContain('src/auth/unrelated.ts'); expect(plan.computedTier).not.toBe('strict'); const meta = readChangeMetadata(path.join(repo, 'specrule', 'changes', 'multi-slice'), 'multi-slice'); const diffAudit = computeDiffToTestAudit(repo, meta.mergedCommits); expect(diffAudit.changedProdFiles).toContain('src/mod-a/a.ts'); expect(diffAudit.changedProdFiles).toContain('src/mod-b/b.ts'); expect(diffAudit.changedProdFiles).not.toContain('src/auth/unrelated.ts'); expect(diffAudit.addedTestCases).toBeGreaterThanOrEqual(2); writeFiles(repo, { 'specrule/specs/modules/spec.md': '# Modules\\n## Requirements\\n### Requirement: Calc\\n### Invariant: Keep calc pure\\n' }); const idx = updateSpecIndex(repo, { changeId: 'multi-slice', capabilities: ['modules'], summary: 'multi-slice test', mergedCommits: meta.mergedCommits }); expect(idx.capabilities['modules']?.paths).toContain('src/mod-a/a.ts'); expect(idx.capabilities['modules']?.paths).toContain('src/mod-b/b.ts'); expect(idx.capabilities['modules']?.paths).not.toContain('src/auth/unrelated.ts'); expect(idx.capabilities['modules']?.contractTests?.map((c) => c.file)).toContain('tests/a.test.ts'); expect(idx.capabilities['modules']?.contractTests?.map((c) => c.file)).toContain('tests/b.test.ts'); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(runBin(['new', 'multi-slice', '--mode', 'full', '--no-tasks', '-c', 'modules'], repo).status).toBe(0)",
+            "'tests/a.test.ts': 'import { it, expect } from \"vitest\";\\nimport { calcA } from \"../src/mod-a/a.js\";\\nit(\"[S1] calcA\", () => { expect(calcA(1)).toBe(2); expect(() => calcA(-1)).toThrow(); });\\n'",
+            "expect(runBin(['worktree', 'merge', 'multi-slice', '--slice', 'a', '--clean'], repo).status).toBe(0)",
+            "'tests/b.test.ts': 'import { it, expect } from \"vitest\";\\nimport { calcB } from \"../src/mod-b/b.js\";\\nit(\"[S2] calcB\", () => { expect(calcB(3)).toBe(6); });\\n'",
+            "expect(runBin(['worktree', 'merge', 'multi-slice', '--slice', 'b', '--clean'], repo).status).toBe(0)",
+            "expect(plan.productionFiles).toContain('src/mod-a/a.ts')",
+            "expect(plan.productionFiles).toContain('src/mod-b/b.ts')",
+            "expect(plan.productionFiles).not.toContain('src/auth/unrelated.ts')",
+            "expect(plan.computedTier).not.toBe('strict')",
+            "expect(diffAudit.changedProdFiles).toContain('src/mod-a/a.ts')",
+            "expect(diffAudit.changedProdFiles).toContain('src/mod-b/b.ts')",
+            "expect(diffAudit.changedProdFiles).not.toContain('src/auth/unrelated.ts')",
+            "expect(diffAudit.addedTestCases).toBeGreaterThanOrEqual(2)",
+            "expect(idx.capabilities['modules']?.paths).toContain('src/mod-a/a.ts')",
+            "expect(idx.capabilities['modules']?.paths).toContain('src/mod-b/b.ts')",
+            "expect(idx.capabilities['modules']?.paths).not.toContain('src/auth/unrelated.ts')",
+            "expect(idx.capabilities['modules']?.contractTests?.map((c) => c.file)).toContain('tests/a.test.ts')",
+            "expect(idx.capabilities['modules']?.contractTests?.map((c) => c.file)).toContain('tests/b.test.ts')"
+          ],
+          "headerContext": "it('[M2] aggregates multiple merged slices accurately while isolating unrelated main-branch commits and binding spec-index + diff-to-test', () => {"
+        },
+        {
+          "id": "[M3] prunes stale worktreeSlices entries on sequential multi-slice merges even when slice2 branch contains old .specrule.yaml",
+          "normalizedBody": "it('[M3] prunes stale worktreeSlices entries on sequential multi-slice merges even when slice2 branch contains old .specrule.yaml', () => { const repo = initGitRepo({ 'README.md': '# demo\\n' }); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' }); expect(runBin(['new', 'seq-slices', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0); const s1 = JSON.parse( runBin(['worktree', 'create', 'seq-slices', '--slice', 's1', '--touch', 'src/s1/**', '--json'], repo).stdout ) as { worktreePath: string }; execFileSync('git', ['add', 'specrule/changes/seq-slices'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'track slice s1 state'], { cwd: repo, stdio: 'ignore' }); const s2 = JSON.parse( runBin(['worktree', 'create', 'seq-slices', '--slice', 's2', '--touch', 'src/s2/**', '--json'], repo).stdout ) as { worktreePath: string }; writeFiles(s1.worktreePath, { 'src/s1/one.ts': 'export const one = 1;\\n' }); execFileSync('git', ['add', '-A'], { cwd: s1.worktreePath, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'feat s1'], { cwd: s1.worktreePath, stdio: 'ignore' }); expect(runBin(['worktree', 'merge', 'seq-slices', '--slice', 's1', '--clean'], repo).status).toBe(0); writeFiles(s2.worktreePath, { 'src/s2/two.ts': 'export const two = 2;\\n' }); execFileSync('git', ['add', '-A'], { cwd: s2.worktreePath, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'feat s2'], { cwd: s2.worktreePath, stdio: 'ignore' }); expect(runBin(['worktree', 'merge', 'seq-slices', '--slice', 's2', '--clean'], repo).status).toBe(0); const meta = readChangeMetadata(path.join(repo, 'specrule', 'changes', 'seq-slices'), 'seq-slices'); expect(meta.worktreeSlices).toBeUndefined(); expect(meta.mergedCommits?.length).toBe(2); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(runBin(['new', 'seq-slices', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0)",
+            "expect(runBin(['worktree', 'merge', 'seq-slices', '--slice', 's1', '--clean'], repo).status).toBe(0)",
+            "expect(runBin(['worktree', 'merge', 'seq-slices', '--slice', 's2', '--clean'], repo).status).toBe(0)",
+            "expect(meta.worktreeSlices).toBeUndefined()",
+            "expect(meta.mergedCommits?.length).toBe(2)"
+          ],
+          "headerContext": "it('[M3] prunes stale worktreeSlices entries on sequential multi-slice merges even when slice2 branch contains old .specrule.yaml', () => {"
+        },
+        {
+          "id": "[M4] safely ignores malformed or nonexistent mergedCommits SHAs and documents anti-overhead worktree guidance in skill",
+          "normalizedBody": "it('[M4] safely ignores malformed or nonexistent mergedCommits SHAs and documents anti-overhead worktree guidance in skill', () => { const repo = initGitRepo({ 'src/ok.ts': 'export const ok = 1;\\n' }); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' }); expect(runBin(['new', 'bad-meta', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0); const metaPath = path.join(repo, 'specrule', 'changes', 'bad-meta', '.specrule.yaml'); fs.appendFileSync( metaPath, [ 'mergedCommits:', ' - baseSha: \"--inject-flag\"', ' mergeSha: \"deadbeef1234\"', ' - baseSha: \"0000000000000000000000000000000000000000\"', ' mergeSha: \"1111111111111111111111111111111111111111\"' ].join('\\n') + '\\n', 'utf8' ); const meta = readChangeMetadata(path.join(repo, 'specrule', 'changes', 'bad-meta'), 'bad-meta'); expect((meta.mergedCommits ?? []).every((m) => /^[0-9a-f]{7,40}$/i.test(m.baseSha))).toBe(true); const plan = computeReviewPlan(repo, 'bad-meta'); expect(plan.productionFiles).toEqual([]); const audit = computeDiffToTestAudit(repo, meta.mergedCommits); expect(audit.changedProdFiles).toEqual([]); const skillText = fs.readFileSync(path.join(pkgRoot, 'skills', 'specrule-worktree', 'SKILL.md'), 'utf8'); expect(skillText).toMatch(/single-agent|small|overhead/i); })",
+          "assertionTokens": [
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(runBin(['new', 'bad-meta', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0)",
+            "expect((meta.mergedCommits ?? []).every((m) => /^[0-9a-f]{7,40}$/i.test(m.baseSha))).toBe(true)",
+            "expect(plan.productionFiles).toEqual([])",
+            "expect(audit.changedProdFiles).toEqual([])",
+            "expect(skillText).toMatch(/single-agent|small|overhead/i)"
+          ],
+          "headerContext": "it('[M4] safely ignores malformed or nonexistent mergedCommits SHAs and documents anti-overhead worktree guidance in skill', () => {"
+        }
+      ]
+    }
+  ]
+}
