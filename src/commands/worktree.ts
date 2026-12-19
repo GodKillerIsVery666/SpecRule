@@ -94,6 +94,13 @@ export function runWorktreeCommand(
       if (res.touchGlobs.length > 0) {
         console.log(`  Touch:  ${res.touchGlobs.join(', ')}`);
       }
+      if (options.slice) {
+        console.error(
+          ansi.dim(
+            `  Tip: record TDD RED once on the primary branch (\`specrule verify ${changeId} --red\`); keep slice worktrees strictly on production/test code inside touchGlobs.`
+          )
+        );
+      }
       return;
     }
 

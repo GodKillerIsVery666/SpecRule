@@ -16,6 +16,7 @@ import {
 import { configExists, loadConfig } from '../core/config.js';
 import { isSpecRuleError } from '../core/errors.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../core/paths.js';
+import { detectProjectProbeLang, probeFileHint } from '../core/probe-runner.js';
 import { renderArchivedFlowBanner, renderFlowBanner } from '../core/protocol.js';
 import {
   recordRedReceipt,
@@ -730,11 +731,12 @@ export async function runVerifyCommand(
       console.warn(ansi.yellow(`  ! ${warn}`));
     }
     const reviewerFlag = plan.computedTier === 'strict' ? 'subagent' : 'host';
+    const probeHint = probeFileHint(detectProjectProbeLang(projectRoot));
     const nextReviewCmd =
       plan.mode === 'quick' && plan.computedTier === 'light'
         ? `specrule verify ${changeId} --close --notes "<verified boundaries>"`
         : plan.computedTier === 'strict'
-          ? `1) blind subagent writes .probes/__sr_probe_*.test.* & runs \`specrule probe ${changeId}\`  2) specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --notes "<summary>"`
+          ? `1) blind subagent writes ${probeHint} & runs \`specrule probe ${changeId}\`  2) specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --notes "<summary>"`
           : `specrule review ${changeId} --stage1 pass --stage2 pass --tier ${plan.computedTier} --reviewer ${reviewerFlag} --notes "<summary>"`;
     console.log(`  ${ansi.cyan('Next')}: ${nextReviewCmd}`);
 

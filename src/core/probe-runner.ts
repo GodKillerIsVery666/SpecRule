@@ -205,22 +205,144 @@ function probeReferencesProdCode(raw: string): boolean {
   return false;
 }
 
+export type ProbeHintLang = 'python' | 'go' | 'rust' | 'csharp' | 'java' | 'cpp' | 'js';
+
+export function probeFileHint(lang: ProbeHintLang): string {
+  switch (lang) {
+    case 'python':
+      return '.probes/__sr_probe_adversarial.py (unittest.TestCase)';
+    case 'go':
+      return '.probes/sr_probe_adversarial_test.go';
+    case 'rust':
+      return '.probes/__sr_probe_adversarial.rs';
+    case 'csharp':
+      return '.probes/__sr_probe_adversarial.cs';
+    case 'java':
+      return '.probes/__sr_probe_adversarial.java';
+    case 'cpp':
+      return '.probes/__sr_probe_adversarial.cpp';
+    default:
+      return '.probes/__sr_probe_adversarial.test.ts';
+  }
+}
+
+export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
+  try {
+    const cfg = loadConfig(projectRoot);
+    const tc = (cfg.verification.testCommand ?? '').toLowerCase();
+    if (/\b(?:pytest|unittest|python3?|py)\b/.test(tc)) return 'python';
+    if (/\bcargo\b/.test(tc)) return 'rust';
+    if (/\bgo\s+test\b/.test(tc)) return 'go';
+    if (/\bdotnet\b/.test(tc)) return 'csharp';
+    if (/\b(?:mvn|gradle|gradlew)\b/.test(tc)) return 'java';
+    if (/\bctest\b/.test(tc)) return 'cpp';
+  } catch {
+    // Fallback to manifest probing
+  }
+  if (fs.existsSync(path.join(projectRoot, 'Cargo.toml'))) return 'rust';
+  if (fs.existsSync(path.join(projectRoot, 'go.mod'))) return 'go';
+  if (
+    fs.existsSync(path.join(projectRoot, 'pyproject.toml')) ||
+    fs.existsSync(path.join(projectRoot, 'setup.py')) ||
+    fs.existsSync(path.join(projectRoot, 'requirements.txt'))
+  ) {
+    return 'python';
+  }
+  if (
+    fs.existsSync(path.join(projectRoot, 'pom.xml')) ||
+    fs.existsSync(path.join(projectRoot, 'build.gradle')) ||
+    fs.existsSync(path.join(projectRoot, 'build.gradle.kts'))
+  ) {
+    return 'java';
+  }
+  if (fs.existsSync(path.join(projectRoot, 'CMakeLists.txt'))) return 'cpp';
+  try {
+    const rootEntries = fs.readdirSync(projectRoot);
+    if (rootEntries.some((f) => /\.(?:sln|csproj|fsproj)$/i.test(f))) return 'csharp';
+  } catch {
+    // Ignore unreadable root
+  }
+  const srcDir = path.join(projectRoot, 'src');
+  if (fs.existsSync(srcDir)) {
+    try {
+      const stack = [srcDir];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        for (const entry of fs.readdirSync(cur, { withFileTypes: true })) {
+          if (entry.isFile() && entry.name.endsWith('.py')) return 'python';
+          if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== '__pycache__') {
+            stack.push(path.join(cur, entry.name));
+          }
+        }
+      }
+    } catch {
+      // Ignore unreadable src
+    }
+  }
+  return 'js';
+}
+
+export function splitIdentifierWords(text: string): string[] {
+  const tokens: string[] = [];
+  for (const rawWord of text.split(/[^A-Za-z0-9]+/)) {
+    if (!rawWord) continue;
+    // Split CamelCase ONLY when uppercase starts a lowercase word (`TestInvariantAuth` -> `Test`, `Invariant`, `Auth`),
+    // keeping trailing single uppercase suffixes like `InvariantX` intact so `InvariantX` never falsely matches `Invariant`.
+    const parts = rawWord
+      .replace(/([a-z])([A-Z]+\d+)/g, '$1 $2')
+      .replace(/([a-z0-9])([A-Z][a-z])/g, '$1 $2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .split(' ');
+    for (const p of parts) {
+      if (p) tokens.push(p);
+    }
+  }
+  return tokens;
+}
+
+const PY_UNITTEST_LOADER = [
+  'import importlib.util, os, sys, traceback, unittest',
+  'paths = sys.argv[1:]',
+  'loader = unittest.TestLoader()',
+  'suite = unittest.TestSuite()',
+  'for idx, raw_path in enumerate(paths):',
+  '    abs_path = os.path.abspath(raw_path)',
+  '    mod_name = f"sr_probe_{idx}"',
+  '    try:',
+  '        spec = importlib.util.spec_from_file_location(mod_name, abs_path)',
+  '        if spec is None or spec.loader is None:',
+  '            raise ImportError(f"Cannot load probe module: {abs_path}")',
+  '        mod = importlib.util.module_from_spec(spec)',
+  '        sys.modules[mod_name] = mod',
+  '        spec.loader.exec_module(mod)',
+  '        suite.addTests(loader.loadTestsFromModule(mod))',
+  '    except BaseException:',
+  '        traceback.print_exc()',
+  '        sys.exit(2)',
+  'res = unittest.TextTestRunner(verbosity=2).run(suite)',
+  'if res.testsRun == 0:',
+  '    sys.stderr.write("PROBE_INVALID: unittest discovered 0 tests (use unittest.TestCase subclasses or install pytest).\\n")',
+  '    sys.exit(5)',
+  'sys.exit(0 if res.wasSuccessful() else 1)'
+].join('\n');
+
 function staticAuditProbeFiles(
   projectRoot: string,
   changeDir: string,
   probeRelPaths: string[]
 ): { probeHash: string; specHash: string; caseCount: number; assertionCount: number } {
+  const expectedHint = probeFileHint(detectProjectProbeLang(projectRoot));
   if (probeRelPaths.length === 0) {
     throw new SpecRuleError(
       'PROBE_INVALID',
-      'PROBE_INVALID: No probe files found under specrule/changes/<id>/.probes/ (expected __sr_probe_*.test.*).'
+      `PROBE_INVALID: No probe files found under specrule/changes/<id>/.probes/ (expected ${expectedHint}).`
     );
   }
 
   if (probeRelPaths.length > MAX_PROBE_FILES) {
     throw new SpecRuleError(
       'PROBE_TOO_LARGE',
-      `PROBE_TOO_LARGE: Found ${probeRelPaths.length} probe files (hard limit <= ${MAX_PROBE_FILES}). Consolidate into 1 focused __sr_probe_adversarial.test.* file (<= ${MAX_PROBE_CASES} cases, <= ${MAX_PROBE_ASSERTIONS} assertions, <= ${MAX_PROBE_LINES} lines).`
+      `PROBE_TOO_LARGE: Found ${probeRelPaths.length} probe files (hard limit <= ${MAX_PROBE_FILES}). Consolidate into 1 focused ${expectedHint} file (<= ${MAX_PROBE_CASES} cases, <= ${MAX_PROBE_ASSERTIONS} assertions, <= ${MAX_PROBE_LINES} lines).`
     );
   }
 
@@ -260,8 +382,13 @@ function staticAuditProbeFiles(
         const rawBracketTokens = Array.from(tagSource.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map(
           (m) => m[1]!.toUpperCase()
         );
+        const identWords = splitIdentifierWords(tagSource);
+        const identWordsUpper = new Set(identWords.map((w) => w.toUpperCase()));
         const declaredTagHits = rawBracketTokens.filter(
           (tag) => /^I\d+$/.test(tag) || specInfo.scenarioIds.has(tag)
+        );
+        const hasDeclaredIdentScenario = Array.from(specInfo.scenarioIds).some((id) =>
+          identWordsUpper.has(id)
         );
         const unknownScenarioLikeTags = rawBracketTokens.filter(
           (tag) =>
@@ -269,13 +396,17 @@ function staticAuditProbeFiles(
             !specInfo.scenarioIds.has(tag) &&
             /^[A-Z]+\d+$/.test(tag)
         );
-        const hasInvariantTag = /\bInvariant\b|不变量|\bI\d+\b/i.test(tagSource);
-        const hasUnspecifiedTag = /\bUNSPECIFIED\b/i.test(tagSource);
+        const hasInvariantTag =
+          identWordsUpper.has('INVARIANT') ||
+          /不变量/.test(tagSource) ||
+          rawBracketTokens.some((tag) => /^I\d+$/.test(tag));
+        const hasUnspecifiedTag = identWordsUpper.has('UNSPECIFIED');
         for (const tag of unknownScenarioLikeTags) {
           unknownTags.push(`[${tag}] in "${b.id}"`);
         }
         if (
           declaredTagHits.length === 0 &&
+          !hasDeclaredIdentScenario &&
           unknownScenarioLikeTags.length === 0 &&
           !hasInvariantTag &&
           !hasUnspecifiedTag
@@ -777,13 +908,10 @@ function detectProbeRunnerCommand(
         env: pyEnv
       };
     }
-    const relProbesDir = toPosixPath(
-      path.relative(projectRoot, path.join(getChangeDir(projectRoot, changeId), PROBES_DIR_NAME))
-    );
-    const pattern = pyProbes.length === 1 ? path.basename(pyProbes[0]!) : '*.py';
-    const args = ['-B', '-m', 'unittest', 'discover', '-s', relProbesDir, '-p', pattern, '-t', relProbesDir, '-v'];
+    const absPyProbes = pyProbes.map((p) => path.resolve(projectRoot, ...p.split('/')));
+    const args = ['-B', '-c', PY_UNITTEST_LOADER, ...absPyProbes];
     return {
-      command: `${pythonBin} ${args.join(' ')}`,
+      command: `${pythonBin} -B -c "<specrule-unittest-loader>" ${pyProbes.join(' ')}`,
       argv: { bin: pythonBin, args },
       tempFiles: [],
       createdDirs: [],

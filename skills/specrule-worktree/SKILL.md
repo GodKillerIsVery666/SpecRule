@@ -24,15 +24,16 @@ Isolate changes or parallel subagent slices in sibling Git worktrees while letti
 
 ## 2. Host-Agnostic Parallel Subagent Loop
 Keep the main conversation strictly for **planning, write-set slicing, merging, and final verification**; load `../specrule-execute/references/subagent-playbook.md` (and `implementer-prompt.md`) for hard trigger gates, minimal context packets, retry/escalation caps, and single-session fallback across Claude Code, Antigravity, Codex, Cursor, etc.:
-1. **Create isolated worktree(s)**:
+1. **Primary-Branch Spec + 1-Pass RED, then create isolated worktree(s)**:
+   - For multi-slice `full` changes, commit spec + failing `[Sn]` slice tests and run `specrule verify <change-id> --red` **once on the primary branch** BEFORE creating slice worktrees (never run `--red` inside `specrule/<id>-<slice>` branches).
    ```bash
    specrule worktree create <change-id> --touch "src/module-a/**"
    # Or per-slice parallel worktrees:
    specrule worktree create <change-id> --slice mod-a --touch "src/module-a/**"
    ```
    SpecRule places worktrees safely in `../<repo>-worktrees/<slug>` (zero main-tree pollution) and records branch/path in `.specrule.yaml`.
-2. **Dispatch native subagent inside the isolated worktree**:
-   - Subagent writes `[S1]`/`[S2]`…-tagged failing tests -> runs RED verification -> implements production code strictly inside its declared write set -> commits cleanly on its worktree branch.
+2. **Dispatch native subagent inside the isolated worktree (with fast sequential fallback if subagents stall/unavailable)**:
+   - Slice implementer implements production code (plus optional additive tests) strictly inside its declared write set (never editing `specrule/`) -> verifies targeted tests GREEN -> commits cleanly on its worktree branch.
 3. **Audit bounds & merge safely**:
    ```bash
    specrule worktree status <change-id>

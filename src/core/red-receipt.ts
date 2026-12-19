@@ -140,10 +140,10 @@ function normalizeBlockBody(
 }
 
 const MULTI_LANG_ASSERT_LINE_RE =
-  /(?:^\s*assert(?:\s+|\()|\bexpect\s*\(|\bself\.assert\w*\s*\(|\bassert(?:\.\w+)?\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/;
+  /(?:(?:^|:)\s*assert(?:\s+|\()|\bexpect\s*\(|\bself\.assert\w*\s*\(|\bassert(?:\.\w+)?\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/;
 
 const MULTI_LANG_ASSERT_COUNT_RE =
-  /(?:^\s*assert(?:\s+|\()|\bexpect\s*\(|\bself\.assert\w*\s*\(|\bassert(?:\.\w+)?\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/gm;
+  /(?:(?:^|:)\s*assert(?:\s+|\()|\bexpect\s*\(|\bself\.assert\w*\s*\(|\bassert(?:\.\w+)?\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/gm;
 
 /**
  * Extracts normalized assertion statement tokens from a test block body (comment/whitespace stripped)
@@ -488,6 +488,27 @@ export async function recordRedReceipt(
   changeId: string,
   options: { testCommand?: string; timeoutMs?: number } = {}
 ): Promise<RedReceipt> {
+  // Block recording TDD RED inside a SpecRule slice linked worktree (`specrule/<changeId>-<slice>`),
+  // without ever blocking ordinary developer git worktrees (e.g. `feature/*`).
+  const dotGitPath = path.join(projectRoot, '.git');
+  try {
+    if (fs.lstatSync(dotGitPath).isFile()) {
+      const curBranch = execFileSync('git', ['branch', '--show-current'], {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore']
+      }).trim();
+      if (curBranch.startsWith(`specrule/${changeId}-`)) {
+        throw new SpecRuleError(
+          'RED_RECEIPT_INVALID',
+          `RED_RECEIPT_INVALID: Cannot record TDD RED inside slice worktree branch "${curBranch}". Record 1 TDD RED receipt on the primary worktree branch BEFORE creating slice worktrees, then implement GREEN strictly inside each slice worktree.`
+        );
+      }
+    }
+  } catch (err) {
+    if (err instanceof SpecRuleError) throw err;
+  }
+
   const changeDir = getChangeDir(projectRoot, changeId);
   if (!fs.existsSync(changeDir)) {
     throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);

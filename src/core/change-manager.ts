@@ -16,7 +16,11 @@ import type {
   WorkflowMode
 } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
-import { computeChangeSpecHash } from './probe-runner.js';
+import {
+  computeChangeSpecHash,
+  detectProjectProbeLang,
+  probeFileHint
+} from './probe-runner.js';
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
 import { computeLineDiff } from './diff.js';
@@ -711,7 +715,7 @@ export function recordChangeReview(
       }
       throw new SpecRuleError(
         'PROBE_EVIDENCE_REQUIRED',
-        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing 2-4 probe cases under .probes/__sr_probe_*.test.*).`
+        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing 2-4 probe cases under ${probeFileHint(detectProjectProbeLang(projectRoot))}).`
       );
     }
     if (probeAdjudicatedSpecGap) {

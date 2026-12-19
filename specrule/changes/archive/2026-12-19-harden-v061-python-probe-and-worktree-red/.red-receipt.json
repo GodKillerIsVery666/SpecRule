@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "changeId": "harden-v061-python-probe-and-worktree-red",
+  "recordedAt": "2026-12-19T03:08:52.699Z",
+  "command": "npx vitest run tests/v061-live-fixes.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "75470d4d0dd31634",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v061-live-fixes.test.ts:\u001b[2m318:35\u001b[22m\u001b[39m\n    \u001b[90m316|\u001b[39m     const slicePath = (JSON.parse(wtRes.stdout) as { worktreePath: str…\n    \u001b[90m317|\u001b[39m     const redInSlice = runBin(['verify', 'slice-demo', '--red', '--tes…\n    \u001b[90m318|\u001b[39m     \u001b[34mexpect\u001b[39m(redInSlice\u001b[33m.\u001b[39mstatus)\u001b[33m.\u001b[39mnot\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[34m0\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                   \u001b[31m^\u001b[39m\n    \u001b[90m319|\u001b[39m     \u001b[34mexpect\u001b[39m(redInSlice\u001b[33m.\u001b[39mcombined)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'RED_RECEIPT_INVALID'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m320|\u001b[39m     \u001b[34mexpect\u001b[39m(redInSlice\u001b[33m.\u001b[39mcombined)\u001b[33m.\u001b[39m\u001b[34mtoMatch\u001b[39m(\u001b[36m/primary/i\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 11:08:45\n\u001b[2m   Duration \u001b[22m 7.12s\u001b[2m (tests 99%, transform 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v061-live-fixes.test.ts",
+      "sha256": "96073a28f0371353d543b52d216d2a5cc8fabdd0f0a75fefa7ca9cc258c9bbb3",
+      "assertionCount": 54,
+      "blocks": [
+        {
+          "id": "[F1] accepts snake_case/CamelCase Invariant and declared scenario tokens while rejecting invariants, InvariantX, untagged, and [S99]",
+          "normalizedBody": "it('[F1] accepts snake_case/CamelCase Invariant and declared scenario tokens while rejecting invariants, InvariantX, untagged, and [S99]', () => { const repo = initGitRepo({ 'src/__init__.py': '', 'src/auth.py': 'def verify(token: str) -> bool:\\n return token == \"ok\"\\n' }); setupPyChange(repo, 'tag-audit'); writeFiles(repo, { 'specrule/changes/tag-audit/.probes/__sr_probe_tags.py': [ 'import unittest', 'from src.auth import verify', 'class ProbeTags(unittest.TestCase):', ' def test_Invariant_rejects_empty(self):', ' self.assertFalse(verify(\"\"))', ' def test_s1_valid_accepted(self):', ' self.assertTrue(verify(\"ok\"))', ' def test_TestInvariantAuth(self):', ' self.assertFalse(verify(\"bad\"))' ].join('\\n') + '\\n' }); const okRes = runBin(['probe', 'tag-audit', '--json'], repo); expect(okRes.status).toBe(0); expect(JSON.parse(okRes.stdout).passed).toBe(true); const negatives: Array<{ name: string; code: string }> = [ { name: 'invariants plural', code: [ 'import unittest', 'from src.auth import verify', 'class Bad(unittest.TestCase):', ' def test_invariants_foo(self): self.assertTrue(verify(\"ok\"))', ' def test_s1_ok(self): self.assertTrue(verify(\"ok\"))' ].join('\\n') + '\\n' }, { name: 'InvariantX suffix', code: [ 'import unittest', 'from src.auth import verify', 'class Bad(unittest.TestCase):', ' def test_InvariantX(self): self.assertTrue(verify(\"ok\"))', ' def test_s1_ok(self): self.assertTrue(verify(\"ok\"))' ].join('\\n') + '\\n' }, { name: 'untagged case', code: [ 'import unittest', 'from src.auth import verify', 'class Bad(unittest.TestCase):', ' def test_random_check(self): self.assertTrue(verify(\"ok\"))', ' def test_s1_ok(self): self.assertTrue(verify(\"ok\"))' ].join('\\n') + '\\n' }, { name: 'undeclared [S99]', code: [ 'import unittest', 'from src.auth import verify', 'class Bad(unittest.TestCase):', ' # [S99]', ' def test_extra(self): self.assertTrue(verify(\"ok\"))', ' def test_s1_ok(self): self.assertTrue(verify(\"ok\"))' ].join('\\n') + '\\n' } ]; for (const neg of negatives) { writeFiles(repo, { 'specrule/changes/tag-audit/.probes/__sr_probe_tags.py': neg.code }); const res = runBin(['probe', 'tag-audit'], repo); expect(res.status, `expected reject for ${neg.name}`).not.toBe(0); expect(res.combined, `expected PROBE_TAG_UNSPECIFIED for ${neg.name}`).toContain('PROBE_TAG_UNSPECIFIED'); } })",
+          "assertionTokens": [
+            "' self.assertFalse(verify(\"\"))',",
+            "' self.assertTrue(verify(\"ok\"))',",
+            "' self.assertFalse(verify(\"bad\"))'",
+            "expect(okRes.status).toBe(0)",
+            "expect(JSON.parse(okRes.stdout).passed).toBe(true)",
+            "' def test_invariants_foo(self): self.assertTrue(verify(\"ok\"))',",
+            "' def test_s1_ok(self): self.assertTrue(verify(\"ok\"))'",
+            "' def test_InvariantX(self): self.assertTrue(verify(\"ok\"))',",
+            "' def test_s1_ok(self): self.assertTrue(verify(\"ok\"))'",
+            "' def test_random_check(self): self.assertTrue(verify(\"ok\"))',",
+            "' def test_s1_ok(self): self.assertTrue(verify(\"ok\"))'",
+            "' def test_extra(self): self.assertTrue(verify(\"ok\"))',",
+            "' def test_s1_ok(self): self.assertTrue(verify(\"ok\"))'",
+            "expect(res.status, `expected reject for ${neg.name}`).not.toBe(0)",
+            "expect(res.combined, `expected PROBE_TAG_UNSPECIFIED for ${neg.name}`).toContain('PROBE_TAG_UNSPECIFIED')"
+          ],
+          "headerContext": "it('[F1] accepts snake_case/CamelCase Invariant and declared scenario tokens while rejecting invariants, InvariantX, untagged, and [S99]', () => {"
+        },
+        {
+          "id": "[F2] executes dotted/hyphenated Python probes with @dataclass via importlib loader and returns exact 0/1/2/5 exit codes with zero __pycache__",
+          "normalizedBody": "it('[F2] executes dotted/hyphenated Python probes with @dataclass via importlib loader and returns exact 0/1/2/5 exit codes with zero __pycache__', () => { const repo = initGitRepo({ 'src/__init__.py': '', 'src/auth.py': 'def verify(token: str) -> bool:\\n return token == \"ok\"\\n' }); setupPyChange(repo, 'py-loader'); const dottedPath = 'specrule/changes/py-loader/.probes/__sr_probe_adversarial.test_security.py'; writeFiles(repo, { [dottedPath]: [ 'from dataclasses import dataclass', 'import unittest', 'from src.auth import verify', '', '@dataclass', 'class Case:', ' token: str', ' expected: bool', '', 'class DottedProbe(unittest.TestCase):', ' def test_s1_valid(self):', ' c = Case(\"ok\", True)', ' self.assertEqual(verify(c.token), c.expected)', ' def test_Invariant_empty_rejected(self):', ' c = Case(\"\", False)', ' self.assertEqual(verify(c.token), c.expected)' ].join('\\n') + '\\n' }); const passRes = runBin(['probe', 'py-loader', '--json'], repo); expect(passRes.status).toBe(0); const passJson = JSON.parse(passRes.stdout) as { passed: boolean; receipt: { exitCode: number } }; expect(passJson.passed).toBe(true); expect(passJson.receipt.exitCode).toBe(0); expect(fs.existsSync(path.join(repo, 'src', '__pycache__'))).toBe(false); expect(fs.existsSync(path.join(repo, 'specrule', 'changes', 'py-loader', '.probes', '__pycache__'))).toBe(false); fs.rmSync(path.join(repo, ...dottedPath.split('/'))); writeFiles(repo, { 'src/auth.py': 'def verify(token: str) -> bool:\\n return token == \"ok\" and len(token) == 2\\n' }); const hyphenPath = 'specrule/changes/py-loader/.probes/__sr_probe_url-signer.py'; writeFiles(repo, { [hyphenPath]: [ 'import unittest', 'from src.auth import verify', 'class FailProbe(unittest.TestCase):', ' def test_s1_valid(self): self.assertTrue(verify(\"ok\"))', ' def test_s2_fail(self): self.assertTrue(verify(\"bad\"))' ].join('\\n') + '\\n' }); const failRes = runBin(['probe', 'py-loader', '--json'], repo); expect(failRes.status).toBe(1); expect(JSON.parse(failRes.stdout).receipt.exitCode).toBe(1); writeFiles(repo, { 'src/auth.py': 'def verify(token: str) -> bool:\\n return token == \"ok\" and bool(token)\\n' }); writeFiles(repo, { [hyphenPath]: [ 'import unittest', 'from src.auth import verify', 'class Broken(unittest.TestCase):', ' def test_s1_valid(self): self.assertTrue(verify(\"ok\"))', ' def test_s2_bad(self): self.assertFalse(verify(\"\"))', 'def broken(:' ].join('\\n') + '\\n' }); const synRes = runBin(['probe', 'py-loader', '--json'], repo); expect(synRes.status).toBe(2); expect(JSON.parse(synRes.stdout).receipt.exitCode).toBe(2); writeFiles(repo, { 'src/auth.py': 'def verify(token: str) -> bool:\\n return isinstance(token, str) and token == \"ok\"\\n' }); writeFiles(repo, { [hyphenPath]: [ 'from src.auth import verify', 'def test_s1_valid(): assert verify(\"ok\")', 'def test_s2_invalid(): assert not verify(\"\")' ].join('\\n') + '\\n' }); const zeroRes = runBin(['probe', 'py-loader', '--json'], repo); expect(zeroRes.status).toBe(5); expect(JSON.parse(zeroRes.stdout).receipt.exitCode).toBe(5); })",
+          "assertionTokens": [
+            "' self.assertEqual(verify(c.token), c.expected)',",
+            "' self.assertEqual(verify(c.token), c.expected)'",
+            "expect(passRes.status).toBe(0)",
+            "expect(passJson.passed).toBe(true)",
+            "expect(passJson.receipt.exitCode).toBe(0)",
+            "expect(fs.existsSync(path.join(repo, 'src', '__pycache__'))).toBe(false)",
+            "expect(fs.existsSync(path.join(repo, 'specrule', 'changes', 'py-loader', '.probes', '__pycache__'))).toBe(false)",
+            "' def test_s1_valid(self): self.assertTrue(verify(\"ok\"))',",
+            "' def test_s2_fail(self): self.assertTrue(verify(\"bad\"))'",
+            "expect(failRes.status).toBe(1)",
+            "expect(JSON.parse(failRes.stdout).receipt.exitCode).toBe(1)",
+            "' def test_s1_valid(self): self.assertTrue(verify(\"ok\"))',",
+            "' def test_s2_bad(self): self.assertFalse(verify(\"\"))',",
+            "expect(synRes.status).toBe(2)",
+            "expect(JSON.parse(synRes.stdout).receipt.exitCode).toBe(2)",
+            "expect(zeroRes.status).toBe(5)",
+            "expect(JSON.parse(zeroRes.stdout).receipt.exitCode).toBe(5)"
+          ],
+          "headerContext": "it('[F2] executes dotted/hyphenated Python probes with @dataclass via importlib loader and returns exact 0/1/2/5 exit codes with zero __pycache__', () => {"
+        },
+        {
+          "id": "[F3] emits language-aware probe filename hints without misleading JS .test.* patterns on Python repos",
+          "normalizedBody": "it('[F3] emits language-aware probe filename hints without misleading JS .test.* patterns on Python repos', () => { const repo = initGitRepo({ 'src/__init__.py': '', 'src/auth/__init__.py': '', 'src/auth/signer.py': 'def sign(v: str) -> str:\\n return v\\n', 'tests/__init__.py': '', 'tests/test_signer.py': [ 'import unittest', 'from src.auth.signer import sign', 'class T(unittest.TestCase):', ' # [S1]', ' def test_s1(self): self.assertEqual(sign(\"a\"), \"a\")', ' # [S2]', ' def test_s2(self): self.assertNotEqual(sign(\"a\"), \"b\")' ].join('\\n') + '\\n' }); setupPyChange(repo, 'py-hints'); const missingProbe = runBin(['probe', 'py-hints'], repo); expect(missingProbe.status).not.toBe(0); expect(missingProbe.combined).toContain('__sr_probe_'); expect(missingProbe.combined).toContain('.py'); expect(missingProbe.combined).not.toContain('__sr_probe_*.test.*'); writeFiles(repo, { 'src/auth/signer.py': 'def sign(v: str) -> str:\\n return v.strip()\\n' }); const verifyOut = runBin(['verify', 'py-hints'], repo); expect(verifyOut.status).toBe(0); expect(verifyOut.combined).toContain('.py'); expect(verifyOut.combined).not.toContain('__sr_probe_*.test.*'); })",
+          "assertionTokens": [
+            "' def test_s1(self): self.assertEqual(sign(\"a\"), \"a\")',",
+            "' def test_s2(self): self.assertNotEqual(sign(\"a\"), \"b\")'",
+            "expect(missingProbe.status).not.toBe(0)",
+            "expect(missingProbe.combined).toContain('__sr_probe_')",
+            "expect(missingProbe.combined).toContain('.py')",
+            "expect(missingProbe.combined).not.toContain('__sr_probe_*.test.*')",
+            "expect(verifyOut.status).toBe(0)",
+            "expect(verifyOut.combined).toContain('.py')",
+            "expect(verifyOut.combined).not.toContain('__sr_probe_*.test.*')"
+          ],
+          "headerContext": "it('[F3] emits language-aware probe filename hints without misleading JS .test.* patterns on Python repos', () => {"
+        },
+        {
+          "id": "[F4] blocks RED recording inside SpecRule slice worktrees while allowing ordinary developer git worktrees and codifies 1-pass primary RED in playbook",
+          "normalizedBody": "it('[F4] blocks RED recording inside SpecRule slice worktrees while allowing ordinary developer git worktrees and codifies 1-pass primary RED in playbook', () => { const repo = initGitRepo({ 'src/a.mjs': 'export function a() { return 0; }\\n', 'tests/a.test.mjs': 'import test from \"node:test\"; import assert from \"node:assert\"; import { a } from \"../src/a.mjs\"; test(\"[S1] a\", () => { assert.equal(a(), 1); });\\n' }); expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0); expect(runBin(['new', 'slice-demo', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0); writeFiles(repo, { 'specrule/changes/slice-demo/specs/core/spec.md': [ '## ADDED Requirements', '### Requirement: A', '#### Scenario [S1]: returns 1', '- **GIVEN** a', '- **WHEN** called', '- **THEN** returns 1', '#### Scenario [S2]: rejects bad', '- **GIVEN** bad', '- **WHEN** called', '- **THEN** rejects', '### Invariant: never crashes' ].join('\\n') + '\\n' }); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'spec'], { cwd: repo, stdio: 'ignore' }); const wtRes = runBin(['worktree', 'create', 'slice-demo', '--slice', 'mod-a', '--touch', 'src/a.mjs,tests/a.test.mjs', '--json'], repo); expect(wtRes.status).toBe(0); const slicePath = (JSON.parse(wtRes.stdout) as { worktreePath: string }).worktreePath; const redInSlice = runBin(['verify', 'slice-demo', '--red', '--test', `\"${process.execPath}\" --test tests/a.test.mjs`], slicePath); expect(redInSlice.status).not.toBe(0); expect(redInSlice.combined).toContain('RED_RECEIPT_INVALID'); expect(redInSlice.combined).toMatch(/primary/i); const devWt = path.join(path.dirname(repo), 'dev-checkout'); execFileSync('git', ['worktree', 'add', '-b', 'feature/dev', devWt], { cwd: repo, stdio: 'ignore' }); const redInDev = runBin(['verify', 'slice-demo', '--red', '--test', `\"${process.execPath}\" --test tests/a.test.mjs`], devWt); expect(redInDev.status).toBe(0); const playbook = fs.readFileSync(path.join(pkgRoot, 'skills', 'specrule-execute', 'references', 'subagent-playbook.md'), 'utf8'); expect(playbook).toMatch(/primary branch/i); expect(playbook).toMatch(/--red/i); expect(playbook).toMatch(/stall|timeout|fallback/i); })",
+          "assertionTokens": [
+            "'tests/a.test.mjs': 'import test from \"node:test\"; import assert from \"node:assert\"; import { a } from \"../src/a.mjs\"; test(\"[S1] a\", () => { assert.equal(a(), 1); });\\n'",
+            "expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0)",
+            "expect(runBin(['new', 'slice-demo', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0)",
+            "expect(wtRes.status).toBe(0)",
+            "expect(redInSlice.status).not.toBe(0)",
+            "expect(redInSlice.combined).toContain('RED_RECEIPT_INVALID')",
+            "expect(redInSlice.combined).toMatch(/primary/i)",
+            "expect(redInDev.status).toBe(0)",
+            "expect(playbook).toMatch(/primary branch/i)",
+            "expect(playbook).toMatch(/--red/i)",
+            "expect(playbook).toMatch(/stall|timeout|fallback/i)"
+          ],
+          "headerContext": "it('[F4] blocks RED recording inside SpecRule slice worktrees while allowing ordinary developer git worktrees and codifies 1-pass primary RED in playbook', () => {"
+        },
+        {
+          "id": "[S1] a",
+          "normalizedBody": "test(\"[S1] a\", () => { assert.equal(a(), 1); })",
+          "assertionTokens": [
+            "test(\"[S1] a\", () => { assert.equal(a(), 1); })"
+          ],
+          "headerContext": "test(\"[S1] a\", () => { assert.equal(a(), 1); });\\n'"
+        }
+      ]
+    }
+  ]
+}

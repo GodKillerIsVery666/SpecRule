@@ -1,0 +1,37 @@
+id: harden-v061-python-probe-and-worktree-red
+title: 加固 v0.6.1 Python 探针加载器与多切片 Worktree RED 流程
+mode: full
+phase: archive
+createdAt: 2026-12-19T03:07:47.334Z
+updatedAt: 2026-12-19T03:22:03.534Z
+verifiedAt: 2026-12-19T03:22:01.651Z
+verifiedFingerprint: 9b4c46ed0cab07ed
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-19T03:08:52.699Z
+  prodFingerprintAtRed: 75470d4d0dd31634
+  testFiles:
+    - tests/v061-live-fixes.test.ts
+  failedCount: 4
+probe:
+  probeHash: 5a23c347e8c44e6d
+  codeFingerprint: 9b4c46ed0cab07ed
+  specHash: c8961f5f4d35d7c5
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 3176
+  attempts: 1
+  updatedAt: 2026-12-19T03:20:34.485Z
+  probeFiles:
+    - specrule/changes/harden-v061-python-probe-and-worktree-red/.probes/__sr_probe_adversarial.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 9b4c46ed0cab07ed
+  artifactsFingerprint: 88af684df10ddb8b
+  updatedAt: 2026-12-19T03:22:03.172Z
+  notes: Verified STRICT change (6 prod file(s), probe 4 cases / 11 assertions PASS).

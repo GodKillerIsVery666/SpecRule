@@ -13,7 +13,7 @@ import {
 } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../core/paths.js';
-import { computeChangeSpecHash } from '../core/probe-runner.js';
+import { computeChangeSpecHash, detectProjectProbeLang, probeFileHint } from '../core/probe-runner.js';
 import { renderArchivedFlowBanner } from '../core/protocol.js';
 import { verifyRedReceiptAtGreen } from '../core/red-receipt.js';
 import { computeReviewPlan, writeReviewBriefFile } from '../core/review-planner.js';
@@ -416,7 +416,8 @@ export async function runFinishCommand(
       const probeReady = probePassed || probeAdjudicatedSpecGap;
 
       if (!probeReady) {
-        const nextCmd = `1) Dispatch 1 blind subagent on ${relBrief} to write 1 probe file (<=4 cases, <=12 expect, <=150 code lines) & run \`specrule probe ${changeId}\`  2) If PASS -> re-run \`specrule finish ${changeId}\`; if FAIL -> fix prod bug & re-run probe + \`specrule finish ${changeId}\` (or adjudicate spec-gap via \`specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: ..."\`).`;
+        const probeHint = probeFileHint(detectProjectProbeLang(projectRoot));
+        const nextCmd = `1) Dispatch 1 blind subagent on ${relBrief} to write 1 probe file (${probeHint}, <=4 cases, <=12 assertions, <=150 code lines) & run \`specrule probe ${changeId}\`  2) If PASS -> re-run \`specrule finish ${changeId}\`; if FAIL -> fix prod bug & re-run probe + \`specrule finish ${changeId}\` (or adjudicate spec-gap via \`specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: ..."\`).`;
         if (options.json) {
           console.log(
             JSON.stringify(
