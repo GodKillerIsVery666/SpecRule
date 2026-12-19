@@ -17,7 +17,12 @@ interface TrustStoreFile {
 }
 
 function normalizeRepoKey(projectRoot: string): string {
-  const resolved = path.resolve(projectRoot);
+  let resolved = path.resolve(projectRoot);
+  try {
+    resolved = fs.realpathSync(resolved);
+  } catch {
+    // Non-existent path in unit tests falls back safely to path.resolve
+  }
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
