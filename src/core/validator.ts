@@ -37,6 +37,58 @@ import {
   parseTasks
 } from './spec-parser.js';
 
+export const DEFAULT_STALE_CHANGE_DAYS = 14;
+
+/**
+ * Returns how many full days have elapsed since an active change was last updated.
+ * Reads `.specrule.yaml` (`updatedAt` -> `createdAt`) first, falling back to directory mtime.
+ */
+export function getChangeStaleDays(
+  projectRoot: string,
+  changeId: string,
+  nowMs = Date.now()
+): number {
+  let changeDir: string;
+  try {
+    changeDir = getChangeDir(projectRoot, changeId);
+  } catch {
+    return 0;
+  }
+  if (!fs.existsSync(changeDir)) return 0;
+  let refMs: number | null = null;
+  const metaPath = path.join(changeDir, CHANGE_META_FILE);
+  if (fs.existsSync(metaPath)) {
+    try {
+      const parsed = YAML.parse(fs.readFileSync(metaPath, 'utf8')) as
+        | Record<string, unknown>
+        | null
+        | undefined;
+      if (parsed && typeof parsed === 'object') {
+        for (const key of ['updatedAt', 'createdAt'] as const) {
+          const val = parsed[key];
+          if (typeof val === 'string' && val.trim()) {
+            const ms = Date.parse(val.trim());
+            if (Number.isFinite(ms)) {
+              refMs = ms;
+              break;
+            }
+          }
+        }
+      }
+    } catch {
+      // Corrupt YAML -> fall back directly to directory mtime below
+    }
+  }
+  if (refMs === null) {
+    try {
+      refMs = fs.statSync(changeDir).mtimeMs;
+    } catch {
+      return 0;
+    }
+  }
+  return Math.max(0, Math.floor((nowMs - refMs) / 86_400_000));
+}
+
 export interface ValidateOptions {
   strict?: boolean;
   /** Skip checking existing evidence.md status (used internally while `specrule verify` is running). */
@@ -112,6 +164,14 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
         verifiedTasksSnapshot:
           typeof parsed.verifiedTasksSnapshot === 'string'
             ? parsed.verifiedTasksSnapshot
+            : undefined,
+        escalatedFromQuick:
+          typeof parsed.escalatedFromQuick === 'boolean'
+            ? parsed.escalatedFromQuick
+            : undefined,
+        escalatedFromQuickAt:
+          typeof parsed.escalatedFromQuickAt === 'string'
+            ? parsed.escalatedFromQuickAt
             : undefined,
         syncedAt: typeof parsed.syncedAt === 'string' ? parsed.syncedAt : undefined,
         syncedCapabilities: Array.isArray(parsed.syncedCapabilities)
@@ -672,13 +732,30 @@ export function validateChange(
     options.precomputedConflicts !== undefined
       ? options.precomputedConflicts.filter((c) => c.changeIds.includes(changeId))
       : findCrossChangeConflicts(projectRoot, changeId);
+  const staleThreshold =
+    typeof config.workflow.staleDays === 'number' && config.workflow.staleDays >= 1
+      ? Math.floor(config.workflow.staleDays)
+      : DEFAULT_STALE_CHANGE_DAYS;
   for (const conflict of conflicts) {
     const others = conflict.changeIds.filter((id) => id !== changeId);
+    const staleHints: string[] = [];
+    const formattedOthers = others.map((otherId) => {
+      const staleDays = getChangeStaleDays(projectRoot, otherId);
+      if (staleDays >= staleThreshold) {
+        staleHints.push(`\`specrule abandon ${otherId} --reason "superseded by ${changeId}"\``);
+        return `${otherId} [STALE: ${staleDays}d]`;
+      }
+      return otherId;
+    });
+    const abandonNote =
+      staleHints.length > 0
+        ? ` Stale change(s) detected — isolate cleanly via ${staleHints.join(' or ')}.`
+        : '';
     issues.push({
       severity: strict ? 'error' : 'warning',
       code: 'CROSS_CHANGE_CONFLICT',
       file: `specrule/changes/${changeId}/specs/${conflict.capability}/spec.md`,
-      message: `Requirement "${conflict.requirement}" in capability "${conflict.capability}" is also touched by active change(s): ${others.join(', ')}. Coordinate merge order or run \`specrule sync\`.`
+      message: `Requirement "${conflict.requirement}" in capability "${conflict.capability}" is also touched by active change(s): ${formattedOthers.join(', ')}. Coordinate merge order or run \`specrule sync\`.${abandonNote}`
     });
   }
 

@@ -875,6 +875,110 @@ function unhookClaudeSettingsFile(
  * Safely removes all SpecRule-managed adapter artifacts without damaging user files.
  * Keeps `specrule/` specs & changes intact unless `purgeSpecs` is true.
  */
+function buildWhitelistedAdapterTopDirs(): Set<string> {
+  const tops = new Set<string>(['.agents', '.claude']);
+  for (const tool of TOOL_ADAPTERS) {
+    for (const candidate of [tool.skillsDir, tool.commandsDir, tool.ruleFile?.path]) {
+      if (!candidate) continue;
+      const top = toPosixPath(candidate).replace(/^\.\//, '').split('/')[0];
+      if (top && top !== '.' && top !== '..') {
+        tops.add(top);
+      }
+    }
+  }
+  return tops;
+}
+
+/**
+ * Verifies every directory segment from `projectRoot` down to `absTarget` (inclusive of
+ * all intermediate segments, and optionally checking the leaf itself) contains ZERO symlinks
+ * and resolves strictly inside `projectRoot`'s realpath. Prevents symlink/junction escape.
+ */
+function hasSafeNoSymlinkPathInsideRoot(
+  projectRoot: string,
+  absTarget: string,
+  allowLeafSymlink = false
+): boolean {
+  const rootAbs = path.resolve(projectRoot);
+  const targetAbs = path.resolve(absTarget);
+  const rel = toPosixPath(path.relative(rootAbs, targetAbs));
+  if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) {
+    return false;
+  }
+  const parts = rel.split('/').filter(Boolean);
+  let cur = rootAbs;
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]!);
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(cur);
+    } catch {
+      return false;
+    }
+    const isLeaf = i === parts.length - 1;
+    if (stat.isSymbolicLink()) {
+      if (!(isLeaf && allowLeafSymlink)) return false;
+    }
+  }
+  if (!allowLeafSymlink) {
+    try {
+      const rootReal = fs.realpathSync.native(rootAbs);
+      const targetReal = fs.realpathSync.native(targetAbs);
+      const realRel = toPosixPath(path.relative(rootReal, targetReal));
+      if (!realRel || realRel === '.' || realRel.startsWith('..') || path.isAbsolute(realRel)) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Safely prunes empty directories walking upward from `startDir`, strictly bounded inside
+ * `projectRoot` and within `allowedTopDirs` (adapter roots). Verifies EVERY intermediate
+ * path segment via `lstatSync` so symlinks/junctions are NEVER followed, and stops
+ * immediately on any non-empty directory or directory outside the whitelist.
+ */
+function removeEmptyWhitelistedDirsUpward(
+  projectRoot: string,
+  startDir: string,
+  allowedTopDirs: Set<string>
+): void {
+  const rootAbs = path.resolve(projectRoot);
+  let cur = path.resolve(startDir);
+  while (cur !== rootAbs) {
+    const rel = toPosixPath(path.relative(rootAbs, cur));
+    if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) break;
+    const top = rel.split('/')[0]!;
+    if (!allowedTopDirs.has(top)) break;
+    if (!hasSafeNoSymlinkPathInsideRoot(rootAbs, cur, false)) break;
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(cur);
+    } catch {
+      break;
+    }
+    if (!stat.isDirectory() || stat.isSymbolicLink()) break;
+    let entries: string[];
+    try {
+      entries = fs.readdirSync(cur);
+    } catch {
+      break;
+    }
+    if (entries.length > 0) break;
+    try {
+      fs.rmdirSync(cur);
+    } catch {
+      break;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+}
+
 export function uninstallToolAdapters(
   projectRoot: string,
   options: { purgeSpecs?: boolean } = {}
@@ -889,6 +993,7 @@ export function uninstallToolAdapters(
   const removedPaths: string[] = [];
   const cleanedInstructionFiles: string[] = [];
   const localOnly = Boolean(loadedCfg.config.workflow.localOnly);
+  const allowedTopDirs = buildWhitelistedAdapterTopDirs();
 
   // 1. Remove synced specrule-* skills across canonical & all known tool skill dirs
   const skillDirs = new Set<string>([UNIVERSAL_SKILLS_DIR]);
@@ -899,17 +1004,19 @@ export function uninstallToolAdapters(
   const bundledIds = new Set(skills.map((s) => s.id));
   for (const relDir of skillDirs) {
     const absBase = path.join(projectRoot, relDir);
-    if (!fs.existsSync(absBase)) continue;
+    if (!hasSafeNoSymlinkPathInsideRoot(projectRoot, absBase, false)) continue;
     for (const entry of fs.readdirSync(absBase, { withFileTypes: true })) {
       if (
         (entry.isDirectory() || entry.isSymbolicLink()) &&
         (bundledIds.has(entry.name) || entry.name.startsWith('specrule-'))
       ) {
         const target = path.join(absBase, entry.name);
-        removeTreePreservingTracked(projectRoot, target, localOnly, removedPaths);
+        if (hasSafeNoSymlinkPathInsideRoot(projectRoot, target, true)) {
+          removeTreePreservingTracked(projectRoot, target, localOnly, removedPaths);
+        }
       }
     }
-    removeDirIfEmpty(absBase);
+    removeEmptyWhitelistedDirsUpward(projectRoot, absBase, allowedTopDirs);
   }
 
   // 2. Remove SpecRule slash commands, rule files, hooks, and Antigravity plugin
@@ -917,29 +1024,35 @@ export function uninstallToolAdapters(
   for (const tool of TOOL_ADAPTERS) {
     if (tool.commandsDir && tool.commandStyle) {
       const absCmdDir = path.join(projectRoot, tool.commandsDir);
-      if (fs.existsSync(absCmdDir)) {
+      if (hasSafeNoSymlinkPathInsideRoot(projectRoot, absCmdDir, false)) {
         for (const cmd of WORKFLOW_COMMANDS) {
           const target = path.join(
             absCmdDir,
             getCommandFileName(cmd.id, tool.commandStyle)
           );
           const cmdRel = toPosixPath(path.relative(projectRoot, target));
-          if (fs.existsSync(target) && !(localOnly && isGitTrackedFile(projectRoot, cmdRel))) {
+          if (
+            hasSafeNoSymlinkPathInsideRoot(projectRoot, target, true) &&
+            !(localOnly && isGitTrackedFile(projectRoot, cmdRel))
+          ) {
             fs.rmSync(target, { force: true });
             removedPaths.push(cmdRel);
           }
         }
-        removeDirIfEmpty(absCmdDir);
+        removeEmptyWhitelistedDirsUpward(projectRoot, absCmdDir, allowedTopDirs);
       }
     }
 
     if (tool.ruleFile) {
       const ruleRel = toPosixPath(tool.ruleFile.path);
       const absRule = path.join(projectRoot, tool.ruleFile.path);
-      if (fs.existsSync(absRule) && !(localOnly && isGitTrackedFile(projectRoot, ruleRel))) {
+      if (
+        hasSafeNoSymlinkPathInsideRoot(projectRoot, absRule, true) &&
+        !(localOnly && isGitTrackedFile(projectRoot, ruleRel))
+      ) {
         fs.rmSync(absRule, { force: true });
         removedPaths.push(ruleRel);
-        removeDirIfEmpty(path.dirname(absRule));
+        removeEmptyWhitelistedDirsUpward(projectRoot, path.dirname(absRule), allowedTopDirs);
       }
     }
 
@@ -968,27 +1081,36 @@ export function uninstallToolAdapters(
     '.claude/hooks/specrule-pre-tool-guard.mjs'
   ]) {
     const absHook = path.join(projectRoot, hookFile);
-    if (fs.existsSync(absHook) && !(localOnly && isGitTrackedFile(projectRoot, hookFile))) {
+    if (
+      hasSafeNoSymlinkPathInsideRoot(projectRoot, absHook, true) &&
+      !(localOnly && isGitTrackedFile(projectRoot, hookFile))
+    ) {
       fs.rmSync(absHook, { force: true });
       removedPaths.push(hookFile);
     }
   }
-  removeDirIfEmpty(path.join(projectRoot, '.claude', 'hooks'));
-  if (!(localOnly && isGitTrackedFile(projectRoot, '.claude/settings.json'))) {
+  removeEmptyWhitelistedDirsUpward(projectRoot, path.join(projectRoot, '.claude', 'hooks'), allowedTopDirs);
+  if (
+    hasSafeNoSymlinkPathInsideRoot(projectRoot, path.join(projectRoot, '.claude', 'settings.json'), false) &&
+    !(localOnly && isGitTrackedFile(projectRoot, '.claude/settings.json'))
+  ) {
     unhookClaudeSettingsFile(projectRoot, 'settings.json', removedPaths, false);
   }
-  if (!(localOnly && isGitTrackedFile(projectRoot, '.claude/settings.local.json'))) {
+  if (
+    hasSafeNoSymlinkPathInsideRoot(projectRoot, path.join(projectRoot, '.claude', 'settings.local.json'), false) &&
+    !(localOnly && isGitTrackedFile(projectRoot, '.claude/settings.local.json'))
+  ) {
     unhookClaudeSettingsFile(projectRoot, 'settings.local.json', removedPaths, true);
   }
-  removeDirIfEmpty(path.join(projectRoot, '.claude'));
+  removeEmptyWhitelistedDirsUpward(projectRoot, path.join(projectRoot, '.claude'), allowedTopDirs);
 
   // Antigravity plugin cleanup
   const agyPluginDir = path.join(projectRoot, '.agents', 'plugins', 'specrule');
-  if (fs.existsSync(agyPluginDir)) {
+  if (hasSafeNoSymlinkPathInsideRoot(projectRoot, agyPluginDir, false)) {
     removeTreePreservingTracked(projectRoot, agyPluginDir, localOnly, removedPaths);
-    removeDirIfEmpty(path.join(projectRoot, '.agents', 'plugins'));
+    removeEmptyWhitelistedDirsUpward(projectRoot, path.join(projectRoot, '.agents', 'plugins'), allowedTopDirs);
   }
-  removeDirIfEmpty(path.join(projectRoot, '.agents'));
+  removeEmptyWhitelistedDirsUpward(projectRoot, path.join(projectRoot, '.agents'), allowedTopDirs);
 
   let purgedSpecsDir = false;
   const specRoot = getSpecRuleRoot(projectRoot);

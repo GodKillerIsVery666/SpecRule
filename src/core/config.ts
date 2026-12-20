@@ -90,6 +90,11 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
         typeof rawWorkflow?.localOnly === 'boolean'
           ? rawWorkflow.localOnly
           : DEFAULT_CONFIG.workflow.localOnly,
+      ...(typeof rawWorkflow?.staleDays === 'number' &&
+      Number.isFinite(rawWorkflow.staleDays) &&
+      rawWorkflow.staleDays >= 1
+        ? { staleDays: Math.floor(rawWorkflow.staleDays) }
+        : {}),
       ...(isStoresMissingPolicy(rawStoresOnMissing)
         ? { storesOnMissing: rawStoresOnMissing }
         : {}),

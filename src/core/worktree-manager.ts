@@ -645,7 +645,7 @@ export function listChangeWorktrees(
   }
 
   const repoRoot = resolveGitTopLevel(projectRoot);
-  const res = spawnSync('git', ['worktree', 'list', '--porcelain'], {
+  const res = spawnSync('git', ['-c', 'core.quotepath=false', 'worktree', 'list', '--porcelain'], {
     cwd: repoRoot,
     encoding: 'utf8'
   });

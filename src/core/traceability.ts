@@ -377,6 +377,173 @@ export function collectChangePriorityTestFiles(
   return Array.from(found).sort();
 }
 
+function leadingIndentWidth(line: string): number {
+  let width = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === ' ') width += 1;
+    else if (ch === '\t') width += 4;
+    else break;
+  }
+  return width;
+}
+
+/**
+ * Extracts explicit `[Sn]` / `@spec Sn` tags strictly from a Python test function's
+ * syntax-position docstring (the very first logical statement inside `def test_*` / `async def test_*`).
+ * Excludes f-strings/bytes, body statements after the first statement, and adjacent functions.
+ */
+function extractPythonDocstringTags(
+  lines: string[],
+  declIdx: number,
+  extractTags: (line: string) => string[]
+): string[] {
+  const declLine = lines[declIdx] ?? '';
+  if (!/^\s*(?:async\s+)?def\s+test_[A-Za-z0-9_]+\s*\(/.test(declLine)) {
+    return [];
+  }
+  const defIndent = leadingIndentWidth(declLine);
+
+  // Locate the closing `:` of the `def` signature (handling multi-line parameter lists & return annotations)
+  let sigEndIdx = -1;
+  let colonCol = -1;
+  let parenDepth = 0;
+  const maxSigEnd = Math.min(lines.length - 1, declIdx + 20);
+  for (let row = declIdx; row <= maxSigEnd; row++) {
+    const text = lines[row]!;
+    let inQuote: string | null = null;
+    for (let col = 0; col < text.length; col++) {
+      const ch = text[col]!;
+      if (inQuote) {
+        if (ch === '\\') {
+          col++;
+          continue;
+        }
+        if (ch === inQuote) inQuote = null;
+        continue;
+      }
+      if (ch === '#') break;
+      if (ch === '"' || ch === "'") {
+        inQuote = ch;
+        continue;
+      }
+      if (ch === '(' || ch === '[' || ch === '{') {
+        parenDepth++;
+      } else if (ch === ')' || ch === ']' || ch === '}') {
+        parenDepth = Math.max(0, parenDepth - 1);
+      } else if (ch === ':' && parenDepth === 0) {
+        sigEndIdx = row;
+        colonCol = col;
+        break;
+      }
+    }
+    if (sigEndIdx !== -1) break;
+  }
+  if (sigEndIdx === -1) return [];
+
+  const isStandaloneStatementTail = (tail: string): boolean => {
+    const trimmedTail = tail.trim();
+    return (
+      trimmedTail === '' ||
+      trimmedTail.startsWith('#') ||
+      trimmedTail.startsWith(';')
+    );
+  };
+
+  /**
+   * Finds the first unescaped occurrence of triple quote `quote` (`"""` or `'''`) in `str`.
+   * Counts preceding backslashes so `\"\"\"` (escaped) is skipped while `\\"""` (escaped backslash + close) closes.
+   */
+  const findUnescapedTripleQuote = (str: string, quote: string): number => {
+    const qCh = quote[0]!;
+    for (let idx = 0; idx <= str.length - 3; idx++) {
+      if (str[idx] === qCh && str[idx + 1] === qCh && str[idx + 2] === qCh) {
+        let backslashes = 0;
+        let b = idx - 1;
+        while (b >= 0 && str[b] === '\\') {
+          backslashes++;
+          b--;
+        }
+        if (backslashes % 2 === 0) {
+          return idx;
+        }
+      }
+    }
+    return -1;
+  };
+
+  const parseStringLiteralFrom = (
+    startRow: number,
+    startText: string
+  ): string[] => {
+    const m = startText.match(/^(r|u|ru|ur)?("""|'''|"|')/i);
+    if (!m) return [];
+    const quote = m[2]!;
+    const afterOpen = startText.slice(m[0].length);
+    if (quote.length === 1) {
+      // Single-line string literal (must be standalone expression statement, not `"x".upper()` or `"x" + y`)
+      let escaped = false;
+      for (let i = 0; i < afterOpen.length; i++) {
+        const ch = afterOpen[i]!;
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (ch === '\\') {
+          escaped = true;
+          continue;
+        }
+        if (ch === quote) {
+          const tail = afterOpen.slice(i + 1);
+          if (!isStandaloneStatementTail(tail)) return [];
+          return extractTags(afterOpen.slice(0, i));
+        }
+      }
+      return [];
+    }
+
+    // Triple-quoted docstring (single-line or multi-line, hard cap 40 lines, backslash-escape aware)
+    const closeIdxSameLine = findUnescapedTripleQuote(afterOpen, quote);
+    if (closeIdxSameLine !== -1) {
+      const tail = afterOpen.slice(closeIdxSameLine + 3);
+      if (!isStandaloneStatementTail(tail)) return [];
+      return extractTags(afterOpen.slice(0, closeIdxSameLine));
+    }
+    const collected: string[] = [afterOpen];
+    const maxDocEnd = Math.min(lines.length - 1, startRow + 39);
+    for (let r = startRow + 1; r <= maxDocEnd; r++) {
+      const cur = lines[r]!;
+      const closeIdx = findUnescapedTripleQuote(cur, quote);
+      if (closeIdx !== -1) {
+        const tail = cur.slice(closeIdx + 3);
+        if (!isStandaloneStatementTail(tail)) return [];
+        collected.push(cur.slice(0, closeIdx));
+        return extractTags(collected.join('\n'));
+      }
+      collected.push(cur);
+    }
+    return [];
+  };
+
+  // Inline single-line body: `def test_x(): """[S1]"""`
+  const inlineAfterColon = lines[sigEndIdx]!.slice(colonCol + 1).trim();
+  if (inlineAfterColon && !inlineAfterColon.startsWith('#')) {
+    return parseStringLiteralFrom(sigEndIdx, inlineAfterColon);
+  }
+
+  // Multi-line body: skip blank & `#` comment lines until the FIRST logical statement
+  const maxBodyScan = Math.min(lines.length - 1, sigEndIdx + 40);
+  for (let row = sigEndIdx + 1; row <= maxBodyScan; row++) {
+    const raw = lines[row]!;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const indent = leadingIndentWidth(raw);
+    if (indent <= defIndent) return [];
+    return parseStringLiteralFrom(row, trimmed);
+  }
+  return [];
+}
+
 /**
  * 2A Cross-language millisecond source scan for explicit `[S1]` / `@spec S1` scenario traceability.
  * Prioritizes change-scoped test files (RED receipt / mergedCommits / dirty git / touchGlobs) so
@@ -471,21 +638,90 @@ export function scanScenarioTraceability(
           continue;
         }
 
-        // Inspect up to 2 preceding comment/attribute lines (covers C# `// [S1]\n[Fact]`, Java `@Test`, Rust `#[tokio::test]`)
+        // Inspect preceding comment/decorator lines:
+        // - For Python `.py`, walk contiguous decorator stacks including multi-line `@decorator(\n  ...\n)` calls
+        // - For other languages, inspect up to 2 preceding comment/attribute lines
+        const isPythonFile = rel.toLowerCase().endsWith('.py');
         const precedingTags: string[] = [];
         let prevSkipped = false;
-        for (let back = 1; back <= 2 && i - back >= 0; back++) {
-          const prev = lines[i - back]!.trim();
-          if (!prev) break;
-          if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
-          if (/^(?:\/\/|#|\/\*|\*|--|\[|@)/.test(prev)) {
-            precedingTags.push(...extractTags(prev));
-          } else {
+        if (isPythonFile) {
+          let parenBalance = 0; // positive while walking backward inside a multi-line decorator `(...)` / `[...]`
+          const maxPyLookback = 24;
+          for (let back = 1; back <= maxPyLookback && i - back >= 0; back++) {
+            const rawPrev = lines[i - back]!;
+            const prev = rawPrev.trim();
+            if (!prev) {
+              if (parenBalance > 0) continue;
+              break;
+            }
+            // Strip trailing `#` comment outside quotes when tracking decorator bracket balance
+            let codePart = prev;
+            let qCh: string | null = null;
+            for (let ci = 0; ci < prev.length; ci++) {
+              const c = prev[ci]!;
+              if (qCh) {
+                if (c === '\\') { ci++; continue; }
+                if (c === qCh) qCh = null;
+              } else if (c === '"' || c === "'") {
+                qCh = c;
+              } else if (c === '#') {
+                codePart = prev.slice(0, ci).trim();
+                break;
+              }
+            }
+            if (parenBalance > 0) {
+              if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
+              if (prev.startsWith('@') || prev.startsWith('#')) {
+                precedingTags.push(...extractTags(prev));
+              }
+              for (let ci = codePart.length - 1; ci >= 0; ci--) {
+                const c = codePart[ci]!;
+                if (c === ')' || c === ']' || c === '}') parenBalance++;
+                else if (c === '(' || c === '[' || c === '{') parenBalance = Math.max(0, parenBalance - 1);
+              }
+              if (parenBalance === 0 && !prev.startsWith('@')) {
+                break;
+              }
+              continue;
+            }
+            if (prev.startsWith('#') || prev.startsWith('@')) {
+              if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
+              precedingTags.push(...extractTags(prev));
+              continue;
+            }
+            // End of a multi-line decorator call, e.g. `)` or `],)`
+            if (/[)\]]$/.test(codePart)) {
+              let delta = 0;
+              for (let ci = codePart.length - 1; ci >= 0; ci--) {
+                const c = codePart[ci]!;
+                if (c === ')' || c === ']' || c === '}') delta++;
+                else if (c === '(' || c === '[' || c === '{') delta--;
+              }
+              if (delta > 0) {
+                parenBalance = delta;
+                if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
+                continue;
+              }
+            }
             break;
+          }
+        } else {
+          for (let back = 1; back <= 2 && i - back >= 0; back++) {
+            const prev = lines[i - back]!.trim();
+            if (!prev) break;
+            if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
+            if (/^(?:\/\/|#|\/\*|\*|--|\[|@)/.test(prev)) {
+              precedingTags.push(...extractTags(prev));
+            } else {
+              break;
+            }
           }
         }
         const effectiveSkip = isSkip || prevSkipped;
-        const tags = [...extractTags(line), ...precedingTags];
+        const pythonDocTags = isPythonFile
+          ? extractPythonDocstringTags(lines, i, extractTags)
+          : [];
+        const tags = [...extractTags(line), ...precedingTags, ...pythonDocTags];
 
         for (const tag of tags) {
           seenAnyTag.add(tag);

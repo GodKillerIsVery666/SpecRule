@@ -331,16 +331,41 @@ export async function runVerifyCommand(
       8
     );
 
+    // Reject empty/whitespace/invisible-only explicit `--allow-no-red` reason
+    const cleanAllowNoRed =
+      options.allowNoRed !== undefined
+        ? options.allowNoRed.replace(/[\x00-\x1f\x7f\u200b-\u200d\ufeff]/g, '').trim()
+        : undefined;
+    if (cleanAllowNoRed !== undefined && !cleanAllowNoRed) {
+      const msg = '`--allow-no-red` requires a non-empty audit reason (blank/whitespace reasons are rejected).';
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            { ...result, error: { code: 'RED_RECEIPT_REQUIRED', message: msg } },
+            null,
+            2
+          )
+        );
+      } else {
+        printVerifyHeaderAndGates(projectRoot, changeId, result, lang);
+        console.error(ansi.red(`\n✖ [RED_RECEIPT_REQUIRED] ${msg}\n`));
+      }
+      process.exitCode = 2;
+      return;
+    }
+
     // Record explicit `--allow-no-red` waiver into metadata + evidence.md if provided
-    if (options.allowNoRed?.trim()) {
+    if (cleanAllowNoRed) {
       const meta = readChangeMetadata(changeDir, changeId);
+      const nowIso = new Date().toISOString();
+      meta.updatedAt = nowIso;
       meta.redEvidence = {
         quality: 'weak',
-        recordedAt: new Date().toISOString(),
+        recordedAt: nowIso,
         prodFingerprintAtRed: 'WAIVED',
         testFiles: [],
         failedCount: 0,
-        allowNoRedReason: options.allowNoRed.trim()
+        allowNoRedReason: cleanAllowNoRed
       };
       writeFileAtomically(
         path.join(changeDir, CHANGE_META_FILE),
@@ -420,11 +445,21 @@ export async function runVerifyCommand(
         plan.riskFloor !== 'light' || plan.forbiddenQuickPathsHit.length > 0;
 
       if (mustEscalate) {
-        const upgrade = upgradeChangeMode(projectRoot, changeId, 'full', { lang });
+        const upgrade = upgradeChangeMode(projectRoot, changeId, 'full', {
+          lang,
+          noTasks: true,
+          escalatedFromQuick: true
+        });
         const { briefPath } = writeReviewBriefFile(projectRoot, changeId, {
           extraContextLines: briefExtraLines
         });
         const relBrief = toPosixPath(path.relative(projectRoot, briefPath));
+        const createdRelFiles = upgrade.createdFiles.map((f) =>
+          toPosixPath(path.relative(projectRoot, f))
+        );
+        const sanitizedWarnings = plan.quickScopeWarnings.map((w) =>
+          w.replace(/[;.]\s*consider upgrading via `specrule mode [^`]+`\./i, '.')
+        );
 
         if (options.json) {
           console.log(
@@ -436,6 +471,7 @@ export async function runVerifyCommand(
                 exitCode: 4,
                 plan,
                 upgrade,
+                createdFiles: createdRelFiles,
                 reviewBriefPath: relBrief,
                 uncoveredSpecWarnings
               },
@@ -450,7 +486,7 @@ export async function runVerifyCommand(
               `\n✖ [QUICK_ESCALATION_REQUIRED] ESCALATE: full — quick --close rejected because change "${changeId}" hit high-risk or forbidden paths.`
             )
           );
-          for (const warn of plan.quickScopeWarnings) {
+          for (const warn of sanitizedWarnings) {
             console.error(ansi.yellow(`  ! ${warn}`));
           }
           console.error(
@@ -458,9 +494,17 @@ export async function runVerifyCommand(
               `  Auto-upgraded .specrule.yaml -> mode: full (review tier: ${plan.computedTier.toUpperCase()}, brief written to ${relBrief}).`
             )
           );
+          if (createdRelFiles.length > 0) {
+            console.error(ansi.dim(`  Migrated/scaffolded: ${createdRelFiles.join(', ')}`));
+          }
           console.error(
             ansi.cyan(
-              `  Next: Author delta spec in specrule/changes/${changeId}/specs/, complete ${plan.computedTier} review, then run \`specrule archive ${changeId}\`.\n`
+              `  Next (1 - Recommended): Review migrated delta spec, add a failing edge-case test and record \`specrule verify ${changeId} --red --test <test-file>\`, then run \`specrule finish ${changeId}\`.`
+            )
+          );
+          console.error(
+            ansi.cyan(
+              `  Next (2 - Already implemented & green): Run \`specrule finish ${changeId} --allow-no-red "escalated from quick: <verified summary>"\` (strict blind probe & contract gates still apply).\n`
             )
           );
         }

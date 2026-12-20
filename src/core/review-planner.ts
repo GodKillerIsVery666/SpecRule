@@ -140,14 +140,16 @@ const SOFT_STRICT_PATH_TOKENS = new Set([
   'billing',
   'checkout',
   'refund',
-  'refunds'
+  'refunds',
+  'token',
+  'tokens'
 ]);
 
 const SOFT_STRICT_CONTENT_REGEX =
-  /\b(?:async\s+(?:function|\w+\s*\()|await\s+|Promise\.all|mutex|semaphore|lock|transaction|verifyAuth\w*|authHeader|timingSafeEqual|createHmac|jwt\.(?:sign|verify)|process\.env|fetch\s*\(|createClient|redis|prisma|knex|sequelize)\b|from\s+['"]node:(?:fs|net|http|https|child_process)['"]|\bstore\.(?:read|write|save|update|delete)\s*\(|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
+  /\b(?:async\s+(?:function|\w+\s*\()|await\s+|Promise\.all|mutex|semaphore|lock|transaction|verifyAuth\w*|authHeader|timingSafeEqual|createHmac|hmac\.(?:new|compare_digest)|jwt\.(?:sign|verify)|process\.env|fetch\s*\(|createClient|redis|prisma|knex|sequelize)\b|from\s+['"]node:(?:fs|net|http|https|child_process)['"]|\bstore\.(?:read|write|save|update|delete)\s*\(|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
 
 const STRICT_CONTENT_REGEX =
-  /(?:from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|pbkdf2|scrypt|bcrypt|argon2)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
+  /(?:from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|createHmac|timingSafeEqual|pbkdf2|scrypt|bcrypt|argon2)\b|\bhmac\.(?:new|compare_digest)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
 
 const STANDARD_PATH_REGEX =
   /(?:^|\/)(?:ledger|wallet|currency|money|price|pricing|decimal|tax|prorate|exchange|discount|coupon|invoice|settlement|workflow|state[-_]?machine|lock|mutex|queue|store|storage|parser|protocol)(?:[./_-]|$)/i;
@@ -217,6 +219,7 @@ function isHardStrictPath(relPosixPath: string): boolean {
 
 function isSoftStrictPath(relPosixPath: string): boolean {
   const clean = relPosixPath.replace(/\\/g, '/');
+  if (/\.(?:css|scss|sass|less)$/i.test(clean)) return false;
   return SOFT_STRICT_PATH_REGEX.test(clean) || hasAnyRiskToken(extractPathRiskTokens(clean), SOFT_STRICT_PATH_TOKENS);
 }
 
@@ -1135,6 +1138,19 @@ export function buildReviewBrief(
   const truncatedFilesSet = new Set<string>();
 
   const autoSignalLines: string[] = [...extraContextLines];
+  if (meta.escalatedFromQuick) {
+    autoSignalLines.push(
+      `Escalated from quick -> full${meta.escalatedFromQuickAt ? ` (${meta.escalatedFromQuickAt})` : ''}`
+    );
+  }
+  if (meta.redEvidence?.allowNoRedReason?.trim()) {
+    const alreadyHasWaiverLine = autoSignalLines.some((l) => /WAIVED/i.test(l));
+    if (!alreadyHasWaiverLine) {
+      autoSignalLines.push(
+        `TDD RED Receipt: WAIVED (${meta.redEvidence.allowNoRedReason.trim()})`
+      );
+    }
+  }
   try {
     const audited = validateChangeContractDirectives(projectRoot, changeId);
     for (const m of audited.migrations) {

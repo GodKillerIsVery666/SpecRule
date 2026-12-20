@@ -1,5 +1,7 @@
 import { ansi } from '../core/ansi.js';
 import {
+  DEFAULT_STALE_CHANGE_DAYS,
+  getChangeStaleDays,
   getChangeSummary,
   listActiveChangeIds,
   listArchivedChangeIds,
@@ -27,8 +29,20 @@ export function runListCommand(options: ListCommandOptions): void {
     return;
   }
 
+  const staleThreshold =
+    typeof config.workflow.staleDays === 'number' && config.workflow.staleDays >= 1
+      ? Math.floor(config.workflow.staleDays)
+      : DEFAULT_STALE_CHANGE_DAYS;
   const activeIds = listActiveChangeIds(projectRoot);
-  const activeSummaries = activeIds.map((id) => getChangeSummary(projectRoot, id));
+  const activeSummaries = activeIds.map((id) => {
+    const summary = getChangeSummary(projectRoot, id);
+    const staleDays = getChangeStaleDays(projectRoot, id);
+    return {
+      ...summary,
+      staleDays,
+      stale: staleDays >= staleThreshold
+    };
+  });
   const archivedIds = listArchivedChangeIds(projectRoot);
   const livingSpecs = listLivingSpecs(projectRoot);
 
@@ -70,8 +84,11 @@ export function runListCommand(options: ListCommandOptions): void {
           item.phase === 'archive'
             ? ansi.green(item.phase)
             : ansi.cyan(item.phase);
+        const staleBadge = item.stale
+          ? ` ${ansi.yellow(`[STALE: ${item.staleDays}d]`)} ${ansi.dim(`(run: specrule abandon ${item.id} --reason "superseded")`)}`
+          : '';
         console.log(
-          `  - ${ansi.bold(item.id)} [${badge}] (${item.mode}) ${ansi.dim(`tasks: ${progress}`)} — ${item.title}`
+          `  - ${ansi.bold(item.id)} [${badge}] (${item.mode}) ${ansi.dim(`tasks: ${progress}`)} — ${item.title}${staleBadge}`
         );
       }
     }

@@ -175,7 +175,9 @@ describe('v0.4.0: Ultra-Fast Quick Mode & verify --close Hard Escalation (exit 4
     expect(listArchivedChangeIds(dir)).toHaveLength(0);
     expect(readChangeMetadata(changeDir, 'sneaky-auth-quick').mode).toBe('full');
     expect(fs.existsSync(path.join(changeDir, 'proposal.md'))).toBe(true);
-    expect(fs.existsSync(path.join(changeDir, 'tasks.md'))).toBe(true);
+    // v0.6.5: auto-escalation scaffolds/migrates delta spec without creating an unrequested empty tasks.md
+    expect(fs.existsSync(path.join(changeDir, 'specs', 'sneaky-auth-quick', 'spec.md'))).toBe(true);
+    expect(fs.existsSync(path.join(changeDir, 'tasks.md'))).toBe(false);
     expect(fs.existsSync(path.join(changeDir, REVIEW_BRIEF_FILE))).toBe(true);
 
     // Also test forbidden quick path (.github/workflows/ci.yml) -> exit 4 in --json mode (pure JSON!)

@@ -1,0 +1,300 @@
+{
+  "version": 1,
+  "changeId": "harden-v065-escalation-i18n-trace",
+  "recordedAt": "2026-12-20T03:30:06.157Z",
+  "command": "npx vitest run tests/v065-hardening.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "799e9f201f5d268e",
+  "failedCount": 1,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v065-hardening.test.ts:\u001b[2m490:37\u001b[22m\u001b[39m\n    \u001b[90m488|\u001b[39m     \u001b[35mconst\u001b[39m valCustom \u001b[33m=\u001b[39m \u001b[34mvalidateChange\u001b[39m(dir\u001b[33m,\u001b[39m \u001b[32m'new-ledger'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m489|\u001b[39m     const customConflict = valCustom.issues.find((i) => i.code === 'CR…\n    \u001b[90m490|\u001b[39m     \u001b[34mexpect\u001b[39m(customConflict\u001b[33m?.\u001b[39mmessage)\u001b[33m.\u001b[39m\u001b[34mtoMatch\u001b[39m(\u001b[36m/\\[STALE:\\s*(?:9|10)d\\]/\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                     \u001b[31m^\u001b[39m\n    \u001b[90m491|\u001b[39m   })\u001b[33m;\u001b[39m\n    \u001b[90m492|\u001b[39m })\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m5 passed\u001b[39m\u001b[22m\u001b[90m (6)\u001b[39m\n\u001b[2m   Start at \u001b[22m 11:29:53\n\u001b[2m   Duration \u001b[22m 12.95s\u001b[2m (tests 99%, import 1%, transform 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v040-features.test.ts",
+      "sha256": "8153fe42303cdfa40e42ea6904c8caac7614658aa5fa082dcc8bedb1c4a79b5e",
+      "assertionCount": 86,
+      "blocks": [
+        {
+          "id": "adds",
+          "normalizedBody": "it('adds', () => { expect(1+1).toBe(2); })",
+          "assertionTokens": [
+            "it('adds', () => { expect(1+1).toBe(2); })"
+          ],
+          "headerContext": "it('adds', () => { expect(1+1).toBe(2); });\\n  it('subtracts', () => { expect(2-1).toBe(1); });\\n});\\n`,"
+        },
+        {
+          "id": "subtracts",
+          "normalizedBody": "it('subtracts', () => { expect(2-1).toBe(1); })",
+          "assertionTokens": [
+            "it('subtracts', () => { expect(2-1).toBe(1); })"
+          ],
+          "headerContext": "it('subtracts', () => { expect(2-1).toBe(1); });\\n});\\n`,"
+        },
+        {
+          "id": "scaffolds ONLY .specrule.yaml in quick mode and closes cleanly in 1 command (idempotently)",
+          "normalizedBody": "it('scaffolds ONLY .specrule.yaml in quick mode and closes cleanly in 1 command (idempotently)', () => { const dir = createTempRepo(true); const newRes = runCli(['new', 'fix-add', '--mode', 'quick'], dir); expect(newRes.status).toBe(0); expect(newRes.stdout).toContain('SpecRule 单屏阶段卡'); expect(newRes.stdout).toContain('SpecRule 流程'); const changeDir = path.join(dir, 'specrule', 'changes', 'fix-add'); expect(fs.existsSync(path.join(changeDir, '.specrule.yaml'))).toBe(true); expect(fs.existsSync(path.join(changeDir, 'spec.md'))).toBe(true); expect(fs.existsSync(path.join(changeDir, 'proposal.md'))).toBe(false); expect(fs.existsSync(path.join(changeDir, 'tasks.md'))).toBe(false); expect(fs.existsSync(path.join(changeDir, 'evidence.md'))).toBe(false); fs.writeFileSync( path.join(dir, 'tests', 'math.test.ts'), `import { describe, it, expect } from 'vitest';\\ndescribe('math', () => {\\n it('[S1] adds numbers', () => { expect(1+1).toBe(2); });\\n it('[S2] handles invalid boundary', () => { expect(() => { throw new RangeError('bad'); }).toThrow(RangeError); });\\n});\\n`, 'utf8' ); expect(validateChange(dir, 'fix-add', { strict: true }).valid).toBe(true); expect(getChangeSummary(dir, 'fix-add').phase).toBe('verify'); fs.writeFileSync( path.join(changeDir, 'spec.md'), `# Quick Micro-Spec: Fix Add\\n\\n#### Scenario [S1]: Adds numbers\\n- **WHEN** valid numbers\\n- **THEN** returns sum\\n\\n#### Scenario [S2]: Invalid boundary\\n- **WHEN** bad input\\n- **THEN** throws RangeError\\n\\n### Invariant: add() must never return NaN for valid numeric inputs\\n`, 'utf8' ); fs.writeFileSync( path.join(dir, 'src', 'math.ts'), 'export function add(a: number, b: number): number {\\n return Number(a) + Number(b);\\n}\\n', 'utf8' ); const shortNotes = runCli(['verify', 'fix-add', '--trust', '--close', '--notes', 'short'], dir); expect(shortNotes.status).toBe(1); expect(shortNotes.stderr).toContain('QUICK_BOUNDARY_CHECK_REQUIRED'); const closed = runCli( ['verify', 'fix-add', '--trust', '--close', '--notes', 'Coerced numeric add inputs and verified'], dir ); expect(closed.status).toBe(0); expect(closed.stdout).toContain('archived quick change'); expect(closed.stdout).toContain('Archive ✔'); expect(listArchivedChangeIds(dir)).toHaveLength(1); expect(fs.existsSync(changeDir)).toBe(false); const idempotent = runCli( ['verify', 'fix-add', '--close', '--notes', 'retry', '--json'], dir ); expect(idempotent.status).toBe(0); const idempJson = JSON.parse(idempotent.stdout) as { alreadyArchived: boolean; closed: boolean }; expect(idempJson.alreadyArchived).toBe(true); expect(idempJson.closed).toBe(true); })",
+          "assertionTokens": [
+            "expect(newRes.status).toBe(0)",
+            "expect(newRes.stdout).toContain('SpecRule 单屏阶段卡')",
+            "expect(newRes.stdout).toContain('SpecRule 流程')",
+            "expect(fs.existsSync(path.join(changeDir, '.specrule.yaml'))).toBe(true)",
+            "expect(fs.existsSync(path.join(changeDir, 'spec.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(changeDir, 'proposal.md'))).toBe(false)",
+            "expect(fs.existsSync(path.join(changeDir, 'tasks.md'))).toBe(false)",
+            "expect(fs.existsSync(path.join(changeDir, 'evidence.md'))).toBe(false)",
+            "`import { describe, it, expect } from 'vitest';\\ndescribe('math', () => {\\n it('[S1] adds numbers', () => { expect(1+1).toBe(2); });\\n it('[S2] handles invalid boundary', () => { expect(() => { throw new RangeError('bad'); }).toThrow(RangeError); });\\n});\\n`,",
+            "expect(validateChange(dir, 'fix-add', { strict: true }).valid).toBe(true)",
+            "expect(getChangeSummary(dir, 'fix-add').phase).toBe('verify')",
+            "expect(shortNotes.status).toBe(1)",
+            "expect(shortNotes.stderr).toContain('QUICK_BOUNDARY_CHECK_REQUIRED')",
+            "expect(closed.status).toBe(0)",
+            "expect(closed.stdout).toContain('archived quick change')",
+            "expect(closed.stdout).toContain('Archive ✔')",
+            "expect(listArchivedChangeIds(dir)).toHaveLength(1)",
+            "expect(fs.existsSync(changeDir)).toBe(false)",
+            "expect(idempotent.status).toBe(0)",
+            "expect(idempJson.alreadyArchived).toBe(true)",
+            "expect(idempJson.closed).toBe(true)"
+          ],
+          "headerContext": "it('scaffolds ONLY .specrule.yaml in quick mode and closes cleanly in 1 command (idempotently)', () => {"
+        },
+        {
+          "id": "[S1] adds numbers",
+          "normalizedBody": "it('[S1] adds numbers', () => { expect(1+1).toBe(2); })",
+          "assertionTokens": [
+            "it('[S1] adds numbers', () => { expect(1+1).toBe(2); })"
+          ],
+          "headerContext": "it('[S1] adds numbers', () => { expect(1+1).toBe(2); });\\n  it('[S2] handles invalid boundary', () => { expect(() => { throw new RangeError('bad'); }).toThrow(RangeError); });\\n});\\n`,"
+        },
+        {
+          "id": "[S2] handles invalid boundary",
+          "normalizedBody": "it('[S2] handles invalid boundary', () => { expect(() => { throw new RangeError('bad'); }).toThrow(RangeError); })",
+          "assertionTokens": [
+            "it('[S2] handles invalid boundary', () => { expect(() => { throw new RangeError('bad'); }).toThrow(RangeError); })"
+          ],
+          "headerContext": "it('[S2] handles invalid boundary', () => { expect(() => { throw new RangeError('bad'); }).toThrow(RangeError); });\\n});\\n`,"
+        },
+        {
+          "id": "hard-rejects verify --close with exit code 4 on risk/forbidden paths and auto-upgrades to full mode",
+          "normalizedBody": "it('hard-rejects verify --close with exit code 4 on risk/forbidden paths and auto-upgrades to full mode', () => { const dir = createTempRepo(true); createChange(dir, { id: 'sneaky-auth-quick', mode: 'quick', lang: 'en' }); fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true }); fs.writeFileSync( path.join(dir, 'src', 'auth', 'session.ts'), 'export const checkAuth = (t: string) => t.length > 0;\\n', 'utf8' ); const esc = runCli( ['verify', 'sneaky-auth-quick', '--trust', '--close', '--notes', 'tried quick close on auth'], dir ); expect(esc.status).toBe(4); expect(esc.stderr).toContain('ESCALATE: full'); expect(esc.stderr).toContain('QUICK_RISK_EXCEEDED'); const changeDir = path.join(dir, 'specrule', 'changes', 'sneaky-auth-quick'); expect(fs.existsSync(changeDir)).toBe(true); expect(listArchivedChangeIds(dir)).toHaveLength(0); expect(readChangeMetadata(changeDir, 'sneaky-auth-quick').mode).toBe('full'); expect(fs.existsSync(path.join(changeDir, 'proposal.md'))).toBe(true); expect(fs.existsSync(path.join(changeDir, 'specs', 'sneaky-auth-quick', 'spec.md'))).toBe(true); expect(fs.existsSync(path.join(changeDir, 'tasks.md'))).toBe(false); expect(fs.existsSync(path.join(changeDir, REVIEW_BRIEF_FILE))).toBe(true); fs.rmSync(path.join(dir, 'src', 'auth'), { recursive: true, force: true }); createChange(dir, { id: 'sneaky-ci-quick', mode: 'quick', lang: 'en' }); fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true }); fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), 'name: ci\\n', 'utf8'); const ciEsc = runCli( ['verify', 'sneaky-ci-quick', '--trust', '--close', '--notes', 'ci tweak', '--json'], dir ); expect(ciEsc.status).toBe(4); const parsed = JSON.parse(ciEsc.stdout) as { escalated: boolean; code: string; exitCode: number }; expect(parsed.escalated).toBe(true); expect(parsed.code).toBe('QUICK_ESCALATION_REQUIRED'); expect(parsed.exitCode).toBe(4); })",
+          "assertionTokens": [
+            "expect(esc.status).toBe(4)",
+            "expect(esc.stderr).toContain('ESCALATE: full')",
+            "expect(esc.stderr).toContain('QUICK_RISK_EXCEEDED')",
+            "expect(fs.existsSync(changeDir)).toBe(true)",
+            "expect(listArchivedChangeIds(dir)).toHaveLength(0)",
+            "expect(readChangeMetadata(changeDir, 'sneaky-auth-quick').mode).toBe('full')",
+            "expect(fs.existsSync(path.join(changeDir, 'proposal.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(changeDir, 'specs', 'sneaky-auth-quick', 'spec.md'))).toBe(true)",
+            "expect(fs.existsSync(path.join(changeDir, 'tasks.md'))).toBe(false)",
+            "expect(fs.existsSync(path.join(changeDir, REVIEW_BRIEF_FILE))).toBe(true)",
+            "expect(ciEsc.status).toBe(4)",
+            "expect(parsed.escalated).toBe(true)",
+            "expect(parsed.code).toBe('QUICK_ESCALATION_REQUIRED')",
+            "expect(parsed.exitCode).toBe(4)"
+          ],
+          "headerContext": "it('hard-rejects verify --close with exit code 4 on risk/forbidden paths and auto-upgrades to full mode', () => {"
+        },
+        {
+          "id": "omits design.md in full mode without warnings, removes scenarioCount>=6 penalty, and writes .review-brief.md on verify",
+          "normalizedBody": "it('omits design.md in full mode without warnings, removes scenarioCount>=6 penalty, and writes .review-brief.md on verify', () => { const dir = createTempRepo(true); const created = createChange(dir, { id: 'add-formatter', mode: 'full', capability: 'formatter', lang: 'en' }); expect(fs.existsSync(path.join(created.changeDir, 'design.md'))).toBe(false); expect(fs.existsSync(path.join(created.changeDir, 'evidence.md'))).toBe(false); const scenarios = Array.from({ length: 10 }, (_, i) => `#### Scenario: Format case ${i + 1}\\n- **WHEN** input ${i + 1}\\n- **THEN** formatted` ).join('\\n\\n'); fs.writeFileSync( path.join(created.changeDir, 'specs', 'formatter', 'spec.md'), `## ADDED Requirements\\n\\n### Requirement: Clean Formatter\\nFormats cleanly.\\n\\n${scenarios}\\n`, 'utf8' ); fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [x] 1.1 Implement formatter\\n', 'utf8'); fs.writeFileSync(path.join(dir, 'src', 'formatter.ts'), 'export const fmt = (s: string) => s.trim();\\n', 'utf8'); const val = validateChange(dir, 'add-formatter', { strict: true }); expect(val.valid).toBe(true); expect(val.issues.some((i) => i.code === 'MISSING_DESIGN')).toBe(false); const card = buildPhaseBrief(dir, 'add-formatter', 'zh-CN'); expect(card.renderedText.split('\\n').length).toBeLessThanOrEqual(12); const plan = computeReviewPlan(dir, 'add-formatter'); expect(plan.scenarioCount).toBe(10); expect(plan.computedTier).toBe('light'); const verJson = runCli(['verify', 'add-formatter', '--trust', '--json'], dir); expect(verJson.status).toBe(0); const parsedVer = JSON.parse(verJson.stdout) as { allPassed: boolean; reviewBriefPath: string }; expect(parsedVer.allPassed).toBe(true); expect(parsedVer.reviewBriefPath).toContain('.review-brief.md'); expect(fs.existsSync(path.join(created.changeDir, REVIEW_BRIEF_FILE))).toBe(true); const fpBefore = computeWorkspaceFingerprint(dir); const probesDir = path.join(created.changeDir, '.probes'); fs.mkdirSync(probesDir, { recursive: true }); fs.writeFileSync(path.join(probesDir, '__sr_probe_edge.test.ts'), '// probe\\n', 'utf8'); expect(computeWorkspaceFingerprint(dir)).toBe(fpBefore); recordChangeReview(dir, 'add-formatter', { stage1: 'pass', stage2: 'pass', notes: 'clean' }); const arch = archiveChange(dir, 'add-formatter'); expect(arch.postArchiveValidation?.valid).toBe(true); expect(fs.existsSync(path.join(arch.archiveDir, '.probes'))).toBe(false); })",
+          "assertionTokens": [
+            "expect(fs.existsSync(path.join(created.changeDir, 'design.md'))).toBe(false)",
+            "expect(fs.existsSync(path.join(created.changeDir, 'evidence.md'))).toBe(false)",
+            "expect(val.valid).toBe(true)",
+            "expect(val.issues.some((i) => i.code === 'MISSING_DESIGN')).toBe(false)",
+            "expect(card.renderedText.split('\\n').length).toBeLessThanOrEqual(12)",
+            "expect(plan.scenarioCount).toBe(10)",
+            "expect(plan.computedTier).toBe('light')",
+            "expect(verJson.status).toBe(0)",
+            "expect(parsedVer.allPassed).toBe(true)",
+            "expect(parsedVer.reviewBriefPath).toContain('.review-brief.md')",
+            "expect(fs.existsSync(path.join(created.changeDir, REVIEW_BRIEF_FILE))).toBe(true)",
+            "expect(computeWorkspaceFingerprint(dir)).toBe(fpBefore)",
+            "expect(arch.postArchiveValidation?.valid).toBe(true)",
+            "expect(fs.existsSync(path.join(arch.archiveDir, '.probes'))).toBe(false)"
+          ],
+          "headerContext": "it('omits design.md in full mode without warnings, removes scenarioCount>=6 penalty, and writes .review-brief.md on verify', () => {"
+        },
+        {
+          "id": "enforces all 6 hard CLI gates (<=2 files, <=40 lines, <=1x, non-strict, no deleted tests, no strict risk)",
+          "normalizedBody": "it('enforces all 6 hard CLI gates (<=2 files, <=40 lines, <=1x, non-strict, no deleted tests, no strict risk)', async () => { const dir = createTempRepo(true); const created = createChange(dir, { id: 'update-pricing', mode: 'full', capability: 'pricing', lang: 'en' }); fs.writeFileSync( path.join(created.changeDir, 'specs', 'pricing', 'spec.md'), `## ADDED Requirements\\n\\n### Requirement: Price Calc\\nComputes prices.\\n\\n#### Scenario: Basic\\n- **WHEN** price 10\\n- **THEN** 10\\n`, 'utf8' ); fs.writeFileSync(path.join(created.changeDir, 'tasks.md'), '- [x] 1.1 Implement pricing\\n', 'utf8'); fs.writeFileSync( path.join(dir, 'src', 'pricing.ts'), 'export function calcPrice(cents: number): number {\\n return Math.round(cents);\\n}\\n', 'utf8' ); const v1 = await verifyChange(dir, 'update-pricing'); expect(v1.allPassed).toBe(true); const rev = recordChangeReview(dir, 'update-pricing', { stage1: 'pass', stage2: 'pass', notes: 'Stage 1 + SECOND-PASS clean' }); expect(rev.computedTier).toBe('standard'); expect(rev.review.reviewer).toBe('host'); expect(rev.review.degraded).toBeUndefined(); fs.writeFileSync( path.join(dir, 'src', 'pricing.ts'), 'export function calcPrice(cents: number): number {\\n if (!Number.isFinite(cents)) throw new RangeError(\"invalid\");\\n return Math.round(cents);\\n}\\n', 'utf8' ); const refCli = runCli(['verify', 'update-pricing', '--trust', '--refresh-review', '--json'], dir); expect(refCli.status).toBe(0); const refJson = JSON.parse(refCli.stdout) as { refreshedReview: { changedProdFiles: string[]; changedProdLines: number; refreshCount: number }; }; expect(refJson.refreshedReview.changedProdFiles).toEqual(['src/pricing.ts']); expect(refJson.refreshedReview.changedProdLines).toBeLessThanOrEqual(40); expect(refJson.refreshedReview.refreshCount).toBe(1); expect(getChangeSummary(dir, 'update-pricing').reviewPassed).toBe(true); fs.appendFileSync(path.join(dir, 'src', 'pricing.ts'), '\\nexport const X = 1;\\n', 'utf8'); const v2 = await verifyChange(dir, 'update-pricing'); expect(() => refreshReviewAfterImportantFix(dir, 'update-pricing', v2.fingerprint)).toThrow( SpecRuleError ); recordChangeReview(dir, 'update-pricing', { stage1: 'pass', stage2: 'pass', notes: 'fresh' }); fs.writeFileSync( path.join(dir, 'tests', 'math.test.ts'), `import { describe, it, expect } from 'vitest';\\ndescribe('math', () => {\\n it('adds', () => { expect(1+1).toBe(2); });\\n});\\n`, 'utf8' ); const v3 = await verifyChange(dir, 'update-pricing'); try { refreshReviewAfterImportantFix(dir, 'update-pricing', v3.fingerprint); expect.unreachable('should reject shrunk test count'); } catch (err) { expect((err as SpecRuleError).code).toBe('REVIEW_REFRESH_DENIED'); expect((err as SpecRuleError).message).toContain('decreased'); } fs.writeFileSync( path.join(dir, 'tests', 'math.test.ts'), `import { describe, it, expect } from 'vitest';\\ndescribe('math', () => {\\n it('adds', () => { expect(1+1).toBe(2); });\\n it('subtracts', () => { expect(2-1).toBe(1); });\\n});\\n`, 'utf8' ); await verifyChange(dir, 'update-pricing'); recordChangeReview(dir, 'update-pricing', { stage1: 'pass', stage2: 'pass', notes: 'fresh2' }); const bigChunk = Array.from({ length: 45 }, (_, i) => `export const v${i} = ${i};`).join('\\n'); fs.appendFileSync(path.join(dir, 'src', 'pricing.ts'), `\\n${bigChunk}\\n`, 'utf8'); const v4 = await verifyChange(dir, 'update-pricing'); try { refreshReviewAfterImportantFix(dir, 'update-pricing', v4.fingerprint); expect.unreachable('should reject >40 lines'); } catch (err) { expect((err as SpecRuleError).code).toBe('REVIEW_REFRESH_DENIED'); expect((err as SpecRuleError).message).toContain('limit <= 40'); } const strictChg = createChange(dir, { id: 'auth-strict', mode: 'full', capability: 'auth', lang: 'en' }); fs.writeFileSync( path.join(strictChg.changeDir, 'specs', 'auth', 'spec.md'), `## ADDED Requirements\\n\\n### Requirement: Auth\\nAuth.\\n\\n#### Scenario: Check\\n- **WHEN** call\\n- **THEN** ok\\n`, 'utf8' ); fs.writeFileSync(path.join(strictChg.changeDir, 'tasks.md'), '- [x] 1.1 Auth\\n', 'utf8'); fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true }); fs.writeFileSync(path.join(dir, 'src', 'auth', 'guard.ts'), 'export const ok = true;\\n', 'utf8'); await verifyChange(dir, 'auth-strict'); recordChangeReview(dir, 'auth-strict', { stage1: 'pass', stage2: 'pass', tier: 'strict', reviewer: 'self-fallback', allowDegraded: true, notes: 'Strict degraded review for refresh-review denial test' }); fs.appendFileSync(path.join(dir, 'src', 'auth', 'guard.ts'), '// 1 line tweak\\n', 'utf8'); const vStrict = await verifyChange(dir, 'auth-strict'); try { refreshReviewAfterImportantFix(dir, 'auth-strict', vStrict.fingerprint); expect.unreachable('strict change must deny refresh-review'); } catch (err) { expect((err as SpecRuleError).code).toBe('REVIEW_REFRESH_DENIED'); expect((err as SpecRuleError).message).toContain('strict'); } })",
+          "assertionTokens": [
+            "expect(v1.allPassed).toBe(true)",
+            "expect(rev.computedTier).toBe('standard')",
+            "expect(rev.review.reviewer).toBe('host')",
+            "expect(rev.review.degraded).toBeUndefined()",
+            "expect(refCli.status).toBe(0)",
+            "expect(refJson.refreshedReview.changedProdFiles).toEqual(['src/pricing.ts'])",
+            "expect(refJson.refreshedReview.changedProdLines).toBeLessThanOrEqual(40)",
+            "expect(refJson.refreshedReview.refreshCount).toBe(1)",
+            "expect(getChangeSummary(dir, 'update-pricing').reviewPassed).toBe(true)",
+            "expect(() => refreshReviewAfterImportantFix(dir, 'update-pricing', v2.fingerprint)).toThrow(",
+            "`import { describe, it, expect } from 'vitest';\\ndescribe('math', () => {\\n it('adds', () => { expect(1+1).toBe(2); });\\n});\\n`,",
+            "expect((err as SpecRuleError).code).toBe('REVIEW_REFRESH_DENIED')",
+            "expect((err as SpecRuleError).message).toContain('decreased')",
+            "`import { describe, it, expect } from 'vitest';\\ndescribe('math', () => {\\n it('adds', () => { expect(1+1).toBe(2); });\\n it('subtracts', () => { expect(2-1).toBe(1); });\\n});\\n`,",
+            "expect((err as SpecRuleError).code).toBe('REVIEW_REFRESH_DENIED')",
+            "expect((err as SpecRuleError).message).toContain('limit <= 40')",
+            "expect((err as SpecRuleError).code).toBe('REVIEW_REFRESH_DENIED')",
+            "expect((err as SpecRuleError).message).toContain('strict')"
+          ],
+          "headerContext": "it('enforces all 6 hard CLI gates (<=2 files, <=40 lines, <=1x, non-strict, no deleted tests, no strict risk)', async () => {"
+        },
+        {
+          "id": "adds",
+          "normalizedBody": "it('adds', () => { expect(1+1).toBe(2); })",
+          "assertionTokens": [
+            "it('adds', () => { expect(1+1).toBe(2); })"
+          ],
+          "headerContext": "it('adds', () => { expect(1+1).toBe(2); });\\n});\\n`,"
+        },
+        {
+          "id": "adds",
+          "normalizedBody": "it('adds', () => { expect(1+1).toBe(2); })",
+          "assertionTokens": [
+            "it('adds', () => { expect(1+1).toBe(2); })"
+          ],
+          "headerContext": "it('adds', () => { expect(1+1).toBe(2); });\\n  it('subtracts', () => { expect(2-1).toBe(1); });\\n});\\n`,"
+        },
+        {
+          "id": "subtracts",
+          "normalizedBody": "it('subtracts', () => { expect(2-1).toBe(1); })",
+          "assertionTokens": [
+            "it('subtracts', () => { expect(2-1).toBe(1); })"
+          ],
+          "headerContext": "it('subtracts', () => { expect(2-1).toBe(1); });\\n});\\n`,"
+        },
+        {
+          "id": "indexes archived specs into spec-index.json, excludes it from codeFingerprint, surfaces invariants via `specrule context`, and warns on uncovered edits",
+          "normalizedBody": "it('indexes archived specs into spec-index.json, excludes it from codeFingerprint, surfaces invariants via `specrule context`, and warns on uncovered edits', async () => { const dir = createTempRepo(true); const chg = createChange(dir, { id: 'init-tax-rounding', mode: 'full', capability: 'tax-rounding', title: 'Enforce Banker Rounding for Tax', lang: 'en' }); fs.writeFileSync( path.join(chg.changeDir, 'specs', 'tax-rounding', 'spec.md'), `## ADDED Requirements\\n\\n### Requirement: Tax Banker Rounding Invariant\\nAll tax calculations SHALL strictly use \\`roundBankersCents\\` (round-half-to-even).\\n\\n#### Scenario: Half cent\\n- **WHEN** 2.5 cents\\n- **THEN** rounds to 2 cents\\n`, 'utf8' ); fs.writeFileSync(path.join(chg.changeDir, 'tasks.md'), '- [x] 1.1 Tax calc\\n', 'utf8'); fs.mkdirSync(path.join(dir, 'src', 'tax'), { recursive: true }); fs.writeFileSync( path.join(dir, 'src', 'tax', 'calc.ts'), 'export function roundBankersCents(v: number): number { return Math.round(v); }\\n', 'utf8' ); await verifyChange(dir, 'init-tax-rounding'); recordChangeReview(dir, 'init-tax-rounding', { stage1: 'pass', stage2: 'pass', notes: 'ok' }); archiveChange(dir, 'init-tax-rounding'); expect(fs.existsSync(getSpecIndexPath(dir))).toBe(true); const idx = loadSpecIndex(dir); expect(idx.capabilities['tax-rounding']?.paths).toContain('src/tax/calc.ts'); expect(idx.capabilities['tax-rounding']?.recentDecisions[0]?.changeId).toBe('init-tax-rounding'); const fp1 = computeWorkspaceFingerprint(dir); fs.appendFileSync(getSpecIndexPath(dir), '\\n', 'utf8'); expect(computeWorkspaceFingerprint(dir)).toBe(fp1); execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'archive tax'], { cwd: dir, stdio: 'ignore' }); const ctxExact = querySpecContext(dir, ['src/tax/calc.ts'], { lang: 'en' }); expect(ctxExact.matchedSpecs).toHaveLength(1); expect(ctxExact.matchedSpecs[0]?.capability).toBe('tax-rounding'); expect(ctxExact.renderedLines.length).toBeLessThanOrEqual(80); expect(ctxExact.renderedText).toContain('Tax Banker Rounding Invariant'); const ctxSibling = querySpecContext(dir, ['src/tax/refund-tax.ts'], { lang: 'zh-CN' }); expect(ctxSibling.matchedSpecs).toHaveLength(1); expect(ctxSibling.matchedSpecs[0]?.matchReason).toContain('directory prefix'); const cliCtx = runCli(['context', 'src/tax/calc.ts', '--json'], dir); expect(cliCtx.status).toBe(0); const parsedCtx = JSON.parse(cliCtx.stdout) as { matchedSpecs: Array<{ capability: string }> }; expect(parsedCtx.matchedSpecs[0]?.capability).toBe('tax-rounding'); createChange(dir, { id: 'tweak-tax', mode: 'quick', lang: 'en' }); fs.appendFileSync(path.join(dir, 'src', 'tax', 'calc.ts'), '// comment\\n', 'utf8'); const uncovered = findUncoveredSpecWarnings(dir, 'tweak-tax', ['src/tax/calc.ts']); expect(uncovered.length).toBeGreaterThanOrEqual(1); expect(uncovered[0]).toContain('UNCOVERED_SPEC_REQUIREMENT'); expect(uncovered[0]).toContain('tax-rounding'); })",
+          "assertionTokens": [
+            "expect(fs.existsSync(getSpecIndexPath(dir))).toBe(true)",
+            "expect(idx.capabilities['tax-rounding']?.paths).toContain('src/tax/calc.ts')",
+            "expect(idx.capabilities['tax-rounding']?.recentDecisions[0]?.changeId).toBe('init-tax-rounding')",
+            "expect(computeWorkspaceFingerprint(dir)).toBe(fp1)",
+            "expect(ctxExact.matchedSpecs).toHaveLength(1)",
+            "expect(ctxExact.matchedSpecs[0]?.capability).toBe('tax-rounding')",
+            "expect(ctxExact.renderedLines.length).toBeLessThanOrEqual(80)",
+            "expect(ctxExact.renderedText).toContain('Tax Banker Rounding Invariant')",
+            "expect(ctxSibling.matchedSpecs).toHaveLength(1)",
+            "expect(ctxSibling.matchedSpecs[0]?.matchReason).toContain('directory prefix')",
+            "expect(cliCtx.status).toBe(0)",
+            "expect(parsedCtx.matchedSpecs[0]?.capability).toBe('tax-rounding')",
+            "expect(uncovered.length).toBeGreaterThanOrEqual(1)",
+            "expect(uncovered[0]).toContain('UNCOVERED_SPEC_REQUIREMENT')",
+            "expect(uncovered[0]).toContain('tax-rounding')"
+          ],
+          "headerContext": "it('indexes archived specs into spec-index.json, excludes it from codeFingerprint, surfaces invariants via `specrule context`, and warns on uncovered edits', async () => {"
+        }
+      ]
+    },
+    {
+      "relPath": "tests/v065-hardening.test.ts",
+      "sha256": "4c9c734970602194e434347ccd17f8c9813358ba6e9720ac16189967bb10c436",
+      "assertionCount": 57,
+      "blocks": [
+        {
+          "id": "[S1] quick->full exit 4 migrates micro spec without empty tasks.md, fixes contradictory hint, records escalation audit, and rejects blank --allow-no-red",
+          "normalizedBody": "it('[S1] quick->full exit 4 migrates micro spec without empty tasks.md, fixes contradictory hint, records escalation audit, and rejects blank --allow-no-red', () => { const dir = makeTempDir('sr-v065-s1-'); initGitRepo(dir); fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true }); fs.mkdirSync(path.join(dir, 'tests'), { recursive: true }); fs.writeFileSync(path.join(dir, 'src', 'auth', 'tokenCache.ts'), 'export const ttl = 1;\\n', 'utf8'); fs.writeFileSync( path.join(dir, 'tests', 'tokenCache.test.ts'), `// [S1] ttl check\\n// [S2] boundary check\\nit('[S1] rejects bad ttl', () => {});\\nit('[S2] expires at boundary', () => {});\\n`, 'utf8' ); writeSpecRuleConfig(dir); commitAll(dir, 'init'); createChange(dir, { id: 'fix-ttl', mode: 'quick', lang: 'zh-CN' }); fs.writeFileSync( path.join(dir, 'specrule', 'changes', 'fix-ttl', 'spec.md'), `# Quick Spec: fix-ttl #### Scenario [S1]: 拒绝非正 TTL - **GIVEN** 初始缓存 - **WHEN** 传入 ttl <= 0 - **THEN** 抛出异常 #### Scenario [S2]: 到期边界立即失效 - **GIVEN** 令牌到期时间 T - **WHEN** 当前时间等于 T - **THEN** 拒绝访问并清理 ### Invariant: 过期令牌绝不允许通过校验 `, 'utf8' ); fs.writeFileSync( path.join(dir, 'src', 'auth', 'tokenCache.ts'), 'export const ttl = 2;\\nexport function check(now: number, exp: number) { if (now >= exp) throw new Error(\"expired\"); }\\n', 'utf8' ); const closeRes = runBin(dir, ['verify', 'fix-ttl', '--close', '--notes', '核验 TTL 边界与过期清理']); expect(closeRes.status).toBe(4); const combined = `${closeRes.stdout}\\n${closeRes.stderr}`; expect(combined).toContain('QUICK_ESCALATION_REQUIRED'); expect(combined).not.toMatch(/specrule mode fix-ttl full/i); expect(combined).toMatch(/--red|--allow-no-red/); const chgDir = path.join(dir, 'specrule', 'changes', 'fix-ttl'); expect(fs.existsSync(path.join(chgDir, 'tasks.md'))).toBe(false); const migratedSpecPath = path.join(chgDir, 'specs', 'fix-ttl', 'spec.md'); expect(fs.existsSync(migratedSpecPath)).toBe(true); const migratedContent = fs.readFileSync(migratedSpecPath, 'utf8'); expect(migratedContent).toContain('[S1]'); expect(migratedContent).toContain('[S2]'); expect(migratedContent).toContain('过期令牌绝不允许通过校验'); expect(migratedContent).not.toMatch(/TODO|TBD|\\[Requirement/i); const meta = readChangeMetadata(chgDir, 'fix-ttl'); expect(meta.mode).toBe('full'); expect(meta.escalatedFromQuick).toBe(true); expect(typeof meta.escalatedFromQuickAt).toBe('string'); fs.appendFileSync(migratedSpecPath, '\\n<!-- user-edited-marker -->\\n', 'utf8'); upgradeChangeMode(dir, 'fix-ttl', 'full', { lang: 'zh-CN', noTasks: true }); expect(fs.readFileSync(migratedSpecPath, 'utf8')).toContain('<!-- user-edited-marker -->'); const { briefPath } = writeReviewBriefFile(dir, 'fix-ttl'); expect(fs.readFileSync(briefPath, 'utf8')).toMatch(/Escalated from quick/i); const blankWaiver = runBin(dir, ['finish', 'fix-ttl', '--allow-no-red', ' ']); expect(blankWaiver.status).toBe(2); expect(`${blankWaiver.stdout}\\n${blankWaiver.stderr}`).toMatch(/RED_RECEIPT_REQUIRED/); })",
+          "assertionTokens": [
+            "expect(closeRes.status).toBe(4)",
+            "expect(combined).toContain('QUICK_ESCALATION_REQUIRED')",
+            "expect(combined).not.toMatch(/specrule mode fix-ttl full/i)",
+            "expect(combined).toMatch(/--red|--allow-no-red/)",
+            "expect(fs.existsSync(path.join(chgDir, 'tasks.md'))).toBe(false)",
+            "expect(fs.existsSync(migratedSpecPath)).toBe(true)",
+            "expect(migratedContent).toContain('[S1]')",
+            "expect(migratedContent).toContain('[S2]')",
+            "expect(migratedContent).toContain('过期令牌绝不允许通过校验')",
+            "expect(migratedContent).not.toMatch(/TODO|TBD|\\[Requirement/i)",
+            "expect(meta.mode).toBe('full')",
+            "expect(meta.escalatedFromQuick).toBe(true)",
+            "expect(typeof meta.escalatedFromQuickAt).toBe('string')",
+            "expect(fs.readFileSync(migratedSpecPath, 'utf8')).toContain('<!-- user-edited-marker -->')",
+            "expect(fs.readFileSync(briefPath, 'utf8')).toMatch(/Escalated from quick/i)",
+            "expect(blankWaiver.status).toBe(2)",
+            "expect(`${blankWaiver.stdout}\\n${blankWaiver.stderr}`).toMatch(/RED_RECEIPT_REQUIRED/)"
+          ],
+          "headerContext": "it('[S1] quick->full exit 4 migrates micro spec without empty tasks.md, fixes contradictory hint, records escalation audit, and rejects blank --allow-no-red', () => {"
+        },
+        {
+          "id": "[S2] aligns risk classifier for createHmac/timingSafeEqual/tokenCache while keeping tokenizer.ts LIGHT",
+          "normalizedBody": "it('[S2] aligns risk classifier for createHmac/timingSafeEqual/tokenCache while keeping tokenizer.ts LIGHT', () => { const dirA = makeTempDir('sr-v065-s2a-'); initGitRepo(dirA); fs.mkdirSync(path.join(dirA, 'src', 'cache'), { recursive: true }); fs.writeFileSync(path.join(dirA, 'src', 'cache', 'tokenCache.ts'), 'export const x = 1;\\n', 'utf8'); writeSpecRuleConfig(dirA); commitAll(dirA, 'init'); createChange(dirA, { id: 'cache-tok', mode: 'quick', lang: 'zh-CN' }); fs.writeFileSync( path.join(dirA, 'src', 'cache', 'tokenCache.ts'), `import crypto from 'node:crypto';\\nexport async function verify(a: Buffer, b: Buffer) { const h = crypto.createHmac('sha256', 'k'); return crypto.timingSafeEqual(a, b) && Boolean(h); }\\n`, 'utf8' ); const planA = computeReviewPlan(dirA, 'cache-tok'); expect(planA.riskFloor).toBe('strict'); expect(planA.computedTier).toBe('strict'); const dirB = makeTempDir('sr-v065-s2b-'); initGitRepo(dirB); fs.mkdirSync(path.join(dirB, 'src', 'billing'), { recursive: true }); fs.writeFileSync(path.join(dirB, 'src', 'billing', 'digest.py'), 'def f(): return \"\"\\n', 'utf8'); writeSpecRuleConfig(dirB); commitAll(dirB, 'init'); createChange(dirB, { id: 'py-hmac', mode: 'full', noTasks: true, lang: 'zh-CN' }); fs.writeFileSync( path.join(dirB, 'src', 'billing', 'digest.py'), 'import hmac, hashlib\\ndef f(k, m): return hmac.new(k, m, hashlib.sha256).hexdigest()\\n', 'utf8' ); const planB = computeReviewPlan(dirB, 'py-hmac'); expect(planB.riskFloor).toBe('strict'); const dirC = makeTempDir('sr-v065-s2c-'); initGitRepo(dirC); fs.mkdirSync(path.join(dirC, 'src', 'utils'), { recursive: true }); fs.writeFileSync(path.join(dirC, 'src', 'utils', 'tokenizer.ts'), 'export function lex(s: string) { return s.split(\" \"); }\\n', 'utf8'); writeSpecRuleConfig(dirC); commitAll(dirC, 'init'); createChange(dirC, { id: 'lex-fix', mode: 'quick', lang: 'zh-CN' }); fs.writeFileSync( path.join(dirC, 'src', 'utils', 'tokenizer.ts'), 'export function lex(s: string) { return s.trim().split(/\\\\s+/); }\\n', 'utf8' ); const planC = computeReviewPlan(dirC, 'lex-fix'); expect(planC.riskFloor).toBe('light'); expect(planC.computedTier).toBe('light'); })",
+          "assertionTokens": [
+            "expect(planA.riskFloor).toBe('strict')",
+            "expect(planA.computedTier).toBe('strict')",
+            "expect(planB.riskFloor).toBe('strict')",
+            "expect(planC.riskFloor).toBe('light')",
+            "expect(planC.computedTier).toBe('light')"
+          ],
+          "headerContext": "it('[S2] aligns risk classifier for createHmac/timingSafeEqual/tokenCache while keeping tokenizer.ts LIGHT', () => {"
+        },
+        {
+          "id": "[S3] sanitizeCapabilityName supports Unicode/CJK capabilities and rejects traversal, reserved Windows names, and empty inputs",
+          "normalizedBody": "it('[S3] sanitizeCapabilityName supports Unicode/CJK capabilities and rejects traversal, reserved Windows names, and empty inputs', () => { const sanitizeCapabilityName = (pathsMod as Record<string, unknown>).sanitizeCapabilityName as | ((raw: string) => string) | undefined; expect(typeof sanitizeCapabilityName).toBe('function'); expect(sanitizeCapabilityName!('计费')).toBe('计费'); expect(sanitizeCapabilityName!('用户 认证')).toBe('用户-认证'); expect(sanitizeCapabilityName!('Billing Core')).toBe('billing-core'); expect(sanitizeCapabilityName!('user_auth-v2')).toBe('user_auth-v2'); const invalidInputs = [ '', ' ', '.', '..', '.hidden', 'trailing.', 'a/b', 'a\\\\b', 'foo:bar', 'CON', 'nul.txt', 'COM1', 'lpt9.spec', '***', 'bad\\u0000name', 'a'.repeat(81) ]; for (const bad of invalidInputs) { let caught: unknown; try { sanitizeCapabilityName!(bad); } catch (err) { caught = err; } expect(isSpecRuleError(caught) && caught.code === 'INVALID_CAPABILITY_NAME', `expected INVALID_CAPABILITY_NAME for ${JSON.stringify(bad)}`).toBe(true); } const dir = makeTempDir('sr-v065-s3-'); writeSpecRuleConfig(dir); createChange(dir, { id: 'upgrade-billing', mode: 'full', capability: '计费', noTasks: true, lang: 'zh-CN' }); expect( fs.existsSync(path.join(dir, 'specrule', 'changes', 'upgrade-billing', 'specs', '计费', 'spec.md')) ).toBe(true); expect( fs.existsSync(path.join(dir, 'specrule', 'changes', 'upgrade-billing', 'specs', 'spec.md')) ).toBe(false); })",
+          "assertionTokens": [
+            "expect(typeof sanitizeCapabilityName).toBe('function')",
+            "expect(sanitizeCapabilityName!('计费')).toBe('计费')",
+            "expect(sanitizeCapabilityName!('用户 认证')).toBe('用户-认证')",
+            "expect(sanitizeCapabilityName!('Billing Core')).toBe('billing-core')",
+            "expect(sanitizeCapabilityName!('user_auth-v2')).toBe('user_auth-v2')",
+            "expect(isSpecRuleError(caught) && caught.code === 'INVALID_CAPABILITY_NAME', `expected INVALID_CAPABILITY_NAME for ${JSON.stringify(bad)}`).toBe(true)",
+            "expect(",
+            "expect("
+          ],
+          "headerContext": "it('[S3] sanitizeCapabilityName supports Unicode/CJK capabilities and rejects traversal, reserved Windows names, and empty inputs', () => {"
+        },
+        {
+          "id": "[S4] scans Python first-statement docstrings for [Sn]/@spec tags while isolating body strings, f-strings, and multi-decorator skips",
+          "normalizedBody": "it('[S4] scans Python first-statement docstrings for [Sn]/@spec tags while isolating body strings, f-strings, and multi-decorator skips', () => { const dir = makeTempDir('sr-v065-s4-'); initGitRepo(dir); writeSpecRuleConfig(dir); createChange(dir, { id: 'py-trace', mode: 'full', capability: 'billing', noTasks: true, lang: 'zh-CN' }); fs.writeFileSync( path.join(dir, 'specrule', 'changes', 'py-trace', 'specs', 'billing', 'spec.md'), `# Delta Spec: billing ## ADDED Requirements ### Requirement: Python Docstring Trace \\`src/a.py\\` SHALL work. #### Scenario [S1]: 标准三引号 docstring - **GIVEN** a - **WHEN** b - **THEN** c #### Scenario [S2]: 多行签名 async def + raw docstring @spec - **GIVEN** a - **WHEN** b - **THEN** c #### Scenario [S3]: f-string 不得误计为 docstring - **GIVEN** a - **WHEN** b - **THEN** c #### Scenario [S4]: 函数体第二条语句普通字符串不得误计 - **GIVEN** a - **WHEN** b - **THEN** c #### Scenario [S5]: 多装饰器跳过测试必须判为 skipped - **GIVEN** a - **WHEN** b - **THEN** c `, 'utf8' ); fs.mkdirSync(path.join(dir, 'tests'), { recursive: true }); fs.writeFileSync( path.join(dir, 'tests', 'test_billing.py'), `import unittest import pytest class BillingTests(unittest.TestCase): def test_s1_standard_docstring(self): \"\"\"[S1] 标准三引号 docstring\"\"\" self.assertTrue(True) async def test_s2_multiline_sig( self, flag: bool = True, ) -> None: # leading comment inside def before docstring r\"\"\" @spec S2 multi-line raw docstring \"\"\" self.assertTrue(flag) def test_fstring_not_docstring(self): f\"[S3] f-string must NOT count as docstring\" self.assertTrue(True) def test_later_body_string_not_docstring(self): x = 1 \"\"\"[S4] not the first statement in body\"\"\" self.assertEqual(x, 1) @pytest.mark.skip(reason=\"temporarily disabled\") @pytest.mark.parametrize(\"v\", [1, 2]) @unittest.expectedFailure def test_s5_multi_decorator_skipped(self, v): \"\"\"[S5] skipped via decorator stack\"\"\" self.assertEqual(v, v) `, 'utf8' ); const trace = scanScenarioTraceability(dir, 'py-trace'); expect(trace.mapped.map((m) => m.scenarioId)).toContain('S1'); expect(trace.mapped.map((m) => m.scenarioId)).toContain('S2'); expect(trace.unmappedIds).toContain('S3'); expect(trace.unmappedIds).toContain('S4'); expect(trace.skippedIds).toContain('S5'); })",
+          "assertionTokens": [
+            "self.assertTrue(True)",
+            "self.assertTrue(flag)",
+            "self.assertTrue(True)",
+            "self.assertEqual(x, 1)",
+            "self.assertEqual(v, v)",
+            "expect(trace.mapped.map((m) => m.scenarioId)).toContain('S1')",
+            "expect(trace.mapped.map((m) => m.scenarioId)).toContain('S2')",
+            "expect(trace.unmappedIds).toContain('S3')",
+            "expect(trace.unmappedIds).toContain('S4')",
+            "expect(trace.skippedIds).toContain('S5')"
+          ],
+          "headerContext": "it('[S4] scans Python first-statement docstrings for [Sn]/@spec tags while isolating body strings, f-strings, and multi-decorator skips', () => {"
+        },
+        {
+          "id": "[S5] uninstall prunes empty whitelisted parent tool dirs without touching user files, and listWorktrees handles core.quotepath=true Chinese paths",
+          "normalizedBody": "it('[S5] uninstall prunes empty whitelisted parent tool dirs without touching user files, and listWorktrees handles core.quotepath=true Chinese paths', () => { const dirA = makeTempDir('sr-v065-s5a-'); initGitRepo(dirA); fs.writeFileSync(path.join(dirA, 'README.md'), '# demo\\n', 'utf8'); commitAll(dirA, 'init'); const cfgA = loadConfig(dirA); cfgA.tools = ['claude']; cfgA.workflow.localOnly = true; fs.mkdirSync(path.join(dirA, 'specrule'), { recursive: true }); fs.writeFileSync( path.join(dirA, 'specrule', 'config.yaml'), 'language: zh-CN\\ntools:\\n - claude\\nworkflow:\\n defaultMode: full\\n localOnly: true\\n', 'utf8' ); const claudeTool = getToolById('claude')!; installToolAdapters({ projectRoot: dirA, config: cfgA, tools: [claudeTool] }); expect(fs.existsSync(path.join(dirA, '.claude', 'commands', 'sr'))).toBe(true); uninstallToolAdapters(dirA, { purgeSpecs: true }); expect(fs.existsSync(path.join(dirA, '.claude'))).toBe(false); const dirB = makeTempDir('sr-v065-s5b-'); initGitRepo(dirB); fs.writeFileSync(path.join(dirB, 'README.md'), '# demo\\n', 'utf8'); commitAll(dirB, 'init'); fs.mkdirSync(path.join(dirB, 'specrule'), { recursive: true }); fs.writeFileSync( path.join(dirB, 'specrule', 'config.yaml'), 'language: zh-CN\\ntools:\\n - claude\\nworkflow:\\n defaultMode: full\\n localOnly: true\\n', 'utf8' ); installToolAdapters({ projectRoot: dirB, config: cfgA, tools: [claudeTool] }); fs.writeFileSync(path.join(dirB, '.claude', 'custom-user-note.md'), 'keep me\\n', 'utf8'); uninstallToolAdapters(dirB, { purgeSpecs: true }); expect(fs.existsSync(path.join(dirB, '.claude', 'commands'))).toBe(false); expect(fs.existsSync(path.join(dirB, '.claude', 'custom-user-note.md'))).toBe(true); const baseC = makeTempDir('sr-v065-s5c-'); const cnRepo = path.join(baseC, '中文仓库'); fs.mkdirSync(cnRepo, { recursive: true }); initGitRepo(cnRepo, true); fs.writeFileSync(path.join(cnRepo, 'a.txt'), 'hi\\n', 'utf8'); commitAll(cnRepo, 'init'); const wtTarget = path.join(baseC, '工作树切片'); execFileSync('git', ['worktree', 'add', '-b', 'feat-cn', wtTarget], { cwd: cnRepo, stdio: 'ignore' }); const list = listWorktrees(cnRepo); expect(list.some((w) => w.worktreePath.includes('工作树切片'))).toBe(true); expect(list.some((w) => /\\\\[0-7]{3}/.test(path.basename(w.worktreePath)))).toBe(false); execFileSync('git', ['worktree', 'remove', '--force', wtTarget], { cwd: cnRepo, stdio: 'ignore' }); })",
+          "assertionTokens": [
+            "expect(fs.existsSync(path.join(dirA, '.claude', 'commands', 'sr'))).toBe(true)",
+            "expect(fs.existsSync(path.join(dirA, '.claude'))).toBe(false)",
+            "expect(fs.existsSync(path.join(dirB, '.claude', 'commands'))).toBe(false)",
+            "expect(fs.existsSync(path.join(dirB, '.claude', 'custom-user-note.md'))).toBe(true)",
+            "expect(list.some((w) => w.worktreePath.includes('工作树切片'))).toBe(true)",
+            "expect(list.some((w) => /\\\\[0-7]{3}/.test(path.basename(w.worktreePath)))).toBe(false)"
+          ],
+          "headerContext": "it('[S5] uninstall prunes empty whitelisted parent tool dirs without touching user files, and listWorktrees handles core.quotepath=true Chinese paths', () => {"
+        },
+        {
+          "id": "[S6] annotates stale active changes (>=14d) with [STALE: Xd] and actionable specrule abandon hint without deleting or breaking exit codes",
+          "normalizedBody": "it('[S6] annotates stale active changes (>=14d) with [STALE: Xd] and actionable specrule abandon hint without deleting or breaking exit codes', () => { const dir = makeTempDir('sr-v065-s6-'); initGitRepo(dir); writeSpecRuleConfig(dir); fs.mkdirSync(path.join(dir, 'specrule', 'specs', 'ledger'), { recursive: true }); fs.writeFileSync( path.join(dir, 'specrule', 'specs', 'ledger', 'spec.md'), `# ledger\\n\\n## Requirements\\n\\n### Requirement: Settle\\nSHALL settle.\\n\\n#### Scenario [S1]: ok\\n- **GIVEN** a\\n- **WHEN** b\\n- **THEN** c\\n`, 'utf8' ); createChange(dir, { id: 'old-stale', mode: 'full', capability: 'ledger', noTasks: true, lang: 'zh-CN' }); const oldDate = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString(); const oldMetaPath = path.join(dir, 'specrule', 'changes', 'old-stale', '.specrule.yaml'); fs.writeFileSync( oldMetaPath, fs .readFileSync(oldMetaPath, 'utf8') .replace(/updatedAt:.*/, `updatedAt: '${oldDate}'`) .replace(/createdAt:.*/, `createdAt: '${oldDate}'`), 'utf8' ); fs.writeFileSync( path.join(dir, 'specrule', 'changes', 'old-stale', 'specs', 'ledger', 'spec.md'), `# Delta Spec: ledger\\n\\n## MODIFIED Requirements\\n\\n### Requirement: Settle\\nOld wip.\\n\\n#### Scenario [S1]: old\\n- **GIVEN** a\\n- **WHEN** b\\n- **THEN** c\\n`, 'utf8' ); const getChangeStaleDays = (changeManagerMod as Record<string, unknown>).getChangeStaleDays as | ((root: string, id: string) => number) | undefined; expect(typeof getChangeStaleDays).toBe('function'); expect(getChangeStaleDays!(dir, 'old-stale')).toBeGreaterThanOrEqual(44); createChange(dir, { id: 'new-ledger', mode: 'full', capability: 'ledger', noTasks: true, lang: 'zh-CN' }); fs.writeFileSync( path.join(dir, 'specrule', 'changes', 'new-ledger', 'proposal.md'), '# Proposal: new-ledger\\n\\nNew settle.\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'specrule', 'changes', 'new-ledger', 'specs', 'ledger', 'spec.md'), `# Delta Spec: ledger\\n\\n## MODIFIED Requirements\\n\\n### Requirement: Settle\\nNew settle.\\n\\n#### Scenario [S1]: ok\\n- **GIVEN** a\\n- **WHEN** b\\n- **THEN** c\\n`, 'utf8' ); const val = validateChange(dir, 'new-ledger'); expect(val.valid).toBe(true); const conflictIssue = val.issues.find((i) => i.code === 'CROSS_CHANGE_CONFLICT'); expect(conflictIssue).toBeDefined(); expect(conflictIssue!.message).toMatch(/\\[STALE:\\s*\\d+d\\]/); expect(conflictIssue!.message).toContain('specrule abandon old-stale'); const listRes = runBin(dir, ['list']); expect(listRes.status).toBe(0); expect(listRes.stdout).toMatch(/\\[STALE:\\s*\\d+d\\]/); expect(listRes.stdout).toContain('specrule abandon old-stale'); expect(fs.existsSync(path.join(dir, 'specrule', 'changes', 'old-stale'))).toBe(true); const cfgPath = path.join(dir, 'specrule', 'config.yaml'); fs.writeFileSync( cfgPath, fs.readFileSync(cfgPath, 'utf8').replace('defaultMode: full', 'defaultMode: full\\n staleDays: 7'), 'utf8' ); const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(); fs.writeFileSync( oldMetaPath, fs .readFileSync(oldMetaPath, 'utf8') .replace(/updatedAt:.*/, `updatedAt: '${tenDaysAgo}'`) .replace(/createdAt:.*/, `createdAt: '${tenDaysAgo}'`), 'utf8' ); const valCustom = validateChange(dir, 'new-ledger'); const customConflict = valCustom.issues.find((i) => i.code === 'CROSS_CHANGE_CONFLICT'); expect(customConflict?.message).toMatch(/\\[STALE:\\s*(?:9|10)d\\]/); })",
+          "assertionTokens": [
+            "expect(typeof getChangeStaleDays).toBe('function')",
+            "expect(getChangeStaleDays!(dir, 'old-stale')).toBeGreaterThanOrEqual(44)",
+            "expect(val.valid).toBe(true)",
+            "expect(conflictIssue).toBeDefined()",
+            "expect(conflictIssue!.message).toMatch(/\\[STALE:\\s*\\d+d\\]/)",
+            "expect(conflictIssue!.message).toContain('specrule abandon old-stale')",
+            "expect(listRes.status).toBe(0)",
+            "expect(listRes.stdout).toMatch(/\\[STALE:\\s*\\d+d\\]/)",
+            "expect(listRes.stdout).toContain('specrule abandon old-stale')",
+            "expect(fs.existsSync(path.join(dir, 'specrule', 'changes', 'old-stale'))).toBe(true)",
+            "expect(customConflict?.message).toMatch(/\\[STALE:\\s*(?:9|10)d\\]/)"
+          ],
+          "headerContext": "it('[S6] annotates stale active changes (>=14d) with [STALE: Xd] and actionable specrule abandon hint without deleting or breaking exit codes', () => {"
+        }
+      ]
+    }
+  ]
+}

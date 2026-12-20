@@ -47,6 +47,7 @@ export interface WorkflowRulesConfig {
   autoPromptFlow: boolean;
   gitignoreAdapters?: boolean;
   localOnly?: boolean;
+  staleDays?: number;
   storesOnMissing?: StoresMissingPolicy;
   riskGlobs?: string[];
   quickForbiddenPaths?: string[];
@@ -155,6 +156,8 @@ export interface ChangeMetadata {
   verifiedAt?: string;
   verifiedFingerprint?: string;
   verifiedTasksSnapshot?: string;
+  escalatedFromQuick?: boolean;
+  escalatedFromQuickAt?: string;
   syncedAt?: string;
   syncedCapabilities?: string[];
   redEvidence?: RedEvidenceSummary;

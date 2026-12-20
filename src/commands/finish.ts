@@ -271,17 +271,26 @@ export async function runFinishCommand(
     // before downstream gates (tasks / strict probe) succeed.
     const requireTdd = config.workflow.requireTdd !== false;
     const metaBeforeGate = readChangeMetadata(changeDir, changeId);
-    const waiverRequested = options.allowNoRed?.trim() || '';
+    const cleanWaiverInput =
+      options.allowNoRed !== undefined
+        ? options.allowNoRed.replace(/[\x00-\x1f\x7f\u200b-\u200d\ufeff]/g, '').trim()
+        : undefined;
+    const blankWaiverExplicit = cleanWaiverInput !== undefined && cleanWaiverInput.length === 0;
+    const waiverRequested = cleanWaiverInput || '';
     const existingWaiver = metaBeforeGate.redEvidence?.allowNoRedReason?.trim() || '';
     const allowNoRedReason =
-      requireTdd && !redCheck.valid ? waiverRequested || existingWaiver : '';
+      requireTdd && !redCheck.valid && !blankWaiverExplicit
+        ? waiverRequested || existingWaiver
+        : '';
 
     const persistRedWaiverIfNeeded = (): void => {
       if (!requireTdd || redCheck.valid || !waiverRequested) return;
       const latest = readChangeMetadata(changeDir, changeId);
+      const nowIso = new Date().toISOString();
+      latest.updatedAt = nowIso;
       latest.redEvidence = {
         quality: latest.redEvidence?.quality ?? 'weak',
-        recordedAt: latest.redEvidence?.recordedAt ?? new Date().toISOString(),
+        recordedAt: latest.redEvidence?.recordedAt ?? nowIso,
         prodFingerprintAtRed: latest.redEvidence?.prodFingerprintAtRed ?? 'WAIVED',
         testFiles: latest.redEvidence?.testFiles ?? [],
         failedCount: latest.redEvidence?.failedCount ?? 0,
@@ -376,9 +385,13 @@ export async function runFinishCommand(
     // Hard stop #3: Full-mode TDD RED receipt & conservation gate (respected when requireTdd !== false)
     if (requireTdd && (!redCheck.present || !redCheck.valid) && !allowNoRedReason) {
       const code = !redCheck.present ? 'RED_RECEIPT_REQUIRED' : 'RED_RECEIPT_INVALID';
-      const msg = !redCheck.present
-        ? `Full-mode change "${changeId}" has no TDD RED receipt. Run \`specrule verify ${changeId} --red --test <test-file>\` before implementing, or pass \`specrule finish ${changeId} --allow-no-red "<reason>"\` to waive explicitly.`
-        : `${redCheck.reason} Restore RED assertions or pass \`specrule finish ${changeId} --allow-no-red "<reason>"\` to waive explicitly.`;
+      const msg = blankWaiverExplicit
+        ? '`--allow-no-red` requires a non-empty audit reason (blank/whitespace reasons are rejected).'
+        : !redCheck.present
+          ? metaBeforeGate.escalatedFromQuick
+            ? `Escalated change "${changeId}" (quick -> full) has no TDD RED receipt. Recommended: add a failing boundary test and run \`specrule verify ${changeId} --red --test <test-file>\`; or if already implemented & green, pass \`specrule finish ${changeId} --allow-no-red "escalated from quick: <reason>"\` for permanent audit.`
+            : `Full-mode change "${changeId}" has no TDD RED receipt. Run \`specrule verify ${changeId} --red --test <test-file>\` before implementing, or pass \`specrule finish ${changeId} --allow-no-red "<reason>"\` to waive explicitly.`
+          : `${redCheck.reason} Restore RED assertions or pass \`specrule finish ${changeId} --allow-no-red "<reason>"\` to waive explicitly.`;
       if (options.json) {
         console.log(
           JSON.stringify(

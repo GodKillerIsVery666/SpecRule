@@ -1,0 +1,38 @@
+id: harden-v065-escalation-i18n-trace
+title: v0.6.5 升档续接、Unicode能力名、Python Docstring追溯与卸载清理加固
+mode: full
+phase: archive
+createdAt: 2026-12-20T03:16:56.615Z
+updatedAt: 2026-12-20T03:44:57.031Z
+verifiedAt: 2026-12-20T03:44:30.857Z
+verifiedFingerprint: ca403c75585f57b7
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-20T03:30:06.157Z
+  prodFingerprintAtRed: 799e9f201f5d268e
+  testFiles:
+    - tests/v040-features.test.ts
+    - tests/v065-hardening.test.ts
+  failedCount: 1
+probe:
+  probeHash: f98ee994a768a6f6
+  codeFingerprint: ca403c75585f57b7
+  specHash: faae553fee2bb8b8
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 6
+  durationMs: 4986
+  attempts: 1
+  updatedAt: 2026-12-20T03:44:55.276Z
+  probeFiles:
+    - specrule/changes/harden-v065-escalation-i18n-trace/.probes/__sr_probe_v065_adversarial.test.ts
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: ca403c75585f57b7
+  artifactsFingerprint: 19fa29b17a9e2d29
+  updatedAt: 2026-12-20T03:44:55.808Z
+  notes: 盲测对抗探针初跑抓获10处真实生产缺陷（中间符号链接越界删外部目录、Python转义三引号/非docstring表达式/多行装饰器skip绕过、升档句号提示/多行不变量/跨行HTML注释、损坏时间戳/YAML回退死代码及3处静态边界），已全部修复并原样复跑4/4探针PASS且固化为永久回归测试。

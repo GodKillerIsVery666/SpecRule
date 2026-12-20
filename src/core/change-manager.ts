@@ -38,6 +38,7 @@ import {
   getLivingSpecsDir,
   getSpecRuleRoot,
   isValidChangeId,
+  sanitizeCapabilityName,
   slugifyChangeId,
   toPosixPath
 } from './paths.js';
@@ -96,6 +97,140 @@ export interface CreateChangeResult {
   createdFiles: string[];
 }
 
+export { DEFAULT_STALE_CHANGE_DAYS, getChangeStaleDays } from './validator.js';
+
+/**
+ * Resolves and validates a capability directory inside `changeDir/specs/` against path traversal.
+ */
+function resolveSafeCapabilitySpecDir(
+  changeDir: string,
+  rawCapability: string | undefined,
+  fallbackId: string
+): { capability: string; specDir: string } {
+  const capability =
+    rawCapability !== undefined ? sanitizeCapabilityName(rawCapability) : fallbackId;
+  const specsRoot = path.resolve(changeDir, 'specs');
+  const specDir = path.resolve(specsRoot, capability);
+  const rel = path.relative(specsRoot, specDir);
+  if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new SpecRuleError(
+      'INVALID_CAPABILITY_NAME',
+      `Invalid capability name "${rawCapability ?? fallbackId}": resolved path escapes specs/ directory.`
+    );
+  }
+  return { capability, specDir };
+}
+
+/**
+ * Extracts concrete scenarios (`#### Scenario [Sn]:`) and non-placeholder `### Invariant:` lines
+ * from a quick-mode micro `spec.md` into a valid, placeholder-free delta spec.
+ * Returns `null` when micro spec only contains template placeholders.
+ */
+function buildMigratedDeltaFromQuickSpec(
+  capability: string,
+  title: string,
+  microSpecRaw: string
+): string | null {
+  const normalized = microSpecRaw.replace(/\r\n/g, '\n');
+  // Strip multi-line HTML comments globally first so `### 不变量: <!--\n待补\n-->` never masquerades as real text
+  const strippedHtml = normalized.replace(/<!--[\s\S]*?-->/g, '');
+  const lines = strippedHtml.split('\n');
+
+  const scenarioBlocks: string[] = [];
+  const invariantLines: string[] = [];
+  let inScenario = false;
+  let currentScenario: string[] = [];
+  let inInvariant = false;
+  let currentInvPrefix = '';
+  let currentInvBody: string[] = [];
+
+  const flushScenario = () => {
+    if (currentScenario.length > 0) {
+      const text = currentScenario.join('\n').trim();
+      if (text) scenarioBlocks.push(text);
+      currentScenario = [];
+    }
+    inScenario = false;
+  };
+
+  const flushInvariant = () => {
+    if (inInvariant) {
+      const body = currentInvBody
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (body.length > 0 && !/^(?:TODO|TBD|\.\.\.)$/i.test(body)) {
+        invariantLines.push(`${currentInvPrefix} ${body}`);
+      }
+      currentInvPrefix = '';
+      currentInvBody = [];
+      inInvariant = false;
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^#{1,4}\s*(?:Scenario|场景)\s*\[[^\]]+\]/i.test(trimmed)) {
+      flushScenario();
+      flushInvariant();
+      inScenario = true;
+      currentScenario.push(trimmed.replace(/^#{1,4}\s*/, '#### '));
+      continue;
+    }
+    if (/^###\s*(?:Invariant|不变量)\s*[:：]/i.test(trimmed)) {
+      flushScenario();
+      flushInvariant();
+      const colonIdx = trimmed.search(/[:：]/);
+      currentInvPrefix = trimmed.slice(0, colonIdx + 1).trim();
+      const sameLineBody = colonIdx >= 0 ? trimmed.slice(colonIdx + 1).trim() : '';
+      inInvariant = true;
+      if (sameLineBody) currentInvBody.push(sameLineBody);
+      continue;
+    }
+    if (inInvariant) {
+      if (!trimmed || /^#{1,4}\s+/.test(trimmed)) {
+        flushInvariant();
+      } else {
+        currentInvBody.push(trimmed);
+        continue;
+      }
+    }
+    if (inScenario) {
+      if (/^#{1,3}\s+/.test(trimmed)) {
+        flushScenario();
+      } else {
+        currentScenario.push(line);
+      }
+    }
+  }
+  flushScenario();
+  flushInvariant();
+
+  if (scenarioBlocks.length === 0) return null;
+
+  const hasPlaceholder = scenarioBlocks.some((b) =>
+    /\bTODO\b|\bTBD\b|\[Requirement/i.test(b)
+  );
+  if (hasPlaceholder) return null;
+
+  const sections: string[] = [
+    `# Delta Spec: ${capability}`,
+    '',
+    '## ADDED Requirements',
+    '',
+    `### Requirement: ${title}`,
+    `The system SHALL implement the validated behaviors and boundaries migrated from quick spec \`${capability}\`.`,
+    '',
+    scenarioBlocks.join('\n\n')
+  ];
+  if (invariantLines.length > 0) {
+    sections.push('', ...invariantLines);
+  }
+  sections.push('');
+  return sections.join('\n');
+}
+
 export function createChange(
   projectRoot: string,
   options: CreateChangeOptions
@@ -112,6 +247,13 @@ export function createChange(
   if (fs.existsSync(changeDir)) {
     throw new SpecRuleError('CHANGE_ALREADY_EXISTS', `Change "${changeId}" already exists.`);
   }
+
+  const mode: WorkflowMode = options.mode ?? 'full';
+  // Validate capability BEFORE creating any files on disk (prevents half-created change dirs)
+  const resolvedCap =
+    mode === 'full'
+      ? resolveSafeCapabilitySpecDir(changeDir, options.capability, changeId)
+      : null;
 
   const normalizedTouchGlobs = (options.touchGlobs ?? [])
     .map(normalizeGlob)
@@ -133,7 +275,6 @@ export function createChange(
     }
   }
 
-  const mode: WorkflowMode = options.mode ?? 'full';
   const title = options.title?.trim() || formatTitleFromId(changeId);
   const now = new Date().toISOString();
 
@@ -163,7 +304,7 @@ export function createChange(
     createdFiles.push(microSpecPath);
   }
 
-  if (mode === 'full') {
+  if (mode === 'full' && resolvedCap) {
     const proposalPath = path.join(changeDir, 'proposal.md');
     fs.writeFileSync(
       proposalPath,
@@ -172,10 +313,7 @@ export function createChange(
     );
     createdFiles.push(proposalPath);
 
-    const capability = options.capability
-      ? slugifyChangeId(options.capability)
-      : changeId;
-    const specDir = path.join(changeDir, 'specs', capability);
+    const { capability, specDir } = resolvedCap;
     fs.mkdirSync(specDir, { recursive: true });
     const specPath = path.join(specDir, 'spec.md');
     fs.writeFileSync(specPath, renderDeltaSpecTemplate(capability, options.lang), 'utf8');
@@ -1129,7 +1267,12 @@ export function upgradeChangeMode(
   projectRoot: string,
   changeId: string,
   targetMode: WorkflowMode,
-  options: { capability?: string; lang?: ResolvedLanguage } = {}
+  options: {
+    capability?: string;
+    lang?: ResolvedLanguage;
+    noTasks?: boolean;
+    escalatedFromQuick?: boolean;
+  } = {}
 ): UpgradeModeResult {
   const changeDir = getChangeDir(projectRoot, changeId);
   if (!fs.existsSync(changeDir)) {
@@ -1149,6 +1292,12 @@ export function upgradeChangeMode(
     return { changeId, previousMode: meta.mode, mode: targetMode, createdFiles };
   }
 
+  const existingCaps = listDeltaSpecCapabilities(changeDir);
+  const resolvedCap =
+    existingCaps.length === 0
+      ? resolveSafeCapabilitySpecDir(changeDir, options.capability, changeId)
+      : null;
+
   const lang: ResolvedLanguage = options.lang ?? 'en';
   const proposalPath = path.join(changeDir, 'proposal.md');
   if (!fs.existsSync(proposalPath)) {
@@ -1159,23 +1308,37 @@ export function upgradeChangeMode(
     createdFiles.push(proposalPath);
   }
 
-  const tasksPath = path.join(changeDir, 'tasks.md');
-  if (!fs.existsSync(tasksPath)) {
-    writeFileAtomically(tasksPath, renderTasksTemplate(changeId, meta.title, lang));
-    createdFiles.push(tasksPath);
+  if (!options.noTasks) {
+    const tasksPath = path.join(changeDir, 'tasks.md');
+    if (!fs.existsSync(tasksPath)) {
+      writeFileAtomically(tasksPath, renderTasksTemplate(changeId, meta.title, lang));
+      createdFiles.push(tasksPath);
+    }
   }
 
-  const existingCaps = listDeltaSpecCapabilities(changeDir);
-  if (existingCaps.length === 0) {
-    const capability = options.capability ? slugifyChangeId(options.capability) : changeId;
-    const specPath = path.join(changeDir, 'specs', capability, 'spec.md');
-    writeFileAtomically(specPath, renderDeltaSpecTemplate(capability, lang));
+  if (existingCaps.length === 0 && resolvedCap) {
+    const { capability, specDir } = resolvedCap;
+    const specPath = path.join(specDir, 'spec.md');
+    const microSpecPath = path.join(changeDir, 'spec.md');
+    const migrated = fs.existsSync(microSpecPath)
+      ? buildMigratedDeltaFromQuickSpec(
+          capability,
+          meta.title,
+          fs.readFileSync(microSpecPath, 'utf8')
+        )
+      : null;
+    writeFileAtomically(specPath, migrated ?? renderDeltaSpecTemplate(capability, lang));
     createdFiles.push(specPath);
   }
 
   const previousMode = meta.mode;
+  const now = new Date().toISOString();
   meta.mode = 'full';
-  meta.updatedAt = new Date().toISOString();
+  meta.updatedAt = now;
+  if (options.escalatedFromQuick && previousMode === 'quick') {
+    meta.escalatedFromQuick = true;
+    meta.escalatedFromQuickAt = now;
+  }
   // Upgrading from quick to full invalidates any previous stage1-skipped quick review
   if (meta.review?.stage1 === 'skipped') {
     delete meta.review;
