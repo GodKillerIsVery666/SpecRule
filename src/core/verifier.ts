@@ -44,6 +44,8 @@ export interface VerifyChangeOptions {
   /** Optional heartbeat callback emitted when a silent process is still actively burning CPU. */
   onHeartbeat?: (message: string) => void;
   writeEvidence?: boolean;
+  /** When false, skip writing verifiedFingerprint/verifiedAt into `.specrule.yaml` (used by `--refresh-review` to ensure zero-side-effect denial). */
+  writeMeta?: boolean;
 }
 
 export interface VerifyChangeResult {
@@ -471,23 +473,25 @@ export async function verifyChange(
     }
 
     // Atomically persist (or unconditionally clear!) authoritative verification fingerprint in .specrule.yaml
-    const meta = readChangeMetadata(changeDir, changeId);
-    const shouldUpdateMeta =
-      commands.length > 0 || Boolean(meta.verifiedFingerprint) || Boolean(meta.verifiedAt);
-    if (shouldUpdateMeta) {
-      meta.updatedAt = timestamp;
-      if (allPassed) {
-        meta.verifiedAt = timestamp;
-        meta.verifiedFingerprint = fingerprint;
-        if (tasksSnapshot) meta.verifiedTasksSnapshot = tasksSnapshot;
-      } else {
-        delete meta.verifiedFingerprint;
-        delete meta.verifiedAt;
+    if (options.writeMeta !== false) {
+      const meta = readChangeMetadata(changeDir, changeId);
+      const shouldUpdateMeta =
+        commands.length > 0 || Boolean(meta.verifiedFingerprint) || Boolean(meta.verifiedAt);
+      if (shouldUpdateMeta) {
+        meta.updatedAt = timestamp;
+        if (allPassed) {
+          meta.verifiedAt = timestamp;
+          meta.verifiedFingerprint = fingerprint;
+          if (tasksSnapshot) meta.verifiedTasksSnapshot = tasksSnapshot;
+        } else {
+          delete meta.verifiedFingerprint;
+          delete meta.verifiedAt;
+        }
+        writeFileAtomically(
+          path.join(changeDir, CHANGE_META_FILE),
+          YAML.stringify(meta, { indent: 2 })
+        );
       }
-      writeFileAtomically(
-        path.join(changeDir, CHANGE_META_FILE),
-        YAML.stringify(meta, { indent: 2 })
-      );
     }
   }
 

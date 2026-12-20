@@ -39,7 +39,7 @@ import {
   trustAdditionalVerificationCommands
 } from '../core/trust.js';
 import { readChangeMetadata } from '../core/validator.js';
-import { verifyChange } from '../core/verifier.js';
+import { formatEvidenceEntry, verifyChange } from '../core/verifier.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface VerifyCommandOptions {
@@ -187,6 +187,32 @@ export async function runVerifyCommand(
     }
   }
 
+  // Pre-flight validation for `--refresh-review` (zero-side-effect hard rejections)
+  if (options.refreshReview) {
+    if (options.allowNoRed !== undefined) {
+      const msg =
+        'REVIEW_REFRESH_DENIED: Cannot combine --refresh-review with --allow-no-red. Re-run full review instead.';
+      if (options.json) {
+        console.log(JSON.stringify({ error: { code: 'REVIEW_REFRESH_DENIED', message: msg } }, null, 2));
+      } else {
+        console.error(ansi.red(`✖ ${msg}`));
+      }
+      process.exitCode = 1;
+      return;
+    }
+    if (options.test || options.lint || options.build) {
+      const msg =
+        'REVIEW_REFRESH_DENIED: Cannot combine --refresh-review with --test/--lint/--build command overrides. Re-run using the trusted repository verification commands.';
+      if (options.json) {
+        console.log(JSON.stringify({ error: { code: 'REVIEW_REFRESH_DENIED', message: msg } }, null, 2));
+      } else {
+        console.error(ansi.red(`✖ ${msg}`));
+      }
+      process.exitCode = 1;
+      return;
+    }
+  }
+
   // Trust gate for repository-configured verification commands about to execute
   const configCommands = [
     options.test ? '' : config.verification.testCommand ?? '',
@@ -286,7 +312,8 @@ export async function runVerifyCommand(
         : (msg) => {
             console.error(ansi.yellow(msg));
           },
-      writeEvidence: options.write !== false
+      writeEvidence: options.refreshReview ? false : options.write !== false,
+      writeMeta: !options.refreshReview
     });
 
     const resolveExitCode = (): number => {
@@ -687,10 +714,25 @@ export async function runVerifyCommand(
     // 2. `--refresh-review` bounded post-review IMPORTANT fix re-bind
     if (options.refreshReview) {
       try {
+        const evidenceEntry =
+          options.write !== false && result.commands.length > 0
+            ? formatEvidenceEntry(
+                result.timestamp,
+                result.validation,
+                result.commands,
+                result.fingerprint,
+                result.tasksSnapshot
+              )
+            : undefined;
         const refreshed = refreshReviewAfterImportantFix(
           projectRoot,
           changeId,
-          result.fingerprint
+          result.fingerprint,
+          {
+            timestamp: result.timestamp,
+            tasksSnapshot: result.tasksSnapshot,
+            evidenceEntry
+          }
         );
         if (options.json) {
           console.log(

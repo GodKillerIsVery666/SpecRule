@@ -5,6 +5,17 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.6] - 2026-12-20
+
+### Security & Fixed (Full-Gate Zero-Side-Effect `--refresh-review` & Real-Time Symlink-Safe PreToolUse Hook)
+- **Full-Gate Zero-Side-Effect Post-Review Refresh (`src/core/change-manager.ts`, `src/core/verifier.ts`, `src/commands/verify.ts`)**:
+  - Upgraded `.reviewed-snapshot.json` to `version: 2` (`counterVersion: 2`), replacing the legacy JS-only test counter with unified 8-language `countTestCases(content, rel)` + cross-language `assertionCount`, binding `artifactsFingerprint`, `livingSpecsHash`, `configHash` (`specrule/config.yaml`), `storesHash` (`specrule/.stores/` + `stores.lock`), `specIndexHash` (`specrule/spec-index.json`), `.red-receipt.json` presence + SHA-256, `sensitiveFiles` (`.github/**`, `.husky/**`, `package.json`, lockfiles, build configs), and `oversizedFiles` (`>256KB` prod / `>4MB` test); legacy/incomplete snapshots are fail-closed rejected with `REVIEW_REFRESH_DENIED`.
+  - Pre-flight rejects `--refresh-review` combined with `--allow-no-red` or `--test`/`--lint`/`--build` overrides, prohibits `--allow-no-red` from waiving an already-recorded RED receipt, enforces unchanged config/specs/stores/index/CI/oversized hashes, 100% scenario traceability, intact RED→GREEN conservation, `specrule-forbid` guardrails, living-contract integrity, and non-shrinking test/assertion counts while preserving legitimate `tasks.md` checkbox updates.
+  - Defers `.specrule.yaml` AND `evidence.md` writes on `--refresh-review` until every gate passes so rejected or failing refreshes leave `.specrule.yaml`, `.reviewed-snapshot.json`, `evidence.md`, and `spec-index.json` byte-for-byte unchanged.
+- **Real-Time Symlink-Safe Bounded `PreToolUse` Hook (`hooks/pre-tool-guard.mjs`)**:
+  - Locates the nearest ancestor repo root via both logical and `realpathSync.native` paths (supporting Monorepo subdirectories and symlink/junction `cwd`), parses live `workflow.guardMode` directly from `specrule/config.yaml` with indentation- & block-scalar-aware YAML parsing (supporting flow YAML, blocking block-scalar hijacking, refusing stale `protocol.json: off` fallback on invalid values, and syncing `activeGuardMode` before reading `config.yaml` so read errors in `block` mode fail closed).
+  - Resolves paths segment-by-segment via `fs.realpathSync.native` (blocking `docs/./plans/`, `docs/x/../plans/`, Windows drive-relative `C:docs\plans\x.md`, symlinks, and Windows junctions while ignoring outside-repo paths and skipping empty `file_path: ""` fallbacks), and enforces a 2MB stdin safety cap without duplicate stderr output in `--plain` mode.
+
 ## [0.6.5] - 2026-12-20
 
 ### Added & Fixed (Lossless Quick-to-Full Escalation, Unicode Capability Names, Python Docstring Traceability & Clean Uninstall)

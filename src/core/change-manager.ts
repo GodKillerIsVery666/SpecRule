@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
@@ -56,6 +57,8 @@ import {
   checkLivingContractIntegrity,
   updateSpecIndex
 } from './spec-index.js';
+import { verifyRedReceiptAtGreen } from './red-receipt.js';
+import { countTestCases, scanScenarioTraceability } from './traceability.js';
 import {
   parseEvidenceStatus,
   parseLivingSpec,
@@ -980,23 +983,150 @@ const SNAPSHOT_SKIP_DIRS = new Set([
   'coverage',
   '.next',
   '.nuxt',
+  '.cache',
+  '.turbo',
+  '.parcel-cache',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.venv',
+  'venv',
+  '__pycache__',
+  'target',
+  '.vscode',
+  '.idea',
+  '.agents',
+  '.claude',
+  '.codex',
+  '.cursor',
+  '.windsurf',
+  '.cline',
+  '.roo',
+  '.kilocode',
+  '.trae',
+  '.zcode',
+  '.continue',
+  '.augment',
+  '.opencode',
+  '.qoder',
+  '.codebuddy',
+  '.lingma',
+  '.amazonq',
+  '.gemini',
   'specrule'
 ]);
 
+const MAX_PROD_SNAPSHOT_BYTES = 256 * 1024;
+const MAX_TEST_SNAPSHOT_BYTES = 4 * 1024 * 1024;
+
+const SENSITIVE_CONFIG_REGEX =
+  /^(?:\.github\/|\.husky\/|\.gitlab-ci\.ya?ml$|package\.json$|package-lock\.json$|pnpm-lock\.yaml$|yarn\.lock$|bun\.lockb?$|Dockerfile(?:\.[^/]+)?$|docker-compose[^/]*\.ya?ml$|Makefile$|tsconfig(?:\.[^/]+)?\.json$|vitest\.config\.[^/]+$|jest\.config\.[^/]+$|pyproject\.toml$|Cargo\.toml$|Cargo\.lock$|go\.mod$|go\.sum$)/i;
+
+const CROSS_LANG_ASSERTION_REGEX =
+  /\b(?:expect\s*\(|assert(?:Equal|NotEqual|True|False|Raises|IsNone|IsNotNone|In|NotIn|AlmostEqual|Regex|Greater|Less|Throws|StrictEqual|DeepStrictEqual|DeepEqual|Match|Rejects|DoesNotThrow)?\b|self\.assert\w*\s*\(|pytest\.raises\s*\(|should\.|require\.\w+\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|Assert\.\w+\s*\(|Assertions\.\w+\s*\(|assert_eq!|assert_ne!|assert!|(?:EXPECT|ASSERT)_[A-Z0-9_]+\s*\(|(?:CHECK|REQUIRE)(?:_[A-Z0-9_]+)?\s*\()/g;
+
 interface ReviewedWorkspaceSnapshot {
-  version: 1;
+  version: 2;
+  counterVersion: 2;
+  artifactsFingerprint: string;
+  livingSpecsHash: string;
+  configHash: string;
+  storesHash: string;
+  specIndexHash: string;
+  redReceiptPresent: boolean;
+  redReceiptSha256: string | null;
   prodFiles: Record<string, string>;
-  testFiles: Record<string, { testCount: number; lineCount: number }>;
+  testFiles: Record<string, { testCount: number; assertionCount: number; lineCount: number }>;
+  sensitiveFiles: Record<string, string>;
+  oversizedFiles: Record<string, { sha256: string; size: number; kind: 'prod' | 'test' | 'sensitive' }>;
 }
 
-function countTestsInContent(content: string): number {
-  const matches = content.match(/\b(?:it|test)(?:\.(?:only|each))?\s*\(/g);
+function hashFileOrMissing(absPath: string, missingTag: string): string {
+  if (!fs.existsSync(absPath)) {
+    return crypto.createHash('sha256').update(missingTag).digest('hex').slice(0, 16);
+  }
+  try {
+    const raw = fs.readFileSync(absPath);
+    return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
+  } catch {
+    return crypto.createHash('sha256').update(`UNREADABLE:${missingTag}`).digest('hex').slice(0, 16);
+  }
+}
+
+function hashDirectoryTree(rootDir: string, emptyTag: string, extraFiles: string[] = []): string {
+  const hash = crypto.createHash('sha256');
+  const files: string[] = [];
+  if (fs.existsSync(rootDir)) {
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const abs = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(abs);
+        else if (entry.isFile()) files.push(abs);
+      }
+    };
+    walk(rootDir);
+  }
+  for (const extra of extraFiles) {
+    if (fs.existsSync(extra) && fs.statSync(extra).isFile()) {
+      files.push(extra);
+    }
+  }
+  if (files.length === 0) {
+    return hash.update(emptyTag).digest('hex').slice(0, 16);
+  }
+  files.sort((a, b) => toPosixPath(a).localeCompare(toPosixPath(b)));
+  for (const abs of files) {
+    const rel = toPosixPath(path.relative(path.dirname(rootDir), abs));
+    const buf = fs.readFileSync(abs);
+    hash.update(`${rel}\0`);
+    hash.update(buf);
+    hash.update('\0');
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+
+function computeLivingSpecsHash(projectRoot: string): string {
+  return hashDirectoryTree(getLivingSpecsDir(projectRoot), 'EMPTY_LIVING_SPECS');
+}
+
+function computeStoresHash(projectRoot: string): string {
+  const srRoot = getSpecRuleRoot(projectRoot);
+  return hashDirectoryTree(
+    path.join(srRoot, '.stores'),
+    'EMPTY_STORES',
+    [path.join(srRoot, 'stores.lock')]
+  );
+}
+
+function countAssertionsInTestContent(content: string): number {
+  const stripped = content
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*(?:\/\/|#).*$/gm, '');
+  const matches = stripped.match(CROSS_LANG_ASSERTION_REGEX);
   return matches ? matches.length : 0;
 }
 
-function collectWorkspaceSnapshot(projectRoot: string): ReviewedWorkspaceSnapshot {
+function readRedReceiptIntegrity(changeDir: string): { present: boolean; sha256: string | null } {
+  const redPath = path.join(changeDir, '.red-receipt.json');
+  if (!fs.existsSync(redPath)) {
+    return { present: false, sha256: null };
+  }
+  try {
+    const sha = crypto.createHash('sha256').update(fs.readFileSync(redPath)).digest('hex');
+    return { present: true, sha256: sha };
+  } catch {
+    return { present: true, sha256: null };
+  }
+}
+
+function collectWorkspaceSnapshot(
+  projectRoot: string,
+  changeId?: string
+): ReviewedWorkspaceSnapshot {
   const prodFiles: Record<string, string> = {};
-  const testFiles: Record<string, { testCount: number; lineCount: number }> = {};
+  const testFiles: Record<string, { testCount: number; assertionCount: number; lineCount: number }> = {};
+  const sensitiveFiles: Record<string, string> = {};
+  const oversizedFiles: Record<string, { sha256: string; size: number; kind: 'prod' | 'test' | 'sensitive' }> = {};
 
   const walk = (currentDir: string) => {
     let entries: fs.Dirent[];
@@ -1007,22 +1137,44 @@ function collectWorkspaceSnapshot(projectRoot: string): ReviewedWorkspaceSnapsho
     }
     for (const entry of entries) {
       if (entry.isDirectory()) {
-        if (SNAPSHOT_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+        if (SNAPSHOT_SKIP_DIRS.has(entry.name)) continue;
         walk(path.join(currentDir, entry.name));
       } else if (entry.isFile()) {
         const abs = path.join(currentDir, entry.name);
         const rel = toPosixPath(path.relative(projectRoot, abs));
         try {
           const stat = fs.statSync(abs);
-          if (stat.size > 256 * 1024) continue;
-          if (isTestSourcePath(rel)) {
-            const content = fs.readFileSync(abs, 'utf8');
-            testFiles[rel] = {
-              testCount: countTestsInContent(content),
-              lineCount: content.split(/\r?\n/).length
-            };
-          } else if (isProductionSourcePath(rel)) {
-            prodFiles[rel] = fs.readFileSync(abs, 'utf8');
+          const isSensitive = SENSITIVE_CONFIG_REGEX.test(rel);
+          const isTest = isTestSourcePath(rel);
+          const isProd = !isTest && isProductionSourcePath(rel);
+
+          if (isSensitive) {
+            const sha = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+            sensitiveFiles[rel] = sha;
+            if (stat.size > MAX_PROD_SNAPSHOT_BYTES) {
+              oversizedFiles[rel] = { sha256: sha, size: stat.size, kind: 'sensitive' };
+            }
+          }
+
+          if (isTest) {
+            if (stat.size > MAX_TEST_SNAPSHOT_BYTES) {
+              const sha = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+              oversizedFiles[rel] = { sha256: sha, size: stat.size, kind: 'test' };
+            } else {
+              const content = fs.readFileSync(abs, 'utf8');
+              testFiles[rel] = {
+                testCount: countTestCases(content, rel),
+                assertionCount: countAssertionsInTestContent(content),
+                lineCount: content.split(/\r?\n/).length
+              };
+            }
+          } else if (isProd) {
+            if (stat.size > MAX_PROD_SNAPSHOT_BYTES) {
+              const sha = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+              oversizedFiles[rel] = { sha256: sha, size: stat.size, kind: 'prod' };
+            } else {
+              prodFiles[rel] = fs.readFileSync(abs, 'utf8');
+            }
           }
         } catch {
           // Ignore unreadable file
@@ -1032,12 +1184,30 @@ function collectWorkspaceSnapshot(projectRoot: string): ReviewedWorkspaceSnapsho
   };
 
   walk(projectRoot);
-  return { version: 1, prodFiles, testFiles };
+  const changeDir = changeId ? getChangeDir(projectRoot, changeId) : null;
+  const redInfo = changeDir ? readRedReceiptIntegrity(changeDir) : { present: false, sha256: null };
+  const srRoot = getSpecRuleRoot(projectRoot);
+  return {
+    version: 2,
+    counterVersion: 2,
+    artifactsFingerprint: changeId ? computeArtifactsFingerprint(projectRoot, changeId) : '',
+    livingSpecsHash: computeLivingSpecsHash(projectRoot),
+    configHash: hashFileOrMissing(path.join(srRoot, 'config.yaml'), 'MISSING_CONFIG'),
+    storesHash: computeStoresHash(projectRoot),
+    specIndexHash: hashFileOrMissing(path.join(srRoot, 'spec-index.json'), 'MISSING_SPEC_INDEX'),
+    redReceiptPresent: redInfo.present,
+    redReceiptSha256: redInfo.sha256,
+    prodFiles,
+    testFiles,
+    sensitiveFiles,
+    oversizedFiles
+  };
 }
 
 function saveReviewedWorkspaceSnapshot(projectRoot: string, changeDir: string): void {
   try {
-    const snap = collectWorkspaceSnapshot(projectRoot);
+    const changeId = path.basename(changeDir);
+    const snap = collectWorkspaceSnapshot(projectRoot, changeId);
     writeFileAtomically(
       path.join(changeDir, REVIEWED_SNAPSHOT_FILE),
       JSON.stringify(snap)
@@ -1074,7 +1244,8 @@ const MAX_POST_REVIEW_REFRESH_COUNT = 1;
 export function refreshReviewAfterImportantFix(
   projectRoot: string,
   changeId: string,
-  newCodeFingerprint: string
+  newCodeFingerprint: string,
+  verifyContext?: { timestamp?: string; tasksSnapshot?: string | null; evidenceEntry?: string }
 ): RefreshReviewResult {
   const changeDir = getChangeDir(projectRoot, changeId);
   if (!fs.existsSync(changeDir)) {
@@ -1123,7 +1294,7 @@ export function refreshReviewAfterImportantFix(
     );
   }
 
-  // Gate 4 & 5: Exact post-review snapshot comparison
+  // Gate 4: Exact v2 post-review snapshot comparison (reject legacy v1 snapshots without counterVersion 2)
   const snapPath = path.join(changeDir, REVIEWED_SNAPSHOT_FILE);
   if (!fs.existsSync(snapPath)) {
     throw new SpecRuleError(
@@ -1132,12 +1303,159 @@ export function refreshReviewAfterImportantFix(
     );
   }
 
-  const priorSnap = JSON.parse(
-    fs.readFileSync(snapPath, 'utf8')
-  ) as ReviewedWorkspaceSnapshot;
-  const currentSnap = collectWorkspaceSnapshot(projectRoot);
+  let priorSnapRaw: Partial<ReviewedWorkspaceSnapshot>;
+  try {
+    priorSnapRaw = JSON.parse(
+      fs.readFileSync(snapPath, 'utf8')
+    ) as Partial<ReviewedWorkspaceSnapshot>;
+  } catch {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Corrupt post-review snapshot for "${changeId}". Re-run full review.`
+    );
+  }
+  if (
+    priorSnapRaw.version !== 2 ||
+    priorSnapRaw.counterVersion !== 2 ||
+    typeof priorSnapRaw.configHash !== 'string' ||
+    typeof priorSnapRaw.storesHash !== 'string' ||
+    typeof priorSnapRaw.specIndexHash !== 'string' ||
+    !priorSnapRaw.sensitiveFiles ||
+    !priorSnapRaw.oversizedFiles
+  ) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Legacy or incomplete review snapshot detected for "${changeId}" (lacks v2 integrity hashes). Re-run full review to refresh snapshot.`
+    );
+  }
+  const priorSnap = priorSnapRaw as ReviewedWorkspaceSnapshot;
+  const currentSnap = collectWorkspaceSnapshot(projectRoot, changeId);
 
-  // Check deleted or shrunk tests
+  // Gate 4b: Spec artifacts, living specs, config.yaml, .stores/, spec-index.json & sensitive CI/config files MUST be unchanged
+  const currentArtifactsFp = currentSnap.artifactsFingerprint;
+  if (
+    (prev.artifactsFingerprint && prev.artifactsFingerprint !== currentArtifactsFp) ||
+    (priorSnap.artifactsFingerprint && priorSnap.artifactsFingerprint !== currentArtifactsFp)
+  ) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Change spec/proposal artifacts changed after review (${prev.artifactsFingerprint ?? priorSnap.artifactsFingerprint} -> ${currentArtifactsFp}). Re-run Stage 1 & Stage 2 review.`
+    );
+  }
+  if (priorSnap.livingSpecsHash && priorSnap.livingSpecsHash !== currentSnap.livingSpecsHash) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Living specs under specrule/specs/ changed after review (${priorSnap.livingSpecsHash} -> ${currentSnap.livingSpecsHash}). Re-run full review.`
+    );
+  }
+  if (priorSnap.configHash !== currentSnap.configHash) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: specrule/config.yaml changed after review. Config edits disqualify --refresh-review; re-run full review.`
+    );
+  }
+  if (priorSnap.storesHash !== currentSnap.storesHash) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Read-only external stores (specrule/.stores/ or stores.lock) changed after review. Re-run full review.`
+    );
+  }
+  if (priorSnap.specIndexHash !== currentSnap.specIndexHash) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: specrule/spec-index.json changed after review. Re-run full review.`
+    );
+  }
+
+  // Block ANY add/delete/modification of sensitive CI/hooks/build/lock files (.github/, .husky/, package.json, etc.)
+  const allSensitiveKeys = new Set([
+    ...Object.keys(priorSnap.sensitiveFiles),
+    ...Object.keys(currentSnap.sensitiveFiles)
+  ]);
+  for (const rel of Array.from(allSensitiveKeys).sort()) {
+    if (priorSnap.sensitiveFiles[rel] !== currentSnap.sensitiveFiles[rel]) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Sensitive workflow/hook/build config "${rel}" was added, deleted, or modified after review. Full review is required.`
+      );
+    }
+  }
+
+  // Block ANY add/delete/modification of oversized (>256KB prod / >4MB test) files so size caps can NEVER bypass limits
+  const allOversizedKeys = new Set([
+    ...Object.keys(priorSnap.oversizedFiles),
+    ...Object.keys(currentSnap.oversizedFiles)
+  ]);
+  for (const rel of Array.from(allOversizedKeys).sort()) {
+    const before = priorSnap.oversizedFiles[rel];
+    const after = currentSnap.oversizedFiles[rel];
+    if (!before || !after || before.sha256 !== after.sha256) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Oversized ${after?.kind ?? before?.kind ?? 'source'} file "${rel}" was added, deleted, or modified after review (cannot bound diff safely). Re-run full review.`
+      );
+    }
+  }
+
+  // Gate 4c: Scenario traceability & TDD RED receipt integrity MUST stay intact
+  const traceability = scanScenarioTraceability(projectRoot, changeId);
+  const missingScenarioIds = [...traceability.unmappedIds, ...traceability.skippedIds];
+  if (traceability.explicitIds.length > 0 && missingScenarioIds.length > 0) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Unmapped or skipped spec scenario(s) detected after review (${missingScenarioIds.join(', ')}). Restore test tags or re-run full review.`
+    );
+  }
+  if (priorSnap.redReceiptPresent) {
+    if (!currentSnap.redReceiptPresent) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: TDD RED receipt (.red-receipt.json) was deleted after review. Deleting RED evidence disqualifies --refresh-review.`
+      );
+    }
+    if (
+      priorSnap.redReceiptSha256 &&
+      currentSnap.redReceiptSha256 !== priorSnap.redReceiptSha256
+    ) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: TDD RED receipt (.red-receipt.json) was modified after review. Re-run full review.`
+      );
+    }
+  }
+  if (meta.mode === 'full' && config.workflow.requireTdd !== false) {
+    const redCheck = verifyRedReceiptAtGreen(projectRoot, changeId);
+    // When a RED receipt ALREADY existed at review time, NEVER allow --allow-no-red waiver to skip conservation!
+    const hasWaiver = !priorSnap.redReceiptPresent && Boolean(meta.redEvidence?.allowNoRedReason?.trim());
+    if (!hasWaiver && (priorSnap.redReceiptPresent || redCheck.present) && !redCheck.valid) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: TDD RED->GREEN conservation check failed after review (${redCheck.reason || 'RED receipt invalid'}). Restore RED assertions or re-run full review.`
+      );
+    }
+  }
+
+  // Gate 4d: Living-spec contract integrity & read-only specrule-forbid guardrails
+  const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles, {
+    changeId
+  });
+  if (!contractIntegrity.ok) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Living contract integrity failed (${contractIntegrity.violations.map((v) => v.message).join(' | ')}).`
+    );
+  }
+  const guardrailCheck = checkForbidGuardrails(projectRoot, plan.productionFiles, {
+    mergedCommits: meta.mergedCommits
+  });
+  if (!guardrailCheck.ok) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Guardrail violation detected (${guardrailCheck.violations.map((v) => v.message).join(' | ')}).`
+    );
+  }
+
+  // Gate 5: Check deleted, shrunk, or assertion-weakened tests using unified 8-language countTestCases
   for (const [testRel, priorStats] of Object.entries(priorSnap.testFiles)) {
     const cur = currentSnap.testFiles[testRel];
     if (!cur) {
@@ -1150,6 +1468,15 @@ export function refreshReviewAfterImportantFix(
       throw new SpecRuleError(
         'REVIEW_REFRESH_DENIED',
         `REVIEW_REFRESH_DENIED: Test count in "${testRel}" decreased (${priorStats.testCount} -> ${cur.testCount}). Removing tests disqualifies --refresh-review.`
+      );
+    }
+    if (
+      typeof priorStats.assertionCount === 'number' &&
+      cur.assertionCount < priorStats.assertionCount
+    ) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Assertion count in "${testRel}" decreased (${priorStats.assertionCount} -> ${cur.assertionCount}). Weakening test assertions disqualifies --refresh-review.`
       );
     }
   }
@@ -1202,15 +1529,19 @@ export function refreshReviewAfterImportantFix(
     );
   }
 
-  // Gate 6: Re-bind fingerprint + audit entry
-  const now = new Date().toISOString();
-  const artifactsFingerprint = computeArtifactsFingerprint(projectRoot, changeId);
+  // Gate 6: All checks passed -> atomically commit verification + refreshed review + v2 snapshot
+  const now = verifyContext?.timestamp ?? new Date().toISOString();
   const nextRefreshCount = usedCount + 1;
   const latestMeta = readChangeMetadata(changeDir, changeId);
+  latestMeta.verifiedAt = now;
+  latestMeta.verifiedFingerprint = newCodeFingerprint;
+  if (verifyContext?.tasksSnapshot) {
+    latestMeta.verifiedTasksSnapshot = verifyContext.tasksSnapshot;
+  }
   latestMeta.review = {
     ...prev,
     fingerprint: newCodeFingerprint,
-    artifactsFingerprint,
+    artifactsFingerprint: currentArtifactsFp,
     refreshCount: nextRefreshCount,
     postReviewFix: true,
     updatedAt: now
@@ -1226,18 +1557,22 @@ export function refreshReviewAfterImportantFix(
   const auditLines = [
     '',
     `### Post-Review Fix Refresh (${nextRefreshCount}/${MAX_POST_REVIEW_REFRESH_COUNT}) — ${now}`,
-    `- Re-bound Review Fingerprint: \`${newCodeFingerprint}\` (Artifacts FP: \`${artifactsFingerprint}\`)`,
+    `- Re-bound Review Fingerprint: \`${newCodeFingerprint}\` (Artifacts FP: \`${currentArtifactsFp}\`)`,
     `- Bounded Post-Review Diff: ${changedProdFiles.length} prod file(s) (${changedProdFiles.join(', ') || 'docs/tests only'}), ${changedProdLines} changed prod line(s)`,
-    '- Guardrails Verified: prior PASS, non-strict tier, zero strict risk hits, zero deleted/shrunk tests, fresh `verify` PASS.'
+    '- Guardrails Verified: prior PASS, unchanged spec/living-spec/config/stores/index/sensitive hashes, 100% scenario traceability, intact RED receipt, non-strict tier, zero strict risk hits, zero deleted/shrunk/weakened tests (8-language), fresh `verify` PASS.'
   ].join('\n');
+
+  const combinedNewBlock = verifyContext?.evidenceEntry
+    ? `${verifyContext.evidenceEntry.trimEnd()}\n${auditLines}\n`
+    : `${auditLines}\n`;
 
   if (fs.existsSync(evidencePath)) {
     const existing = fs.readFileSync(evidencePath, 'utf8');
-    writeFileAtomically(evidencePath, `${existing.trimEnd()}\n${auditLines}\n`);
+    writeFileAtomically(evidencePath, `${existing.trimEnd()}\n${combinedNewBlock}`);
   } else {
     writeFileAtomically(
       evidencePath,
-      `# Verification Evidence: ${changeId}\n${auditLines}\n`
+      `# Verification Evidence: ${changeId}\n${combinedNewBlock}`
     );
   }
 
@@ -1247,7 +1582,7 @@ export function refreshReviewAfterImportantFix(
     changedProdLines,
     refreshCount: nextRefreshCount,
     fingerprint: newCodeFingerprint,
-    artifactsFingerprint,
+    artifactsFingerprint: currentArtifactsFp,
     evidencePath
   };
 }

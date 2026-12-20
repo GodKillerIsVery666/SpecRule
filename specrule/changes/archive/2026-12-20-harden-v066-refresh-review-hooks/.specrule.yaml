@@ -1,0 +1,26 @@
+id: harden-v066-refresh-review-hooks
+title: v0.6.6 审后热修全门禁封堵与PreToolUse Hook路径实时加固
+mode: full
+phase: archive
+createdAt: 2026-12-20T07:47:12.806Z
+updatedAt: 2026-12-20T08:21:09.625Z
+verifiedAt: 2026-12-20T08:21:06.862Z
+verifiedFingerprint: 36b47f8812536c5e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-20T07:48:25.586Z
+  prodFingerprintAtRed: 1d95dd2e2733aa95
+  testFiles:
+    - tests/v066-hardening.test.ts
+  failedCount: 2
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 36b47f8812536c5e
+  artifactsFingerprint: 0c933b423e24142c
+  updatedAt: 2026-12-20T08:21:08.842Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 6 prod file(s), 2
+    scenario(s) mapped, 2 test(s) added."
