@@ -5,6 +5,24 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.8] - 2026-12-20
+
+### Security & Fixed (CLI Override & Unified Trust Gate, Unbypassable Multi-Language RED->GREEN Conservation, Adapter & Workspace Symlink Containment, Multi-Line SQL Risk Classification & Zero-Follow Fingerprinting)
+- **CLI Verification Override Lock & Unified Trust Gate (`src/commands/verify.ts`, `src/commands/finish.ts`, `src/core/verifier.ts`, `src/core/red-receipt.ts`)**:
+  - Rejects mismatched or blank/whitespace `--test`/`--lint`/`--build` overrides against configured `specrule/config.yaml` commands with `VERIFY_OVERRIDE_DENIED` (exit 1) across `verify`, `verify --close`, `finish`, and `--refresh-review` (even with `--trust`), plus defense-in-depth blank fallback in `verifier.ts`.
+  - Routes ALL executed commands (including ad-hoc CLI overrides on empty config slots and `verify --red`) through the Unified Trust Gate (`VERIFY_COMMANDS_UNTRUSTED`, exit 3) without ever persisting ad-hoc CLI overrides to `$HOME/.specrule/trusted-commands.json`.
+  - Tightens safe zero-trust `--red --test` parsing (`parseSafeTargetedRedCommand`) to built-in `node --test` and system-PATH-resolved `python -m unittest` (excluding repo CWD & `node_modules/.bin`), rejecting path separators, `npx vitest`/`pytest`, `%`/`^`/`!` shell metacharacters, and spawning directly with `shell: false`.
+- **Unbypassable Multi-Language TDD RED->GREEN Conservation (`src/core/red-receipt.ts`, `src/commands/verify.ts`, `src/commands/finish.ts`)**:
+  - Uses comment-masked offset-preserving lexical scanning (`maskCommentsPreservingOffsets`) so commented-out `/* test(...) */` or `/* func Test... */` blocks are never extracted as live tests.
+  - Enforces outside-block structural skeleton conservation (`outsideSkeleton`), duplicate block ID count matching, multiline `import` parsing, and strict token-boundary append-only block conservation — defeating tautology swaps, early `return;`, `if (false)`/`if False:`, `try/catch`/`except: pass`, `describe.skip`/`@unittest.skip`, `before` hooks, destructuring/top-level rebinding, and block-tail `function` hoisting or `assert.* = ...` poisoning while preserving benign comments and additive tail assertions.
+  - Hard-fails `specrule verify` and `specrule finish` with exit `2` (`RED_RECEIPT_INVALID` / blank `--allow-no-red` `RED_RECEIPT_REQUIRED`) with strictly zero `evidence.md` or `.specrule.yaml` mutation.
+- **Symlink & Windows Junction Containment Across Init, Update, Config, Protocol & Managed Blocks (`src/core/safe-path.ts`, `src/adapters/installer.ts`, `src/commands/init.ts`, `src/core/config.ts`, `src/core/protocol.ts`, `src/core/managed-block.ts`)**:
+  - Introduces shared `assertSafeProjectPath()` (`lstatSync` per segment + `realpathSync.native` containment) guarding all `specrule/` initialization, `saveConfig`, `writeProtocolManifest`, and adapter installation writes/copies/mkdirs (`ADAPTER_SYMLINK_ESCAPE`), and removes the 3-level ancestor depth limit in `managed-block.ts#assertNotSymlinkTarget`.
+- **Linear Multi-Line SQL Risk Classification & Config/Fingerprint Hardening (`src/core/review-planner.ts`, `src/core/config.ts`, `src/core/fingerprint.ts`)**:
+  - Adds comment-stripped 8-line sliding-window linear SQL DML/interpolation detection (supporting quoted/hyphenated table names, MySQL multi-table `DELETE`, and Python `%(key)s`/`%r`) wired into both `computeReviewPlan` and `hasStrictRiskSignal`, preventing payment/billing `PURITY_ESCAPE` downgrades without comment false positives or ReDoS.
+  - Hardens `createDefaultConfig`/`loadConfigSafe` with explicit key whitelisting (preventing negative `staleDays` and `-0` leaks) and recursive `__proto__`/`constructor`/`prototype` stripping.
+  - Hardens `computeWorkspaceFingerprint`, `computeArtifactsFingerprint`, `expandExtraInputs`, and `computeProductionTokenFingerprint` to never follow symlinks/Junctions (immune to external edits, empty-to-non-empty external Junction toggles, POSIX leading-`/` absolute paths, and self-referencing Junction cycles).
+
 ## [0.6.7] - 2026-12-20
 
 ### Security & Fixed (Adversarial Probe Trust Isolation, Strict Review & Archive Seals, CommonMark Fenced-Block Immunity, Managed-Block Data Safety & SessionStart Hardening)

@@ -102,6 +102,7 @@ describe('specrule CLI end-to-end', () => {
       [
         'verify',
         'add-search-api',
+        '--trust',
         '--test',
         `"${process.execPath}" -e "console.log('cli-verify-ok')"`
       ],
@@ -115,6 +116,7 @@ describe('specrule CLI end-to-end', () => {
         [
           'verify',
           'add-search-api',
+          '--trust',
           '--test',
           `"${process.execPath}" -e "console.log('cli-verify-ok')"`,
           '--json'

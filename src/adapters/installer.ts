@@ -8,6 +8,7 @@ import type {
   ToolAdapterDefinition
 } from '../types.js';
 import { configExists, loadConfigSafe } from '../core/config.js';
+import { SpecRuleError } from '../core/errors.js';
 import {
   removeManagedBlockFile,
   removeManagedGitignoreBlock,
@@ -162,6 +163,140 @@ function renderRuleFileContent(
   return `# SpecRule Rules\n\n${body}\n`;
 }
 
+function stripWinLongPrefix(p: string): string {
+  return process.platform === 'win32' && p.startsWith('\\\\?\\') ? p.slice(4) : p;
+}
+
+function isRealPathStrictlyInsideRoot(rootReal: string, targetReal: string): boolean {
+  const normRoot = stripWinLongPrefix(path.resolve(rootReal));
+  const normTarget = stripWinLongPrefix(path.resolve(targetReal));
+  const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
+  const cmpTarget = process.platform === 'win32' ? normTarget.toLowerCase() : normTarget;
+  return cmpTarget === cmpRoot || cmpTarget.startsWith(cmpRoot + path.sep);
+}
+
+/**
+ * Hard containment & no-symlink/junction guard for ALL adapter installation writes, copies,
+ * directory creations, and deletions. Walks every path segment from `projectRoot` down to
+ * `absTarget` via `lstatSync` and validates `realpathSync.native` stays inside `projectRoot`.
+ */
+function assertSafeInstallPath(
+  projectRoot: string,
+  absTarget: string,
+  options: { allowLeafSymlinkInsideRoot?: boolean; allowLeafSymlinkUnlink?: boolean } = {}
+): void {
+  const rootAbs = path.resolve(projectRoot);
+  const targetAbs = path.resolve(absTarget);
+  const rel = toPosixPath(path.relative(rootAbs, targetAbs));
+  if (!rel || rel === '.' || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
+    throw new SpecRuleError(
+      'ADAPTER_SYMLINK_ESCAPE',
+      `ADAPTER_SYMLINK_ESCAPE: Refusing adapter operation outside project root ("${rel || absTarget}").`
+    );
+  }
+  let rootReal = rootAbs;
+  try {
+    rootReal = fs.realpathSync.native(rootAbs);
+  } catch {
+    // Keep resolved root
+  }
+
+  const parts = rel.split('/').filter(Boolean);
+  let cur = rootAbs;
+  let deepestExisting = rootAbs;
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]!);
+    let lst: fs.Stats;
+    try {
+      lst = fs.lstatSync(cur);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        break;
+      }
+      throw new SpecRuleError(
+        'ADAPTER_SYMLINK_ESCAPE',
+        `ADAPTER_SYMLINK_ESCAPE: Unable to verify adapter path safety at "${toPosixPath(path.relative(rootAbs, cur))}".`
+      );
+    }
+    const isLeaf = i === parts.length - 1;
+    const isLink = lst.isSymbolicLink();
+    if (isLink) {
+      if (isLeaf && options.allowLeafSymlinkUnlink) {
+        return;
+      }
+      if (isLeaf && options.allowLeafSymlinkInsideRoot) {
+        let resolvedLinkTarget: string;
+        try {
+          resolvedLinkTarget = fs.realpathSync.native(cur);
+        } catch {
+          const rawTarget = fs.readlinkSync(cur, 'utf8');
+          resolvedLinkTarget = path.resolve(path.dirname(cur), rawTarget);
+        }
+        if (isRealPathStrictlyInsideRoot(rootReal, resolvedLinkTarget)) {
+          return;
+        }
+      }
+      throw new SpecRuleError(
+        'ADAPTER_SYMLINK_ESCAPE',
+        `ADAPTER_SYMLINK_ESCAPE: Refusing adapter write/traversal through symlink or junction "${toPosixPath(path.relative(rootAbs, cur))}".`
+      );
+    }
+    // Defense-in-depth for Windows NTFS Junctions / reparse points: realpath MUST stay inside rootReal
+    try {
+      const curReal = fs.realpathSync.native(cur);
+      if (!isRealPathStrictlyInsideRoot(rootReal, curReal)) {
+        throw new SpecRuleError(
+          'ADAPTER_SYMLINK_ESCAPE',
+          `ADAPTER_SYMLINK_ESCAPE: Path "${toPosixPath(path.relative(rootAbs, cur))}" resolves outside project root.`
+        );
+      }
+    } catch (err) {
+      if (err instanceof SpecRuleError) throw err;
+      throw new SpecRuleError(
+        'ADAPTER_SYMLINK_ESCAPE',
+        `ADAPTER_SYMLINK_ESCAPE: Failed to resolve realpath for "${toPosixPath(path.relative(rootAbs, cur))}".`
+      );
+    }
+    deepestExisting = cur;
+  }
+
+  try {
+    const ancestorReal = fs.realpathSync.native(deepestExisting);
+    if (!isRealPathStrictlyInsideRoot(rootReal, ancestorReal)) {
+      throw new SpecRuleError(
+        'ADAPTER_SYMLINK_ESCAPE',
+        `ADAPTER_SYMLINK_ESCAPE: Ancestor of "${rel}" resolves outside project root.`
+      );
+    }
+  } catch (err) {
+    if (err instanceof SpecRuleError) throw err;
+    throw new SpecRuleError(
+      'ADAPTER_SYMLINK_ESCAPE',
+      `ADAPTER_SYMLINK_ESCAPE: Failed to verify ancestor containment for "${rel}".`
+    );
+  }
+}
+
+function safeMkdirSync(projectRoot: string, absDir: string): void {
+  assertSafeInstallPath(projectRoot, absDir);
+  fs.mkdirSync(absDir, { recursive: true });
+  assertSafeInstallPath(projectRoot, absDir);
+}
+
+function safeWriteFileSync(projectRoot: string, absFile: string, content: string): void {
+  assertSafeInstallPath(projectRoot, absFile);
+  safeMkdirSync(projectRoot, path.dirname(absFile));
+  assertSafeInstallPath(projectRoot, absFile);
+  fs.writeFileSync(absFile, content, 'utf8');
+}
+
+function safeCopyFileSync(projectRoot: string, src: string, absDest: string): void {
+  assertSafeInstallPath(projectRoot, absDest);
+  safeMkdirSync(projectRoot, path.dirname(absDest));
+  assertSafeInstallPath(projectRoot, absDest);
+  fs.copyFileSync(src, absDest);
+}
+
 function pruneStaleReferences(
   projectRoot: string,
   destSkillDir: string,
@@ -170,10 +305,13 @@ function pruneStaleReferences(
 ): void {
   const refsRoot = path.join(destSkillDir, 'references');
   if (!fs.existsSync(refsRoot)) return;
+  assertSafeInstallPath(projectRoot, refsRoot);
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const abs = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
+        assertSafeInstallPath(projectRoot, abs);
         walk(abs);
         removeDirIfEmpty(abs);
       } else if (entry.isFile()) {
@@ -181,6 +319,7 @@ function pruneStaleReferences(
         if (!expectedRelPaths.has(relPosix)) {
           const projRel = toPosixPath(path.relative(projectRoot, abs));
           if (!(localOnly && isGitTrackedFile(projectRoot, projRel))) {
+            assertSafeInstallPath(projectRoot, abs);
             fs.rmSync(abs, { force: true });
           }
         }
@@ -201,7 +340,7 @@ function syncSkillsToDirectory(
   warnings: string[],
   localOnly = false
 ): number {
-  fs.mkdirSync(targetBaseDir, { recursive: true });
+  safeMkdirSync(projectRoot, targetBaseDir);
   const bundledIds = new Set(skills.map((s) => s.id));
   let count = 0;
 
@@ -214,6 +353,7 @@ function syncSkillsToDirectory(
     ) {
       const staleDir = path.join(targetBaseDir, entry.name);
       const staleRel = toPosixPath(path.relative(projectRoot, staleDir));
+      assertSafeInstallPath(projectRoot, staleDir, { allowLeafSymlinkUnlink: true });
       if (localOnly && isGitTrackedFile(projectRoot, staleRel)) {
         warnings.push(
           `Skipped pruning Git-tracked "${staleRel}" in --local mode to keep git status clean.`
@@ -240,8 +380,10 @@ function syncSkillsToDirectory(
         continue;
       }
       const canonicalSkillDir = path.join(canonicalBaseDir, skill.id);
+      assertSafeInstallPath(projectRoot, canonicalSkillDir);
+      assertSafeInstallPath(projectRoot, destSkillDir, { allowLeafSymlinkUnlink: true });
       try {
-        if (fs.existsSync(destSkillDir)) {
+        if (fs.existsSync(destSkillDir) || (() => { try { fs.lstatSync(destSkillDir); return true; } catch { return false; } })()) {
           fs.rmSync(destSkillDir, { recursive: true, force: true });
         }
         const relTarget = path.relative(targetBaseDir, canonicalSkillDir);
@@ -250,22 +392,24 @@ function syncSkillsToDirectory(
           destSkillDir,
           process.platform === 'win32' ? 'junction' : 'dir'
         );
+        assertSafeInstallPath(projectRoot, destSkillDir, { allowLeafSymlinkInsideRoot: true });
         count++;
         continue;
-      } catch {
+      } catch (err) {
+        if (err instanceof SpecRuleError) throw err;
         warnings.push(
           `Symlink creation failed for ${toPosixPath(destSkillDir)}; fell back to file copy.`
         );
       }
     }
 
-    fs.mkdirSync(destSkillDir, { recursive: true });
+    safeMkdirSync(projectRoot, destSkillDir);
     if (localOnly && isGitTrackedFile(projectRoot, destFileRel)) {
       warnings.push(
         `Skipped Git-tracked "${destFileRel}" in --local mode to keep git status clean.`
       );
     } else {
-      fs.writeFileSync(destFile, skill.content, 'utf8');
+      safeWriteFileSync(projectRoot, destFile, skill.content);
     }
     const expectedRefs = new Set<string>();
     for (const ref of skill.references) {
@@ -278,8 +422,7 @@ function syncSkillsToDirectory(
         );
         continue;
       }
-      fs.mkdirSync(path.dirname(refDest), { recursive: true });
-      fs.writeFileSync(refDest, ref.content, 'utf8');
+      safeWriteFileSync(projectRoot, refDest, ref.content);
     }
     pruneStaleReferences(projectRoot, destSkillDir, expectedRefs, localOnly);
     count++;
@@ -310,7 +453,7 @@ function installClaudeHookSupport(
   useLocalSettings = false
 ): void {
   const hookDestDir = path.join(projectRoot, '.claude', 'hooks');
-  fs.mkdirSync(hookDestDir, { recursive: true });
+  safeMkdirSync(projectRoot, hookDestDir);
   const enableGuard = config.workflow.guardMode !== 'off';
 
   const sessionSrc = path.join(getBundledHooksDir(), 'session-start.mjs');
@@ -321,7 +464,7 @@ function installClaudeHookSupport(
       `Skipped Git-tracked "${sessionRel}" in --local mode to keep git status clean.`
     );
   } else {
-    fs.copyFileSync(sessionSrc, sessionDest);
+    safeCopyFileSync(projectRoot, sessionSrc, sessionDest);
     writtenFiles.push(sessionRel);
   }
 
@@ -334,7 +477,7 @@ function installClaudeHookSupport(
       );
     } else {
       const guardSrc = path.join(getBundledHooksDir(), 'pre-tool-guard.mjs');
-      fs.copyFileSync(guardSrc, guardDest);
+      safeCopyFileSync(projectRoot, guardSrc, guardDest);
       writtenFiles.push(guardRel);
     }
   } else if (fs.existsSync(guardDest)) {
@@ -343,6 +486,7 @@ function installClaudeHookSupport(
         `Skipped removing Git-tracked "${guardRel}" in --local mode to keep git status clean.`
       );
     } else {
+      assertSafeInstallPath(projectRoot, guardDest, { allowLeafSymlinkUnlink: true });
       fs.rmSync(guardDest, { force: true });
     }
   }
@@ -357,6 +501,7 @@ function installClaudeHookSupport(
   }
 
   const settingsPath = path.join(projectRoot, '.claude', settingsFileName);
+  assertSafeInstallPath(projectRoot, settingsPath);
   let settings: Record<string, unknown> = {};
   if (fs.existsSync(settingsPath)) {
     try {
@@ -429,7 +574,7 @@ function installClaudeHookSupport(
 
   if (dirty) {
     settings.hooks = hooksObj;
-    fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+    safeWriteFileSync(projectRoot, settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
     writtenFiles.push(toPosixPath(path.relative(projectRoot, settingsPath)));
   }
 }
@@ -446,8 +591,8 @@ function installAntigravityPluginSupport(
   const rulesDir = path.join(pluginRoot, 'rules');
   const enableGuard = config.workflow.guardMode !== 'off';
 
-  fs.mkdirSync(hooksDir, { recursive: true });
-  fs.mkdirSync(rulesDir, { recursive: true });
+  safeMkdirSync(projectRoot, hooksDir);
+  safeMkdirSync(projectRoot, rulesDir);
 
   const copyIfSafe = (src: string, dest: string) => {
     const rel = toPosixPath(path.relative(projectRoot, dest));
@@ -455,7 +600,7 @@ function installAntigravityPluginSupport(
       warnings.push(`Skipped Git-tracked "${rel}" in --local mode to keep git status clean.`);
       return;
     }
-    fs.copyFileSync(src, dest);
+    safeCopyFileSync(projectRoot, src, dest);
     writtenFiles.push(rel);
   };
   const writeIfSafe = (dest: string, content: string) => {
@@ -464,7 +609,7 @@ function installAntigravityPluginSupport(
       warnings.push(`Skipped Git-tracked "${rel}" in --local mode to keep git status clean.`);
       return;
     }
-    fs.writeFileSync(dest, content, 'utf8');
+    safeWriteFileSync(projectRoot, dest, content);
     writtenFiles.push(rel);
   };
 
@@ -547,7 +692,7 @@ function writeCommandsForTool(
   localOnly = false
 ): void {
   const absDir = path.join(projectRoot, commandsRelDir);
-  fs.mkdirSync(absDir, { recursive: true });
+  safeMkdirSync(projectRoot, absDir);
 
   for (const cmd of WORKFLOW_COMMANDS) {
     const fileName = getCommandFileName(cmd.id, style);
@@ -557,7 +702,7 @@ function writeCommandsForTool(
       warnings.push(`Skipped Git-tracked "${rel}" in --local mode to keep git status clean.`);
       continue;
     }
-    fs.writeFileSync(targetPath, renderCommandFile(cmd, style, language), 'utf8');
+    safeWriteFileSync(projectRoot, targetPath, renderCommandFile(cmd, style, language));
     writtenFiles.push(rel);
   }
 }
@@ -604,7 +749,10 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     syncedSkillDirs.push(posixUniversal);
     seenSkillDirs.add(posixUniversal);
     localExcludeEntries.push(`${posixUniversal}/specrule-*/`);
-  } else if (fs.existsSync(canonicalSkillsDir)) {
+  } else if (
+    fs.existsSync(canonicalSkillsDir) &&
+    hasSafeNoSymlinkPathInsideRoot(projectRoot, canonicalSkillsDir, false)
+  ) {
     // Prune orphaned SpecRule skills under .agents/skills when no configured tool needs it
     // (never touches user-owned non-specrule-* skills)
     for (const entry of fs.readdirSync(canonicalSkillsDir, { withFileTypes: true })) {
@@ -613,7 +761,9 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         entry.name.startsWith('specrule-')
       ) {
         const staleDir = path.join(canonicalSkillsDir, entry.name);
-        removeTreePreservingTracked(projectRoot, staleDir, localOnly, prunedPaths);
+        if (hasSafeNoSymlinkPathInsideRoot(projectRoot, staleDir, true)) {
+          removeTreePreservingTracked(projectRoot, staleDir, localOnly, prunedPaths);
+        }
       }
     }
     removeDirIfEmpty(canonicalSkillsDir);
@@ -621,6 +771,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
   }
 
   // Emit single-source protocol.json consumed directly by zero-dependency hooks
+  assertSafeInstallPath(projectRoot, path.join(getSpecRuleRoot(projectRoot), 'protocol.json'));
   const manifestPath = writeProtocolManifest(projectRoot, config);
   writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
 
@@ -679,11 +830,10 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           );
         } else {
           const absRule = path.join(projectRoot, tool.ruleFile.path);
-          fs.mkdirSync(path.dirname(absRule), { recursive: true });
-          fs.writeFileSync(
+          safeWriteFileSync(
+            projectRoot,
             absRule,
-            renderRuleFileContent(config, tool.ruleFile.format),
-            'utf8'
+            renderRuleFileContent(config, tool.ruleFile.format)
           );
           writtenFiles.push(posixRule);
           gitignoreEntries.push(posixRule);
@@ -699,6 +849,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         if (localOnly && isGitTrackedFile(projectRoot, posixInstr)) {
           if (posixInstr === 'CLAUDE.md' && !isGitTrackedFile(projectRoot, 'CLAUDE.local.md')) {
             const absLocal = path.join(projectRoot, 'CLAUDE.local.md');
+            assertSafeInstallPath(projectRoot, absLocal);
             const res = upsertManagedBlockFile(absLocal, instructionBody);
             if (res.action !== 'unchanged') {
               updatedInstructionFiles.push('CLAUDE.local.md');
@@ -711,6 +862,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           }
         } else {
           const absInstr = path.join(projectRoot, tool.instructionFile.path);
+          assertSafeInstallPath(projectRoot, absInstr);
           const res = upsertManagedBlockFile(absInstr, instructionBody);
           if (res.action !== 'unchanged') {
             updatedInstructionFiles.push(posixInstr);
@@ -768,25 +920,34 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
       removeManagedLocalExcludeBlock(excludePath);
     }
     if (!isGitTrackedFile(projectRoot, 'CLAUDE.local.md')) {
-      const claudeLocalClean = removeManagedBlockFile(path.join(projectRoot, 'CLAUDE.local.md'));
-      if (claudeLocalClean.action === 'deleted-empty') {
-        prunedPaths.push('CLAUDE.local.md');
+      const absClaudeLocal = path.join(projectRoot, 'CLAUDE.local.md');
+      if (hasSafeNoSymlinkPathInsideRoot(projectRoot, absClaudeLocal, false)) {
+        const claudeLocalClean = removeManagedBlockFile(absClaudeLocal);
+        if (claudeLocalClean.action === 'deleted-empty') {
+          prunedPaths.push('CLAUDE.local.md');
+        }
       }
     }
-    if (!isGitTrackedFile(projectRoot, '.claude/settings.local.json')) {
+    if (
+      !isGitTrackedFile(projectRoot, '.claude/settings.local.json') &&
+      hasSafeNoSymlinkPathInsideRoot(
+        projectRoot,
+        path.join(projectRoot, '.claude', 'settings.local.json'),
+        false
+      )
+    ) {
       unhookClaudeSettingsFile(projectRoot, 'settings.local.json', prunedPaths, true);
     }
 
+    const absGitignore = path.join(projectRoot, '.gitignore');
     if (gitignoreAdapters) {
-      const gitignoreRes = upsertManagedGitignoreBlock(
-        path.join(projectRoot, '.gitignore'),
-        gitignoreEntries
-      );
+      assertSafeInstallPath(projectRoot, absGitignore);
+      const gitignoreRes = upsertManagedGitignoreBlock(absGitignore, gitignoreEntries);
       if (gitignoreRes.action !== 'unchanged') {
         updatedInstructionFiles.push('.gitignore');
       }
-    } else {
-      const giClean = removeManagedGitignoreBlock(path.join(projectRoot, '.gitignore'));
+    } else if (hasSafeNoSymlinkPathInsideRoot(projectRoot, absGitignore, false)) {
+      const giClean = removeManagedGitignoreBlock(absGitignore);
       if (giClean.action !== 'not-found') {
         updatedInstructionFiles.push('.gitignore');
       }

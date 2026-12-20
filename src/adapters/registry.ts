@@ -357,6 +357,10 @@ export function getToolsByTier(tier: ToolTier): ToolAdapterDefinition[] {
   return TOOL_ADAPTERS.filter((t) => t.tier === tier);
 }
 
+export function resolveToolAdapters(rawTokens: string[]): ToolAdapterDefinition[] {
+  return resolveToolSelection(rawTokens).tools;
+}
+
 export function resolveToolSelection(rawTokens: string[]): {
   tools: ToolAdapterDefinition[];
   unknown: string[];

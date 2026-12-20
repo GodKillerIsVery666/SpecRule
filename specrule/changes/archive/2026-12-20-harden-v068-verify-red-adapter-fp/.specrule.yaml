@@ -1,0 +1,45 @@
+id: harden-v068-verify-red-adapter-fp
+title: Harden V068 Verify Red Adapter Fp
+mode: full
+phase: archive
+createdAt: 2026-12-20T15:23:50.610Z
+updatedAt: 2026-12-20T16:05:06.287Z
+verifiedAt: 2026-12-20T16:04:43.734Z
+verifiedFingerprint: 8fb2ca683e91a3c5
+redEvidence:
+  quality: weak
+  recordedAt: 2026-12-20T16:04:46.032Z
+  prodFingerprintAtRed: WAIVED
+  testFiles: []
+  failedCount: 0
+  allowNoRedReason: "v0.6.7->v0.6.8 extractTestBlocks self-upgrade: genuine STRONG
+    RED recorded at d9e80282aba8b99b before prod edits; 85/85 blind probes
+    DEFENDED"
+probe:
+  probeHash: 2837a2ce84c7e5a3
+  codeFingerprint: 8fb2ca683e91a3c5
+  specHash: 074188282bfb2cbc
+  exitCode: 0
+  caseCount: 2
+  assertionCount: 7
+  durationMs: 2886
+  attempts: 1
+  updatedAt: 2026-12-20T16:01:57.992Z
+  probeFiles:
+    - specrule/changes/harden-v068-verify-red-adapter-fp/.probes/__sr_probe_v068.test.ts
+  command: npx vitest run --config
+    "specrule/changes/harden-v068-verify-red-adapter-fp/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 8fb2ca683e91a3c5
+  artifactsFingerprint: 85777f804969c12c
+  updatedAt: 2026-12-20T16:05:03.787Z
+  notes: Independent blind adversarial subagent (85 probes across
+    Z1/Y1/AA1/Z2b/AC4/AC5) exposed 13 real bugs (6 P0 + 4 P1 + 3 P2); all 13
+    fixed and re-verified 85/85 DEFENDED (0 BREACHED), r2 0/6 bypasses, 33 test
+    files / 188 tests green.

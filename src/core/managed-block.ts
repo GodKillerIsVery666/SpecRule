@@ -111,7 +111,9 @@ function assertSafeBlockBody(blockBody: string, startMarker: string, endMarker: 
 
 function assertNotSymlinkTarget(filePath: string): void {
   let cur = path.resolve(filePath);
-  for (let depth = 0; depth < 3; depth++) {
+  const seen = new Set<string>();
+  while (!seen.has(cur)) {
+    seen.add(cur);
     try {
       const lst = fs.lstatSync(cur);
       if (lst.isSymbolicLink()) {

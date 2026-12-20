@@ -82,13 +82,93 @@ function saveDiskCache(
 
 const RACY_MTIME_WINDOW_MS = 1500;
 
+function stripWinLongPrefix(p: string): string {
+  return process.platform === 'win32' && p.startsWith('\\\\?\\') ? p.slice(4) : p;
+}
+
+function isRealPathInsideRoot(rootReal: string, targetReal: string): boolean {
+  const normRoot = stripWinLongPrefix(path.resolve(rootReal));
+  const normTarget = stripWinLongPrefix(path.resolve(targetReal));
+  const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
+  const cmpTarget = process.platform === 'win32' ? normTarget.toLowerCase() : normTarget;
+  return cmpTarget === cmpRoot || cmpTarget.startsWith(cmpRoot + path.sep);
+}
+
+type InspectedPath =
+  | { kind: 'missing' }
+  | { kind: 'symlink-ancestor'; linkRel: string; linkTarget: string }
+  | { kind: 'symlink-leaf'; linkTarget: string }
+  | { kind: 'outside' }
+  | { kind: 'dir' }
+  | { kind: 'file'; absPath: string; lstat: fs.BigIntStats };
+
+function inspectPathNoSymlinkFollow(
+  projectRoot: string,
+  rootReal: string,
+  relPosix: string
+): InspectedPath {
+  const rootAbs = path.resolve(projectRoot);
+  const parts = relPosix.split('/').filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => p === '.' || p === '..')) {
+    return { kind: 'outside' };
+  }
+  let cur = rootAbs;
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]!);
+    let lst: fs.BigIntStats;
+    try {
+      lst = fs.lstatSync(cur, { bigint: true });
+    } catch {
+      return { kind: 'missing' };
+    }
+    const isLeaf = i === parts.length - 1;
+    let isLink = lst.isSymbolicLink();
+    // On Windows NTFS, also verify directory realpath containment to catch Junctions/reparse points reliably
+    if (!isLink && lst.isDirectory()) {
+      try {
+        const curReal = fs.realpathSync.native(cur);
+        if (!isRealPathInsideRoot(rootReal, curReal)) {
+          isLink = true;
+        }
+      } catch {
+        isLink = true;
+      }
+    }
+    if (isLink) {
+      let linkTarget = '';
+      try {
+        linkTarget = fs.readlinkSync(cur, 'utf8');
+      } catch {
+        linkTarget = '<unreadable-link>';
+      }
+      if (!isLeaf) {
+        return { kind: 'symlink-ancestor', linkRel: parts.slice(0, i + 1).join('/'), linkTarget };
+      }
+      return { kind: 'symlink-leaf', linkTarget };
+    }
+    if (isLeaf) {
+      if (lst.isDirectory()) return { kind: 'dir' };
+      try {
+        const leafReal = fs.realpathSync.native(cur);
+        if (!isRealPathInsideRoot(rootReal, leafReal)) {
+          return { kind: 'outside' };
+        }
+      } catch {
+        return { kind: 'outside' };
+      }
+      return { kind: 'file', absPath: cur, lstat: lst };
+    }
+  }
+  return { kind: 'missing' };
+}
+
 function hashFileWithCache(
   relPath: string,
   absPath: string,
+  stat: fs.BigIntStats,
   cache: Record<string, CachedFileHash>,
   nextCache: Record<string, CachedFileHash>
 ): { digest: string; hit: boolean } {
-  const stat = fs.statSync(absPath, { bigint: true });
   if (!stat.isFile()) {
     return { digest: `NONFILE:${stat.size.toString()}`, hit: true };
   }
@@ -143,34 +223,75 @@ function listFilesViaGit(projectRoot: string): string[] | null {
     .map((entry) => entry.replace(/\\/g, '/'));
 }
 
-function walkNonGitFiles(rootDir: string, currentDir: string, acc: string[]): void {
-  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+function walkNonGitFiles(
+  rootDir: string,
+  rootReal: string,
+  currentDir: string,
+  acc: string[]
+): void {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
   for (const entry of entries) {
-    if (entry.isDirectory()) {
+    const abs = path.join(currentDir, entry.name);
+    const rel = path.relative(rootDir, abs).split(path.sep).join('/');
+    let lst: fs.Stats;
+    try {
+      lst = fs.lstatSync(abs);
+    } catch {
+      continue;
+    }
+    if (entry.isSymbolicLink() || lst.isSymbolicLink()) {
+      // Never recurse into symlink/junction directories; record symlink entry for metadata-only hashing
+      acc.push(rel);
+      continue;
+    }
+    if (lst.isDirectory()) {
       if (NON_GIT_SKIP_DIRS.has(entry.name)) continue;
-      walkNonGitFiles(rootDir, path.join(currentDir, entry.name), acc);
-    } else if (entry.isFile()) {
-      const rel = path
-        .relative(rootDir, path.join(currentDir, entry.name))
-        .split(path.sep)
-        .join('/');
+      try {
+        const dirReal = fs.realpathSync.native(abs);
+        if (!isRealPathInsideRoot(rootReal, dirReal)) {
+          acc.push(rel);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      walkNonGitFiles(rootDir, rootReal, abs, acc);
+    } else if (lst.isFile()) {
       acc.push(rel);
     }
   }
 }
 
-function expandExtraInputs(projectRoot: string, extraInputs: string[]): string[] {
+function expandExtraInputs(
+  projectRoot: string,
+  rootReal: string,
+  extraInputs: string[]
+): string[] {
   const results: string[] = [];
   for (const rawInput of extraInputs) {
-    const cleaned = rawInput.trim().replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!cleaned || cleaned.includes('..')) continue;
-    const abs = path.join(projectRoot, cleaned);
-    if (!fs.existsSync(abs)) continue;
-    const stat = fs.statSync(abs);
-    if (stat.isFile()) {
+    const trimmed = rawInput.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith('/') ||
+      trimmed.startsWith('\\') ||
+      path.isAbsolute(trimmed) ||
+      /^[A-Za-z]:/.test(trimmed) ||
+      trimmed.includes('\0')
+    ) {
+      continue;
+    }
+    const cleaned = trimmed.replace(/\\/g, '/');
+    if (cleaned.split('/').some((seg) => seg === '..')) continue;
+    const inspected = inspectPathNoSymlinkFollow(projectRoot, rootReal, cleaned);
+    if (inspected.kind === 'file' || inspected.kind === 'symlink-leaf') {
       results.push(cleaned);
-    } else if (stat.isDirectory()) {
-      walkNonGitFiles(projectRoot, abs, results);
+    } else if (inspected.kind === 'dir') {
+      walkNonGitFiles(projectRoot, rootReal, path.join(projectRoot, ...cleaned.split('/')), results);
     }
   }
   return results;
@@ -199,6 +320,13 @@ export function computeWorkspaceFingerprint(
   const nextCache: Record<string, CachedFileHash> = {};
   let cacheDirty = false;
 
+  let rootReal = path.resolve(projectRoot);
+  try {
+    rootReal = fs.realpathSync.native(rootReal);
+  } catch {
+    // Keep resolved root
+  }
+
   const gitFiles = listFilesViaGit(projectRoot);
   const candidates = new Set<string>();
 
@@ -206,18 +334,18 @@ export function computeWorkspaceFingerprint(
     for (const f of gitFiles) candidates.add(f);
   } else {
     const walked: string[] = [];
-    walkNonGitFiles(projectRoot, projectRoot, walked);
+    walkNonGitFiles(projectRoot, rootReal, projectRoot, walked);
     for (const f of walked) candidates.add(f);
   }
 
   for (const mandatory of ['specrule/config.yaml', 'specrule/specs']) {
-    for (const f of expandExtraInputs(projectRoot, [mandatory])) {
+    for (const f of expandExtraInputs(projectRoot, rootReal, [mandatory])) {
       candidates.add(f);
     }
   }
 
   if (options.extraInputs && options.extraInputs.length > 0) {
-    for (const f of expandExtraInputs(projectRoot, options.extraInputs)) {
+    for (const f of expandExtraInputs(projectRoot, rootReal, options.extraInputs)) {
       candidates.add(f);
     }
   }
@@ -232,15 +360,29 @@ export function computeWorkspaceFingerprint(
 
   const treeHash = crypto.createHash('sha256');
   for (const rel of sortedPaths) {
-    const abs = path.join(projectRoot, rel);
-    if (!fs.existsSync(abs)) {
-      treeHash.update(`D:${rel}\0`);
-      continue;
-    }
     try {
-      const { digest, hit } = hashFileWithCache(rel, abs, existingCache, nextCache);
-      if (!hit) cacheDirty = true;
-      treeHash.update(`F:${rel}:${digest}\0`);
+      const inspected = inspectPathNoSymlinkFollow(projectRoot, rootReal, rel);
+      if (inspected.kind === 'missing') {
+        treeHash.update(`D:${rel}\0`);
+      } else if (inspected.kind === 'symlink-leaf') {
+        treeHash.update(`L:${rel}:${inspected.linkTarget}\0`);
+      } else if (
+        inspected.kind === 'symlink-ancestor' ||
+        inspected.kind === 'outside' ||
+        inspected.kind === 'dir'
+      ) {
+        // Never hash files behind a symlink/junction directory (keeps empty <-> non-empty outside dirs identical!)
+      } else {
+        const { digest, hit } = hashFileWithCache(
+          rel,
+          inspected.absPath,
+          inspected.lstat,
+          existingCache,
+          nextCache
+        );
+        if (!hit) cacheDirty = true;
+        treeHash.update(`F:${rel}:${digest}\0`);
+      }
     } catch {
       treeHash.update(`E:${rel}\0`);
     }
@@ -267,31 +409,67 @@ export function computeArtifactsFingerprint(
   projectRoot: string,
   changeId: string
 ): string {
-  const changeDir = path.join(projectRoot, 'specrule', 'changes', changeId);
   const hash = crypto.createHash('sha256');
-  if (!fs.existsSync(changeDir)) {
+  let projectRootReal = path.resolve(projectRoot);
+  try {
+    projectRootReal = fs.realpathSync.native(projectRootReal);
+  } catch {
+    // Keep resolved root
+  }
+  const changeRel = `specrule/changes/${changeId}`;
+  const changeInspected = inspectPathNoSymlinkFollow(projectRoot, projectRootReal, changeRel);
+  if (changeInspected.kind === 'missing') {
     return hash.update(`MISSING:${changeId}`).digest('hex').slice(0, 16);
   }
+  if (changeInspected.kind === 'symlink-ancestor') {
+    return hash
+      .update(`L:${changeInspected.linkRel}:${changeInspected.linkTarget}`)
+      .digest('hex')
+      .slice(0, 16);
+  }
+  if (changeInspected.kind === 'symlink-leaf') {
+    return hash
+      .update(`L:${changeRel}:${changeInspected.linkTarget}`)
+      .digest('hex')
+      .slice(0, 16);
+  }
+  if (changeInspected.kind !== 'dir') {
+    return hash.update(`OUTSIDE:${changeId}`).digest('hex').slice(0, 16);
+  }
 
+  const changeDir = path.join(projectRoot, 'specrule', 'changes', changeId);
+  let changeDirReal = path.resolve(changeDir);
+  try {
+    changeDirReal = fs.realpathSync.native(changeDirReal);
+  } catch {
+    // Keep resolved path
+  }
   const files: string[] = [];
   for (const topFile of ['proposal.md', 'design.md', 'spec.md']) {
-    if (fs.existsSync(path.join(changeDir, topFile))) {
+    const inspected = inspectPathNoSymlinkFollow(changeDir, changeDirReal, topFile);
+    if (inspected.kind === 'file') {
       files.push(topFile);
     }
   }
   const specsDir = path.join(changeDir, 'specs');
-  if (fs.existsSync(specsDir)) {
+  const specsInspected = inspectPathNoSymlinkFollow(changeDir, changeDirReal, 'specs');
+  if (specsInspected.kind === 'dir') {
     const walkedSpecs: string[] = [];
-    walkNonGitFiles(changeDir, specsDir, walkedSpecs);
+    walkNonGitFiles(changeDir, changeDirReal, specsDir, walkedSpecs);
     for (const rel of walkedSpecs) {
       if (rel.toLowerCase().endsWith('.md')) files.push(rel);
     }
   }
 
   for (const rel of files.sort()) {
-    const abs = path.join(changeDir, ...rel.split('/'));
     try {
-      const normalized = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
+      const inspected = inspectPathNoSymlinkFollow(changeDir, changeDirReal, rel);
+      if (inspected.kind === 'symlink-leaf') {
+        hash.update(`L:${rel}:${inspected.linkTarget}\0`);
+        continue;
+      }
+      if (inspected.kind !== 'file') continue;
+      const normalized = fs.readFileSync(inspected.absPath, 'utf8').replace(/\r\n/g, '\n');
       const digest = crypto.createHash('sha256').update(normalized).digest('hex');
       hash.update(`A:${rel}:${digest}\0`);
     } catch {

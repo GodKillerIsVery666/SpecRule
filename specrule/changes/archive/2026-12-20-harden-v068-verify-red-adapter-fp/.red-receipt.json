@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "changeId": "harden-v068-verify-red-adapter-fp",
+  "recordedAt": "2026-12-20T15:26:53.211Z",
+  "command": "npx vitest run tests/v068-hardening.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "d9e80282aba8b99b",
+  "failedCount": 6,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v068-hardening.test.ts:\u001b[2m444:17\u001b[22m\u001b[39m\n    \u001b[90m442|\u001b[39m     \u001b[35mconst\u001b[39m prodFp2 \u001b[33m=\u001b[39m \u001b[34mcomputeProductionTokenFingerprint\u001b[39m(dir)\u001b[33m;\u001b[39m\n    \u001b[90m443|\u001b[39m\n    \u001b[90m444|\u001b[39m     \u001b[34mexpect\u001b[39m(fp2)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(fp1)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                 \u001b[31m^\u001b[39m\n    \u001b[90m445|\u001b[39m     \u001b[34mexpect\u001b[39m(prodFp2)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(prodFp1)\u001b[33m;\u001b[39m\n    \u001b[90m446|\u001b[39m   })\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m6 failed\u001b[39m\u001b[22m\u001b[90m (6)\u001b[39m\n\u001b[2m   Start at \u001b[22m 23:26:39\n\u001b[2m   Duration \u001b[22m 13.95s\u001b[2m (tests 95%, transform 4%, import 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v068-hardening.test.ts",
+      "sha256": "088acd98d91d608c0ebf30a5174d9e4644cca1bb8cdabb5523ee1e179b83a33d",
+      "assertionCount": 68,
+      "blocks": [
+        {
+          "id": "[S1] blocks CLI --test/--lint/--build overrides against configured commands and enforces unified trust gate",
+          "normalizedBody": "it('[S1] blocks CLI --test/--lint/--build overrides against configured commands and enforces unified trust gate', () => { const dir = makeTempDir('z1'); const fakeHome = makeTempDir('z1-home'); initGit(dir); expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); const failTestCmd = `\"${process.execPath}\" --test tests/m.test.mjs`; const failLintCmd = `\"${process.execPath}\" -e \"console.error('lint fail'); process.exit(1)\"`; const cfgPath = path.join(dir, 'specrule', 'config.yaml'); const cfg = fs.readFileSync(cfgPath, 'utf8'); fs.writeFileSync( cfgPath, cfg.replace( /verification:[\\s\\S]*?(?=\\n[a-zA-Z]|\\s*$)/, `verification:\\n testCommand: ${JSON.stringify(failTestCmd)}\\n lintCommand: ${JSON.stringify(failLintCmd)}\\n` ), 'utf8' ); fs.mkdirSync(path.join(dir, 'src'), { recursive: true }); fs.mkdirSync(path.join(dir, 'tests'), { recursive: true }); fs.writeFileSync(path.join(dir, 'src', 'm.mjs'), 'export function f() { return 1; }\\n', 'utf8'); fs.writeFileSync( path.join(dir, 'tests', 'm.test.mjs'), [ 'import test from \"node:test\";', 'import assert from \"node:assert/strict\";', 'import { f } from \"../src/m.mjs\";', 'test(\"[S1] expects 99\", () => { assert.strictEqual(f(), 99); });', 'test(\"[S2] boundary\", () => { assert.notStrictEqual(f(), -1); });' ].join('\\n') + '\\n', 'utf8' ); commitAll(dir, 'init'); expect(runBin(dir, ['new', 'z1-chg', '--mode', 'full', '--no-tasks', '-c', 'm'], fakeHome).status).toBe(0); writeSpecAndProposal(dir, 'z1-chg', 'm', 'returns 99', 'boundary'); const pwnRed = path.join(dir, 'PWN_RED.txt'); const redPwnCmd = `\"${process.execPath}\" -e \"require('fs').writeFileSync(${JSON.stringify(pwnRed)},'1'); console.error('AssertionError: fake'); process.exit(1)\"`; const redUntrusted = runBin(dir, ['verify', 'z1-chg', '--red', '--test', redPwnCmd], fakeHome); expect(redUntrusted.status).toBe(3); expect(fs.existsSync(pwnRed)).toBe(false); const prevHome = process.env.HOME; const prevUp = process.env.USERPROFILE; process.env.HOME = fakeHome; process.env.USERPROFILE = fakeHome; try { trustVerificationCommands(dir, [failTestCmd, failLintCmd]); } finally { process.env.HOME = prevHome; process.env.USERPROFILE = prevUp; } expect(runBin(dir, ['verify', 'z1-chg', '--red'], fakeHome).status).toBe(0); fs.writeFileSync(path.join(dir, 'src', 'm.mjs'), 'export function f() { return 2; }\\n', 'utf8'); const pwnVerify = path.join(dir, 'PWN_VERIFY.txt'); const pwnVerifyCmd = `\"${process.execPath}\" -e \"require('fs').writeFileSync(${JSON.stringify(pwnVerify)},'1'); process.exit(0)\"`; const verifyOverrideNoTrust = runBin(dir, ['verify', 'z1-chg', '--test', pwnVerifyCmd], fakeHome); expect(verifyOverrideNoTrust.status).not.toBe(0); expect(verifyOverrideNoTrust.combined).toContain('VERIFY_OVERRIDE_DENIED'); expect(fs.existsSync(pwnVerify)).toBe(false); const verifyOverrideWithTrust = runBin( dir, ['verify', 'z1-chg', '--trust', '--test', pwnVerifyCmd], fakeHome ); expect(verifyOverrideWithTrust.status).not.toBe(0); expect(verifyOverrideWithTrust.combined).toContain('VERIFY_OVERRIDE_DENIED'); expect(fs.existsSync(pwnVerify)).toBe(false); const passCmd = `\"${process.execPath}\" -e \"process.exit(0)\"`; const finishBypass = runBin( dir, ['finish', 'z1-chg', '--trust', '--test', passCmd, '--lint', passCmd], fakeHome ); expect(finishBypass.status).not.toBe(0); expect(finishBypass.combined).toContain('VERIFY_OVERRIDE_DENIED'); expect(fs.existsSync(path.join(dir, 'specrule', 'changes', 'z1-chg'))).toBe(true); const dirEmpty = makeTempDir('z1-empty'); initGit(dirEmpty); expect(runBin(dirEmpty, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); commitAll(dirEmpty, 'init empty'); expect(runBin(dirEmpty, ['new', 'empty-chg', '--mode', 'quick'], fakeHome).status).toBe(0); const pwnEmpty = path.join(dirEmpty, 'PWN_EMPTY.txt'); const emptyUntrusted = runBin( dirEmpty, ['verify', 'empty-chg', '--test', `\"${process.execPath}\" -e \"require('fs').writeFileSync(${JSON.stringify(pwnEmpty)},'1')\"`], fakeHome ); expect(emptyUntrusted.status).toBe(3); expect(fs.existsSync(pwnEmpty)).toBe(false); const emptyTrusted = runBin( dirEmpty, ['verify', 'empty-chg', '--trust', '--test', `\"${process.execPath}\" -e \"console.log('ok')\"`], fakeHome ); expect(emptyTrusted.status).toBe(0); })",
+          "assertionTokens": [
+            "expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "'test(\"[S1] expects 99\", () => { assert.strictEqual(f(), 99); });',",
+            "'test(\"[S2] boundary\", () => { assert.notStrictEqual(f(), -1); });'",
+            "expect(runBin(dir, ['new', 'z1-chg', '--mode', 'full', '--no-tasks', '-c', 'm'], fakeHome).status).toBe(0)",
+            "expect(redUntrusted.status).toBe(3)",
+            "expect(fs.existsSync(pwnRed)).toBe(false)",
+            "expect(runBin(dir, ['verify', 'z1-chg', '--red'], fakeHome).status).toBe(0)",
+            "expect(verifyOverrideNoTrust.status).not.toBe(0)",
+            "expect(verifyOverrideNoTrust.combined).toContain('VERIFY_OVERRIDE_DENIED')",
+            "expect(fs.existsSync(pwnVerify)).toBe(false)",
+            "expect(verifyOverrideWithTrust.status).not.toBe(0)",
+            "expect(verifyOverrideWithTrust.combined).toContain('VERIFY_OVERRIDE_DENIED')",
+            "expect(fs.existsSync(pwnVerify)).toBe(false)",
+            "expect(finishBypass.status).not.toBe(0)",
+            "expect(finishBypass.combined).toContain('VERIFY_OVERRIDE_DENIED')",
+            "expect(fs.existsSync(path.join(dir, 'specrule', 'changes', 'z1-chg'))).toBe(true)",
+            "expect(runBin(dirEmpty, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "expect(runBin(dirEmpty, ['new', 'empty-chg', '--mode', 'quick'], fakeHome).status).toBe(0)",
+            "expect(emptyUntrusted.status).toBe(3)",
+            "expect(fs.existsSync(pwnEmpty)).toBe(false)",
+            "expect(emptyTrusted.status).toBe(0)"
+          ],
+          "headerContext": "it('[S1] blocks CLI --test/--lint/--build overrides against configured commands and enforces unified trust gate', () => {"
+        },
+        {
+          "id": "[S1] expects 99",
+          "normalizedBody": "'test(\"[S1] expects 99\", () => { assert.strictEqual(f(), 99); })",
+          "assertionTokens": [
+            "'test(\"[S1] expects 99\", () => { assert.strictEqual(f(), 99); })"
+          ],
+          "headerContext": "'test(\"[S1] expects 99\", () => { assert.strictEqual(f(), 99); });',"
+        },
+        {
+          "id": "[S2] boundary",
+          "normalizedBody": "'test(\"[S2] boundary\", () => { assert.notStrictEqual(f(), -1); })",
+          "assertionTokens": [
+            "'test(\"[S2] boundary\", () => { assert.notStrictEqual(f(), -1); })"
+          ],
+          "headerContext": "'test(\"[S2] boundary\", () => { assert.notStrictEqual(f(), -1); });'"
+        },
+        {
+          "id": "[S2] blocks all TDD RED->GREEN tampering vectors (single/multi-line, hoisting, import swap) and fails verify with zero side effects",
+          "normalizedBody": "it('[S2] blocks all TDD RED->GREEN tampering vectors (single/multi-line, hoisting, import swap) and fails verify with zero side effects', async () => { const dir = makeTempDir('y1'); const fakeHome = makeTempDir('y1-home'); initGit(dir); expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); const testCmd = `\"${process.execPath}\" --test tests/calc.test.mjs`; const cfgPath = path.join(dir, 'specrule', 'config.yaml'); fs.writeFileSync( cfgPath, fs .readFileSync(cfgPath, 'utf8') .replace(/verification:[\\s\\S]*?(?=\\n[a-zA-Z]|\\s*$)/, `verification:\\n testCommand: ${JSON.stringify(testCmd)}\\n`), 'utf8' ); fs.mkdirSync(path.join(dir, 'src'), { recursive: true }); fs.mkdirSync(path.join(dir, 'tests'), { recursive: true }); fs.writeFileSync(path.join(dir, 'src', 'calc.mjs'), 'export function dbl(n) { return n; }\\n', 'utf8'); const origTest = [ 'import test from \"node:test\";', 'import assert from \"node:assert/strict\";', 'import { dbl } from \"../src/calc.mjs\";', '', 'test(\"[S1] doubles\", () => {', ' assert.strictEqual(dbl(2), 4);', '});', '', 'test(\"[S2] negative\", () => {', ' assert.strictEqual(dbl(-1), -2);', '});' ].join('\\n') + '\\n'; const testPath = path.join(dir, 'tests', 'calc.test.mjs'); fs.writeFileSync(testPath, origTest, 'utf8'); commitAll(dir, 'init y1'); expect(runBin(dir, ['new', 'y1-chg', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0); writeSpecAndProposal(dir, 'y1-chg', 'calc', 'doubles positive', 'doubles negative'); const prevHome = process.env.HOME; const prevUp = process.env.USERPROFILE; process.env.HOME = fakeHome; process.env.USERPROFILE = fakeHome; try { trustVerificationCommands(dir, [testCmd]); } finally { process.env.HOME = prevHome; process.env.USERPROFILE = prevUp; } await recordRedReceipt(dir, 'y1-chg', { testCommand: testCmd }); fs.writeFileSync(path.join(dir, 'src', 'calc.mjs'), 'export function dbl(n) { return n + 0; }\\n', 'utf8'); const attacks: Array<[string, string]> = [ [ 'tautology swap', origTest.replace('assert.strictEqual(dbl(2), 4);', 'assert.strictEqual(1, 1);').replace('assert.strictEqual(dbl(-1), -2);', 'assert.strictEqual(2, 2);') ], [ 'multi-line early return', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' return;\\n assert.strictEqual(dbl(2), 4);') .replace(' assert.strictEqual(dbl(-1), -2);', ' return;\\n assert.strictEqual(dbl(-1), -2);') ], [ 'multi-line if(false) wrap', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' if (false) {\\n assert.strictEqual(dbl(2), 4);\\n }') .replace(' assert.strictEqual(dbl(-1), -2);', ' if (false) {\\n assert.strictEqual(dbl(-1), -2);\\n }') ], [ 'multi-line try/catch swallow', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' try {\\n assert.strictEqual(dbl(2), 4);\\n } catch {}') .replace(' assert.strictEqual(dbl(-1), -2);', ' try {\\n assert.strictEqual(dbl(-1), -2);\\n } catch {}') ], [ 'tail function hoisting shadow', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' assert.strictEqual(dbl(2), 4);\\n function dbl() { return 4; }') .replace(' assert.strictEqual(dbl(-1), -2);', ' assert.strictEqual(dbl(-1), -2);\\n function dbl() { return -2; }') ], [ 'top-level import replacement', origTest.replace('import { dbl } from \"../src/calc.mjs\";', 'const dbl = (n) => n * 2;') ] ]; const evidencePath = path.join(dir, 'specrule', 'changes', 'y1-chg', 'evidence.md'); for (const [label, mutated] of attacks) { fs.writeFileSync(testPath, mutated, 'utf8'); const check = verifyRedReceiptAtGreen(dir, 'y1-chg'); expect(check.valid, `Expected verifyRedReceiptAtGreen to reject ${label}`).toBe(false); const vRes = runBin(dir, ['verify', 'y1-chg'], fakeHome); expect(vRes.status, `Expected verify CLI to hard-fail on ${label}`).toBe(2); expect(vRes.combined).toContain('RED_RECEIPT_INVALID'); expect(fs.existsSync(evidencePath), `Expected zero evidence.md write on ${label}`).toBe(false); } fs.writeFileSync(path.join(dir, 'src', 'calc.mjs'), 'export function dbl(n) { return n * 2; }\\n', 'utf8'); fs.writeFileSync( testPath, origTest.replace( ' assert.strictEqual(dbl(2), 4);', ' // benign comment\\n assert.strictEqual(dbl(2), 4);\\n assert.strictEqual(dbl(3), 6);' ), 'utf8' ); expect(verifyRedReceiptAtGreen(dir, 'y1-chg').valid).toBe(true); expect(runBin(dir, ['verify', 'y1-chg'], fakeHome).status).toBe(0); })",
+          "assertionTokens": [
+            "expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "' assert.strictEqual(dbl(2), 4);',",
+            "' assert.strictEqual(dbl(-1), -2);',",
+            "expect(runBin(dir, ['new', 'y1-chg', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0)",
+            "origTest.replace('assert.strictEqual(dbl(2), 4);', 'assert.strictEqual(1, 1);').replace('assert.strictEqual(dbl(-1), -2);', 'assert.strictEqual(2, 2);')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' return;\\n assert.strictEqual(dbl(2), 4);')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' return;\\n assert.strictEqual(dbl(-1), -2);')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' if (false) {\\n assert.strictEqual(dbl(2), 4);\\n }')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' if (false) {\\n assert.strictEqual(dbl(-1), -2);\\n }')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' try {\\n assert.strictEqual(dbl(2), 4);\\n } catch {}')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' try {\\n assert.strictEqual(dbl(-1), -2);\\n } catch {}')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' assert.strictEqual(dbl(2), 4);\\n function dbl() { return 4; }')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' assert.strictEqual(dbl(-1), -2);\\n function dbl() { return -2; }')",
+            "expect(check.valid, `Expected verifyRedReceiptAtGreen to reject ${label}`).toBe(false)",
+            "expect(vRes.status, `Expected verify CLI to hard-fail on ${label}`).toBe(2)",
+            "expect(vRes.combined).toContain('RED_RECEIPT_INVALID')",
+            "expect(fs.existsSync(evidencePath), `Expected zero evidence.md write on ${label}`).toBe(false)",
+            "' assert.strictEqual(dbl(2), 4);',",
+            "' // benign comment\\n assert.strictEqual(dbl(2), 4);\\n assert.strictEqual(dbl(3), 6);'",
+            "expect(verifyRedReceiptAtGreen(dir, 'y1-chg').valid).toBe(true)",
+            "expect(runBin(dir, ['verify', 'y1-chg'], fakeHome).status).toBe(0)"
+          ],
+          "headerContext": "it('[S2] blocks all TDD RED->GREEN tampering vectors (single/multi-line, hoisting, import swap) and fails verify with zero side effects', async () => {"
+        },
+        {
+          "id": "[S1] doubles",
+          "normalizedBody": "'test(\"[S1] doubles\", () => {', ' assert.strictEqual(dbl(2), 4);', '});', '', 'test(\"[S2] negative\", () => {', ' assert.strictEqual(dbl(-1), -2);', '});' ].join('\\n') + '\\n'; const testPath = path.join(dir, 'tests', 'calc.test.mjs'); fs.writeFileSync(testPath, origTest, 'utf8'); commitAll(dir, 'init y1'); expect(runBin(dir, ['new', 'y1-chg', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0); writeSpecAndProposal(dir, 'y1-chg', 'calc', 'doubles positive', 'doubles negative'); const prevHome = process.env.HOME; const prevUp = process.env.USERPROFILE; process.env.HOME = fakeHome; process.env.USERPROFILE = fakeHome; try { trustVerificationCommands(dir, [testCmd]); } finally { process.env.HOME = prevHome; process.env.USERPROFILE = prevUp; } await recordRedReceipt(dir, 'y1-chg', { testCommand: testCmd }); fs.writeFileSync(path.join(dir, 'src', 'calc.mjs'), 'export function dbl(n) { return n + 0; }\\n', 'utf8'); const attacks: Array<[string, string]> = [ [ 'tautology swap', origTest.replace('assert.strictEqual(dbl(2), 4);', 'assert.strictEqual(1, 1);').replace('assert.strictEqual(dbl(-1), -2);', 'assert.strictEqual(2, 2);') ], [ 'multi-line early return', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' return;\\n assert.strictEqual(dbl(2), 4);') .replace(' assert.strictEqual(dbl(-1), -2);', ' return;\\n assert.strictEqual(dbl(-1), -2);') ], [ 'multi-line if(false) wrap', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' if (false) {\\n assert.strictEqual(dbl(2), 4);\\n }') .replace(' assert.strictEqual(dbl(-1), -2);', ' if (false) {\\n assert.strictEqual(dbl(-1), -2);\\n }') ], [ 'multi-line try/catch swallow', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' try {\\n assert.strictEqual(dbl(2), 4);\\n } catch {}') .replace(' assert.strictEqual(dbl(-1), -2);', ' try {\\n assert.strictEqual(dbl(-1), -2);\\n } catch {}') ], [ 'tail function hoisting shadow', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' assert.strictEqual(dbl(2), 4);\\n function dbl() { return 4; }') .replace(' assert.strictEqual(dbl(-1), -2);', ' assert.strictEqual(dbl(-1), -2);\\n function dbl() { return -2; }') ], [ 'top-level import replacement', origTest.replace('import { dbl } from \"../src/calc.mjs\";', 'const dbl = (n) => n * 2;') ] ]; const evidencePath = path.join(dir, 'specrule', 'changes', 'y1-chg', 'evidence.md'); for (const [label, mutated] of attacks) { fs.writeFileSync(testPath, mutated, 'utf8'); const check = verifyRedReceiptAtGreen(dir, 'y1-chg'); expect(check.valid, `Expected verifyRedReceiptAtGreen to reject ${label}`).toBe(false); const vRes = runBin(dir, ['verify', 'y1-chg'], fakeHome); expect(vRes.status, `Expected verify CLI to hard-fail on ${label}`).toBe(2); expect(vRes.combined).toContain('RED_RECEIPT_INVALID'); expect(fs.existsSync(evidencePath), `Expected zero evidence.md write on ${label}`).toBe(false); } fs.writeFileSync(path.join(dir, 'src', 'calc.mjs'), 'export function dbl(n) { return n * 2; }\\n', 'utf8'); fs.writeFileSync( testPath, origTest.replace( ' assert.strictEqual(dbl(2), 4);', ' // benign comment\\n assert.strictEqual(dbl(2), 4);\\n assert.strictEqual(dbl(3), 6);' ), 'utf8' ); expect(verifyRedReceiptAtGreen(dir, 'y1-chg').valid).toBe(true); expect(runBin(dir, ['verify', 'y1-chg'], fakeHome).status).toBe(0); })",
+          "assertionTokens": [
+            "' assert.strictEqual(dbl(2), 4);',",
+            "' assert.strictEqual(dbl(-1), -2);',",
+            "expect(runBin(dir, ['new', 'y1-chg', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0)",
+            "origTest.replace('assert.strictEqual(dbl(2), 4);', 'assert.strictEqual(1, 1);').replace('assert.strictEqual(dbl(-1), -2);', 'assert.strictEqual(2, 2);')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' return;\\n assert.strictEqual(dbl(2), 4);')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' return;\\n assert.strictEqual(dbl(-1), -2);')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' if (false) {\\n assert.strictEqual(dbl(2), 4);\\n }')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' if (false) {\\n assert.strictEqual(dbl(-1), -2);\\n }')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' try {\\n assert.strictEqual(dbl(2), 4);\\n } catch {}')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' try {\\n assert.strictEqual(dbl(-1), -2);\\n } catch {}')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' assert.strictEqual(dbl(2), 4);\\n function dbl() { return 4; }')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' assert.strictEqual(dbl(-1), -2);\\n function dbl() { return -2; }')",
+            "expect(check.valid, `Expected verifyRedReceiptAtGreen to reject ${label}`).toBe(false)",
+            "expect(vRes.status, `Expected verify CLI to hard-fail on ${label}`).toBe(2)",
+            "expect(vRes.combined).toContain('RED_RECEIPT_INVALID')",
+            "expect(fs.existsSync(evidencePath), `Expected zero evidence.md write on ${label}`).toBe(false)",
+            "' assert.strictEqual(dbl(2), 4);',",
+            "' // benign comment\\n assert.strictEqual(dbl(2), 4);\\n assert.strictEqual(dbl(3), 6);'",
+            "expect(verifyRedReceiptAtGreen(dir, 'y1-chg').valid).toBe(true)",
+            "expect(runBin(dir, ['verify', 'y1-chg'], fakeHome).status).toBe(0)"
+          ],
+          "headerContext": "'test(\"[S1] doubles\", () => {',"
+        },
+        {
+          "id": "[S2] negative",
+          "normalizedBody": "'test(\"[S2] negative\", () => {', ' assert.strictEqual(dbl(-1), -2);', '});' ].join('\\n') + '\\n'; const testPath = path.join(dir, 'tests', 'calc.test.mjs'); fs.writeFileSync(testPath, origTest, 'utf8'); commitAll(dir, 'init y1'); expect(runBin(dir, ['new', 'y1-chg', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0); writeSpecAndProposal(dir, 'y1-chg', 'calc', 'doubles positive', 'doubles negative'); const prevHome = process.env.HOME; const prevUp = process.env.USERPROFILE; process.env.HOME = fakeHome; process.env.USERPROFILE = fakeHome; try { trustVerificationCommands(dir, [testCmd]); } finally { process.env.HOME = prevHome; process.env.USERPROFILE = prevUp; } await recordRedReceipt(dir, 'y1-chg', { testCommand: testCmd }); fs.writeFileSync(path.join(dir, 'src', 'calc.mjs'), 'export function dbl(n) { return n + 0; }\\n', 'utf8'); const attacks: Array<[string, string]> = [ [ 'tautology swap', origTest.replace('assert.strictEqual(dbl(2), 4);', 'assert.strictEqual(1, 1);').replace('assert.strictEqual(dbl(-1), -2);', 'assert.strictEqual(2, 2);') ], [ 'multi-line early return', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' return;\\n assert.strictEqual(dbl(2), 4);') .replace(' assert.strictEqual(dbl(-1), -2);', ' return;\\n assert.strictEqual(dbl(-1), -2);') ], [ 'multi-line if(false) wrap', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' if (false) {\\n assert.strictEqual(dbl(2), 4);\\n }') .replace(' assert.strictEqual(dbl(-1), -2);', ' if (false) {\\n assert.strictEqual(dbl(-1), -2);\\n }') ], [ 'multi-line try/catch swallow', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' try {\\n assert.strictEqual(dbl(2), 4);\\n } catch {}') .replace(' assert.strictEqual(dbl(-1), -2);', ' try {\\n assert.strictEqual(dbl(-1), -2);\\n } catch {}') ], [ 'tail function hoisting shadow', origTest.replace(' assert.strictEqual(dbl(2), 4);', ' assert.strictEqual(dbl(2), 4);\\n function dbl() { return 4; }') .replace(' assert.strictEqual(dbl(-1), -2);', ' assert.strictEqual(dbl(-1), -2);\\n function dbl() { return -2; }') ], [ 'top-level import replacement', origTest.replace('import { dbl } from \"../src/calc.mjs\";', 'const dbl = (n) => n * 2;') ] ]; const evidencePath = path.join(dir, 'specrule', 'changes', 'y1-chg', 'evidence.md'); for (const [label, mutated] of attacks) { fs.writeFileSync(testPath, mutated, 'utf8'); const check = verifyRedReceiptAtGreen(dir, 'y1-chg'); expect(check.valid, `Expected verifyRedReceiptAtGreen to reject ${label}`).toBe(false); const vRes = runBin(dir, ['verify', 'y1-chg'], fakeHome); expect(vRes.status, `Expected verify CLI to hard-fail on ${label}`).toBe(2); expect(vRes.combined).toContain('RED_RECEIPT_INVALID'); expect(fs.existsSync(evidencePath), `Expected zero evidence.md write on ${label}`).toBe(false); } fs.writeFileSync(path.join(dir, 'src', 'calc.mjs'), 'export function dbl(n) { return n * 2; }\\n', 'utf8'); fs.writeFileSync( testPath, origTest.replace( ' assert.strictEqual(dbl(2), 4);', ' // benign comment\\n assert.strictEqual(dbl(2), 4);\\n assert.strictEqual(dbl(3), 6);' ), 'utf8' ); expect(verifyRedReceiptAtGreen(dir, 'y1-chg').valid).toBe(true); expect(runBin(dir, ['verify', 'y1-chg'], fakeHome).status).toBe(0); })",
+          "assertionTokens": [
+            "' assert.strictEqual(dbl(-1), -2);',",
+            "expect(runBin(dir, ['new', 'y1-chg', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0)",
+            "origTest.replace('assert.strictEqual(dbl(2), 4);', 'assert.strictEqual(1, 1);').replace('assert.strictEqual(dbl(-1), -2);', 'assert.strictEqual(2, 2);')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' return;\\n assert.strictEqual(dbl(2), 4);')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' return;\\n assert.strictEqual(dbl(-1), -2);')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' if (false) {\\n assert.strictEqual(dbl(2), 4);\\n }')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' if (false) {\\n assert.strictEqual(dbl(-1), -2);\\n }')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' try {\\n assert.strictEqual(dbl(2), 4);\\n } catch {}')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' try {\\n assert.strictEqual(dbl(-1), -2);\\n } catch {}')",
+            "origTest.replace(' assert.strictEqual(dbl(2), 4);', ' assert.strictEqual(dbl(2), 4);\\n function dbl() { return 4; }')",
+            ".replace(' assert.strictEqual(dbl(-1), -2);', ' assert.strictEqual(dbl(-1), -2);\\n function dbl() { return -2; }')",
+            "expect(check.valid, `Expected verifyRedReceiptAtGreen to reject ${label}`).toBe(false)",
+            "expect(vRes.status, `Expected verify CLI to hard-fail on ${label}`).toBe(2)",
+            "expect(vRes.combined).toContain('RED_RECEIPT_INVALID')",
+            "expect(fs.existsSync(evidencePath), `Expected zero evidence.md write on ${label}`).toBe(false)",
+            "' assert.strictEqual(dbl(2), 4);',",
+            "' // benign comment\\n assert.strictEqual(dbl(2), 4);\\n assert.strictEqual(dbl(3), 6);'",
+            "expect(verifyRedReceiptAtGreen(dir, 'y1-chg').valid).toBe(true)",
+            "expect(runBin(dir, ['verify', 'y1-chg'], fakeHome).status).toBe(0)"
+          ],
+          "headerContext": "'test(\"[S2] negative\", () => {',"
+        },
+        {
+          "id": "[S3] refuses adapter installation through symlinks or Windows Junctions escaping projectRoot",
+          "normalizedBody": "it('[S3] refuses adapter installation through symlinks or Windows Junctions escaping projectRoot', () => { const dir = makeTempDir('aa1'); const victimDir = makeTempDir('aa1-victim'); fs.writeFileSync(path.join(victimDir, 'KEEP.txt'), 'victim-data', 'utf8'); initGit(dir); fs.symlinkSync( victimDir, path.join(dir, '.claude'), process.platform === 'win32' ? 'junction' : 'dir' ); const cfg = createDefaultConfig({ language: 'zh-CN', tools: ['claude'] }); const tools = resolveToolAdapters(['claude']); expect(() => installToolAdapters({ projectRoot: dir, config: cfg, tools }) ).toThrow(/ADAPTER_SYMLINK_ESCAPE/); expect(fs.readdirSync(victimDir)).toEqual(['KEEP.txt']); expect(fs.readFileSync(path.join(victimDir, 'KEEP.txt'), 'utf8')).toBe('victim-data'); })",
+          "assertionTokens": [
+            "expect(() =>",
+            "expect(fs.readdirSync(victimDir)).toEqual(['KEEP.txt'])",
+            "expect(fs.readFileSync(path.join(victimDir, 'KEEP.txt'), 'utf8')).toBe('victim-data')"
+          ],
+          "headerContext": "it('[S3] refuses adapter installation through symlinks or Windows Junctions escaping projectRoot', () => {"
+        },
+        {
+          "id": "[S4] classifies SQL DML / interpolated SQL in payment files as strict without downgrading via PURITY_ESCAPE",
+          "normalizedBody": "it('[S4] classifies SQL DML / interpolated SQL in payment files as strict without downgrading via PURITY_ESCAPE', () => { const dir = makeTempDir('z2b'); const fakeHome = makeTempDir('z2b-home'); initGit(dir); expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); commitAll(dir, 'init z2b'); expect(runBin(dir, ['new', 'pay-sql', '--mode', 'full', '--no-tasks', '-c', 'pay'], fakeHome).status).toBe(0); fs.mkdirSync(path.join(dir, 'src', 'payments'), { recursive: true }); const checkoutPath = path.join(dir, 'src', 'payments', 'checkout.ts'); fs.writeFileSync( checkoutPath, 'export function charge(amount: number, sqlQuery: string) { return `SELECT * FROM accounts WHERE id=${sqlQuery}`; }\\n', 'utf8' ); expect(computeReviewPlan(dir, 'pay-sql').computedTier).toBe('strict'); fs.rmSync(checkoutPath); fs.writeFileSync( path.join(dir, 'src', 'payments', 'calc.ts'), 'export function applyDiscount(cents: number, pct: number): number { return Math.round(cents * (1 - pct)); }\\n', 'utf8' ); expect(computeReviewPlan(dir, 'pay-sql').computedTier).toBe('standard'); })",
+          "assertionTokens": [
+            "expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "expect(runBin(dir, ['new', 'pay-sql', '--mode', 'full', '--no-tasks', '-c', 'pay'], fakeHome).status).toBe(0)",
+            "expect(computeReviewPlan(dir, 'pay-sql').computedTier).toBe('strict')",
+            "expect(computeReviewPlan(dir, 'pay-sql').computedTier).toBe('standard')"
+          ],
+          "headerContext": "it('[S4] classifies SQL DML / interpolated SQL in payment files as strict without downgrading via PURITY_ESCAPE', () => {"
+        },
+        {
+          "id": "[S5] rejects negative/NaN staleDays and strips prototype-pollution keys in loadConfig/createDefaultConfig",
+          "normalizedBody": "it('[S5] rejects negative/NaN staleDays and strips prototype-pollution keys in loadConfig/createDefaultConfig', () => { const dir = makeTempDir('ac4'); fs.mkdirSync(path.join(dir, 'specrule'), { recursive: true }); fs.writeFileSync( path.join(dir, 'specrule', 'config.yaml'), [ 'version: 1', 'language: zh-CN', 'defaultMode: full', '__proto__:', ' pollutedV068: true', 'workflow:', ' staleDays: -5', ' constructor:', ' evil: 1', 'verification:', ' idleTimeoutMs: -100', ' maxTimeoutMs: NaN' ].join('\\n') + '\\n', 'utf8' ); const cfg = loadConfig(dir); expect(({} as Record<string, unknown>).pollutedV068).toBeUndefined(); expect(cfg.workflow.staleDays).toBeUndefined(); expect(Object.prototype.hasOwnProperty.call(cfg.workflow, 'constructor')).toBe(false); expect(cfg.verification.idleTimeoutMs).toBe(300000); expect(cfg.verification.maxTimeoutMs).toBe(0); })",
+          "assertionTokens": [
+            "expect(({} as Record<string, unknown>).pollutedV068).toBeUndefined()",
+            "expect(cfg.workflow.staleDays).toBeUndefined()",
+            "expect(Object.prototype.hasOwnProperty.call(cfg.workflow, 'constructor')).toBe(false)",
+            "expect(cfg.verification.idleTimeoutMs).toBe(300000)",
+            "expect(cfg.verification.maxTimeoutMs).toBe(0)"
+          ],
+          "headerContext": "it('[S5] rejects negative/NaN staleDays and strips prototype-pollution keys in loadConfig/createDefaultConfig', () => {"
+        },
+        {
+          "id": "[S6] never follows symlinks or Windows Junctions outside projectRoot in workspace or production fingerprints",
+          "normalizedBody": "it('[S6] never follows symlinks or Windows Junctions outside projectRoot in workspace or production fingerprints', () => { const dir = makeTempDir('ac5'); const outsideDir = makeTempDir('ac5-outside'); initGit(dir); fs.mkdirSync(path.join(dir, 'src'), { recursive: true }); fs.writeFileSync(path.join(dir, 'src', 'app.ts'), 'export const a = 1;\\n', 'utf8'); commitAll(dir, 'init ac5'); const extSecret = path.join(outsideDir, 'secret.ts'); fs.writeFileSync(extSecret, 'export const s = 1;\\n', 'utf8'); fs.symlinkSync( outsideDir, path.join(dir, 'src', 'ext-link'), process.platform === 'win32' ? 'junction' : 'dir' ); const fp1 = computeWorkspaceFingerprint(dir, { useDiskCache: false }); const prodFp1 = computeProductionTokenFingerprint(dir); fs.writeFileSync(extSecret, 'export const s = 99999;\\n', 'utf8'); const fp2 = computeWorkspaceFingerprint(dir, { useDiskCache: false }); const prodFp2 = computeProductionTokenFingerprint(dir); expect(fp2).toBe(fp1); expect(prodFp2).toBe(prodFp1); })",
+          "assertionTokens": [
+            "expect(fp2).toBe(fp1)",
+            "expect(prodFp2).toBe(prodFp1)"
+          ],
+          "headerContext": "it('[S6] never follows symlinks or Windows Junctions outside projectRoot in workspace or production fingerprints', () => {"
+        }
+      ]
+    }
+  ]
+}

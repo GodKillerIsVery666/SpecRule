@@ -17,6 +17,7 @@ import {
   toProjectRelPath
 } from './git-commits.js';
 import { getChangeDir, toPosixPath } from './paths.js';
+import { detectCommentStyle, stripCommentsPreservingLiterals } from './lexer.js';
 import { validateChangeContractDirectives } from './spec-index.js';
 import { parseDeltaSpec } from './spec-parser.js';
 import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
@@ -146,10 +147,45 @@ const SOFT_STRICT_PATH_TOKENS = new Set([
 ]);
 
 const SOFT_STRICT_CONTENT_REGEX =
-  /\b(?:async\s+(?:function|\w+\s*\()|await\s+|Promise\.all|mutex|semaphore|lock|transaction|verifyAuth\w*|authHeader|timingSafeEqual|createHmac|hmac\.(?:new|compare_digest)|jwt\.(?:sign|verify)|process\.env|fetch\s*\(|createClient|redis|prisma|knex|sequelize)\b|from\s+['"]node:(?:fs|net|http|https|child_process)['"]|\bstore\.(?:read|write|save|update|delete)\s*\(|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
+  /\b(?:async\s+(?:function|\w+\s*\()|await\s+|Promise\.all|mutex|semaphore|lock|transaction|verifyAuth\w*|authHeader|timingSafeEqual|createHmac|hmac\.(?:new|compare_digest)|jwt\.(?:sign|verify)|process\.env|fetch\s*\(|createClient|redis|prisma|knex|sequelize)\b|from\s+['"]node:(?:fs|net|http|https|child_process)['"]|\bstore\.(?:read|write|save|update|delete)\s*\(|\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b|\b(?:INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\b|\b(?:queryRaw|\$queryRaw|executeRaw|\$executeRaw|rawQuery|sql\.raw|knex\.raw|sequelize\.query|cursor\.execute|FromSqlRaw|FromSqlInterpolated|JdbcTemplate|createNativeQuery|db\.(?:query|exec|execute|run))\b/i;
 
 const STRICT_CONTENT_REGEX =
-  /(?:from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|createHmac|timingSafeEqual|pbkdf2|scrypt|bcrypt|argon2)\b|\bhmac\.(?:new|compare_digest)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP)\s+TABLE\b/i;
+  /(?:from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|createHmac|timingSafeEqual|pbkdf2|scrypt|bcrypt|argon2)\b|\bhmac\.(?:new|compare_digest)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b|\b(?:\$queryRawUnsafe|\$executeRawUnsafe|FromSqlRaw)\b/i;
+
+const SQL_DML_WINDOW_REGEX =
+  /\b(?:SELECT\b[^;\n]{0,400}\bFROM\b|INSERT\s+INTO\b|UPDATE\s+(?:"[^"\n]{1,80}"|`[^`\n]{1,80}`|\[[^\]\n]{1,80}\]|[A-Za-z0-9_.$]{1,80})\s+SET\b|DELETE\s+(?:[A-Za-z0-9_.,\s]{1,40}\s+)?FROM\b|MERGE\s+INTO\b)/i;
+
+const SQL_INTERPOLATION_REGEX =
+  /\$\{[^}]+\}|\+\s*[A-Za-z_$][\w$.]*|[A-Za-z_$][\w$.]*\s*\+\s*['"`]|%(?:\([^)\n]{1,40}\))?[sdrif]\b|\.format\s*\(|fmt\.Sprintf\s*\(|String\.format\s*\(|\bf['"]{1,3}/;
+
+const SQL_WINDOW_LINES = 8;
+
+function hasLinearSqlRisk(
+  text: string,
+  relPath = ''
+): { hasDml: boolean; hasInterpolatedDml: boolean } {
+  const style = relPath ? detectCommentStyle(relPath) : 'c-family';
+  const stripped = stripCommentsPreservingLiterals(text.replace(/\r\n/g, '\n'), style);
+  const lines = stripped.split('\n');
+  let hasDml = false;
+  for (let i = 0; i < lines.length; i++) {
+    const end = Math.min(lines.length, i + SQL_WINDOW_LINES);
+    const parts: string[] = [];
+    for (let j = i; j < end; j++) {
+      const seg = (lines[j] ?? '').trim().slice(0, 512);
+      if (seg) parts.push(seg);
+    }
+    if (parts.length === 0) continue;
+    const window = parts.join(' ');
+    if (SQL_DML_WINDOW_REGEX.test(window)) {
+      hasDml = true;
+      if (SQL_INTERPOLATION_REGEX.test(window)) {
+        return { hasDml: true, hasInterpolatedDml: true };
+      }
+    }
+  }
+  return { hasDml, hasInterpolatedDml: false };
+}
 
 const STANDARD_PATH_REGEX =
   /(?:^|\/)(?:ledger|wallet|currency|money|price|pricing|decimal|tax|prorate|exchange|discount|coupon|invoice|settlement|workflow|state[-_]?machine|lock|mutex|queue|store|storage|parser|protocol)(?:[./_-]|$)/i;
@@ -359,8 +395,17 @@ export function hasStrictRiskSignal(
   const clean = relPosixPath.replace(/\\/g, '/');
   if (customRiskGlobs.some((g) => matchesSimpleGlob(clean, g))) return true;
   if (isHardStrictPath(clean)) return true;
-  if (addedText && STRICT_CONTENT_REGEX.test(addedText)) return true;
-  if (isSoftStrictPath(clean) && addedText && SOFT_STRICT_CONTENT_REGEX.test(addedText)) {
+  const sqlRisk = addedText
+    ? hasLinearSqlRisk(addedText, clean)
+    : { hasDml: false, hasInterpolatedDml: false };
+  if (addedText && (STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasInterpolatedDml)) {
+    return true;
+  }
+  if (
+    isSoftStrictPath(clean) &&
+    addedText &&
+    (SOFT_STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasDml)
+  ) {
     return true;
   }
   return false;
@@ -704,23 +749,28 @@ function computeReviewPlanWithPaths(
     }
 
     const addedText = snapshot.addedTextByFile.get(rel) ?? '';
-    if (addedText && STRICT_CONTENT_REGEX.test(addedText)) {
+    const sqlRisk = addedText
+      ? hasLinearSqlRisk(addedText, rel)
+      : { hasDml: false, hasInterpolatedDml: false };
+    if (addedText && (STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasInterpolatedDml)) {
       riskFloor = maxReviewTier(riskFloor, 'strict');
       riskHits.push({
         file: rel,
         level: 'strict',
-        reason: 'high-risk execution/crypto/schema pattern in diff'
+        reason: sqlRisk.hasInterpolatedDml
+          ? 'high-risk interpolated/concatenated SQL query in diff'
+          : 'high-risk execution/crypto/schema pattern in diff'
       });
       continue;
     }
 
     if (isSoftStrictPath(rel)) {
-      if (addedText && SOFT_STRICT_CONTENT_REGEX.test(addedText)) {
+      if (addedText && (SOFT_STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasDml)) {
         riskFloor = maxReviewTier(riskFloor, 'strict');
         riskHits.push({
           file: rel,
           level: 'strict',
-          reason: 'payment/billing path paired with async I/O, auth, concurrency, or persistence risk'
+          reason: 'payment/billing path paired with async I/O, auth, concurrency, SQL, or persistence risk'
         });
       } else {
         riskFloor = maxReviewTier(riskFloor, 'standard');

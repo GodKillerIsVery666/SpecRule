@@ -353,32 +353,31 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     });
     expect(badStore.status).toBe(3);
 
-    // 3. Idle hang timeout returns exit 124
+    // 3. Idle hang timeout returns exit 124 (configured in specrule/config.yaml; CLI --test override is forbidden when testCommand is configured)
     const cfgPath = path.join(dir, 'specrule', 'config.yaml');
     const origCfg = fs.readFileSync(cfgPath, 'utf8');
+    const idleHangCmd = `"${process.execPath}" -e "setTimeout(() => {}, 10000)"`;
     fs.writeFileSync(
       cfgPath,
-      origCfg.replace('idleTimeoutMs: 300000', 'idleTimeoutMs: 300'),
+      origCfg
+        .replace('idleTimeoutMs: 300000', 'idleTimeoutMs: 300')
+        .replace(/testCommand:\s*[^\n]+/, `testCommand: ${JSON.stringify(idleHangCmd)}`),
       'utf8'
     );
-    const hangIdle = runBin(
-      ['finish', 'h9-chg', '--trust', '--test', `"${process.execPath}" -e "setTimeout(() => {}, 10000)"`],
-      dir
-    );
+    const hangIdle = runBin(['finish', 'h9-chg', '--trust'], dir);
     expect(hangIdle.status).toBe(124);
 
     // 4. Hard maxTimeoutMs returns exit 125
+    const maxHangCmd = `"${process.execPath}" -e "setInterval(() => console.log('tick'), 80)"`;
     fs.writeFileSync(
       cfgPath,
       origCfg
         .replace('idleTimeoutMs: 300000', 'idleTimeoutMs: 0')
-        .replace('maxTimeoutMs: 0', 'maxTimeoutMs: 400'),
+        .replace('maxTimeoutMs: 0', 'maxTimeoutMs: 400')
+        .replace(/testCommand:\s*[^\n]+/, `testCommand: ${JSON.stringify(maxHangCmd)}`),
       'utf8'
     );
-    const hangMax = runBin(
-      ['finish', 'h9-chg', '--trust', '--test', `"${process.execPath}" -e "setInterval(() => console.log('tick'), 80)"`],
-      dir
-    );
+    const hangMax = runBin(['finish', 'h9-chg', '--trust'], dir);
     expect(hangMax.status).toBe(125);
 
     // 5. requireTdd: false allows finish to archive cleanly without RED receipt

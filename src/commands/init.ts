@@ -22,6 +22,7 @@ import {
   getProjectDocPath,
   getSpecRuleRoot
 } from '../core/paths.js';
+import { assertSafeProjectPath } from '../core/safe-path.js';
 import { renderProjectDocTemplate } from '../core/templates.js';
 import { trustVerificationCommands } from '../core/trust.js';
 import {
@@ -188,10 +189,23 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     verification: mergedVerification
   });
 
-  fs.mkdirSync(getSpecRuleRoot(projectRoot), { recursive: true });
-  fs.mkdirSync(getLivingSpecsDir(projectRoot), { recursive: true });
-  fs.mkdirSync(getChangesDir(projectRoot), { recursive: true });
-  fs.mkdirSync(getArchiveDir(projectRoot), { recursive: true });
+  const specRoot = getSpecRuleRoot(projectRoot);
+  const livingSpecsDir = getLivingSpecsDir(projectRoot);
+  const changesDir = getChangesDir(projectRoot);
+  const archiveDir = getArchiveDir(projectRoot);
+  const projectDocPath = getProjectDocPath(projectRoot);
+
+  // Pre-flight symlink/junction containment guard BEFORE any directory or file write
+  assertSafeProjectPath(projectRoot, specRoot);
+  assertSafeProjectPath(projectRoot, livingSpecsDir);
+  assertSafeProjectPath(projectRoot, changesDir);
+  assertSafeProjectPath(projectRoot, archiveDir);
+  assertSafeProjectPath(projectRoot, projectDocPath);
+
+  fs.mkdirSync(specRoot, { recursive: true });
+  fs.mkdirSync(livingSpecsDir, { recursive: true });
+  fs.mkdirSync(changesDir, { recursive: true });
+  fs.mkdirSync(archiveDir, { recursive: true });
 
   saveConfig(projectRoot, nextConfig);
 
@@ -226,7 +240,7 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     }
   }
 
-  const projectDocPath = getProjectDocPath(projectRoot);
+  assertSafeProjectPath(projectRoot, projectDocPath);
   if (!fs.existsSync(projectDocPath)) {
     fs.writeFileSync(projectDocPath, renderProjectDocTemplate(displayLang), 'utf8');
   }

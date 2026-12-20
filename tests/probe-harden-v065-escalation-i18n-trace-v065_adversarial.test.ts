@@ -83,10 +83,10 @@ describe('v0.6.5 blind adversarial probe', () => {
         console.error = (...a: unknown[]) => errs.push(a.join(' '));
         console.log = () => {};
         process.exitCode = 0;
-        await runVerifyCommand('q-esc', { close: true, test: 'node -e "process.exit(0)"', cwd: root });
+        await runVerifyCommand('q-esc', { close: true, trust: true, test: 'node -e "process.exit(0)"', cwd: root });
         exitClose = process.exitCode;
         process.exitCode = 0;
-        await runFinishCommand('q-esc', { allowNoRed: '  \t ', test: 'node -e "process.exit(0)"', json: true, cwd: root });
+        await runFinishCommand('q-esc', { allowNoRed: '  \t ', trust: true, test: 'node -e "process.exit(0)"', json: true, cwd: root });
         exitBlank = process.exitCode;
       } finally {
         [console.error, console.log, process.exitCode] = [origErr, origLog, origExit ?? 0];

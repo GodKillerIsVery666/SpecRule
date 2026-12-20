@@ -394,13 +394,13 @@ export async function verifyChange(
   });
 
   const plannedCommands: Array<{ label: string; command: string }> = [];
-  const testCmd = options.testCommand ?? config.verification.testCommand;
-  const lintCmd = options.lintCommand ?? config.verification.lintCommand;
-  const buildCmd = options.buildCommand ?? config.verification.buildCommand;
+  const testCmd = options.testCommand?.trim() || config.verification.testCommand?.trim() || '';
+  const lintCmd = options.lintCommand?.trim() || config.verification.lintCommand?.trim() || '';
+  const buildCmd = options.buildCommand?.trim() || config.verification.buildCommand?.trim() || '';
 
-  if (testCmd?.trim()) plannedCommands.push({ label: 'Test', command: testCmd.trim() });
-  if (lintCmd?.trim()) plannedCommands.push({ label: 'Lint', command: lintCmd.trim() });
-  if (buildCmd?.trim()) plannedCommands.push({ label: 'Build', command: buildCmd.trim() });
+  if (testCmd) plannedCommands.push({ label: 'Test', command: testCmd });
+  if (lintCmd) plannedCommands.push({ label: 'Lint', command: lintCmd });
+  if (buildCmd) plannedCommands.push({ label: 'Build', command: buildCmd });
 
   const noCommandsConfigured = plannedCommands.length === 0;
   const commands: CommandVerificationEntry[] = [];

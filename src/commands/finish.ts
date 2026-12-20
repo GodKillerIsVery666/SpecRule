@@ -128,7 +128,57 @@ export async function runFinishCommand(
     return;
   }
 
-  // Trust gate identical to verify (only checks commands about to execute; --trust merges probeCommand too)
+  // Hard Override Lock (runs BEFORE Trust Gate): forbid empty/blank overrides or replacing configured repo commands via CLI
+  const normCmd = (c?: string): string => (c ?? '').trim().replace(/\s+/g, ' ');
+  const overrideViolations: string[] = [];
+  if (options.test !== undefined) {
+    if (!options.test.trim()) {
+      overrideViolations.push(`--test cannot be empty or whitespace`);
+    } else if (
+      config.verification.testCommand?.trim() &&
+      normCmd(options.test) !== normCmd(config.verification.testCommand)
+    ) {
+      overrideViolations.push(`--test cannot override configured verification.testCommand`);
+    }
+  }
+  if (options.lint !== undefined) {
+    if (!options.lint.trim()) {
+      overrideViolations.push(`--lint cannot be empty or whitespace`);
+    } else if (
+      config.verification.lintCommand?.trim() &&
+      normCmd(options.lint) !== normCmd(config.verification.lintCommand)
+    ) {
+      overrideViolations.push(`--lint cannot override configured verification.lintCommand`);
+    }
+  }
+  if (options.build !== undefined) {
+    if (!options.build.trim()) {
+      overrideViolations.push(`--build cannot be empty or whitespace`);
+    } else if (
+      config.verification.buildCommand?.trim() &&
+      normCmd(options.build) !== normCmd(config.verification.buildCommand)
+    ) {
+      overrideViolations.push(`--build cannot override configured verification.buildCommand`);
+    }
+  }
+  if (overrideViolations.length > 0) {
+    const msg = `VERIFY_OVERRIDE_DENIED: ${overrideViolations.join('; ')}. Update specrule/config.yaml if the project verification command changed.`;
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          { finished: false, error: { code: 'VERIFY_OVERRIDE_DENIED', message: msg } },
+          null,
+          2
+        )
+      );
+    } else {
+      console.error(ansi.red(`✖ ${msg}`));
+    }
+    process.exitCode = 1;
+    return;
+  }
+
+  // Unified Trust Gate for ALL verification commands about to execute (both configured and ad-hoc CLI overrides)
   const configCommands = [
     options.test ? '' : config.verification.testCommand ?? '',
     options.lint ? '' : config.verification.lintCommand ?? '',
@@ -136,6 +186,11 @@ export async function runFinishCommand(
   ]
     .map((c) => c.trim())
     .filter(Boolean);
+  const allCommandsToExecute = [
+    options.test?.trim() || config.verification.testCommand?.trim() || '',
+    options.lint?.trim() || config.verification.lintCommand?.trim() || '',
+    options.build?.trim() || config.verification.buildCommand?.trim() || ''
+  ].filter(Boolean);
   const commandsToTrust = [
     ...configCommands,
     // Never silently auto-trust config.yaml#probeCommand during non-TTY `finish --trust`
@@ -144,25 +199,30 @@ export async function runFinishCommand(
       : [])
   ];
 
-  if (options.trust && commandsToTrust.length > 0) {
-    try {
-      trustAdditionalVerificationCommands(projectRoot, commandsToTrust);
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      if (options.json) {
-        console.log(
-          JSON.stringify({ error: { code: 'TRUST_STORE_ERROR', message: errMsg } }, null, 2)
-        );
-      } else {
-        console.error(ansi.red(`✖ ${errMsg}`));
+  if (options.trust) {
+    if (commandsToTrust.length > 0) {
+      try {
+        trustAdditionalVerificationCommands(projectRoot, commandsToTrust);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (options.json) {
+          console.log(
+            JSON.stringify({ error: { code: 'TRUST_STORE_ERROR', message: errMsg } }, null, 2)
+          );
+        } else {
+          console.error(ansi.red(`✖ ${errMsg}`));
+        }
+        process.exitCode = 3;
+        return;
       }
-      process.exitCode = 3;
-      return;
     }
-  } else if (configCommands.length > 0 && !isCommandSetTrusted(projectRoot, configCommands)) {
+  } else if (
+    allCommandsToExecute.length > 0 &&
+    !isCommandSetTrusted(projectRoot, allCommandsToExecute)
+  ) {
     if (process.stdin.isTTY && !options.json) {
       console.log(ansi.yellow(`\n! ${t(lang, 'verifyUntrustedTitle')}`));
-      for (const cmd of configCommands) {
+      for (const cmd of allCommandsToExecute) {
         console.log(`    $ ${ansi.cyan(cmd)}`);
       }
       const rl = readline.createInterface({ input, output });
@@ -177,7 +237,9 @@ export async function runFinishCommand(
           process.exitCode = 3;
           return;
         }
-        trustAdditionalVerificationCommands(projectRoot, configCommands);
+        if (configCommands.length > 0) {
+          trustAdditionalVerificationCommands(projectRoot, configCommands);
+        }
       } catch (err) {
         console.error(ansi.red(err instanceof Error ? err.message : String(err)));
         process.exitCode = 3;
@@ -194,7 +256,7 @@ export async function runFinishCommand(
               error: {
                 code: 'VERIFY_COMMANDS_UNTRUSTED',
                 message: t(lang, 'verifyUntrustedNonTty'),
-                commands: configCommands,
+                commands: allCommandsToExecute,
                 fix: fixCmd
               }
             },
@@ -206,7 +268,7 @@ export async function runFinishCommand(
         console.error(
           ansi.red(`✖ [VERIFY_COMMANDS_UNTRUSTED] ${t(lang, 'verifyUntrustedNonTty')}`)
         );
-        for (const cmd of configCommands) {
+        for (const cmd of allCommandsToExecute) {
           console.error(`    $ ${cmd}`);
         }
         console.error(ansi.yellow(`  Fix: ${fixCmd}`));
@@ -214,6 +276,51 @@ export async function runFinishCommand(
       process.exitCode = 3;
       return;
     }
+  }
+
+  // Pre-check RED validity before `verifyChange` writes `evidence.md` / `lastVerifiedFingerprint`
+  const preRequireTdd = config.workflow.requireTdd !== false;
+  const preCleanWaiver =
+    options.allowNoRed !== undefined
+      ? options.allowNoRed.replace(/[\x00-\x1f\x7f\u200b-\u200d\ufeff]/g, '').trim()
+      : undefined;
+  const preBlankWaiver = preCleanWaiver !== undefined && preCleanWaiver.length === 0;
+  const preExistingWaiver = meta.redEvidence?.allowNoRedReason?.trim() || '';
+  const preHasWaiver = !preBlankWaiver && Boolean(preCleanWaiver || preExistingWaiver);
+  const preRedCheck = preRequireTdd ? verifyRedReceiptAtGreen(projectRoot, changeId) : null;
+  const suppressEvidenceWriteOnRedGap = Boolean(
+    preRequireTdd && preRedCheck && (!preRedCheck.present || !preRedCheck.valid) && !preHasWaiver
+  );
+  if (
+    preRequireTdd &&
+    preRedCheck &&
+    preRedCheck.present &&
+    !preRedCheck.valid &&
+    preRedCheck.tamperedFiles.length > 0 &&
+    !preHasWaiver
+  ) {
+    const msg = `${preRedCheck.reason} Restore RED assertions or pass \`specrule finish ${changeId} --allow-no-red "<reason>"\` to waive explicitly.`;
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          {
+            finished: false,
+            error: {
+              code: 'RED_RECEIPT_INVALID',
+              message: msg,
+              tamperedFiles: preRedCheck.tamperedFiles,
+              droppedBlocks: preRedCheck.droppedBlocks
+            }
+          },
+          null,
+          2
+        )
+      );
+    } else {
+      console.error(ansi.yellow(`\n✖ [RED_RECEIPT_INVALID] ${msg}\n`));
+    }
+    process.exitCode = 2;
+    return;
   }
 
   try {
@@ -227,7 +334,8 @@ export async function runFinishCommand(
         : (msg) => {
             console.error(ansi.yellow(msg));
           },
-      writeEvidence: true
+      writeEvidence: !suppressEvidenceWriteOnRedGap,
+      writeMeta: !suppressEvidenceWriteOnRedGap
     });
 
     if (!result.allPassed) {

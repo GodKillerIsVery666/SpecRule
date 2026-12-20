@@ -10,6 +10,7 @@ import type {
   WorkflowMode
 } from '../types.js';
 import { getSpecRuleRoot } from './paths.js';
+import { assertSafeProjectPath } from './safe-path.js';
 
 export const PROTOCOL_MANIFEST_FILE = 'protocol.json';
 
@@ -216,7 +217,9 @@ export function writeProtocolManifest(
   config: SpecRuleConfig
 ): string {
   const manifestPath = path.join(getSpecRuleRoot(projectRoot), PROTOCOL_MANIFEST_FILE);
+  assertSafeProjectPath(projectRoot, manifestPath);
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+  assertSafeProjectPath(projectRoot, manifestPath);
   const manifest = buildProtocolManifest(config);
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   return manifestPath;

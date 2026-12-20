@@ -31,6 +31,8 @@ export interface TestBlockSnapshot {
   normalizedBody: string;
   assertionTokens?: string[];
   headerContext?: string;
+  blockKind?: 'js' | 'python' | 'c-family';
+  normalizedLines?: string[];
 }
 
 export interface RedTestFileSnapshot {
@@ -38,6 +40,9 @@ export interface RedTestFileSnapshot {
   sha256: string;
   assertionCount: number;
   blocks: TestBlockSnapshot[];
+  importStatements?: string[];
+  importedIdentifiers?: string[];
+  outsideSkeleton?: string;
 }
 
 export interface RedReceipt {
@@ -99,6 +104,12 @@ function normalizeCodeForProdHash(content: string, filePath = ''): string {
  */
 export function computeProductionTokenFingerprint(projectRoot: string): string {
   const prodPaths: string[] = [];
+  let rootReal = path.resolve(projectRoot);
+  try {
+    rootReal = fs.realpathSync.native(rootReal);
+  } catch {
+    // Keep resolved root
+  }
   const walk = (dir: string) => {
     let entries: fs.Dirent[];
     try {
@@ -107,11 +118,31 @@ export function computeProductionTokenFingerprint(projectRoot: string): string {
       return;
     }
     for (const entry of entries) {
-      if (entry.isDirectory()) {
+      const abs = path.join(dir, entry.name);
+      let lst: fs.Stats;
+      try {
+        lst = fs.lstatSync(abs);
+      } catch {
+        continue;
+      }
+      // Never follow symlinks or Windows NTFS Junctions into external or cyclic trees
+      if (entry.isSymbolicLink() || lst.isSymbolicLink()) continue;
+      if (lst.isDirectory()) {
         if (SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
-        walk(path.join(dir, entry.name));
-      } else if (entry.isFile()) {
-        const abs = path.join(dir, entry.name);
+        try {
+          const dirReal = fs.realpathSync.native(abs);
+          if (!isContainedInRoot(dirReal, rootReal)) continue;
+        } catch {
+          continue;
+        }
+        walk(abs);
+      } else if (lst.isFile()) {
+        try {
+          const fileReal = fs.realpathSync.native(abs);
+          if (!isContainedInRoot(fileReal, rootReal)) continue;
+        } catch {
+          continue;
+        }
         const rel = toPosixPath(path.relative(projectRoot, abs));
         if (isProductionSourcePath(rel)) {
           prodPaths.push(rel);
@@ -126,8 +157,8 @@ export function computeProductionTokenFingerprint(projectRoot: string): string {
   for (const rel of prodPaths.sort()) {
     const abs = path.join(projectRoot, ...rel.split('/'));
     try {
-      const stat = fs.statSync(abs);
-      if (stat.size > 512 * 1024) continue;
+      const stat = fs.lstatSync(abs);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 512 * 1024) continue;
       const norm = normalizeCodeForProdHash(fs.readFileSync(abs, 'utf8'), rel);
       hash.update(`P:${rel}:${sha256(norm)}\0`);
     } catch {
@@ -203,71 +234,331 @@ function collectHeaderContext(text: string, matchStartIdx: number): string {
   return ctx.join(' ');
 }
 
-/**
- * Extracts individual test blocks across JS/TS, Python, Go, Rust, C, C++, C#, and Java/Kotlin
- * using a zero-dependency lexical scanner so brace/quote/comment literals never break block boundaries.
- */
-export function extractTestBlocks(content: string): TestBlockSnapshot[] {
-  const text = content.replace(/\r\n/g, '\n');
-  const blocks: TestBlockSnapshot[] = [];
+function normalizePythonBlockLines(raw: string): string[] {
+  const stripped = stripCommentsPreservingLiterals(raw.replace(/\r\n/g, '\n'), 'python');
+  const result: string[] = [];
+  for (const line of stripped.split('\n')) {
+    const rightTrimmed = line.replace(/\s+$/, '');
+    if (!rightTrimmed.trim()) continue;
+    const indent = rightTrimmed.match(/^(\s*)/)?.[1] ?? '';
+    const body = rightTrimmed.slice(indent.length).replace(/\s+/g, ' ');
+    result.push(`${indent}${body}`);
+  }
+  return result;
+}
 
-  // 1. JS / TS `it('name', ...)` or `test('name', ...)` (handles both `{...}` and single-line `=> expr`)
-  const jsRe = /(?:^|[^\w.])(?:it|test)(?:\.only)?\s*\(\s*(['"`])((?:\\.|(?!\1).)+)\1/gm;
-  let m: RegExpExecArray | null;
-  while ((m = jsRe.exec(text)) !== null) {
-    const id = m[2]!.trim();
-    const startIdx = m.index;
-    const callOpenParen = text.indexOf('(', startIdx);
-    if (callOpenParen === -1) continue;
-    const callEndIdx = findMatchingParenEnd(text, callOpenParen);
-    if (callEndIdx === -1) continue;
-    const rawBlock = text.slice(startIdx, callEndIdx);
-    blocks.push({
-      id,
-      normalizedBody: normalizeBlockBody(rawBlock, 'c-family'),
-      assertionTokens: extractAssertionTokens(rawBlock, 'c-family'),
-      headerContext: collectHeaderContext(text, startIdx)
-    });
+const IMPORT_LINE_RE =
+  /^(?:import\s+.+|from\s+[\w.]+\s+import\s+.+|(?:const|let|var)\s+[^=]+=\s*require\s*\(.+|use\s+[\w:]+.+|#include\s+[<"].+|using\s+[\w.]+;)/;
+
+/**
+ * Masks comments (//..., /*...*\/, #...) with spaces while preserving ALL string literals
+ * and exact byte/char offsets (newlines preserved 1:1) so commented-out tests can NEVER be
+ * extracted as live test blocks!
+ */
+function maskCommentsPreservingOffsets(
+  text: string,
+  style: 'c-family' | 'python'
+): string {
+  const out = new Array<string>(text.length);
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const ch = text[i]!;
+    const next = text[i + 1];
+    if (style === 'python') {
+      if ((ch === '"' || ch === "'") && text.slice(i, i + 3) === ch.repeat(3)) {
+        const delim = ch.repeat(3);
+        out[i] = ch; out[i + 1] = ch; out[i + 2] = ch;
+        i += 3;
+        while (i < n) {
+          if (text[i] === '\\' && i + 1 < n) {
+            out[i] = text[i]!; out[i + 1] = text[i + 1]!;
+            i += 2;
+            continue;
+          }
+          if (text.slice(i, i + 3) === delim) {
+            out[i] = ch; out[i + 1] = ch; out[i + 2] = ch;
+            i += 3;
+            break;
+          }
+          out[i] = text[i]!;
+          i++;
+        }
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        out[i] = ch;
+        i++;
+        while (i < n) {
+          out[i] = text[i]!;
+          if (text[i] === '\\' && i + 1 < n) {
+            out[i + 1] = text[i + 1]!;
+            i += 2;
+            continue;
+          }
+          if (text[i] === ch || text[i] === '\n') {
+            i++;
+            break;
+          }
+          i++;
+        }
+        continue;
+      }
+      if (ch === '#') {
+        while (i < n && text[i] !== '\n') {
+          out[i] = ' ';
+          i++;
+        }
+        continue;
+      }
+      out[i] = ch;
+      i++;
+      continue;
+    }
+
+    // c-family
+    if (ch === '"' || ch === "'" || ch === '`') {
+      out[i] = ch;
+      i++;
+      while (i < n) {
+        out[i] = text[i]!;
+        if (text[i] === '\\' && i + 1 < n) {
+          out[i + 1] = text[i + 1]!;
+          i += 2;
+          continue;
+        }
+        if (text[i] === ch) {
+          i++;
+          break;
+        }
+        if (ch !== '`' && text[i] === '\n') {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      while (i < n && text[i] !== '\n') {
+        out[i] = ' ';
+        i++;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      out[i] = ' ';
+      out[i + 1] = ' ';
+      i += 2;
+      while (i < n) {
+        if (text[i] === '*' && text[i + 1] === '/') {
+          out[i] = ' ';
+          out[i + 1] = ' ';
+          i += 2;
+          break;
+        }
+        out[i] = text[i] === '\n' ? '\n' : ' ';
+        i++;
+      }
+      continue;
+    }
+    out[i] = ch;
+    i++;
+  }
+  return out.join('');
+}
+
+function detectTestFileCommentStyle(content: string): 'c-family' | 'python' {
+  return /^\s*(?:def\s+test_|async\s+def\s+test_|import\s+pytest|import\s+unittest|from\s+[\w.]+\s+import\b)/m.test(
+    content
+  )
+    ? 'python'
+    : 'c-family';
+}
+
+/**
+ * Collapses multiline `import { ... } from '...'` and Python `from ... import (...)` statements
+ * into single normalized logical lines before import parsing.
+ */
+function collapseMultilineImports(stripped: string): string[] {
+  const rawLines = stripped.split('\n');
+  const logical: string[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    let cur = rawLines[i]!.trim();
+    if (!cur) continue;
+    // Multiline JS/TS `import ...` spanning braces until `from`
+    if (/^import\b/.test(cur) && !/\bfrom\b/.test(cur) && (cur.includes('{') || !cur.endsWith(';'))) {
+      let openBraces = (cur.match(/\{/g)?.length ?? 0) - (cur.match(/\}/g)?.length ?? 0);
+      while (i + 1 < rawLines.length && (openBraces > 0 || !/\bfrom\s+['"]/.test(cur))) {
+        const nextLine = rawLines[i + 1]!.trim();
+        if (!nextLine) {
+          i++;
+          continue;
+        }
+        // Stop merging if next line clearly begins another statement
+        if (openBraces <= 0 && !nextLine.startsWith('}') && !nextLine.startsWith('from ')) {
+          break;
+        }
+        cur = `${cur} ${nextLine}`;
+        openBraces += (nextLine.match(/\{/g)?.length ?? 0) - (nextLine.match(/\}/g)?.length ?? 0);
+        i++;
+        if (openBraces <= 0 && /\bfrom\s+['"]/.test(cur)) break;
+      }
+    } else if (/^from\s+[\w.]+\s+import\s*\(/.test(cur) && !cur.includes(')')) {
+      while (i + 1 < rawLines.length && !cur.includes(')')) {
+        cur = `${cur} ${rawLines[i + 1]!.trim()}`;
+        i++;
+      }
+    }
+    logical.push(cur.replace(/\s+/g, ' '));
+  }
+  return logical;
+}
+
+function extractImportMetadata(content: string): {
+  importStatements: string[];
+  importedIdentifiers: string[];
+} {
+  const style = detectTestFileCommentStyle(content);
+  const stripped = stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style);
+  const importStatements: string[] = [];
+  const idSet = new Set<string>();
+
+  for (const line of collapseMultilineImports(stripped)) {
+    if (!line || !IMPORT_LINE_RE.test(line)) continue;
+    importStatements.push(line.replace(/;$/, ''));
+
+    // Extract imported local binding names across JS/TS/Python/CommonJS
+    const esNamed = line.match(/^import\s+(?:type\s+)?\{([^}]+)\}\s+from\b/);
+    if (esNamed) {
+      for (const part of esNamed[1]!.split(',')) {
+        const cleaned = part.trim().replace(/^type\s+/, '');
+        const aliasMatch = cleaned.match(/\bas\s+([A-Za-z_$][\w$]*)$/);
+        const name = aliasMatch ? aliasMatch[1] : cleaned.match(/^([A-Za-z_$][\w$]*)$/)?.[1];
+        if (name) idSet.add(name);
+      }
+      continue;
+    }
+    const esDefaultAndNamed = line.match(
+      /^import\s+([A-Za-z_$][\w$]*)\s*(?:,\s*\{([^}]+)\})?\s+from\b/
+    );
+    if (esDefaultAndNamed) {
+      idSet.add(esDefaultAndNamed[1]!);
+      if (esDefaultAndNamed[2]) {
+        for (const part of esDefaultAndNamed[2].split(',')) {
+          const cleaned = part.trim();
+          const aliasMatch = cleaned.match(/\bas\s+([A-Za-z_$][\w$]*)$/);
+          const name = aliasMatch ? aliasMatch[1] : cleaned.match(/^([A-Za-z_$][\w$]*)$/)?.[1];
+          if (name) idSet.add(name);
+        }
+      }
+      continue;
+    }
+    const esStar = line.match(/^import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\b/);
+    if (esStar) {
+      idSet.add(esStar[1]!);
+      continue;
+    }
+    const cjsReq = line.match(/^(?:const|let|var)\s+(\{[^}]+\}|[A-Za-z_$][\w$]*)\s*=\s*require\s*\(/);
+    if (cjsReq) {
+      const lhs = cjsReq[1]!.trim();
+      if (lhs.startsWith('{')) {
+        for (const part of lhs.slice(1, -1).split(',')) {
+          const cleaned = part.trim();
+          const aliasMatch = cleaned.match(/:\s*([A-Za-z_$][\w$]*)$/);
+          const name = aliasMatch ? aliasMatch[1] : cleaned.match(/^([A-Za-z_$][\w$]*)$/)?.[1];
+          if (name) idSet.add(name);
+        }
+      } else {
+        idSet.add(lhs);
+      }
+      continue;
+    }
+    const pyFrom = line.match(/^from\s+[\w.]+\s+import\s+(.+)$/);
+    if (pyFrom) {
+      for (const part of pyFrom[1]!.replace(/[()]/g, '').split(',')) {
+        const cleaned = part.trim();
+        const aliasMatch = cleaned.match(/\bas\s+([A-Za-z_]\w*)$/);
+        const name = aliasMatch ? aliasMatch[1] : cleaned.match(/^([A-Za-z_]\w*)$/)?.[1];
+        if (name && name !== '*') idSet.add(name);
+      }
+    }
   }
 
-  // 2. Python `def test_name(...):` (top-level pytest & indented unittest.TestCase methods)
-  if (blocks.length === 0) {
-    const lines = text.split('\n');
-    let charOffset = 0;
+  return {
+    importStatements,
+    importedIdentifiers: Array.from(idSet).sort()
+  };
+}
+
+interface ExtractedBlockSpan {
+  id: string;
+  start: number;
+  end: number;
+  blockKind: 'js' | 'python' | 'c-family';
+}
+
+function locateLiveTestBlockSpans(content: string): ExtractedBlockSpan[] {
+  const text = content.replace(/\r\n/g, '\n');
+  const style = detectTestFileCommentStyle(text);
+  const masked = maskCommentsPreservingOffsets(text, style);
+  const spans: ExtractedBlockSpan[] = [];
+
+  // 1. JS / TS `it('name', ...)` or `test('name', ...)` (comment-masked so /* test(...) */ is NEVER matched!)
+  if (style === 'c-family') {
+    const jsRe = /(?:^|[^\w.])(?:it|test)(?:\.only)?\s*\(\s*(['"`])((?:\\.|(?!\1).)+)\1/gm;
+    let m: RegExpExecArray | null;
+    while ((m = jsRe.exec(masked)) !== null) {
+      const id = m[2]!.trim();
+      const rawPrefix = m[0]!;
+      const leadingNonWord = rawPrefix.startsWith('i') || rawPrefix.startsWith('t') ? 0 : 1;
+      const startIdx = m.index + leadingNonWord;
+      const callOpenParen = masked.indexOf('(', startIdx);
+      if (callOpenParen === -1) continue;
+      const callEndIdx = findMatchingParenEnd(masked, callOpenParen);
+      if (callEndIdx === -1) continue;
+      spans.push({ id, start: startIdx, end: callEndIdx, blockKind: 'js' });
+    }
+  }
+
+  // 2. Python `def test_name(...):`
+  if (spans.length === 0) {
+    const lines = masked.split('\n');
+    const lineOffsets: number[] = [];
+    let off = 0;
+    for (const l of lines) {
+      lineOffsets.push(off);
+      off += l.length + 1;
+    }
     for (let i = 0; i < lines.length; i++) {
       const curLine = lines[i]!;
       const pyMatch = curLine.match(/^(\s*)(?:async\s+)?def\s+(test_[a-zA-Z0-9_]+)\s*\(/);
       if (pyMatch) {
         const baseIndent = pyMatch[1]!.length;
         const id = pyMatch[2]!;
-        const bodyLines = [curLine];
+        let endLine = i;
         for (let j = i + 1; j < lines.length; j++) {
           const nextLine = lines[j]!;
           if (nextLine.trim() === '') {
-            bodyLines.push(nextLine);
             continue;
           }
           const indent = nextLine.match(/^(\s*)/)?.[1]?.length ?? 0;
           if (indent <= baseIndent) break;
-          bodyLines.push(nextLine);
+          endLine = j;
         }
-        const rawPy = bodyLines.join('\n');
-        blocks.push({
-          id,
-          normalizedBody: normalizeBlockBody(rawPy, 'python'),
-          assertionTokens: extractAssertionTokens(rawPy, 'python'),
-          headerContext: collectHeaderContext(text, charOffset)
-        });
+        const startIdx = lineOffsets[i]!;
+        const endIdx = lineOffsets[endLine]! + lines[endLine]!.length;
+        spans.push({ id, start: startIdx, end: endIdx, blockKind: 'python' });
       }
-      charOffset += curLine.length + 1;
     }
   }
 
-  // 3. C-family braced tests: Go, Rust (#[test]/#[tokio::test]), C++ (GoogleTest/Catch2), C (Unity), C# ([Fact]/[Theory]/[Test]/[TestMethod]), Java/Kotlin (@Test)
-  if (blocks.length === 0) {
+  // 3. C-family braced tests (comment-masked!)
+  if (spans.length === 0) {
     const cFamilyRe =
       /(?:func\s+(Test[a-zA-Z0-9_]+)\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]\s*(?:async\s+)?fn\s+([a-zA-Z0-9_]+)\s*\(|\b(?:TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(\s*([a-zA-Z0-9_]+\s*,\s*[a-zA-Z0-9_]+)\s*\)|\b(?:TEST_CASE|SCENARIO)\s*\(\s*"([^"]+)"|\bvoid\s+(test_[a-zA-Z0-9_]+)\s*\(|\bSTART_TEST\s*\(\s*([a-zA-Z0-9_]+)\s*\)|(?:\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)\s*(?:(?:\[[^\]]+\]|@\w+(?:\([^)]*\))?)\s*)*(?:(?:public|private|protected|internal|static|async|override|virtual|final|suspend)\s+)*(?:[\w<>[\],.?]+\s+)+([a-zA-Z0-9_]+)\s*\()/gm;
-    while ((m = cFamilyRe.exec(text)) !== null) {
+    let m: RegExpExecArray | null;
+    while ((m = cFamilyRe.exec(masked)) !== null) {
       const id = (
         m[1] ??
         m[2] ??
@@ -279,18 +570,297 @@ export function extractTestBlocks(content: string): TestBlockSnapshot[] {
         ''
       ).trim();
       if (!id) continue;
-      const openBrace = text.indexOf('{', cFamilyRe.lastIndex);
+      const openBrace = masked.indexOf('{', cFamilyRe.lastIndex);
       if (openBrace === -1) continue;
-      const endIdx = findMatchingBraceEnd(text, openBrace);
+      const endIdx = findMatchingBraceEnd(masked, openBrace);
       if (endIdx === -1) continue;
-      const rawBlock = text.slice(m.index, endIdx);
-      blocks.push({
-        id,
-        normalizedBody: normalizeBlockBody(rawBlock, 'c-family'),
-        assertionTokens: extractAssertionTokens(rawBlock, 'c-family'),
-        headerContext: collectHeaderContext(text, m.index)
-      });
+      spans.push({ id, start: m.index, end: endIdx, blockKind: 'c-family' });
     }
+  }
+
+  return spans;
+}
+
+/**
+ * Computes a deterministic structural skeleton of everything OUTSIDE test blocks:
+ * - Each RED test block is anchored as `<<SR_BLOCK:<id>>>` at its exact structural position;
+ * - Newly added independent test blocks (not in `redBlockIds`) are removed cleanly;
+ * - Newly added safe `import`/`from ... import` lines (not present at RED and not colliding
+ *   with RED identifiers) are ignored when comparing GREEN against RED;
+ * - ANY wrapper (`if (false)`, `describe.skip`), decorator (`@unittest.skip`), hook (`before`),
+ *   multiline import swap, or top-level statement tampering immediately breaks skeleton equality!
+ */
+function computeOutsideSkeleton(
+  content: string,
+  redBlockIds: Set<string>,
+  options: {
+    ignoreNewSafeImports?: {
+      origImports: Set<string>;
+      protectedIds: Set<string>;
+    };
+  } = {}
+): string {
+  const text = content.replace(/\r\n/g, '\n');
+  const style = detectTestFileCommentStyle(text);
+  const masked = maskCommentsPreservingOffsets(text, style);
+  const spans = locateLiveTestBlockSpans(text).sort((a, b) => a.start - b.start);
+
+  let rebuilt = '';
+  let cursor = 0;
+  for (const sp of spans) {
+    if (sp.start < cursor) continue;
+    rebuilt += masked.slice(cursor, sp.start);
+    let end = sp.end;
+    // Consume optional immediately following semicolon so adding/removing a new test block leaves identical syntax
+    while (end < masked.length && (masked[end] === ' ' || masked[end] === '\t')) end++;
+    if (masked[end] === ';') end++;
+    if (redBlockIds.has(sp.id)) {
+      rebuilt += `\n<<SR_BLOCK:${sp.id}>>\n`;
+    } else {
+      rebuilt += '\n';
+    }
+    cursor = end;
+  }
+  rebuilt += masked.slice(cursor);
+
+  const logicalLines = collapseMultilineImports(rebuilt);
+  const kept: string[] = [];
+  for (const rawLine of logicalLines) {
+    const line = rawLine.trim().replace(/\s+/g, ' ');
+    if (!line || line === ';') continue;
+    if (options.ignoreNewSafeImports && IMPORT_LINE_RE.test(line)) {
+      const noSemi = line.replace(/;$/, '');
+      if (!options.ignoreNewSafeImports.origImports.has(noSemi)) {
+        const meta = extractImportMetadata(line);
+        const collides = meta.importedIdentifiers.some((id) =>
+          options.ignoreNewSafeImports!.protectedIds.has(id)
+        );
+        if (!collides) {
+          continue; // Allow benign additive new imports that do not shadow RED bindings
+        }
+      }
+    }
+    kept.push(line.replace(/;$/, ''));
+  }
+  return kept.join('\n').replace(/\s+/g, ' ').trim();
+}
+
+function stripTestBlockSpans(content: string): string {
+  const text = content.replace(/\r\n/g, '\n');
+  const spans = locateLiveTestBlockSpans(text).sort((a, b) => a.start - b.start);
+  let out = '';
+  let cursor = 0;
+  for (const sp of spans) {
+    if (sp.start >= cursor) {
+      out += text.slice(cursor, sp.start) + '\n';
+      cursor = sp.end;
+    }
+  }
+  out += text.slice(cursor);
+  return out;
+}
+
+function hasTopLevelShadowingOrRebinding(
+  currentContent: string,
+  protectedIds: string[],
+  origImports: string[]
+): string | null {
+  const style: 'c-family' | 'python' = /^\s*(?:def\s+test_|import\s+pytest|import\s+unittest|from\s+[\w.]+\s+import\b)/m.test(
+    currentContent
+  )
+    ? 'python'
+    : 'c-family';
+  const outsideBlocks = stripCommentsPreservingLiterals(
+    stripTestBlockSpans(currentContent),
+    style
+  );
+  const origImportSet = new Set(origImports);
+  const guarded = new Set<string>([
+    ...protectedIds,
+    'assert',
+    'expect',
+    'test',
+    'it'
+  ]);
+
+  for (const rawLine of outsideBlocks.split('\n')) {
+    const line = rawLine.trim().replace(/\s+/g, ' ');
+    if (!line) continue;
+    const noSemi = line.replace(/;$/, '');
+    if (origImportSet.has(noSemi)) continue;
+    // Allow genuine NEW import lines that don't shadow protected identifiers
+    const jsDecl = line.match(
+      /^(?:export\s+)?(?:(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=|(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|class\s+([A-Za-z_$][\w$]*)\b)/
+    );
+    const declName = jsDecl?.[1] ?? jsDecl?.[2] ?? jsDecl?.[3];
+    if (declName && guarded.has(declName)) {
+      return `top-level redeclaration/shadowing of "${declName}"`;
+    }
+    const pyDecl = line.match(/^(?:(?:async\s+)?def|class)\s+([A-Za-z_]\w*)\b/);
+    if (pyDecl?.[1] && guarded.has(pyDecl[1])) {
+      return `top-level redefinition of "${pyDecl[1]}"`;
+    }
+    const bareAssign = line.match(/^([A-Za-z_$][\w$]*)\s*=(?!=)/);
+    if (bareAssign?.[1] && guarded.has(bareAssign[1])) {
+      return `top-level reassignment of "${bareAssign[1]}"`;
+    }
+    const propMock = line.match(/^(?:assert|expect)\.[A-Za-z_$][\w$]*\s*=(?!=)/);
+    if (propMock) {
+      return `top-level monkey-patching of assertion helper`;
+    }
+  }
+  return null;
+}
+
+function hasBalancedDelimiters(code: string): boolean {
+  let braces = 0;
+  let parens = 0;
+  let brackets = 0;
+  let quote: '"' | "'" | '`' | null = null;
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i]!;
+    if (quote) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+    } else if (ch === '{') {
+      braces++;
+    } else if (ch === '}') {
+      braces--;
+      if (braces < 0) return false;
+    } else if (ch === '(') {
+      parens++;
+    } else if (ch === ')') {
+      parens--;
+      if (parens < 0) return false;
+    } else if (ch === '[') {
+      brackets++;
+    } else if (ch === ']') {
+      brackets--;
+      if (brackets < 0) return false;
+    }
+  }
+  return quote === null && braces === 0 && parens === 0 && brackets === 0;
+}
+
+const DISALLOWED_TAIL_CONSTRUCT_RE =
+  /\b(?:function|var|return|throw|try|catch|except|finally|if|else|elif|switch|break|continue|eval|exec|Function|global|nonlocal|globalThis|window|__proto__|prototype|skip|only|todo|def|class)\b|\b(?:process\.exit|t\.Skip(?:Now|f)?|pytest\.skip|unittest\.skip|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.)\b|\b(?:assert|expect|test|it)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/;
+
+/**
+ * Verifies a modified GREEN test block is a strictly safe, token-boundary append-only
+ * extension of the recorded RED block — defeating early return, if(false)/if False,
+ * try/catch/except swallowing, tautology swaps, and JS function/var hoisting.
+ */
+function isStrictAppendOnlyBlockConserved(
+  origBlock: TestBlockSnapshot,
+  nowBlock: TestBlockSnapshot
+): boolean {
+  if (nowBlock.normalizedBody === origBlock.normalizedBody) {
+    return true;
+  }
+
+  const inferredKind: 'js' | 'python' | 'c-family' =
+    origBlock.blockKind ??
+    (/^(?:async\s+)?def\s+test_/.test(origBlock.normalizedBody)
+      ? 'python'
+      : /^(?:it|test)\b/.test(origBlock.normalizedBody)
+        ? 'js'
+        : 'c-family');
+
+  // 1. Python blocks: indentation-preserving line-by-line prefix match
+  if (inferredKind === 'python') {
+    const origLines = origBlock.normalizedLines;
+    const nowLines = nowBlock.normalizedLines;
+    if (!origLines || !nowLines || nowLines.length < origLines.length) {
+      return false;
+    }
+    for (let i = 0; i < origLines.length; i++) {
+      if (nowLines[i] !== origLines[i]) {
+        return false;
+      }
+    }
+    const appended = nowLines.slice(origLines.length).join('\n');
+    if (DISALLOWED_TAIL_CONSTRUCT_RE.test(appended)) {
+      return false;
+    }
+    return true;
+  }
+
+  // 2. JS/TS & C-family braced blocks: strip trailing outer closing delimiter and require strict verbatim prefix
+  const origNorm = origBlock.normalizedBody.trim();
+  const nowNorm = nowBlock.normalizedBody.trim();
+  const closingRe = inferredKind === 'js' ? /\s*\}\s*\)$/ : /\s*\}$/;
+  const origCloseMatch = origNorm.match(closingRe);
+  const nowCloseMatch = nowNorm.match(closingRe);
+  if (!origCloseMatch || !nowCloseMatch) {
+    // Non-braced single-expression arrow test cannot be safely extended -> exact match only
+    return false;
+  }
+
+  const origPrefix = origNorm.slice(0, origNorm.length - origCloseMatch[0].length).replace(/;+\s*$/, '').trimEnd();
+  const nowInner = nowNorm.slice(0, nowNorm.length - nowCloseMatch[0].length).trimEnd();
+  if (!origPrefix || !nowInner.startsWith(origPrefix)) {
+    return false;
+  }
+
+  const rawTail = nowInner.slice(origPrefix.length);
+  // Enforce strict statement/token boundary right after origPrefix (prevents `foo` -> `foobar`, `assert(...)` -> `assert(...) || true`, `.skip`, etc.)
+  if (rawTail.length > 0) {
+    const trimmedLeadingSemi = rawTail.replace(/^\s*;+/, '');
+    const firstNonSpace = trimmedLeadingSemi.trimStart()[0];
+    if (rawTail.trimStart().startsWith(';') === false) {
+      // Without a semicolon separator, reject expression continuations (`.`, `(`, `[`, `|`, `&`, `?`, `=`, identifier chars)
+      if (/^[A-Za-z0-9_$.(\[|&?=:+\-*/<>!]/.test(rawTail)) {
+        return false;
+      }
+      if (firstNonSpace && /^[.|&?:+\-*/<>!=(\[]/.test(firstNonSpace)) {
+        return false;
+      }
+    }
+  }
+
+  const appendedTail = rawTail.replace(/^\s*;+\s*/, '').trim();
+  if (!appendedTail) {
+    return true;
+  }
+  if (!hasBalancedDelimiters(appendedTail)) {
+    return false;
+  }
+  if (DISALLOWED_TAIL_CONSTRUCT_RE.test(appendedTail)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Extracts individual test blocks across JS/TS, Python, Go, Rust, C, C++, C#, and Java/Kotlin
+ * using a zero-dependency comment-masked lexical scanner so commented-out blocks are NEVER
+ * extracted as live tests and brace/quote/comment literals never break block boundaries.
+ */
+export function extractTestBlocks(content: string): TestBlockSnapshot[] {
+  const text = content.replace(/\r\n/g, '\n');
+  const spans = locateLiveTestBlockSpans(text);
+  const blocks: TestBlockSnapshot[] = [];
+
+  for (const sp of spans) {
+    const rawBlock = text.slice(sp.start, sp.end);
+    const style: 'c-family' | 'python' = sp.blockKind === 'python' ? 'python' : 'c-family';
+    blocks.push({
+      id: sp.id,
+      normalizedBody: normalizeBlockBody(rawBlock, style),
+      assertionTokens: extractAssertionTokens(rawBlock, style),
+      headerContext: collectHeaderContext(text, sp.start),
+      blockKind: sp.blockKind,
+      ...(sp.blockKind === 'python'
+        ? { normalizedLines: normalizePythonBlockLines(rawBlock) }
+        : {})
+    });
   }
 
   return blocks;
@@ -550,16 +1120,25 @@ function listTargetTestFiles(projectRoot: string, testCommand?: string): string[
 function runRedCommand(
   command: string,
   cwd: string,
-  timeoutMs = 60_000
+  timeoutMs = 60_000,
+  safeDirectExec?: { exe: string; args: string[] }
 ): Promise<{ exitCode: number; timedOut: boolean; output: string }> {
   return new Promise((resolve) => {
-    const child = spawn(command, {
-      cwd,
-      shell: true,
-      detached: process.platform !== 'win32',
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
+    const child = safeDirectExec
+      ? spawn(safeDirectExec.exe, safeDirectExec.args, {
+          cwd,
+          shell: false,
+          detached: process.platform !== 'win32',
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe']
+        })
+      : spawn(command, {
+          cwd,
+          shell: true,
+          detached: process.platform !== 'win32',
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe']
+        });
     let output = '';
     let settled = false;
     let timedOut = false;
@@ -943,10 +1522,171 @@ function findRegisteredSliceWorktreeMatch(
   return foundMatch;
 }
 
+const RED_SHELL_METACHAR_RE = /[|&;<>`$%^!()\r\n]/;
+const RED_EVAL_FLAG_RE = /^(?:-e|--eval|-p|--print|-c|-r|--require|--import|--loader|--experimental-loader)$/;
+const SAFE_TEST_NAME_PATTERN_RE = /^[A-Za-z0-9_.\s\-\[\]:/]+$/;
+
+function resolveSystemExecutableOutsideRepo(
+  bareName: string,
+  projectRoot: string
+): string | null {
+  let rootReal = path.resolve(projectRoot);
+  try {
+    rootReal = fs.realpathSync.native(rootReal);
+  } catch {
+    // Keep resolved root
+  }
+  const pathEnv = process.env.PATH || process.env.Path || '';
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const exts =
+    process.platform === 'win32'
+      ? ['.exe']
+      : [''];
+  for (const rawDir of dirs) {
+    const dir = rawDir.replace(/^"+|"+$/g, '').trim();
+    if (!dir || dir === '.') continue;
+    let dirReal = path.resolve(dir);
+    try {
+      dirReal = fs.realpathSync.native(dirReal);
+    } catch {
+      continue;
+    }
+    // Never resolve executables from inside the repository (blocks CWD / node_modules/.bin hijack)
+    if (isContainedInRoot(dirReal, rootReal)) continue;
+    for (const ext of exts) {
+      const candidate = path.join(dirReal, bareName.endsWith(ext) ? bareName : `${bareName}${ext}`);
+      try {
+        const st = fs.statSync(candidate);
+        if (st.isFile()) return candidate;
+      } catch {
+        // Not in this PATH dir
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Strictly parses & authorizes single-file targeted `--red --test <cmd>` invocations WITHOUT
+ * requiring `--trust` ONLY for built-in zero-config runners (`node --test <files>` and
+ * `python[3] [-B] -m unittest <files>`), returning an explicit `{ exe, args }` tuple to run
+ * with `shell: false` so cmd.exe `%VAR%` expansion, CWD hijacking, and untrusted repo configs
+ * (`vitest.config.*`, `conftest.py`, `.\evil\pytest.cmd`) are 100% impossible.
+ */
+export function parseSafeTargetedRedCommand(
+  projectRoot: string,
+  command: string
+): { exe: string; args: string[] } | null {
+  const trimmed = command.trim();
+  if (!trimmed || RED_SHELL_METACHAR_RE.test(trimmed)) return null;
+  const rawTokens = tokenizeCommandLine(trimmed);
+  if (rawTokens.length < 3 || rawTokens.some((t) => t.unclosedQuote)) return null;
+
+  const tokens: string[] = [];
+  for (const tok of rawTokens) {
+    const val = unwrapStrictQuotedValue(tok.raw);
+    if (!val) return null;
+    tokens.push(val);
+  }
+
+  for (const tok of tokens.slice(1)) {
+    const flagKey = tok.includes('=') ? tok.slice(0, tok.indexOf('=')) : tok;
+    if (RED_EVAL_FLAG_RE.test(flagKey)) return null;
+  }
+
+  const rawExe = tokens[0]!;
+  let resolvedExe: string | null = null;
+  let argStartIdx = -1;
+
+  // Match exact process.execPath or bare `node` (never relative/arbitrary paths!)
+  const hasPathSep = rawExe.includes('/') || rawExe.includes('\\') || rawExe.includes(':');
+  const isCurrentNodeExe = (() => {
+    try {
+      const a = fs.realpathSync.native(path.resolve(rawExe));
+      const b = fs.realpathSync.native(path.resolve(process.execPath));
+      return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+    } catch {
+      return false;
+    }
+  })();
+
+  if (isCurrentNodeExe || (!hasPathSep && /^(?:node|node\.exe)$/i.test(rawExe))) {
+    if (tokens[1] === '--test') {
+      resolvedExe = process.execPath;
+      argStartIdx = 2;
+    }
+  } else if (!hasPathSep && /^(?:python|python3|py)(?:\.exe)?$/i.test(rawExe)) {
+    let idx = 1;
+    if (tokens[idx] === '-B') idx++;
+    if (tokens[idx] === '-m' && tokens[idx + 1] === 'unittest') {
+      const bare = rawExe.toLowerCase().replace(/\.exe$/, '');
+      resolvedExe = resolveSystemExecutableOutsideRepo(bare, projectRoot);
+      argStartIdx = idx + 2;
+    }
+  }
+
+  if (!resolvedExe || argStartIdx === -1 || argStartIdx >= tokens.length) return null;
+
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = fs.realpathSync.native(canonicalRoot);
+  } catch {
+    // Keep resolved root
+  }
+
+  let verifiedFileCount = 0;
+  for (let i = argStartIdx; i < tokens.length; i++) {
+    const arg = tokens[i]!;
+    if (arg.startsWith('-')) {
+      if (arg === '-v' || arg === '-q' || arg === '--verbose') continue;
+      if (arg.startsWith('--test-name-pattern=')) {
+        const pat = arg.slice('--test-name-pattern='.length);
+        if (!pat || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) return null;
+        continue;
+      }
+      return null;
+    }
+    if (path.isAbsolute(arg) || /^[A-Za-z]:/.test(arg)) return null;
+    const norm = path.posix.normalize(toPosixPath(arg).replace(/\\/g, '/')).replace(/^\.\//, '');
+    if (!norm || norm === '.' || norm === '..' || norm.startsWith('../') || !isTestSourcePath(norm)) {
+      return null;
+    }
+    const abs = path.resolve(projectRoot, ...norm.split('/'));
+    if (!isContainedInRoot(abs, projectRoot)) return null;
+    try {
+      const lst = fs.lstatSync(abs);
+      if (lst.isSymbolicLink() || !lst.isFile()) return null;
+      const realAbs = fs.realpathSync.native(abs);
+      if (!isContainedInRoot(realAbs, canonicalRoot)) return null;
+      verifiedFileCount++;
+    } catch {
+      return null;
+    }
+  }
+
+  if (verifiedFileCount === 0) return null;
+  return { exe: resolvedExe, args: tokens.slice(1) };
+}
+
+export function isSafeTargetedRedTestCommand(projectRoot: string, command: string): boolean {
+  return parseSafeTargetedRedCommand(projectRoot, command) !== null;
+}
+
+export function findRegisteredSliceWorktreeMatchForRed(
+  projectRoot: string,
+  changeId: string
+): { slice: string; branch: string } | null {
+  return findRegisteredSliceWorktreeMatch(projectRoot, changeId);
+}
+
 export async function recordRedReceipt(
   projectRoot: string,
   changeId: string,
-  options: { testCommand?: string; timeoutMs?: number } = {}
+  options: {
+    testCommand?: string;
+    timeoutMs?: number;
+    safeDirectExec?: { exe: string; args: string[] };
+  } = {}
 ): Promise<RedReceipt> {
   // Block recording TDD RED inside a registered SpecRule slice worktree (including detached HEAD
   // and monorepo subdirectories), while never blocking the primary worktree or ordinary developer worktrees.
@@ -987,11 +1727,17 @@ export async function recordRedReceipt(
   for (const rel of testRelPaths) {
     const abs = path.join(projectRoot, ...rel.split('/'));
     const content = fs.readFileSync(abs, 'utf8');
+    const importMeta = extractImportMetadata(content);
+    const blocks = extractTestBlocks(content);
+    const redBlockIds = new Set(blocks.map((b) => b.id));
     testFiles.push({
       relPath: rel,
       sha256: sha256(content),
       assertionCount: countAssertionsInTestContent(content),
-      blocks: extractTestBlocks(content)
+      blocks,
+      importStatements: importMeta.importStatements,
+      importedIdentifiers: importMeta.importedIdentifiers,
+      outsideSkeleton: computeOutsideSkeleton(content, redBlockIds)
     });
   }
 
@@ -1004,7 +1750,7 @@ export async function recordRedReceipt(
   }
 
   const prodFingerprintAtRed = computeProductionTokenFingerprint(projectRoot);
-  const run = await runRedCommand(cmd, projectRoot, options.timeoutMs ?? 60_000);
+  const run = await runRedCommand(cmd, projectRoot, options.timeoutMs ?? 60_000, options.safeDirectExec);
   if (run.timedOut) {
     throw new SpecRuleError(
       'RED_RECEIPT_INVALID',
@@ -1121,10 +1867,25 @@ export function verifyRedReceiptAtGreen(
       continue; // Exact unmodified test file passed -> rock-solid conservation!
     }
 
-    // Additive edits & benign formatting/comment tweaks are allowed ONLY if every RED assertion
-    // token inside each recorded test block is conserved unweakened and unskipped.
+    // Additive edits & benign formatting/comment tweaks are allowed ONLY if:
+    // 1. All RED import statements remain intact and outside-block skeleton is strictly conserved
+    //    (blocks `if (false)`/`describe.skip` wrappers, `@unittest.skip` decorators, `before` hooks,
+    //    multiline import swaps, destructuring shadowing, and top-level rebinding);
+    // 2. Duplicate RED block IDs are rejected (no Map overwrite!) and every recorded RED test block
+    //    is conserved verbatim or via strict token-boundary append-only extension.
     const currentBlocks = extractTestBlocks(currentContent);
-    const currentById = new Map(currentBlocks.map((b) => [b.id, b]));
+    const currentById = new Map<string, TestBlockSnapshot[]>();
+    for (const b of currentBlocks) {
+      const list = currentById.get(b.id) ?? [];
+      list.push(b);
+      currentById.set(b.id, list);
+    }
+    const origById = new Map<string, TestBlockSnapshot[]>();
+    for (const b of snap.blocks) {
+      const list = origById.get(b.id) ?? [];
+      list.push(b);
+      origById.set(b.id, list);
+    }
     const currentAssertions = countAssertionsInTestContent(currentContent);
 
     let fileTampered = false;
@@ -1135,37 +1896,85 @@ export function verifyRedReceiptAtGreen(
       );
     }
 
-    for (const origBlock of snap.blocks) {
-      const nowBlock = currentById.get(origBlock.id);
-      if (!nowBlock) {
-        fileTampered = true;
-        droppedBlocks.push(`${snap.relPath}::${origBlock.id}`);
-        continue;
-      }
-      if (nowBlock.normalizedBody === origBlock.normalizedBody) {
-        continue;
-      }
-      const origTokens = origBlock.assertionTokens ?? extractAssertionTokens(origBlock.normalizedBody);
-      const nowTokens = nowBlock.assertionTokens ?? extractAssertionTokens(nowBlock.normalizedBody);
-      if (origTokens.length === 0) {
-        // Fallback to normalized body when block had non-standard assertions
-        fileTampered = true;
-        droppedBlocks.push(`${snap.relPath}::${origBlock.id}`);
-      } else {
-        // Every RED assertion token must still exist in the GREEN block (superset check)
-        const nowPool = [...nowTokens];
-        let missing = false;
-        for (const tok of origTokens) {
-          const idx = nowPool.indexOf(tok);
-          if (idx === -1) {
-            missing = true;
-            break;
-          }
-          nowPool.splice(idx, 1);
+    const redBlockIds = new Set(snap.blocks.map((b) => b.id));
+    if (snap.outsideSkeleton !== undefined) {
+      const protectedIds = new Set<string>([
+        ...(snap.importedIdentifiers ?? []),
+        'assert',
+        'expect',
+        'test',
+        'it'
+      ]);
+      const nowOutsideSkeleton = computeOutsideSkeleton(currentContent, redBlockIds, {
+        ignoreNewSafeImports: {
+          origImports: new Set(snap.importStatements ?? []),
+          protectedIds
         }
-        if (missing) {
+      });
+      if (nowOutsideSkeleton !== snap.outsideSkeleton) {
+        fileTampered = true;
+        droppedBlocks.push(
+          `${snap.relPath} (outside-block structure, wrapper, decorator, or import altered)`
+        );
+      }
+    }
+
+    if (snap.importStatements && snap.importStatements.length > 0) {
+      const currentImportMeta = extractImportMetadata(currentContent);
+      const currentImportSet = new Set(currentImportMeta.importStatements);
+      for (const imp of snap.importStatements) {
+        if (!currentImportSet.has(imp)) {
+          fileTampered = true;
+          droppedBlocks.push(`${snap.relPath} (import modified/removed: ${imp.slice(0, 60)})`);
+          break;
+        }
+      }
+      const shadowViolation = hasTopLevelShadowingOrRebinding(
+        currentContent,
+        snap.importedIdentifiers ?? [],
+        snap.importStatements
+      );
+      if (shadowViolation) {
+        fileTampered = true;
+        droppedBlocks.push(`${snap.relPath} (${shadowViolation})`);
+      }
+    }
+
+    for (const [blockId, origList] of origById.entries()) {
+      const nowList = currentById.get(blockId) ?? [];
+      if (nowList.length !== origList.length) {
+        fileTampered = true;
+        droppedBlocks.push(`${snap.relPath}::${blockId} (block count ${origList.length} -> ${nowList.length})`);
+        continue;
+      }
+      for (let idx = 0; idx < origList.length; idx++) {
+        const origBlock = origList[idx]!;
+        const nowBlock = nowList[idx]!;
+        if (nowBlock.normalizedBody === origBlock.normalizedBody) {
+          continue;
+        }
+        if (!isStrictAppendOnlyBlockConserved(origBlock, nowBlock)) {
           fileTampered = true;
           droppedBlocks.push(`${snap.relPath}::${origBlock.id}`);
+          continue;
+        }
+        const origTokens = origBlock.assertionTokens ?? extractAssertionTokens(origBlock.normalizedBody);
+        const nowTokens = nowBlock.assertionTokens ?? extractAssertionTokens(nowBlock.normalizedBody);
+        if (origTokens.length > 0) {
+          const nowPool = [...nowTokens];
+          let missing = false;
+          for (const tok of origTokens) {
+            const pos = nowPool.indexOf(tok);
+            if (pos === -1) {
+              missing = true;
+              break;
+            }
+            nowPool.splice(pos, 1);
+          }
+          if (missing) {
+            fileTampered = true;
+            droppedBlocks.push(`${snap.relPath}::${origBlock.id}`);
+          }
         }
       }
     }

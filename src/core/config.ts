@@ -12,6 +12,7 @@ import type {
   WorkflowMode
 } from '../types.js';
 import { getConfigPath } from './paths.js';
+import { assertSafeProjectPath } from './safe-path.js';
 
 export const DEFAULT_CONFIG: SpecRuleConfig = {
   version: 1,
@@ -39,24 +40,68 @@ export const DEFAULT_CONFIG: SpecRuleConfig = {
   }
 };
 
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizeYamlValue<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeYamlValue(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      if (UNSAFE_OBJECT_KEYS.has(key)) continue;
+      out[key] = sanitizeYamlValue((value as Record<string, unknown>)[key]);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRuleConfig {
+  const safeOverrides = sanitizeYamlValue(overrides ?? {}) as Partial<SpecRuleConfig>;
   const {
     stores: rawStores,
     workflow: rawWorkflow,
     verification: rawVerification,
-    ...restOverrides
-  } = overrides ?? {};
+    version: rawVersion,
+    language: rawLanguage,
+    defaultMode: rawDefaultMode,
+    tools: rawTools
+  } = safeOverrides;
+  const safeWorkflow =
+    rawWorkflow && typeof rawWorkflow === 'object' && !Array.isArray(rawWorkflow)
+      ? (rawWorkflow as Partial<SpecRuleConfig['workflow']>)
+      : {};
+  const safeVerification =
+    rawVerification && typeof rawVerification === 'object' && !Array.isArray(rawVerification)
+      ? (rawVerification as Partial<SpecRuleConfig['verification']>)
+      : {};
   const {
     riskGlobs: rawRiskGlobs,
     quickForbiddenPaths: rawQuickForbiddenPaths,
     storesOnMissing: rawStoresOnMissing,
-    ...restWorkflow
-  } = rawWorkflow ?? {};
+    staleDays: rawStaleDays,
+    extraArtifacts: rawExtraArtifacts,
+    guardMode: rawGuardMode,
+    autoPromptFlow: rawAutoPromptFlow,
+    gitignoreAdapters: rawGitignoreAdapters,
+    localOnly: rawLocalOnly,
+    requireTdd: rawRequireTdd,
+    requireWorktree: rawRequireWorktree,
+    requireTwoStageReview: rawRequireTwoStageReview,
+    requireVerificationEvidence: rawRequireVerificationEvidence
+  } = safeWorkflow;
   const {
     probeTargetDir: rawProbeTargetDir,
     probeCommand: rawProbeCommand,
-    ...restVerification
-  } = rawVerification ?? {};
+    testCommand: rawTestCommand,
+    lintCommand: rawLintCommand,
+    buildCommand: rawBuildCommand,
+    idleTimeoutMs: rawIdleTimeoutMs,
+    maxTimeoutMs: rawMaxTimeoutMs,
+    timeoutMs: rawLegacyTimeoutMs,
+    inputs: rawInputs
+  } = safeVerification;
   const normalizedProbeTargetDir =
     typeof rawProbeTargetDir === 'string' && rawProbeTargetDir.trim()
       ? rawProbeTargetDir.trim()
@@ -68,33 +113,50 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
   const normalizedStores = Array.isArray(rawStores)
     ? normalizeStoresConfig(rawStores)
     : undefined;
+  const normalizedStaleDays =
+    typeof rawStaleDays === 'number' &&
+    Number.isFinite(rawStaleDays) &&
+    rawStaleDays >= 1
+      ? Math.floor(rawStaleDays)
+      : undefined;
   return {
-    ...DEFAULT_CONFIG,
-    ...restOverrides,
+    version:
+      typeof rawVersion === 'number' && Number.isFinite(rawVersion) && rawVersion >= 1
+        ? Math.floor(rawVersion)
+        : DEFAULT_CONFIG.version,
+    language: isLanguageCode(rawLanguage) ? rawLanguage : DEFAULT_CONFIG.language,
+    defaultMode: isWorkflowMode(rawDefaultMode) ? rawDefaultMode : DEFAULT_CONFIG.defaultMode,
+    tools: Array.isArray(rawTools)
+      ? rawTools.filter((t): t is string => typeof t === 'string' && Boolean(t.trim()))
+      : DEFAULT_CONFIG.tools,
     ...(normalizedStores && normalizedStores.length > 0 ? { stores: normalizedStores } : {}),
     workflow: {
-      ...DEFAULT_CONFIG.workflow,
-      ...restWorkflow,
-      guardMode: isGuardMode(rawWorkflow?.guardMode)
-        ? rawWorkflow.guardMode
-        : DEFAULT_CONFIG.workflow.guardMode,
+      requireTdd:
+        typeof rawRequireTdd === 'boolean' ? rawRequireTdd : DEFAULT_CONFIG.workflow.requireTdd,
+      requireWorktree:
+        typeof rawRequireWorktree === 'boolean'
+          ? rawRequireWorktree
+          : DEFAULT_CONFIG.workflow.requireWorktree,
+      requireTwoStageReview:
+        typeof rawRequireTwoStageReview === 'boolean'
+          ? rawRequireTwoStageReview
+          : DEFAULT_CONFIG.workflow.requireTwoStageReview,
+      requireVerificationEvidence:
+        typeof rawRequireVerificationEvidence === 'boolean'
+          ? rawRequireVerificationEvidence
+          : DEFAULT_CONFIG.workflow.requireVerificationEvidence,
+      guardMode: isGuardMode(rawGuardMode) ? rawGuardMode : DEFAULT_CONFIG.workflow.guardMode,
       autoPromptFlow:
-        typeof rawWorkflow?.autoPromptFlow === 'boolean'
-          ? rawWorkflow.autoPromptFlow
+        typeof rawAutoPromptFlow === 'boolean'
+          ? rawAutoPromptFlow
           : DEFAULT_CONFIG.workflow.autoPromptFlow,
       gitignoreAdapters:
-        typeof rawWorkflow?.gitignoreAdapters === 'boolean'
-          ? rawWorkflow.gitignoreAdapters
+        typeof rawGitignoreAdapters === 'boolean'
+          ? rawGitignoreAdapters
           : DEFAULT_CONFIG.workflow.gitignoreAdapters,
       localOnly:
-        typeof rawWorkflow?.localOnly === 'boolean'
-          ? rawWorkflow.localOnly
-          : DEFAULT_CONFIG.workflow.localOnly,
-      ...(typeof rawWorkflow?.staleDays === 'number' &&
-      Number.isFinite(rawWorkflow.staleDays) &&
-      rawWorkflow.staleDays >= 1
-        ? { staleDays: Math.floor(rawWorkflow.staleDays) }
-        : {}),
+        typeof rawLocalOnly === 'boolean' ? rawLocalOnly : DEFAULT_CONFIG.workflow.localOnly,
+      ...(normalizedStaleDays !== undefined ? { staleDays: normalizedStaleDays } : {}),
       ...(isStoresMissingPolicy(rawStoresOnMissing)
         ? { storesOnMissing: rawStoresOnMissing }
         : {}),
@@ -112,33 +174,43 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
             )
           }
         : {}),
-      extraArtifacts: Array.isArray(rawWorkflow?.extraArtifacts)
-        ? normalizeExtraArtifacts(rawWorkflow.extraArtifacts)
+      extraArtifacts: Array.isArray(rawExtraArtifacts)
+        ? normalizeExtraArtifacts(rawExtraArtifacts)
         : DEFAULT_CONFIG.workflow.extraArtifacts
     },
     verification: {
-      ...DEFAULT_CONFIG.verification,
-      ...restVerification,
+      testCommand:
+        typeof rawTestCommand === 'string' ? rawTestCommand : DEFAULT_CONFIG.verification.testCommand,
+      lintCommand:
+        typeof rawLintCommand === 'string' ? rawLintCommand : DEFAULT_CONFIG.verification.lintCommand,
+      buildCommand:
+        typeof rawBuildCommand === 'string'
+          ? rawBuildCommand
+          : DEFAULT_CONFIG.verification.buildCommand,
       ...(normalizedProbeTargetDir ? { probeTargetDir: normalizedProbeTargetDir } : {}),
       ...(normalizedProbeCommand ? { probeCommand: normalizedProbeCommand } : {}),
       idleTimeoutMs:
-        typeof rawVerification?.idleTimeoutMs === 'number' &&
-        Number.isFinite(rawVerification.idleTimeoutMs) &&
-        rawVerification.idleTimeoutMs >= 0
-          ? rawVerification.idleTimeoutMs
+        typeof rawIdleTimeoutMs === 'number' &&
+        Number.isFinite(rawIdleTimeoutMs) &&
+        rawIdleTimeoutMs >= 0
+          ? rawIdleTimeoutMs === 0
+            ? 0
+            : rawIdleTimeoutMs
           : DEFAULT_CONFIG.verification.idleTimeoutMs,
       maxTimeoutMs:
-        typeof rawVerification?.maxTimeoutMs === 'number' &&
-        Number.isFinite(rawVerification.maxTimeoutMs) &&
-        rawVerification.maxTimeoutMs >= 0
-          ? rawVerification.maxTimeoutMs
-          : typeof rawVerification?.timeoutMs === 'number' &&
-              Number.isFinite(rawVerification.timeoutMs) &&
-              rawVerification.timeoutMs > 0
-            ? rawVerification.timeoutMs
+        typeof rawMaxTimeoutMs === 'number' &&
+        Number.isFinite(rawMaxTimeoutMs) &&
+        rawMaxTimeoutMs >= 0
+          ? rawMaxTimeoutMs === 0
+            ? 0
+            : rawMaxTimeoutMs
+          : typeof rawLegacyTimeoutMs === 'number' &&
+              Number.isFinite(rawLegacyTimeoutMs) &&
+              rawLegacyTimeoutMs > 0
+            ? rawLegacyTimeoutMs
             : DEFAULT_CONFIG.verification.maxTimeoutMs,
-      inputs: Array.isArray(rawVerification?.inputs)
-        ? rawVerification.inputs.filter((p): p is string => typeof p === 'string' && Boolean(p.trim()))
+      inputs: Array.isArray(rawInputs)
+        ? rawInputs.filter((p): p is string => typeof p === 'string' && Boolean(p.trim()))
         : DEFAULT_CONFIG.verification.inputs
     }
   };
@@ -278,7 +350,11 @@ export function loadConfigSafe(projectRoot: string): ConfigLoadResult {
   const raw = fs.readFileSync(filePath, 'utf8');
   let parsed: Partial<SpecRuleConfig>;
   try {
-    parsed = (YAML.parse(raw) ?? {}) as Partial<SpecRuleConfig>;
+    const rawParsed = YAML.parse(raw);
+    parsed =
+      rawParsed && typeof rawParsed === 'object' && !Array.isArray(rawParsed)
+        ? (sanitizeYamlValue(rawParsed) as Partial<SpecRuleConfig>)
+        : {};
   } catch (err) {
     return {
       config: createDefaultConfig(),
@@ -307,7 +383,9 @@ export function loadConfig(projectRoot: string): SpecRuleConfig {
 
 export function saveConfig(projectRoot: string, config: SpecRuleConfig): string {
   const filePath = getConfigPath(projectRoot);
+  assertSafeProjectPath(projectRoot, filePath);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  assertSafeProjectPath(projectRoot, filePath);
   const header = [
     '# SpecRule Configuration',
     '# SDD (Spec-Driven Development) x TDD (Test-Driven Development) Engineering Framework',
@@ -366,7 +444,17 @@ function normalizeExtraArtifacts(raw: unknown[]): ExtraArtifactRule[] {
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
     const file = typeof rec.file === 'string' ? rec.file.trim() : '';
-    if (!file || file.includes('..') || path.isAbsolute(file)) continue;
+    if (
+      !file ||
+      file.includes('\0') ||
+      file.includes('..') ||
+      path.isAbsolute(file) ||
+      /^[A-Za-z]:/.test(file) ||
+      file.startsWith('/') ||
+      file.startsWith('\\')
+    ) {
+      continue;
+    }
     const req = rec.requiredIn;
     const requiredIn: 'full' | 'quick' | 'all' =
       req === 'full' || req === 'quick' || req === 'all' ? req : 'full';
