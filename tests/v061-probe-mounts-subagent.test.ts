@@ -149,6 +149,8 @@ describe('v0.6.1: Polyglot Probe Mounting, Python unittest Fallback & Subagent P
 
     // Cross-platform probe command verifying temp integration file is mounted under tests/ during execution
     const checkCmd = `"${process.execPath}" -e "const fs=require('fs'); const files=fs.readdirSync('tests').filter(f=>/^sr_probe_exec_[0-9a-f]+\\.rs$/.test(f)); if(files.length!==1) process.exit(2); console.log(files[0]);"`;
+    const failCmd = `"${process.execPath}" -e "const fs=require('fs'); const files=fs.readdirSync('tests').filter(f=>/^sr_probe_exec_[0-9a-f]+\\.rs$/.test(f)); process.exit(files.length===1 ? 3 : 9);"`;
+    trustVerificationCommands(repo, [checkCmd, failCmd]);
     const okRes = runBin(['probe', 'rs-auth', '--cmd', checkCmd, '--json'], repo);
     expect(okRes.status).toBe(0);
     // Temp file AND newly created empty tests/ dir must be cleaned in finally
@@ -156,7 +158,6 @@ describe('v0.6.1: Polyglot Probe Mounting, Python unittest Fallback & Subagent P
     expect(fs.readFileSync(path.join(repo, 'Cargo.toml'), 'utf8')).toBe(cargoToml);
 
     // Even when command FAILS, finally MUST still clean up mounted temp file
-    const failCmd = `"${process.execPath}" -e "const fs=require('fs'); const files=fs.readdirSync('tests').filter(f=>/^sr_probe_exec_[0-9a-f]+\\.rs$/.test(f)); process.exit(files.length===1 ? 3 : 9);"`;
     const failRes = runBin(['probe', 'rs-auth', '--cmd', failCmd], repo);
     expect(failRes.status).not.toBe(0);
     expect(fs.existsSync(path.join(repo, 'tests'))).toBe(false);
@@ -234,6 +235,8 @@ describe('v0.6.1: Polyglot Probe Mounting, Python unittest Fallback & Subagent P
       ].join('\n') + '\n'
     });
     const csCheck = `"${process.execPath}" -e "const fs=require('fs'); const hits=fs.readdirSync('MyApp.Tests').filter(f=>/^SrProbeExec_[0-9a-f]+\\.cs$/.test(f)); if(hits.length!==1) process.exit(2);"`;
+    const exitZeroCmd = `"${process.execPath}" -e "process.exit(0)"`;
+    trustVerificationCommands(repo, [csCheck, exitZeroCmd]);
     const csOk = runBin(['probe', 'cs-auth', '--cmd', csCheck, '--json'], repo);
     expect(csOk.status).toBe(0);
     expect(fs.readdirSync(path.join(repo, 'MyApp.Tests'))).toEqual(['Existing.cs']);
@@ -419,6 +422,7 @@ describe('v0.6.1: Polyglot Probe Mounting, Python unittest Fallback & Subagent P
       ].join('\n') + '\n'
     });
     const keepCmd = `"${process.execPath}" -e "const fs=require('fs'); const f=fs.readdirSync('tests'); if(!f.includes('existing.rs')||!f.some(x=>/^sr_probe_exec_/.test(x))) process.exit(2);"`;
+    trustVerificationCommands(pkgRepo, [keepCmd]);
     const keepRes = runBin(['probe', 'rs-keep', '--cmd', keepCmd], pkgRepo);
     expect(keepRes.status).toBe(0);
     expect(fs.readdirSync(path.join(pkgRepo, 'tests'))).toEqual(['existing.rs']);
@@ -487,6 +491,8 @@ describe('v0.6.1: Polyglot Probe Mounting, Python unittest Fallback & Subagent P
       ].join('\n') + '\n'
     });
     const javaCheck = `"${process.execPath}" -e "const fs=require('fs'); if(!fs.existsSync('src/test/java/com/example/auth/AuthProbeTest.java')) process.exit(2);"`;
+    const exitZeroCmd = `"${process.execPath}" -e "process.exit(0)"`;
+    trustVerificationCommands(repo, [javaCheck, exitZeroCmd]);
     const javaOk = runBin(['probe', 'java-pkg', '--cmd', javaCheck, '--json'], repo);
     expect(javaOk.status).toBe(0);
     expect(fs.existsSync(path.join(repo, 'src', 'test', 'java', 'com'))).toBe(false);

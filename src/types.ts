@@ -121,6 +121,8 @@ export interface ProbeReceiptSummary {
   adjudicationNote?: string;
   updatedAt: string;
   probeFiles: string[];
+  command?: string;
+  runnerKind?: 'native' | 'configured' | 'custom';
 }
 
 export interface WorktreeSliceRecord {
@@ -163,6 +165,8 @@ export interface ChangeMetadata {
   redEvidence?: RedEvidenceSummary;
   probe?: ProbeReceiptSummary;
   review?: ChangeReviewRecord;
+  forced?: boolean;
+  forcedAt?: string;
 }
 
 export interface SpecScenario {

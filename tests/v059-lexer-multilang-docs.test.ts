@@ -14,6 +14,7 @@ import {
 } from '../src/core/red-receipt.js';
 import { isProductionSourcePath, isTestSourcePath } from '../src/core/review-planner.js';
 import { scanScenarioTraceability } from '../src/core/traceability.js';
+import { trustVerificationCommands } from '../src/core/trust.js';
 
 const tmpDirs: string[] = [];
 const pkgRoot = getPackageRoot();
@@ -298,9 +299,11 @@ describe('v0.5.9: Lexical Scanner, Multi-Language Support & Release Docs', () =>
     // Negative boundary: without --cmd, non-JS C# probe MUST fail with PROBE_RUNNER_REQUIRED (NOT run node --test!)
     await expect(runProbes(dir, 'cs-probe')).rejects.toThrow(/PROBE_RUNNER_REQUIRED/);
 
-    // Positive boundary: with explicit --cmd, probe validates & executes cleanly
+    // Positive boundary: with pre-trusted explicit --cmd, probe validates & executes cleanly
+    const csCmd = `"${process.execPath}" -e "console.log('dotnet-probe-ok')"`;
+    trustVerificationCommands(dir, [csCmd]);
     const res = await runProbes(dir, 'cs-probe', {
-      command: `"${process.execPath}" -e "console.log('dotnet-probe-ok')"`
+      command: csCmd
     });
     expect(res.passed).toBe(true);
     expect(res.receipt.caseCount).toBe(2);

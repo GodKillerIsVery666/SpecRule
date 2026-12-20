@@ -1,4 +1,5 @@
 import type { MergeDeltaResult, ParsedLivingSpec, SpecRequirement } from '../types.js';
+import { computeFencedLineMask } from './markdown-fence.js';
 import {
   normalizeRequirementKey,
   parseDeltaSpec,
@@ -40,10 +41,15 @@ function normalizeInvariantTextKey(text: string): string {
  */
 function deduplicateInvariantHeadings(markdown: string): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const { mask } = computeFencedLineMask(lines);
   const seen = new Set<string>();
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    if (mask[i]) {
+      out.push(line);
+      continue;
+    }
     const m = line.match(/^###\s+(?:Invariant|不变量)\s*[:：]?\s*(.*)$/i);
     if (!m) {
       out.push(line);
@@ -53,9 +59,10 @@ function deduplicateInvariantHeadings(markdown: string): string {
     const blockLines: string[] = [line];
     let detail = '';
     let endIdx = i;
-    // Consume multi-line invariant body lines up to the next heading or blank separator after body
+    // Consume multi-line invariant body lines up to the next heading, fenced code block, or blank separator after body
     let sawBody = false;
     for (let j = i + 1; j < lines.length; j++) {
+      if (mask[j]) break;
       const nextRaw = lines[j]!;
       const nextTrim = nextRaw.trim();
       if (/^#{1,4}\s+/.test(nextTrim)) break;
@@ -93,7 +100,26 @@ function deduplicateInvariantHeadings(markdown: string): string {
     out.push(...blockLines);
     i = endIdx;
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  // Collapse 3+ consecutive blank lines ONLY outside fenced code blocks so PEP-8 multi-blank code blocks stay intact
+  const { mask: outMask } = computeFencedLineMask(out);
+  const compacted: string[] = [];
+  let consecutiveBlanks = 0;
+  for (let idx = 0; idx < out.length; idx++) {
+    const line = out[idx]!;
+    if (outMask[idx]) {
+      consecutiveBlanks = 0;
+      compacted.push(line);
+      continue;
+    }
+    if (line.trim() === '') {
+      consecutiveBlanks++;
+      if (consecutiveBlanks <= 1) compacted.push(line);
+    } else {
+      consecutiveBlanks = 0;
+      compacted.push(line);
+    }
+  }
+  return compacted.join('\n').trimEnd() + '\n';
 }
 
 /**

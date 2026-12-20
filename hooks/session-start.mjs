@@ -1,60 +1,269 @@
 #!/usr/bin/env node
 /**
  * SpecRule cross-platform SessionStart hook (Windows / macOS / Linux).
- * Reads single-source `specrule/protocol.json` (with fallback to `config.yaml`)
- * and injects a compact (<250 token) dynamic state card listing active changes,
- * mode, task progress, and autoPromptFlow cue without duplicating static CLAUDE.md/AGENTS.md rules.
+ * - Locates the nearest ancestor repo root containing `specrule/config.yaml` via both logical
+ *   and `realpathSync.native` paths with cycle protection (supports Monorepo subdirs and symlinks/junctions).
+ * - Parses live `specrule/config.yaml` directly (indentation-, sequence-block-scalar-, and multiline-flow-aware,
+ *   strict allowlist to prevent prompt injection and eliminate same-mtime stale `protocol.json` caching).
+ * - Injects a compact (<250 token) dynamic state card listing active changes, mode, task progress,
+ *   living-spec invariants (skipping CommonMark fenced code blocks & safe HTML comments on fallback),
+ *   and autoPromptFlow cue.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 const cwd = process.cwd();
-const configPath = path.join(cwd, 'specrule', 'config.yaml');
-const protocolPath = path.join(cwd, 'specrule', 'protocol.json');
-const changesDir = path.join(cwd, 'specrule', 'changes');
 const plainMode = process.argv.includes('--plain');
 const MAX_CHANGES_SHOWN = 10;
+const STALE_CHANGE_MS = 60 * 60 * 1000;
+const VALID_LANGUAGES = new Set(['zh-CN', 'en', 'auto']);
 
-function readProtocol() {
+function tryRealpath(p) {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return null;
+  }
+}
+
+function walkUpForSpecRuleRoot(startDir) {
+  let cur = path.resolve(startDir);
+  const visited = new Set();
+  while (true) {
+    const key = process.platform === 'win32' ? cur.toLowerCase() : cur;
+    if (visited.has(key)) return null;
+    visited.add(key);
+
+    const cfgCandidate = path.join(cur, 'specrule', 'config.yaml');
+    try {
+      if (fs.existsSync(cfgCandidate) && fs.statSync(cfgCandidate).isFile()) {
+        return cur;
+      }
+    } catch {
+      // Ignore unreadable candidate
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) return null;
+    cur = parent;
+  }
+}
+
+function findSpecRuleRoot(startDir) {
+  const logicalHit = walkUpForSpecRuleRoot(startDir);
+  if (logicalHit) return logicalHit;
+  const realStart = tryRealpath(startDir);
+  if (realStart && realStart !== path.resolve(startDir)) {
+    return walkUpForSpecRuleRoot(realStart);
+  }
+  return null;
+}
+
+function stripYamlCommentAndQuotes(rawVal) {
+  const val = rawVal.trim();
+  if (!val) return '';
+  if (val.startsWith('"') || val.startsWith("'")) {
+    const quote = val[0];
+    const endIdx = val.indexOf(quote, 1);
+    if (endIdx === -1) return '';
+    const trailing = val.slice(endIdx + 1).trim();
+    // Reject non-comment trailing garbage after closing quote (`'en' garbage`)
+    if (trailing && !trailing.startsWith('#')) return '';
+    return val.slice(1, endIdx).trim();
+  }
+  const unquoted = val.replace(/\s+#.*$/, '').trim();
+  if (unquoted.includes('"') || unquoted.includes("'")) return '';
+  return unquoted;
+}
+
+/**
+ * Indentation-, sequence-block-scalar-, and multiline-flow-aware live parser for `specrule/config.yaml`.
+ * Enforces strict allowlists on `language`, `defaultMode`, and `autoPromptFlow`
+ * so block-scalar or arbitrary YAML values can never inject prompt text.
+ */
+function parseLiveConfigYaml(raw) {
+  const cleanedRaw = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
+  const lines = cleanedRaw.replace(/\r\n/g, '\n').split('\n');
+  let blockScalarIndent = null;
+  let inWorkflow = false;
+  let workflowIndent = -1;
+  let inWorkflowFlow = false;
+  let workflowFlowBuf = '';
+
+  let language = null;
+  let defaultMode = null;
+  let autoPromptFlow = null;
+
+  const acceptLanguage = (rawVal) => {
+    const cleaned = stripYamlCommentAndQuotes(rawVal);
+    if (VALID_LANGUAGES.has(cleaned)) language = cleaned;
+  };
+  const acceptDefaultMode = (rawVal) => {
+    const cleaned = stripYamlCommentAndQuotes(rawVal).toLowerCase();
+    if (cleaned === 'full' || cleaned === 'quick') defaultMode = cleaned;
+  };
+  const acceptAutoPromptFlow = (rawVal) => {
+    const cleaned = stripYamlCommentAndQuotes(rawVal).toLowerCase();
+    if (cleaned === 'true') autoPromptFlow = true;
+    else if (cleaned === 'false') autoPromptFlow = false;
+  };
+
+  const parseWorkflowFlow = (flowText) => {
+    const inner = flowText.replace(/^\{|\}$/g, '');
+    const apfFlow = inner.match(/(?:^|[,{\s])autoPromptFlow\s*:\s*([^,}#]+)/);
+    if (apfFlow) acceptAutoPromptFlow(apfFlow[1] ?? '');
+    const dmFlow = inner.match(/(?:^|[,{\s])defaultMode\s*:\s*([^,}#]+)/);
+    if (dmFlow) acceptDefaultMode(dmFlow[1] ?? '');
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const indent = rawLine.length - rawLine.trimStart().length;
+
+    if (blockScalarIndent !== null) {
+      if (indent > blockScalarIndent) continue;
+      blockScalarIndent = null;
+    }
+
+    if (inWorkflowFlow) {
+      const noComment = rawLine.replace(/\s+#.*$/, '');
+      const closeBrace = noComment.indexOf('}');
+      if (closeBrace !== -1) {
+        workflowFlowBuf += ' ' + noComment.slice(0, closeBrace + 1);
+        parseWorkflowFlow(workflowFlowBuf);
+        inWorkflowFlow = false;
+        workflowFlowBuf = '';
+      } else {
+        workflowFlowBuf += ' ' + noComment;
+      }
+      continue;
+    }
+
+    if (inWorkflow && indent <= workflowIndent) {
+      inWorkflow = false;
+      workflowIndent = -1;
+    }
+
+    // Detect YAML mapping OR sequence-item block scalar opener (`key: |`, `- |`, `- >-`, etc.)
+    const scalarMatch =
+      rawLine.match(/^[ \t]*[^#:\s][^:]*:[ \t]*[|>][0-9+-]*(?:[ \t]+#.*)?$/) ||
+      rawLine.match(/^[ \t]*-[ \t]+[|>][0-9+-]*(?:[ \t]+#.*)?$/);
+    if (scalarMatch) {
+      blockScalarIndent = indent;
+      continue;
+    }
+
+    if (indent === 0) {
+      const langM = rawLine.match(/^language\s*:\s*(.*)$/);
+      if (langM) {
+        acceptLanguage(langM[1] ?? '');
+        continue;
+      }
+      const modeM = rawLine.match(/^defaultMode\s*:\s*(.*)$/);
+      if (modeM) {
+        acceptDefaultMode(modeM[1] ?? '');
+        continue;
+      }
+      const wfM = rawLine.match(/^workflow\s*:\s*(.*)$/);
+      if (wfM) {
+        const rest = (wfM[1] ?? '').trim();
+        if (rest.startsWith('{')) {
+          const noComment = rest.replace(/\s+#.*$/, '');
+          const closeBrace = noComment.indexOf('}');
+          if (closeBrace !== -1) {
+            parseWorkflowFlow(noComment.slice(0, closeBrace + 1));
+          } else {
+            inWorkflowFlow = true;
+            workflowFlowBuf = noComment;
+          }
+        } else if (!rest || rest.startsWith('#')) {
+          inWorkflow = true;
+          workflowIndent = indent;
+        }
+        continue;
+      }
+    } else if (inWorkflow) {
+      const apfM = rawLine.match(/^[ \t]+autoPromptFlow\s*:\s*(.*)$/);
+      if (apfM) {
+        acceptAutoPromptFlow(apfM[1] ?? '');
+        continue;
+      }
+      const dmM = rawLine.match(/^[ \t]+defaultMode\s*:\s*(.*)$/);
+      if (dmM) {
+        acceptDefaultMode(dmM[1] ?? '');
+        continue;
+      }
+    }
+  }
+
+  return { language, defaultMode, autoPromptFlow };
+}
+
+function readProtocol(rootDir) {
+  const configPath = path.join(rootDir, 'specrule', 'config.yaml');
+  const protocolPath = path.join(rootDir, 'specrule', 'protocol.json');
+
+  let protoParsed = null;
   let protocolStale = false;
   if (fs.existsSync(protocolPath)) {
     try {
-      const cfgMtime = fs.existsSync(configPath) ? fs.statSync(configPath).mtimeMs : 0;
-      const protoMtime = fs.statSync(protocolPath).mtimeMs;
-      if (cfgMtime > protoMtime) {
-        protocolStale = true;
-      } else {
-        const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
-        if (parsed && typeof parsed === 'object') {
-          return {
-            language: typeof parsed.language === 'string' ? parsed.language : 'auto',
-            defaultMode: typeof parsed.defaultMode === 'string' ? parsed.defaultMode : 'full',
-            autoPromptFlow:
-              typeof parsed.autoPromptFlow === 'boolean' ? parsed.autoPromptFlow : true,
-            languageDirective:
-              typeof parsed.languageDirective === 'string' ? parsed.languageDirective : '',
-            protocolStale: false
-          };
-        }
+      const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        protoParsed = parsed;
       }
     } catch {
-      // Fallback below
+      // Ignore corrupt protocol.json
     }
   }
-  const raw = fs.readFileSync(configPath, 'utf8');
-  const langMatch = raw.match(/^\s*language\s*:\s*['"]?([a-zA-Z0-9_-]+)['"]?/m);
-  const modeMatch = raw.match(/^\s*defaultMode\s*:\s*['"]?(full|quick)['"]?/mi);
-  const promptMatch = raw.match(/^\s*autoPromptFlow\s*:\s*(true|false)\b/mi);
-  return {
-    language: langMatch ? langMatch[1] : 'auto',
-    defaultMode: modeMatch ? modeMatch[1].toLowerCase() : 'full',
-    autoPromptFlow: promptMatch ? promptMatch[1].toLowerCase() === 'true' : true,
-    languageDirective: '',
-    protocolStale
-  };
-}
 
-const STALE_CHANGE_MS = 60 * 60 * 1000;
+  let live = { language: null, defaultMode: null, autoPromptFlow: null };
+  let configReadOk = false;
+  try {
+    const raw = fs.readFileSync(configPath, 'utf8');
+    live = parseLiveConfigYaml(raw);
+    configReadOk = true;
+  } catch {
+    // Fallback to protocol.json ONLY when config.yaml itself cannot be read
+  }
+
+  const protoLang =
+    protoParsed && typeof protoParsed.language === 'string' && VALID_LANGUAGES.has(protoParsed.language)
+      ? protoParsed.language
+      : null;
+  const protoMode =
+    protoParsed && (protoParsed.defaultMode === 'full' || protoParsed.defaultMode === 'quick')
+      ? protoParsed.defaultMode
+      : null;
+  const protoAutoPrompt =
+    protoParsed && typeof protoParsed.autoPromptFlow === 'boolean'
+      ? protoParsed.autoPromptFlow
+      : null;
+
+  // When config.yaml was read cleanly, omitted keys fall back to canonical SpecRule defaults (NOT stale protocol.json!)
+  const language = configReadOk ? (live.language ?? 'auto') : (protoLang ?? 'auto');
+  const defaultMode = configReadOk ? (live.defaultMode ?? 'full') : (protoMode ?? 'full');
+  const autoPromptFlow = configReadOk ? (live.autoPromptFlow ?? true) : (protoAutoPrompt ?? true);
+
+  if (protoParsed) {
+    if (
+      (protoLang && protoLang !== language) ||
+      (protoMode && protoMode !== defaultMode) ||
+      (protoAutoPrompt !== null && protoAutoPrompt !== autoPromptFlow)
+    ) {
+      protocolStale = true;
+    } else {
+      try {
+        if (fs.statSync(configPath).mtimeMs > fs.statSync(protocolPath).mtimeMs) {
+          protocolStale = true;
+        }
+      } catch {
+        // Ignore stat error
+      }
+    }
+  }
+
+  return { language, defaultMode, autoPromptFlow, protocolStale };
+}
 
 function summarizeActiveChanges(dir) {
   if (!fs.existsSync(dir)) return { shown: [], stale: [], overflow: 0 };
@@ -74,27 +283,35 @@ function summarizeActiveChanges(dir) {
     const metaPath = path.join(changeRoot, '.specrule.yaml');
     let mode = 'full';
     if (fs.existsSync(metaPath)) {
-      const metaRaw = fs.readFileSync(metaPath, 'utf8');
-      const m = metaRaw.match(/^\s*mode\s*:\s*(quick|full)\b/mi);
-      if (m) mode = m[1].toLowerCase();
-      const upd = metaRaw.match(/^\s*updatedAt\s*:\s*['"]?([^\r\n'"]+)['"]?/m);
-      if (upd) {
-        const ts = Date.parse(upd[1].trim());
-        if (Number.isFinite(ts) && nowMs - ts > STALE_CHANGE_MS) {
-          const ageMin = Math.round((nowMs - ts) / 60000);
-          stale.push(`${name}(${ageMin}m)`);
+      try {
+        const metaRaw = fs.readFileSync(metaPath, 'utf8');
+        const m = metaRaw.match(/^\s*mode\s*:\s*(quick|full)\b/mi);
+        if (m) mode = m[1].toLowerCase();
+        const upd = metaRaw.match(/^\s*updatedAt\s*:\s*['"]?([^\r\n'"]+)['"]?/m);
+        if (upd) {
+          const ts = Date.parse(upd[1].trim());
+          if (Number.isFinite(ts) && nowMs - ts > STALE_CHANGE_MS) {
+            const ageMin = Math.round((nowMs - ts) / 60000);
+            stale.push(`${name}(${ageMin}m)`);
+          }
         }
+      } catch {
+        // Ignore unreadable metadata
       }
     }
     if (i < MAX_CHANGES_SHOWN) {
       const tasksPath = path.join(changeRoot, 'tasks.md');
       if (fs.existsSync(tasksPath)) {
-        const raw = fs.readFileSync(tasksPath, 'utf8');
-        const all = raw.match(/^\s*[-*]\s+\[[ xX]\]/gm) ?? [];
-        const done = raw.match(/^\s*[-*]\s+\[[xX]\]/gm) ?? [];
-        if (all.length > 0) {
-          shown.push(`${name}[${mode}](${done.length}/${all.length})`);
-          continue;
+        try {
+          const raw = fs.readFileSync(tasksPath, 'utf8');
+          const all = raw.match(/^\s*[-*]\s+\[[ xX]\]/gm) ?? [];
+          const done = raw.match(/^\s*[-*]\s+\[[xX]\]/gm) ?? [];
+          if (all.length > 0) {
+            shown.push(`${name}[${mode}](${done.length}/${all.length})`);
+            continue;
+          }
+        } catch {
+          // Ignore unreadable tasks
         }
       }
       shown.push(`${name}[${mode}]`);
@@ -102,6 +319,164 @@ function summarizeActiveChanges(dir) {
   }
 
   return { shown, stale, overflow: Math.max(0, dirs.length - MAX_CHANGES_SHOWN) };
+}
+
+const FENCE_SENTINEL = '\u0000SR_FENCE\u0000';
+
+/**
+ * Mirrors `src/core/markdown-fence.ts` (`computeFencedLineMask` + `stripHtmlCommentsOutsideCode`)
+ * so fallback invariant extraction never closes fences prematurely and never lets inline/cross-fence
+ * HTML comments swallow real invariants.
+ */
+function stripFencedCodeAndComments(markdown) {
+  const lines = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+  let openChar = null;
+  let openLen = 0;
+  let openBq = 0;
+  let openListIndent = 0;
+  const maskedLines = [];
+
+  const stripOutside = (rawLine) => {
+    let s = rawLine;
+    let bq = 0;
+    let listIndent = 0;
+    while (true) {
+      const m = s.match(/^ {0,3}>[ \t]?/);
+      if (!m) break;
+      bq++;
+      s = s.slice(m[0].length);
+    }
+    const listM = s.match(/^( {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+)/);
+    if (listM && /^ {0,3}(?:`{3,}|~{3,})/.test(s.slice(listM[1].length))) {
+      listIndent = listM[1].length;
+      s = s.slice(listM[1].length);
+    }
+    return { content: s, bq, listIndent };
+  };
+
+  const stripExactBq = (rawLine, maxBq) => {
+    let s = rawLine;
+    let depth = 0;
+    while (depth < maxBq) {
+      const m = s.match(/^ {0,3}>[ \t]?/);
+      if (!m) break;
+      depth++;
+      s = s.slice(m[0].length);
+    }
+    return { remaining: s, depth };
+  };
+
+  const stripUpToSpaces = (s, maxSpaces) => {
+    let k = 0;
+    while (k < s.length && k < maxSpaces && s[k] === ' ') k++;
+    return s.slice(k);
+  };
+
+  for (const rawLine of lines) {
+    if (openChar === null) {
+      const { content, bq, listIndent } = stripOutside(rawLine);
+      const openM = content.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (openM && !(openM[1][0] === '`' && (openM[2] ?? '').includes('`'))) {
+        openChar = openM[1][0];
+        openLen = openM[1].length;
+        openBq = bq;
+        openListIndent = listIndent;
+        maskedLines.push(FENCE_SENTINEL);
+        continue;
+      }
+      maskedLines.push(rawLine);
+      continue;
+    }
+
+    const { remaining, depth } = stripExactBq(rawLine, openBq);
+    if (openBq > 0 && depth < openBq && rawLine.trim() !== '') {
+      openChar = null;
+      openLen = 0;
+      openBq = 0;
+      openListIndent = 0;
+      const { content, bq, listIndent } = stripOutside(rawLine);
+      const retryM = content.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (retryM && !(retryM[1][0] === '`' && (retryM[2] ?? '').includes('`'))) {
+        openChar = retryM[1][0];
+        openLen = retryM[1].length;
+        openBq = bq;
+        openListIndent = listIndent;
+        maskedLines.push(FENCE_SENTINEL);
+        continue;
+      }
+      maskedLines.push(rawLine);
+      continue;
+    }
+
+    maskedLines.push(FENCE_SENTINEL);
+    const closeTarget = openListIndent > 0 ? stripUpToSpaces(remaining, openListIndent) : remaining;
+    const closeM = closeTarget.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
+    if (closeM && closeM[1][0] === openChar && closeM[1].length >= openLen) {
+      openChar = null;
+      openLen = 0;
+      openBq = 0;
+      openListIndent = 0;
+    }
+  }
+
+  const text = maskedLines.join('\n');
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text.startsWith(FENCE_SENTINEL, i)) {
+      i += FENCE_SENTINEL.length;
+      continue;
+    }
+    if (text[i] === '\\' && i + 1 < text.length && text[i + 1] === '`') {
+      out += '\\`';
+      i += 2;
+      continue;
+    }
+    if (text[i] === '`') {
+      let tickLen = 0;
+      while (i + tickLen < text.length && text[i + tickLen] === '`') tickLen++;
+      const delim = '`'.repeat(tickLen);
+      const paraBreak = text.indexOf('\n\n', i + tickLen);
+      const limit = paraBreak === -1 ? text.length : paraBreak;
+      let search = i + tickLen;
+      let closeIdx = -1;
+      while (search < limit) {
+        const hit = text.indexOf(delim, search);
+        if (hit === -1 || hit >= limit) break;
+        const prevTick = hit > 0 && text[hit - 1] === '`';
+        const nextTick = hit + tickLen < text.length && text[hit + tickLen] === '`';
+        if (!prevTick && !nextTick) {
+          closeIdx = hit;
+          break;
+        }
+        search = hit + 1;
+      }
+      if (closeIdx !== -1) {
+        const slice = text.slice(i, closeIdx + tickLen);
+        if (!slice.includes(FENCE_SENTINEL)) {
+          out += slice;
+          i = closeIdx + tickLen;
+          continue;
+        }
+      }
+      out += delim;
+      i += tickLen;
+      continue;
+    }
+    if (text.startsWith('<!--', i)) {
+      const closeIdx = text.indexOf('-->', i + 4);
+      const fenceIdx = text.indexOf(FENCE_SENTINEL, i + 4);
+      if (closeIdx !== -1 && (fenceIdx === -1 || closeIdx < fenceIdx)) {
+        out += text.slice(i, closeIdx + 3).replace(/[^\n]/g, '');
+        i = closeIdx + 3;
+        continue;
+      }
+    }
+    out += text[i];
+    i++;
+  }
+
+  return out;
 }
 
 function summarizeTopInvariants(rootDir) {
@@ -117,7 +492,9 @@ function summarizeTopInvariants(rootDir) {
         }
         if (invs.length >= 4) break;
       }
-    } catch {}
+    } catch {
+      // Corrupt spec-index.json -> fall back to living specs below
+    }
   }
   if (invs.length === 0) {
     const specsDir = path.join(rootDir, 'specrule', 'specs');
@@ -128,22 +505,31 @@ function summarizeTopInvariants(rootDir) {
           const sp = path.join(specsDir, e.name, 'spec.md');
           if (!fs.existsSync(sp)) continue;
           const raw = fs.readFileSync(sp, 'utf8');
-          const m = raw.match(/^###\s+(?:Invariant|不变量|Requirement|需求)\s*[:：]?\s*(.+)$/im);
-          if (m) invs.push(`[${e.name}] ${m[1].trim().slice(0, 90)}`);
+          const unmasked = stripFencedCodeAndComments(raw);
+          const invMatch = unmasked.match(/^###\s+(?:Invariant|不变量)\s*[:：]?\s*(.+)$/im);
+          const fallbackMatch =
+            invMatch ?? unmasked.match(/^###\s+(?:Requirement|需求)\s*[:：]?\s*(.+)$/im);
+          if (fallbackMatch) {
+            invs.push(`[${e.name}] ${fallbackMatch[1].trim().slice(0, 90)}`);
+          }
           if (invs.length >= 4) break;
         }
-      } catch {}
+      } catch {
+        // Ignore unreadable specs
+      }
     }
   }
   return invs;
 }
 
 function buildDynamicCard() {
-  if (!fs.existsSync(configPath)) {
+  const rootDir = findSpecRuleRoot(cwd);
+  if (!rootDir) {
     return '[SpecRule] Skills available. Run `specrule init` to enable in this repo, or load `specrule-using`.';
   }
 
-  const proto = readProtocol();
+  const proto = readProtocol(rootDir);
+  const changesDir = path.join(rootDir, 'specrule', 'changes');
   const { shown, stale, overflow } = summarizeActiveChanges(changesDir);
   const changesText =
     shown.length > 0
@@ -157,7 +543,7 @@ function buildDynamicCard() {
         ? 'en (English consistently for CLI, chat, steps/todo, status, tool summaries, docs/specs)'
         : 'auto (English CLI/keywords; mirror user language consistently for chat, steps/todo, status, tool summaries, docs/specs)';
 
-  const topInvs = summarizeTopInvariants(cwd);
+  const topInvs = summarizeTopInvariants(rootDir);
   const lines = [
     `[SpecRule Active] lang=${langHint} | defaultMode=${proto.defaultMode}`,
     `- Active changes: ${changesText}`,

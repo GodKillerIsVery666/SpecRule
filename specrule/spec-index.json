@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-20T08:21:09.627Z",
+  "updatedAt": "2026-12-20T12:12:22.005Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -16,6 +16,7 @@
         "src/adapters/registry.ts",
         "src/cli.ts",
         "src/commands/abandon.ts",
+        "src/commands/archive.ts",
         "src/commands/context.ts",
         "src/commands/doctor.ts",
         "src/commands/finish.ts",
@@ -23,6 +24,7 @@
         "src/commands/list.ts",
         "src/commands/new.ts",
         "src/commands/probe.ts",
+        "src/commands/review.ts",
         "src/commands/uninstall.ts",
         "src/commands/update.ts",
         "src/commands/verify.ts",
@@ -35,12 +37,15 @@
         "src/core/fingerprint.ts",
         "src/core/git-commits.ts",
         "src/core/lexer.ts",
+        "src/core/managed-block.ts",
+        "src/core/markdown-fence.ts",
         "src/core/paths.ts",
         "src/core/probe-runner.ts",
         "src/core/protocol.ts",
         "src/core/red-receipt.ts",
         "src/core/review-planner.ts",
         "src/core/spec-index.ts",
+        "src/core/spec-parser.ts",
         "src/core/stores.ts",
         "src/core/traceability.ts",
         "src/core/trust.ts",
@@ -99,6 +104,7 @@
         "跨进程文件锁严禁在超时或错误时降级为无锁写或误删他人锁；受控契约迁移严禁向纯 `ADDED` 变更开口子，且基线取值必须严格来自 `spec-index.json`；`specrule-forbid` 护栏对未声明该指令的仓库必须 100% 零影响、零误报，对只读 Store 与基线规则必须防篡改 fail-closed。",
         "任何升档、能力名归一化、Docstring 追溯、卸载清理与陈旧提示增强都绝不能静默绕过 TDD RED/STRICT 探针门禁、绝不能发生路径穿越或误删用户非受控文件",
         "审后有界热修绝不能绕过 Stage 1 规格一致性、8 语言测试守恒、RED 回执与护栏门禁，PreToolUse Hook 绝不能因陈旧缓存或路径变体在 `block` 模式下 fail-open",
+        "确定性安全门禁与用户正文不可逆保护: 任何探针命令覆写、STRICT 降级、围栏示例代码、畸形受管标记或子目录会话启动均不得伪造通过回执、静默跳过盲测探针或破坏用户既有文件正文。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -119,9 +125,13 @@
         "Python Docstring Scenario Traceability: `scanScenarioTraceability` SHALL 识别 Python `def test_*` / `async def test_*` 函数体首条逻辑语句中的标准 docstring（`\"\"\"`/`'''`/`\"`/`'` 及 `r`/`u` 前缀）所含 ...",
         "Clean Uninstall Empty Ancestors, Unicode Worktree Listing & Stale Conflict Hints: `uninstallToolAdapters` SHALL 仅在受控工具目录白名单内安全向上清理空父目录（不跟随符号链接、不越过 `projectRoot`、遇用户文件即停）；`listWorktrees` SHALL 使用 `-c core.quotepath=false...",
         "Full-Gate Zero-Side-Effect Post-Review Refresh: `verify --refresh-review` 与 `refreshReviewAfterImportantFix` SHALL 将审查快照升级为 `version: 2`（绑定 8 语言 `countTestCases`、`artifactsFingerprint`、...",
-        "Real-Time Symlink-Safe Bounded PreToolUse Hook: `hooks/pre-tool-guard.mjs` SHALL 向上定位仓库根并直接以 `specrule/config.yaml` 为 `guardMode` 实时真源，通过最深已存在祖先 `realpathSync.native` 归一化目标路径（防止 `docs/...."
+        "Real-Time Symlink-Safe Bounded PreToolUse Hook: `hooks/pre-tool-guard.mjs` SHALL 向上定位仓库根并直接以 `specrule/config.yaml` 为 `guardMode` 实时真源，通过最深已存在祖先 `realpathSync.native` 归一化目标路径（防止 `docs/....",
+        "探针执行信任边界与升级防覆盖: `src/commands/probe.ts` 与 `src/core/probe-runner.ts` SHALL 阻止任意 `--cmd` 绕过原生探针运行器或机器信任门禁，校验 `.probes/` 文件真实落于目录内且回执双边一致，并在 `--promote` 时以...",
+        "STRICT 审查门禁防降级与归档地板复验: `src/commands/review.ts` 与 `src/core/change-manager.ts` SHALL 封闭 `strict` 层的全部审查绕过通道（含 `reviewer=host` 豁免、`riskFloor=strict` 降至 `light`、非...",
+        "Markdown 围栏代码块与托管块安全解析: `src/core/markdown-fence.ts`、`src/core/spec-parser.ts`、`src/core/delta-merger.ts`、`src/core/traceability.ts`、`src/core/spec-index.ts`、`sr..."
       ],
       "keywords": [
+        "--allow-degraded",
         "--allow-no-red",
         "--clean",
         "--cmd",
@@ -135,6 +145,7 @@
         "--promote",
         "--refresh-review",
         "--separate-git-dir",
+        "--skip-specs",
         "--slice",
         "--test",
         "--trust",
@@ -175,6 +186,7 @@
         "app.sln",
         "approved",
         "archive",
+        "archive_skip_specs_blocked",
         "archivechange",
         "artifacts",
         "artifactsfingerprint",
@@ -202,6 +214,7 @@
         "bin",
         "binding",
         "block",
+        "blocked",
         "blocking",
         "boundary",
         "bounded",
@@ -250,6 +263,7 @@
         "computeworkspacefingerprint",
         "con",
         "config",
+        "config.yaml",
         "conflict",
         "consistency",
         "context",
@@ -278,6 +292,7 @@
         "deep",
         "defer",
         "deferrals",
+        "degraded",
         "deleted",
         "delta",
         "denied",
@@ -304,6 +319,7 @@
         "docs/x/../plans/a.md",
         "docstring",
         "doctor",
+        "downgrade",
         "dual",
         "duplicate",
         "duplicate_scenario_id",
@@ -333,6 +349,7 @@
         "feature",
         "feature/dev",
         "fee",
+        "fence",
         "fidelity",
         "file",
         "filtering",
@@ -424,6 +441,9 @@
         "login",
         "long",
         "lossless",
+        "managed",
+        "manager",
+        "markdown",
         "max",
         "max_timeout",
         "maxtimeoutms",
@@ -431,6 +451,7 @@
         "merge",
         "mergedcommits",
         "mergedeltaspec",
+        "merger",
         "merging",
         "metadata",
         "migration",
@@ -497,6 +518,7 @@
         "prevention",
         "probe",
         "probe_evidence_required",
+        "probe_invalid",
         "probe_runner_required",
         "probe_tag_unspecified",
         "probefilehint",
@@ -538,6 +560,7 @@
         "refreshreviewafterimportantfix",
         "remove",
         "removed",
+        "removemanagedblockfile",
         "renamed",
         "rendermanagedinstructionbody",
         "require",
@@ -549,8 +572,10 @@
         "review",
         "review-planner.ts",
         "review_defer_blocking",
+        "review_degraded_blocked",
         "review_refresh_denied",
         "review_stale",
+        "review_tier_downgrade",
         "reviewed",
         "risk",
         "riskglobs",
@@ -580,6 +605,8 @@
         "session-start.mjs",
         "set",
         "settlement",
+        "sev",
+        "sev-1",
         "shrink",
         "shrunktestfiles",
         "side",
@@ -599,6 +626,7 @@
         "spec-index",
         "spec-index.json",
         "spec.md",
+        "spec_unclosed_fence",
         "spechash",
         "specrule",
         "specrule-forbid",
@@ -629,7 +657,18 @@
         "src/billing/calc.ts",
         "src/cache/tokencache.ts",
         "src/clockservice.ts",
+        "src/commands/probe.ts",
+        "src/commands/review.ts",
+        "src/core/change-manager.ts",
+        "src/core/delta-merger.ts",
         "src/core/lexer.ts",
+        "src/core/managed-block.ts",
+        "src/core/markdown-fence.ts",
+        "src/core/probe-runner.ts",
+        "src/core/spec-index.ts",
+        "src/core/spec-parser.ts",
+        "src/core/traceability.ts",
+        "src/core/validator.ts",
         "src/dist",
         "src/dist/helper.ts",
         "src/jwtverifier.java",
@@ -694,6 +733,7 @@
         "tests/settlement.test.ts",
         "tests/v2-parser.test.ts",
         "tests/webhook-format.test.ts",
+        "tier",
         "tiered",
         "time",
         "timeout",
@@ -718,6 +758,7 @@
         "txt",
         "typeerror",
         "ultra",
+        "unclosed",
         "uncovered",
         "uncovered_spec_requirement",
         "unicode",
@@ -728,16 +769,20 @@
         "unrelated",
         "unspecified",
         "untrackedfiles",
+        "untrusted",
         "updatedat",
         "updatespecindex",
         "upgradechangemode",
+        "upsertmanagedblockfile",
         "util",
         "utils",
         "validatechange",
+        "validator",
         "verification",
         "verification.testcommand",
         "verified",
         "verify",
+        "verify_commands_untrusted",
         "very",
         "violation",
         "warn",
@@ -756,12 +801,16 @@
         "xml",
         "yaml",
         "zero",
-        "zh-cn"
+        "zh-cn",
+        "围栏代码块与托管块安全解析",
+        "审查门禁防降级与归档地板复验",
+        "探针执行信任边界与升级防覆盖"
       ],
       "contractTests": [
         {
           "file": "tests/probe-add-v061-probe-mounts-and-subagent-playbook-v061_adversarial.test.ts",
-          "baselineTestCount": 8
+          "baselineTestCount": 4,
+          "counterVersion": 2
         },
         {
           "file": "tests/probe-harden-v065-escalation-i18n-trace-v065_adversarial.test.ts",
@@ -796,7 +845,8 @@
         },
         {
           "file": "tests/v059-lexer-multilang-docs.test.ts",
-          "baselineTestCount": 16
+          "baselineTestCount": 8,
+          "counterVersion": 2
         },
         {
           "file": "tests/v060-worktree-postmerge.test.ts",
@@ -812,7 +862,8 @@
         },
         {
           "file": "tests/v061-probe-mounts-subagent.test.ts",
-          "baselineTestCount": 26
+          "baselineTestCount": 10,
+          "counterVersion": 2
         },
         {
           "file": "tests/v062-hardening.test.ts",
@@ -840,11 +891,21 @@
         },
         {
           "file": "tests/v066-hardening.test.ts",
-          "baselineTestCount": 2,
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v067-hardening.test.ts",
+          "baselineTestCount": 9,
           "counterVersion": 2
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "harden-v067-probe-parser-blocks",
+          "summary": "Harden V067 Probe Parser Blocks",
+          "updatedAt": "2026-12-20T12:12:22.005Z"
+        },
         {
           "changeId": "harden-v066-refresh-review-hooks",
           "summary": "v0.6.6 审后热修全门禁封堵与PreToolUse Hook路径实时加固",
@@ -854,14 +915,9 @@
           "changeId": "harden-v065-escalation-i18n-trace",
           "summary": "v0.6.5 升档续接、Unicode能力名、Python Docstring追溯与卸载清理加固",
           "updatedAt": "2026-12-20T03:44:57.041Z"
-        },
-        {
-          "changeId": "harden-v064-locks-migrations-guardrails",
-          "summary": "v0.6.4 跨进程并发锁、受控契约迁移、精准归属与只读护栏加固",
-          "updatedAt": "2026-12-19T18:08:55.420Z"
         }
       ],
-      "updatedAt": "2026-12-20T08:21:09.627Z"
+      "updatedAt": "2026-12-20T12:12:22.005Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

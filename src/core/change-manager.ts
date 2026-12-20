@@ -20,8 +20,10 @@ import { writeFileAtomically } from './atomic-fs.js';
 import {
   computeChangeSpecHash,
   detectProjectProbeLang,
-  probeFileHint
+  probeFileHint,
+  verifyProbeReceiptConsistency
 } from './probe-runner.js';
+import { stripHtmlCommentsOutsideCode } from './markdown-fence.js';
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
 import { computeLineDiff } from './diff.js';
@@ -134,9 +136,8 @@ function buildMigratedDeltaFromQuickSpec(
   title: string,
   microSpecRaw: string
 ): string | null {
-  const normalized = microSpecRaw.replace(/\r\n/g, '\n');
-  // Strip multi-line HTML comments globally first so `### 不变量: <!--\n待补\n-->` never masquerades as real text
-  const strippedHtml = normalized.replace(/<!--[\s\S]*?-->/g, '');
+  // Mask fenced code blocks & strip closed HTML comments strictly outside code spans
+  const strippedHtml = stripHtmlCommentsOutsideCode(microSpecRaw.replace(/\r\n/g, '\n'));
   const lines = strippedHtml.split('\n');
 
   const scenarioBlocks: string[] = [];
@@ -489,10 +490,7 @@ function evaluateReviewStatus(
     return { passed: false, stale: true, degraded };
   }
 
-  if (
-    rec.artifactsFingerprint &&
-    rec.artifactsFingerprint !== currentArtifactsFingerprint
-  ) {
+  if (!rec.artifactsFingerprint || rec.artifactsFingerprint !== currentArtifactsFingerprint) {
     return { passed: false, stale: true, degraded };
   }
 
@@ -670,8 +668,78 @@ export interface RecordReviewResult {
   warnings: string[];
 }
 
-const DEFER_BLOCKING_PATTERN = /\b(?:critical|blocking)\b/i;
+const DEFER_BLOCKING_PATTERN =
+  /(?<![A-Za-z0-9])(?:critical|blocking|blocker|p0|sev[\s._-]?[01])(?![A-Za-z0-9])|(?:严\s*重|嚴\s*重|阻\s*断|阻\s*斷|阻\s*塞|致\s*命|高\s*危|安\s*全\s*漏\s*洞|不\s*可\s*发\s*布|不\s*可\s*發\s*布)/i;
+const VALID_SPEC_GAP_NOTE_REGEX = /^UNSPECIFIED\s*[:：]\s*\S.{9,}/i;
 const MAX_UNAPPROVED_DEFERRALS = 3;
+
+function isBlockingDeferItem(rawItem: string): boolean {
+  // NFKC + strip ALL Unicode Format control chars (ZWSP, soft hyphen U+00AD, word joiner U+2060, LRM/RLM U+200E/F, BOM)
+  const normalized = rawItem.normalize('NFKC').replace(/\p{Cf}/gu, '');
+  // Strip explicitly negated non-blocking qualifiers (protecting against double-negation bypasses like "不得不严重" / "不是非严重")
+  const strippedNegated = normalized
+    .replace(
+      /(?<![A-Za-z0-9])(?:non[-\s]?(?:blocking|critical|p0|sev[\s._-]?[01])|not\s+(?:a\s+)?(?:critical|blocking|blocker|p0|sev[\s._-]?[01])|no\s+(?:critical|blocking|blocker|p0|sev[\s._-]?[01]))(?![A-Za-z0-9])/gi,
+      ' '
+    )
+    .replace(
+      /(?<!(?:不得|不是|并非|並非|绝非|絕非|绝不|絕不))(?:未发现|未發現|不构成|不構成|非|无|無|不|没有|沒有|并非|並非)\s*(?:严\s*重|嚴\s*重|阻\s*断|阻\s*斷|阻\s*塞|致\s*命|高\s*危|安\s*全\s*漏\s*洞|不\s*可\s*发\s*布|不\s*可\s*發\s*布)/g,
+      ' '
+    )
+    .replace(
+      /(?:严\s*重|嚴\s*重)(?:程度|性|度|等级|等級|级别|級別)?\s*[:：]?\s*(?:低|轻|輕|微|一般)/g,
+      ' '
+    );
+  return DEFER_BLOCKING_PATTERN.test(strippedNegated);
+}
+
+function hasAnyDeltaSpecFile(changeDir: string): boolean {
+  const specsDir = path.join(changeDir, 'specs');
+  if (!fs.existsSync(specsDir)) return false;
+  const visited = new Set<string>();
+  const stack = [specsDir];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    let realCur = cur;
+    try {
+      realCur = fs.realpathSync(cur);
+    } catch {
+      // Unresolvable symlink dir -> skip safely
+      continue;
+    }
+    const visitKey = process.platform === 'win32' ? realCur.toLowerCase() : realCur;
+    if (visited.has(visitKey)) continue;
+    visited.add(visitKey);
+
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(cur, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.isFile()) {
+        if (entry.name.toLowerCase() === 'spec.md') return true;
+      } else if (entry.isSymbolicLink()) {
+        try {
+          const st = fs.statSync(fullPath);
+          if (st.isDirectory()) {
+            stack.push(fullPath);
+          } else if (st.isFile() && entry.name.toLowerCase() === 'spec.md') {
+            return true;
+          }
+        } catch {
+          // Broken symlink named spec.md still counts as delta spec presence (fail closed)
+          if (entry.name.toLowerCase() === 'spec.md') return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 const REVIEW_BLOCK_START = '<!-- SPECRULE:REVIEW:START -->';
 const REVIEW_BLOCK_END = '<!-- SPECRULE:REVIEW:END -->';
@@ -752,7 +820,7 @@ export function recordChangeReview(
   for (const item of rawDeferred) {
     const cleaned = item.trim();
     if (!cleaned || seenDefer.has(cleaned)) continue;
-    if (DEFER_BLOCKING_PATTERN.test(cleaned)) {
+    if (isBlockingDeferItem(cleaned)) {
       throw new SpecRuleError(
         'REVIEW_DEFER_BLOCKING',
         `REVIEW_DEFER_BLOCKING: Cannot defer CRITICAL/BLOCKING item "${cleaned}". Fix blocking defects before recording a passing review.`
@@ -805,6 +873,12 @@ export function recordChangeReview(
 
   // Enforce deterministic tier floor
   const effectiveTier: ReviewTier = options.tier ?? plan.computedTier;
+  if (plan.riskFloor === 'strict' && options.tier === 'light') {
+    throw new SpecRuleError(
+      'REVIEW_TIER_DOWNGRADE',
+      `REVIEW_TIER_DOWNGRADE: Hard strict risk floor ("${changeId}") cannot be downgraded to "light" even with --override-tier. Complete strict blind probe review, or downgrade at most to "standard" with explicit human confirmation when no local compiled probe runner is available.`
+    );
+  }
   if (
     options.tier &&
     compareReviewTier(options.tier, plan.computedTier) < 0 &&
@@ -821,26 +895,27 @@ export function recordChangeReview(
 
   if (
     effectiveTier === 'strict' &&
-    reviewer === 'self-fallback' &&
+    reviewer !== 'subagent' &&
     !options.allowDegraded
   ) {
     throw new SpecRuleError(
       'REVIEW_DEGRADED_BLOCKED',
-      `REVIEW_DEGRADED_BLOCKED: Strict-tier change "${changeId}" cannot be signed off with --reviewer self-fallback without explicit --allow-degraded acknowledgment.`
+      `REVIEW_DEGRADED_BLOCKED: Strict-tier change "${changeId}" requires --reviewer subagent with passing adversarial probe evidence (got --reviewer ${reviewer}).`
     );
   }
 
-  // Strict tier with subagent requires a fresh `specrule probe <id>` receipt matching current codeFingerprint
-  // (either exitCode === 0, OR an explicitly adjudicated `spec-gap` with audit note when probe flagged UNSPECIFIED behavior).
+  // Strict tier ALWAYS requires a fresh `specrule probe <id>` receipt matching current codeFingerprint
+  // and `.probes/receipt.json` consistency (never exempted by `--reviewer host`).
   if (
     effectiveTier === 'strict' &&
     options.stage2 === 'pass' &&
-    reviewer === 'subagent' &&
     !options.allowDegraded
   ) {
     const probe = meta.probe;
     const currentSpecHash = computeChangeSpecHash(changeDir);
+    const receiptSync = verifyProbeReceiptConsistency(projectRoot, changeDir, probe, config);
     const probeMatchesFp =
+      receiptSync.ok &&
       Boolean(probe) &&
       probe?.codeFingerprint === fingerprint &&
       probe.caseCount >= 2 &&
@@ -849,14 +924,30 @@ export function recordChangeReview(
       probeMatchesFp &&
       probe?.exitCode === 0 &&
       (!probe.specHash || probe.specHash === currentSpecHash);
+    const validSpecGapNote = Boolean(
+      options.probeAdjudicationNote &&
+        VALID_SPEC_GAP_NOTE_REGEX.test(options.probeAdjudicationNote.trim())
+    );
     const probeAdjudicatedSpecGap =
       probeMatchesFp &&
       probe?.exitCode !== 0 &&
       options.adjudicateProbe === 'spec-gap' &&
-      Boolean(options.probeAdjudicationNote?.trim());
+      validSpecGapNote;
 
     if (!probePassed && !probeAdjudicatedSpecGap) {
+      if (probe && !receiptSync.ok) {
+        throw new SpecRuleError(
+          'PROBE_EVIDENCE_REQUIRED',
+          `PROBE_EVIDENCE_REQUIRED: Probe receipt integrity check failed for "${changeId}": ${receiptSync.reason} Re-run \`specrule probe ${changeId}\`.`
+        );
+      }
       if (probeMatchesFp && probe?.exitCode !== 0) {
+        if (options.adjudicateProbe === 'spec-gap' && !validSpecGapNote) {
+          throw new SpecRuleError(
+            'PROBE_EVIDENCE_REQUIRED',
+            `PROBE_EVIDENCE_REQUIRED: --adjudicate-probe spec-gap requires a detailed --probe-note starting with "UNSPECIFIED: <explanation>" (>= 10 characters).`
+          );
+        }
         throw new SpecRuleError(
           'PROBE_EVIDENCE_REQUIRED',
           `PROBE_EVIDENCE_REQUIRED: Latest probe on "${changeId}" FAILED (exit ${probe?.exitCode}). Fix the defect & re-run \`specrule probe ${changeId}\`, OR if the probe hit an undefined spec gap pass --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: <explanation>".`
@@ -881,6 +972,8 @@ export function recordChangeReview(
 
   const degraded =
     (reviewer === 'self-fallback' && effectiveTier !== 'light') ||
+    (reviewer === 'host' && effectiveTier === 'strict') ||
+    (plan.computedTier === 'strict' && effectiveTier !== 'strict') ||
     (meta.mode === 'quick' && resolvedStage1 === 'skipped');
 
   const resolvedStage2: ReviewStageStatus | undefined =
@@ -1800,6 +1893,11 @@ export interface ArchiveChangeOptions {
   dryRun?: boolean;
   skipSpecs?: boolean;
   force?: boolean;
+  /**
+   * When true (CLI non-TTY invocations), strict-tier changes MUST have a genuine passing
+   * probe receipt and cannot be closed via self-declared degraded/override/spec-gap metadata.
+   */
+  enforceNonTtyStrictSeal?: boolean;
 }
 
 export interface ArchiveChangeResult {
@@ -1845,6 +1943,14 @@ export function archiveChange(
       'VALIDATION_BLOCKED',
       `VALIDATION_BLOCKED\n${errorLines}`,
       errorLines
+    );
+  }
+
+  // Block `--skip-specs` whenever any delta spec file exists (full OR quick mode) unless `--force`
+  if (options.skipSpecs && !options.force && hasAnyDeltaSpecFile(changeDir)) {
+    throw new SpecRuleError(
+      'ARCHIVE_SKIP_SPECS_BLOCKED',
+      `ARCHIVE_SKIP_SPECS_BLOCKED: Change "${changeId}" defines delta spec(s) under specs/*/spec.md; refusing --skip-specs so living specs and contract tests are not silently bypassed. Run \`specrule archive ${changeId}\` without --skip-specs (or pass --force explicitly).`
     );
   }
 
@@ -1928,6 +2034,67 @@ export function archiveChange(
         `DEGRADED REVIEW: "${changeId}" was reviewed in single-context/quick mode (${meta.review?.reviewer ?? 'host'}, tier=${meta.review?.tier ?? 'light'}).`
       );
     }
+    // Re-verify strict floor & probe receipt at archive time (defeats manual .specrule.yaml tampering)
+    const archivePlan = computeReviewPlan(projectRoot, changeId);
+    if (archivePlan.riskFloor === 'strict' && meta.review?.tier === 'light') {
+      throw new SpecRuleError(
+        'REVIEW_TIER_DOWNGRADE',
+        `REVIEW_TIER_DOWNGRADE: Archive blocked because "${changeId}" hits strict risk floor but recorded review tier is "light".`
+      );
+    }
+    if (archivePlan.computedTier === 'strict' && meta.review) {
+      const recTier = meta.review.tier ?? 'strict';
+      const probe = meta.probe;
+      const receiptSync = verifyProbeReceiptConsistency(projectRoot, changeDir, probe, config);
+      const currentSpecHash = computeChangeSpecHash(changeDir);
+      const probeMatchesFp =
+        receiptSync.ok &&
+        Boolean(probe) &&
+        probe?.codeFingerprint === currentFingerprint &&
+        probe.caseCount >= 2 &&
+        probe.assertionCount >= 2;
+      const probePassed =
+        probeMatchesFp &&
+        probe?.exitCode === 0 &&
+        (!probe.specHash || probe.specHash === currentSpecHash);
+      const probeAdjudicated =
+        probeMatchesFp &&
+        probe?.exitCode !== 0 &&
+        probe?.adjudication === 'spec-gap' &&
+        Boolean(probe?.adjudicationNote && VALID_SPEC_GAP_NOTE_REGEX.test(probe.adjudicationNote.trim()));
+
+      if (recTier === 'light') {
+        throw new SpecRuleError(
+          'REVIEW_TIER_DOWNGRADE',
+          `REVIEW_TIER_DOWNGRADE: Archive blocked because strict-tier change "${changeId}" cannot be closed at tier "light".`
+        );
+      }
+
+      // Non-TTY CLI seal: NEVER allow hand-edited `.specrule.yaml` (`degraded: true`, `overrideReason`, or `spec-gap`)
+      // to archive a strict-tier change without a genuine passing probe receipt!
+      if (options.enforceNonTtyStrictSeal && !probePassed) {
+        throw new SpecRuleError(
+          'PROBE_EVIDENCE_REQUIRED',
+          `PROBE_EVIDENCE_REQUIRED: Non-interactive archive of strict-tier change "${changeId}" requires a genuine passing adversarial probe receipt (degraded/override/spec-gap waivers require an interactive terminal).`
+        );
+      }
+
+      if (recTier === 'standard') {
+        if (!meta.review.degraded || !meta.review.overrideReason?.trim()) {
+          throw new SpecRuleError(
+            'REVIEW_TIER_DOWNGRADE',
+            `REVIEW_TIER_DOWNGRADE: Archive blocked because strict-tier downgrade to "standard" on "${changeId}" lacks valid degraded + overrideReason audit trail.`
+          );
+        }
+      } else if (!meta.review.degraded) {
+        if (!probePassed && !probeAdjudicated) {
+          throw new SpecRuleError(
+            'PROBE_EVIDENCE_REQUIRED',
+            `PROBE_EVIDENCE_REQUIRED: Archive blocked because strict-tier change "${changeId}" lacks a valid, consistent passing probe receipt (${receiptSync.reason ?? 'stale/missing probe'}).`
+          );
+        }
+      }
+    }
     if (meta.review?.deferred && meta.review.deferred.length > 0 && !meta.review.deferApproved) {
       warnings.push(
         `DEFERRED REVIEW ITEMS (${meta.review.deferred.length}, unapproved): ${meta.review.deferred.join('; ')}`
@@ -1992,6 +2159,21 @@ export function archiveChange(
     targetArchiveDir = path.join(archiveRoot, `${datePrefix}-${changeId}-${suffix}`);
   }
 
+  let forceAuditContext: { computedTier: string; nonTty: boolean } | null = null;
+  if (options.force) {
+    let forcedTier = 'unknown';
+    try {
+      forcedTier = computeReviewPlan(projectRoot, changeId).computedTier;
+    } catch {
+      // Best-effort tier inspection for force audit
+    }
+    const nonTty = !process.stdin.isTTY;
+    forceAuditContext = { computedTier: forcedTier, nonTty };
+    warnings.push(
+      `FORCED ARCHIVE: Safety gates (including strict floor check, tier=${forcedTier}) explicitly overridden with --force${nonTty ? ' [non-TTY]' : ''}.`
+    );
+  }
+
   let postArchiveValidation: { valid: boolean; errors: string[] } | undefined;
 
   if (!options.dryRun) {
@@ -2001,9 +2183,10 @@ export function archiveChange(
         : [];
 
     try {
+      const archiveNow = new Date().toISOString();
       if (options.force) {
         const evidencePath = path.join(changeDir, 'evidence.md');
-        const auditLine = `\n### Archive Force Override — ${new Date().toISOString()}\n- Archived with \`--force\` (safety gates explicitly overridden).\n`;
+        const auditLine = `\n### Archive Force Override — ${archiveNow}\n- Archived with \`--force\` (safety gates explicitly overridden; computedTier=\`${forceAuditContext?.computedTier ?? 'unknown'}\`, nonTTY=\`${forceAuditContext?.nonTty ?? true}\`).\n`;
         if (fs.existsSync(evidencePath)) {
           const existing = fs.readFileSync(evidencePath, 'utf8');
           writeFileAtomically(evidencePath, `${existing.trimEnd()}\n${auditLine}`);
@@ -2013,6 +2196,10 @@ export function archiveChange(
       }
 
       const meta = readChangeMetadata(changeDir, changeId);
+      if (options.force) {
+        meta.forced = true;
+        meta.forcedAt = archiveNow;
+      }
       if (meta.worktreeSlices && Object.keys(meta.worktreeSlices).length > 0) {
         try {
           const gitCtx = resolveGitProjectContext(projectRoot);

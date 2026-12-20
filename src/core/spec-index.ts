@@ -29,6 +29,10 @@ import {
   scanScenarioTraceability
 } from './traceability.js';
 import { stripCommentsPreservingLiterals } from './lexer.js';
+import {
+  maskMarkdownCodeForInlineDirectives,
+  maskMarkdownFencedCodeBlocks
+} from './markdown-fence.js';
 import { parseDeltaSpec, normalizeRequirementKey } from './spec-parser.js';
 import { listDeltaSpecCapabilities } from './validator.js';
 
@@ -192,16 +196,19 @@ function countTestsInFile(absPath: string): number {
 }
 
 function extractDeclaredContractsFromSpec(markdown: string): string[] {
+  const cleanedMd = maskMarkdownCodeForInlineDirectives(markdown);
   const found = new Set<string>();
   // 1. HTML comment binding: <!-- specrule-contracts: tests/a.test.ts, tests/b.test.ts -->
-  for (const m of markdown.matchAll(/<!--\s*specrule-contracts\s*:\s*([^>]+)-->/gi)) {
+  for (const m of cleanedMd.matchAll(/<!--\s*specrule-contracts\s*:\s*([^>]+)-->/gi)) {
     for (const part of m[1]!.split(/[,\s]+/)) {
       const cleaned = toPosixPath(part.trim().replace(/^`|`$/g, ''));
       if (cleaned && isTestSourcePath(cleaned)) found.add(cleaned);
     }
   }
-  // 2. `## Contracts` section bullet paths
-  const secMatch = markdown.match(/^##\s+Contracts\b([\s\S]*?)(?=^##\s+|\Z)/im);
+  // 2. `## Contracts` section bullet paths (use `(?![\s\S])` for JS EOF — `\Z` is PCRE only!)
+  const secMatch = maskMarkdownFencedCodeBlocks(markdown).match(
+    /^##\s+Contracts\b([\s\S]*?)(?=^##\s+|(?![\s\S]))/im
+  );
   if (secMatch) {
     for (const m of secMatch[1]!.matchAll(/`?([a-zA-Z0-9_./-]+\.(?:test|spec)\.[a-z0-9]+|tests?\/[a-zA-Z0-9_./-]+)`?/gi)) {
       const cleaned = toPosixPath(m[1]!.trim());
@@ -255,7 +262,7 @@ function extractInvariantsAndKeywords(
     }
   }
 
-  for (const m of markdown.matchAll(/`((?:src|lib|app|packages?)\/[a-zA-Z0-9_./-]+)`/g)) {
+  for (const m of maskMarkdownFencedCodeBlocks(markdown).matchAll(/`((?:src|lib|app|packages?)\/[a-zA-Z0-9_./-]+)`/g)) {
     kwSet.add(m[1]!.toLowerCase());
   }
 
@@ -267,7 +274,7 @@ function extractInvariantsAndKeywords(
 
 function extractMentionedPathsFromText(text: string): string[] {
   const found = new Set<string>();
-  for (const m of text.matchAll(
+  for (const m of maskMarkdownFencedCodeBlocks(text).matchAll(
     /`((?:src|lib|app|packages?|server|client|api)\/[a-zA-Z0-9_./-]+\.[a-z0-9]+)`/g
   )) {
     const p = toPosixPath(m[1]!);
@@ -415,16 +422,17 @@ function parseContractDirectivesFromDelta(deltaMarkdown: string): {
   migrations: RawContractMigrationDirective[];
   retirements: RawContractRetirementDirective[];
 } {
+  const cleanedMd = maskMarkdownCodeForInlineDirectives(deltaMarkdown);
   const migrations: RawContractMigrationDirective[] = [];
   const retirements: RawContractRetirementDirective[] = [];
   const migRe = /<!--\s*specrule-migrate-contract\s*:\s*([^\r\n>]+?)\s*->\s*([^\r\n>]+?)-->/gi;
-  for (const m of deltaMarkdown.matchAll(migRe)) {
+  for (const m of cleanedMd.matchAll(migRe)) {
     const from = normalizeContractDirectiveRel(m[1] ?? '');
     const to = normalizeContractDirectiveRel(m[2] ?? '');
     if (from && to) migrations.push({ from, to });
   }
   const retRe = /<!--\s*specrule-retire-contract\s*:\s*([^|>]+?)\s*\|\s*([^>]+?)-->/gi;
-  for (const m of deltaMarkdown.matchAll(retRe)) {
+  for (const m of cleanedMd.matchAll(retRe)) {
     const file = normalizeContractDirectiveRel(m[1] ?? '');
     const reason = (m[2] ?? '').trim();
     if (file) retirements.push({ file, reason });
@@ -1550,8 +1558,9 @@ function parseForbidDirectiveBody(
 
 function extractForbidRulesFromMarkdown(source: string, markdown: string): ParsedForbidRule[] {
   const rules: ParsedForbidRule[] = [];
+  const cleanedMd = maskMarkdownCodeForInlineDirectives(markdown);
   const re = /<!--\s*specrule-forbid\s*:\s*([\s\S]*?)-->/gi;
-  for (const m of markdown.matchAll(re)) {
+  for (const m of cleanedMd.matchAll(re)) {
     const body = (m[1] ?? '').trim();
     const rawDirective = m[0]!.trim();
     const parsed = parseForbidDirectiveBody(body);

@@ -3,7 +3,7 @@ import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { isSpecRuleError } from '../core/errors.js';
 import { toPosixPath } from '../core/paths.js';
-import { promoteChangeProbes, runChangeProbes } from '../core/probe-runner.js';
+import { listProbeFiles, promoteChangeProbes, runChangeProbes } from '../core/probe-runner.js';
 import { trustAdditionalVerificationCommands } from '../core/trust.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
@@ -50,8 +50,27 @@ export async function runProbeCommand(
       return;
     }
 
-    if (options.trust && !options.cmd?.trim() && config.verification.probeCommand?.trim()) {
-      trustAdditionalVerificationCommands(projectRoot, [config.verification.probeCommand.trim()]);
+    if (options.trust) {
+      if (options.cmd?.trim()) {
+        // Non-TTY autonomous agent sessions MUST NOT self-trust arbitrary one-shot CLI `--cmd` overrides
+        if (process.stdin.isTTY) {
+          trustAdditionalVerificationCommands(projectRoot, [options.cmd.trim()]);
+        }
+      } else if (config.verification.probeCommand?.trim()) {
+        // Non-TTY sessions MUST NOT self-trust `config.yaml#probeCommand` to bypass native JS/TS/Python runners
+        let hasNativeRunnerProbe = false;
+        try {
+          const detectedProbes = listProbeFiles(projectRoot, changeId);
+          hasNativeRunnerProbe = detectedProbes.some((p) =>
+            /\.(?:(?:test|spec)\.[a-z0-9]+|py)$/i.test(p)
+          );
+        } catch {
+          hasNativeRunnerProbe = true;
+        }
+        if (process.stdin.isTTY || !hasNativeRunnerProbe) {
+          trustAdditionalVerificationCommands(projectRoot, [config.verification.probeCommand.trim()]);
+        }
+      }
     }
 
     const parsedTimeout = options.timeout ? Number(options.timeout) : undefined;

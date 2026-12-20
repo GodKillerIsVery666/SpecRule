@@ -6,7 +6,7 @@ import { configExists, loadConfig } from '../core/config.js';
 import { SpecRuleError } from '../core/errors.js';
 import { toPosixPath } from '../core/paths.js';
 import { renderFlowBanner } from '../core/protocol.js';
-import { buildReviewBrief, computeReviewPlan } from '../core/review-planner.js';
+import { buildReviewBrief, compareReviewTier, computeReviewPlan } from '../core/review-planner.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface ReviewCommandOptions {
@@ -144,6 +144,36 @@ export function runReviewCommand(
           'REVIEW_DEFER_APPROVAL_REQUIRED',
           'REVIEW_DEFER_APPROVAL_REQUIRED: --defer-approved requires explicit human confirmation in an interactive terminal and cannot be self-approved in non-interactive agent sessions.'
         );
+      }
+    }
+
+    // Fail-closed non-TTY lock (ZERO env-var bypass!): autonomous agents MUST NOT self-downgrade
+    // strict-tier changes via --override-tier, self-waive probes via --allow-degraded, or
+    // self-adjudicate failing strict probes as spec-gap without interactive human confirmation.
+    if (
+      !process.stdin.isTTY &&
+      (options.overrideTier?.trim() || options.allowDegraded || options.adjudicateProbe === 'spec-gap')
+    ) {
+      const prePlan = computeReviewPlan(projectRoot, changeId);
+      if (prePlan.computedTier === 'strict') {
+        if (options.overrideTier?.trim() && tier && compareReviewTier(tier, 'strict') < 0) {
+          throw new SpecRuleError(
+            'REVIEW_TIER_DOWNGRADE',
+            `REVIEW_TIER_DOWNGRADE: Downgrading strict-tier change "${changeId}" via --override-tier requires explicit human confirmation in an interactive terminal and cannot be self-approved in non-interactive agent sessions.`
+          );
+        }
+        if (options.allowDegraded) {
+          throw new SpecRuleError(
+            'REVIEW_DEGRADED_BLOCKED',
+            `REVIEW_DEGRADED_BLOCKED: --allow-degraded on strict-tier change "${changeId}" requires explicit human confirmation in an interactive terminal and cannot be self-approved in non-interactive agent sessions.`
+          );
+        }
+        if (options.adjudicateProbe === 'spec-gap') {
+          throw new SpecRuleError(
+            'PROBE_EVIDENCE_REQUIRED',
+            `PROBE_EVIDENCE_REQUIRED: Adjudicating a failing strict probe via --adjudicate-probe spec-gap requires explicit human confirmation in an interactive terminal and cannot be self-approved in non-interactive agent sessions.`
+          );
+        }
       }
     }
 

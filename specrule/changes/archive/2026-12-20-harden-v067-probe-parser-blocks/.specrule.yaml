@@ -1,0 +1,26 @@
+id: harden-v067-probe-parser-blocks
+title: Harden V067 Probe Parser Blocks
+mode: full
+phase: archive
+createdAt: 2026-12-20T11:28:13.369Z
+updatedAt: 2026-12-20T12:12:22.003Z
+verifiedAt: 2026-12-20T12:12:18.602Z
+verifiedFingerprint: 590573ba1d510378
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-20T11:30:39.073Z
+  prodFingerprintAtRed: fad9d479995d068c
+  testFiles:
+    - tests/v067-hardening.test.ts
+  failedCount: 7
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 590573ba1d510378
+  artifactsFingerprint: 250c4d3233cc6e6e
+  updatedAt: 2026-12-20T12:12:20.958Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 18 prod file(s), 7
+    scenario(s) mapped, 9 test(s) added."

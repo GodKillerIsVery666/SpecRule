@@ -41,7 +41,8 @@ export type SpecRuleErrorCode =
   | 'TRUST_LOCK_TIMEOUT'
   | 'GUARDRAIL_VIOLATION'
   | 'FORBID_INVALID_RULE'
-  | 'FORBID_RULE_TAMPER';
+  | 'FORBID_RULE_TAMPER'
+  | 'ARCHIVE_SKIP_SPECS_BLOCKED';
 
 export class SpecRuleError extends Error {
   readonly code: SpecRuleErrorCode;

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { computeFencedLineMask } from './markdown-fence.js';
 
 export const BLOCK_START = '<!-- SPECRULE:START -->';
 export const BLOCK_END = '<!-- SPECRULE:END -->';
@@ -17,64 +18,255 @@ export interface RemoveBlockResult {
   action: 'removed' | 'deleted-empty' | 'not-found';
 }
 
-/**
- * Pure transformation that inserts or replaces the managed SpecRule block
- * while leaving all surrounding user content untouched.
- */
-export function applyManagedBlock(existingContent: string | null, blockBody: string): string {
-  const wrapped = `${BLOCK_START}\n${blockBody.trim()}\n${BLOCK_END}`;
+interface PairedBlockRange {
+  startLine: number;
+  endLine: number;
+}
 
-  if (existingContent === null || existingContent.trim() === '') {
-    return `${wrapped}\n`;
-  }
+function detectEol(text: string): '\r\n' | '\n' {
+  const crlf = (text.match(/\r\n/g) ?? []).length;
+  const lf = (text.match(/(?<!\r)\n/g) ?? []).length;
+  return crlf > 0 && crlf >= lf ? '\r\n' : '\n';
+}
 
-  const startIdx = existingContent.indexOf(BLOCK_START);
-  const endIdx = existingContent.indexOf(BLOCK_END);
-
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-    const before = existingContent.slice(0, startIdx);
-    const after = existingContent.slice(endIdx + BLOCK_END.length);
-    return `${before}${wrapped}${after}`;
-  }
-
-  const trimmedEnd = existingContent.replace(/\s*$/, '');
-  return `${trimmedEnd}\n\n${wrapped}\n`;
+function splitBomAndLines(content: string): {
+  bom: string;
+  eol: '\r\n' | '\n';
+  lines: string[];
+} {
+  const bom = content.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const withoutBom = bom ? content.slice(1) : content;
+  const eol = detectEol(withoutBom);
+  const normalized = withoutBom.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  return { bom, eol, lines };
 }
 
 /**
- * Pure transformation that removes ONLY the managed SpecRule block while
- * preserving all user-authored text outside the markers.
+ * Locates strictly paired, standalone managed blocks `[startLine, endLine]`.
+ * - Markers MUST occupy their own trimmed line (inline mentions inside prose never match).
+ * - For HTML comment markers (`<!-- ... -->`), lines inside Markdown fenced code blocks are ignored.
+ * - Uses a nearest-start stackless candidate (`pendingStart`): an unclosed `START` followed by
+ *   user text and a later paired `START..END` block leaves the stray `START` + user text untouched!
  */
+function isStandaloneMarkerLine(
+  line: string,
+  marker: string,
+  disallowIndentedCode: boolean
+): boolean {
+  if (disallowIndentedCode) {
+    // Reject 4-space / tab indented Markdown code lines (`    <!-- SPECRULE:START -->`)
+    if (/^(?: {4,}|\t)/.test(line)) return false;
+  }
+  return line.trim() === marker;
+}
+
+function findPairedManagedBlocks(
+  lines: string[],
+  startMarker: string,
+  endMarker: string
+): PairedBlockRange[] {
+  const ignoreFences = startMarker.trim().startsWith('<!--');
+  const fenceMask = ignoreFences ? computeFencedLineMask(lines).mask : null;
+
+  const pairs: PairedBlockRange[] = [];
+  let pendingStart = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (fenceMask && fenceMask[i]) continue;
+    const rawLine = lines[i] ?? '';
+    if (isStandaloneMarkerLine(rawLine, startMarker, ignoreFences)) {
+      pendingStart = i;
+      continue;
+    }
+    if (isStandaloneMarkerLine(rawLine, endMarker, ignoreFences)) {
+      if (pendingStart !== -1) {
+        pairs.push({ startLine: pendingStart, endLine: i });
+        pendingStart = -1;
+      }
+    }
+  }
+
+  return pairs;
+}
+
+function assertSafeBlockBody(blockBody: string, startMarker: string, endMarker: string): void {
+  const bodyLines = blockBody.replace(/\r\n/g, '\n').split('\n');
+  if (bodyLines.some((line) => line.trim() === startMarker)) {
+    throw new Error(
+      `Managed block body must not contain a standalone opening marker "${startMarker}".`
+    );
+  }
+  if (bodyLines.some((line) => line.trim() === endMarker)) {
+    throw new Error(
+      `Managed block body must not contain a standalone closing marker "${endMarker}".`
+    );
+  }
+  if (startMarker.trim().startsWith('<!--') && computeFencedLineMask(bodyLines).hasUnclosedFence) {
+    throw new Error(
+      'Managed block body must not contain an unclosed Markdown fenced code block.'
+    );
+  }
+}
+
+function assertNotSymlinkTarget(filePath: string): void {
+  let cur = path.resolve(filePath);
+  for (let depth = 0; depth < 3; depth++) {
+    try {
+      const lst = fs.lstatSync(cur);
+      if (lst.isSymbolicLink()) {
+        throw new Error(`Refusing to modify symlinked managed file or symlink parent: ${cur}`);
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+}
+
+function joinPreservingEol(lines: string[], bom: string, eol: '\r\n' | '\n'): string {
+  return `${bom}${lines.join(eol)}`;
+}
+
+/**
+ * Pure transformation that inserts or replaces the managed SpecRule block
+ * while leaving all surrounding user content untouched (preserving BOM, EOL,
+ * unclosed stray markers, inline/fenced doc examples, and text between duplicate blocks).
+ */
+export function applyCustomManagedBlock(
+  existingContent: string | null,
+  blockBody: string,
+  startMarker: string,
+  endMarker: string
+): string {
+  assertSafeBlockBody(blockBody, startMarker, endMarker);
+  const bodyLines = blockBody.trim().replace(/\r\n/g, '\n').split('\n');
+  const wrappedLines = [startMarker, ...bodyLines, endMarker];
+
+  if (existingContent === null || existingContent.replace(/^\uFEFF/, '').trim() === '') {
+    const bom = existingContent?.startsWith('\uFEFF') ? '\uFEFF' : '';
+    const eol = existingContent ? detectEol(existingContent) : '\n';
+    return joinPreservingEol([...wrappedLines, ''], bom, eol);
+  }
+
+  const { bom, eol, lines } = splitBomAndLines(existingContent);
+  const pairs = findPairedManagedBlocks(lines, startMarker, endMarker);
+
+  if (pairs.length === 0) {
+    // Trim trailing empty lines only, preserve all existing content (including stray unclosed markers)
+    const kept = [...lines];
+    while (kept.length > 0 && kept[kept.length - 1]!.trim() === '') {
+      kept.pop();
+    }
+    return joinPreservingEol([...kept, '', ...wrappedLines, ''], bom, eol);
+  }
+
+  // Replace the first paired block in place; remove any duplicate paired blocks while keeping all user lines between them!
+  const out: string[] = [];
+  let cursor = 0;
+  for (let pIdx = 0; pIdx < pairs.length; pIdx++) {
+    const pair = pairs[pIdx]!;
+    const segment = lines.slice(cursor, pair.startLine);
+    if (pIdx === 0) {
+      out.push(...segment, ...wrappedLines);
+    } else {
+      // Remove duplicate paired block without losing intervening user text
+      const trimmedSeg = [...segment];
+      while (trimmedSeg.length > 0 && trimmedSeg[0]!.trim() === '') trimmedSeg.shift();
+      while (trimmedSeg.length > 0 && trimmedSeg[trimmedSeg.length - 1]!.trim() === '') {
+        trimmedSeg.pop();
+      }
+      if (trimmedSeg.length > 0) {
+        if (out.length > 0 && out[out.length - 1]!.trim() !== '') out.push('');
+        out.push(...trimmedSeg);
+      }
+    }
+    cursor = pair.endLine + 1;
+  }
+
+  const trailing = lines.slice(cursor);
+  if (pairs.length === 1) {
+    out.push(...trailing);
+  } else {
+    const trimmedTail = [...trailing];
+    while (trimmedTail.length > 0 && trimmedTail[0]!.trim() === '') trimmedTail.shift();
+    while (trimmedTail.length > 0 && trimmedTail[trimmedTail.length - 1]!.trim() === '') {
+      trimmedTail.pop();
+    }
+    if (trimmedTail.length > 0) {
+      if (out.length > 0 && out[out.length - 1]!.trim() !== '') out.push('');
+      out.push(...trimmedTail);
+    }
+    out.push('');
+  }
+
+  return joinPreservingEol(out, bom, eol);
+}
+
+/**
+ * Pure transformation that removes ALL strictly paired managed blocks while
+ * preserving every user-authored line (before, between, and after blocks, plus stray unclosed markers).
+ */
+export function stripCustomManagedBlock(
+  existingContent: string,
+  startMarker: string,
+  endMarker: string
+): { changed: boolean; content: string } {
+  const { bom, eol, lines } = splitBomAndLines(existingContent);
+  const pairs = findPairedManagedBlocks(lines, startMarker, endMarker);
+  if (pairs.length === 0) {
+    return { changed: false, content: existingContent };
+  }
+
+  const segments: string[][] = [];
+  let cursor = 0;
+  for (const pair of pairs) {
+    segments.push(lines.slice(cursor, pair.startLine));
+    cursor = pair.endLine + 1;
+  }
+  segments.push(lines.slice(cursor));
+
+  const nonEmptySegments: string[][] = [];
+  for (const seg of segments) {
+    const trimmed = [...seg];
+    while (trimmed.length > 0 && trimmed[0]!.trim() === '') trimmed.shift();
+    while (trimmed.length > 0 && trimmed[trimmed.length - 1]!.trim() === '') trimmed.pop();
+    if (trimmed.length > 0) {
+      nonEmptySegments.push(trimmed);
+    }
+  }
+
+  if (nonEmptySegments.length === 0) {
+    return { changed: true, content: '' };
+  }
+
+  const out: string[] = [];
+  for (let i = 0; i < nonEmptySegments.length; i++) {
+    if (i > 0) out.push('');
+    out.push(...nonEmptySegments[i]!);
+  }
+  out.push('');
+  return {
+    changed: true,
+    content: joinPreservingEol(out, bom, eol)
+  };
+}
+
+export function applyManagedBlock(existingContent: string | null, blockBody: string): string {
+  return applyCustomManagedBlock(existingContent, blockBody, BLOCK_START, BLOCK_END);
+}
+
 export function stripManagedBlock(existingContent: string): {
   changed: boolean;
   content: string;
 } {
-  const startIdx = existingContent.indexOf(BLOCK_START);
-  const endIdx = existingContent.indexOf(BLOCK_END);
-
-  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
-    return { changed: false, content: existingContent };
-  }
-
-  const before = existingContent.slice(0, startIdx).replace(/[ \t]*\r?\n?$/, '');
-  const after = existingContent.slice(endIdx + BLOCK_END.length).replace(/^\r?\n?[ \t]*/, '');
-
-  if (!before.trim() && !after.trim()) {
-    return { changed: true, content: '' };
-  }
-  if (!before.trim()) {
-    return { changed: true, content: `${after.trimStart().replace(/\s*$/, '')}\n` };
-  }
-  if (!after.trim()) {
-    return { changed: true, content: `${before.replace(/\s*$/, '')}\n` };
-  }
-  return {
-    changed: true,
-    content: `${before.replace(/\s*$/, '')}\n\n${after.replace(/^\s*/, '').replace(/\s*$/, '')}\n`
-  };
+  return stripCustomManagedBlock(existingContent, BLOCK_START, BLOCK_END);
 }
 
 export function upsertManagedBlockFile(filePath: string, blockBody: string): UpsertBlockResult {
+  assertNotSymlinkTarget(filePath);
   const exists = fs.existsSync(filePath);
   const existing = exists ? fs.readFileSync(filePath, 'utf8') : null;
   const next = applyManagedBlock(existing, blockBody);
@@ -92,6 +284,7 @@ export function upsertManagedBlockFile(filePath: string, blockBody: string): Ups
 }
 
 export function removeManagedBlockFile(filePath: string): RemoveBlockResult {
+  assertNotSymlinkTarget(filePath);
   if (!fs.existsSync(filePath)) {
     return { action: 'not-found' };
   }
@@ -100,7 +293,7 @@ export function removeManagedBlockFile(filePath: string): RemoveBlockResult {
   if (!changed) {
     return { action: 'not-found' };
   }
-  if (!content.trim()) {
+  if (!content.replace(/^\uFEFF/, '').trim()) {
     fs.rmSync(filePath, { force: true });
     return { action: 'deleted-empty' };
   }
@@ -109,55 +302,15 @@ export function removeManagedBlockFile(filePath: string): RemoveBlockResult {
 }
 
 export function hasManagedBlock(content: string): boolean {
-  const startIdx = content.indexOf(BLOCK_START);
-  const endIdx = content.indexOf(BLOCK_END);
-  return startIdx !== -1 && endIdx !== -1 && endIdx > startIdx;
-}
-
-export function applyCustomManagedBlock(
-  existingContent: string | null,
-  blockBody: string,
-  startMarker: string,
-  endMarker: string
-): string {
-  const wrapped = `${startMarker}\n${blockBody.trim()}\n${endMarker}`;
-  if (existingContent === null || existingContent.trim() === '') {
-    return `${wrapped}\n`;
-  }
-  const startIdx = existingContent.indexOf(startMarker);
-  const endIdx = existingContent.indexOf(endMarker);
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-    return `${existingContent.slice(0, startIdx)}${wrapped}${existingContent.slice(endIdx + endMarker.length)}`;
-  }
-  const trimmedEnd = existingContent.replace(/\s*$/, '');
-  return `${trimmedEnd}\n\n${wrapped}\n`;
-}
-
-export function stripCustomManagedBlock(
-  existingContent: string,
-  startMarker: string,
-  endMarker: string
-): { changed: boolean; content: string } {
-  const startIdx = existingContent.indexOf(startMarker);
-  const endIdx = existingContent.indexOf(endMarker);
-  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
-    return { changed: false, content: existingContent };
-  }
-  const before = existingContent.slice(0, startIdx).replace(/[ \t]*\r?\n?$/, '');
-  const after = existingContent.slice(endIdx + endMarker.length).replace(/^\r?\n?[ \t]*/, '');
-  if (!before.trim() && !after.trim()) return { changed: true, content: '' };
-  if (!before.trim()) return { changed: true, content: `${after.trimStart().replace(/\s*$/, '')}\n` };
-  if (!after.trim()) return { changed: true, content: `${before.replace(/\s*$/, '')}\n` };
-  return {
-    changed: true,
-    content: `${before.replace(/\s*$/, '')}\n\n${after.replace(/^\s*/, '').replace(/\s*$/, '')}\n`
-  };
+  const { lines } = splitBomAndLines(content);
+  return findPairedManagedBlocks(lines, BLOCK_START, BLOCK_END).length > 0;
 }
 
 export function upsertManagedGitignoreBlock(
   gitignorePath: string,
   entries: string[]
 ): UpsertBlockResult {
+  assertNotSymlinkTarget(gitignorePath);
   const unique = Array.from(new Set(entries.map((e) => e.trim()).filter(Boolean))).sort();
   const body = unique.join('\n');
   const exists = fs.existsSync(gitignorePath);
@@ -180,6 +333,7 @@ export function upsertManagedGitignoreBlock(
 }
 
 export function removeManagedGitignoreBlock(gitignorePath: string): RemoveBlockResult {
+  assertNotSymlinkTarget(gitignorePath);
   if (!fs.existsSync(gitignorePath)) return { action: 'not-found' };
   const existing = fs.readFileSync(gitignorePath, 'utf8');
   const { changed, content } = stripCustomManagedBlock(
@@ -188,7 +342,7 @@ export function removeManagedGitignoreBlock(gitignorePath: string): RemoveBlockR
     GITIGNORE_BLOCK_END
   );
   if (!changed) return { action: 'not-found' };
-  if (!content.trim()) {
+  if (!content.replace(/^\uFEFF/, '').trim()) {
     fs.rmSync(gitignorePath, { force: true });
     return { action: 'deleted-empty' };
   }
@@ -200,6 +354,7 @@ export function upsertManagedLocalExcludeBlock(
   excludePath: string,
   entries: string[]
 ): UpsertBlockResult {
+  assertNotSymlinkTarget(excludePath);
   const unique = Array.from(new Set(entries.map((e) => e.trim()).filter(Boolean))).sort();
   const body = unique.join('\n');
   const exists = fs.existsSync(excludePath);
@@ -222,6 +377,7 @@ export function upsertManagedLocalExcludeBlock(
 }
 
 export function removeManagedLocalExcludeBlock(excludePath: string): RemoveBlockResult {
+  assertNotSymlinkTarget(excludePath);
   if (!fs.existsSync(excludePath)) return { action: 'not-found' };
   const existing = fs.readFileSync(excludePath, 'utf8');
   const { changed, content } = stripCustomManagedBlock(

@@ -9,7 +9,7 @@ import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
 import { computeWorkspaceFingerprint } from './fingerprint.js';
 import { stripCommentsPreservingLiterals } from './lexer.js';
-import { CHANGE_META_FILE, getChangeDir, toPosixPath } from './paths.js';
+import { CHANGE_META_FILE, getChangeDir, isValidChangeId, toPosixPath } from './paths.js';
 import { terminateProcessTree } from './process-monitor.js';
 import { countAssertionsInTestContent, extractTestBlocks } from './red-receipt.js';
 import {
@@ -68,14 +68,270 @@ const RUST_NON_PROD_CRATES =
 export function listProbeFiles(projectRoot: string, changeId: string): string[] {
   const probesDir = path.join(getChangeDir(projectRoot, changeId), PROBES_DIR_NAME);
   if (!fs.existsSync(probesDir)) return [];
+  const dirLst = fs.lstatSync(probesDir);
+  if (dirLst.isSymbolicLink() || !dirLst.isDirectory()) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: Refusing non-directory or symlinked .probes path for "${changeId}".`
+    );
+  }
+  const probesReal = fs.realpathSync(probesDir);
   const results: string[] = [];
   for (const entry of fs.readdirSync(probesDir, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    if (PROBE_FILE_REGEX.test(entry.name)) {
-      results.push(toPosixPath(path.relative(projectRoot, path.join(probesDir, entry.name))));
+    if (!PROBE_FILE_REGEX.test(entry.name)) continue;
+    const abs = path.join(probesDir, entry.name);
+    const lst = fs.lstatSync(abs);
+    if (lst.isSymbolicLink()) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Refusing symlink probe file "${entry.name}" under .probes/.`
+      );
     }
+    if (!lst.isFile()) continue;
+    const fileReal = fs.realpathSync(abs);
+    const relFromProbes = path.relative(probesReal, fileReal);
+    if (!relFromProbes || relFromProbes.startsWith('..') || path.isAbsolute(relFromProbes)) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Probe file "${entry.name}" escapes .probes/ directory.`
+      );
+    }
+    results.push(toPosixPath(path.relative(projectRoot, abs)));
   }
   return results.sort();
+}
+
+/**
+ * Verifies that `.probes/receipt.json` exists as a regular file inside `changeDir`,
+ * matches `meta.probe` across all integrity fields, that every recorded probe source file
+ * still exists as a regular non-symlink file inside `.probes/` with matching `probeHash`,
+ * and that configured `probeCommand` has not drifted since probe execution.
+ */
+export function verifyProbeReceiptConsistency(
+  projectRoot: string,
+  changeDir: string,
+  metaProbe: ProbeReceiptSummary | undefined,
+  config: SpecRuleConfig
+): { ok: boolean; reason?: string } {
+  if (!metaProbe) {
+    return { ok: false, reason: 'Missing probe metadata in .specrule.yaml.' };
+  }
+  const probesDir = path.join(changeDir, PROBES_DIR_NAME);
+  let probesDirLst: fs.Stats;
+  try {
+    probesDirLst = fs.lstatSync(probesDir);
+  } catch {
+    return { ok: false, reason: 'Missing .probes directory.' };
+  }
+  if (probesDirLst.isSymbolicLink() || !probesDirLst.isDirectory()) {
+    return { ok: false, reason: '.probes must be a real directory (not a symlink).' };
+  }
+  const probesReal = fs.realpathSync(probesDir);
+
+  const receiptPath = path.join(probesDir, PROBE_RECEIPT_FILE);
+  let lst: fs.Stats;
+  try {
+    lst = fs.lstatSync(receiptPath);
+  } catch {
+    return {
+      ok: false,
+      reason: 'Missing .probes/receipt.json matching .specrule.yaml probe metadata.'
+    };
+  }
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    return { ok: false, reason: '.probes/receipt.json must be a regular file.' };
+  }
+  let disk: Partial<ProbeReceiptSummary>;
+  try {
+    disk = JSON.parse(fs.readFileSync(receiptPath, 'utf8')) as Partial<ProbeReceiptSummary>;
+  } catch {
+    return { ok: false, reason: '.probes/receipt.json is unreadable or corrupt JSON.' };
+  }
+  const sameFiles =
+    Array.isArray(disk.probeFiles) &&
+    disk.probeFiles.length > 0 &&
+    disk.probeFiles.length === metaProbe.probeFiles.length &&
+    disk.probeFiles.every((f, idx) => f === metaProbe.probeFiles[idx]);
+  if (
+    disk.probeHash !== metaProbe.probeHash ||
+    disk.codeFingerprint !== metaProbe.codeFingerprint ||
+    disk.exitCode !== metaProbe.exitCode ||
+    disk.caseCount !== metaProbe.caseCount ||
+    disk.assertionCount !== metaProbe.assertionCount ||
+    (metaProbe.specHash ?? '') !== (disk.specHash ?? '') ||
+    (metaProbe.command ?? '') !== (disk.command ?? '') ||
+    (metaProbe.runnerKind ?? '') !== (disk.runnerKind ?? '') ||
+    !sameFiles
+  ) {
+    return {
+      ok: false,
+      reason: '.probes/receipt.json does not match .specrule.yaml probe metadata.'
+    };
+  }
+
+  // Re-verify on-disk probe source files exist inside .probes/ and match recorded probeHash
+  const recomputed = crypto.createHash('sha256');
+  for (const rel of metaProbe.probeFiles) {
+    const abs = path.join(projectRoot, ...rel.split('/'));
+    let fileLst: fs.Stats;
+    try {
+      fileLst = fs.lstatSync(abs);
+    } catch {
+      return {
+        ok: false,
+        reason: `Recorded probe source file "${rel}" is missing on disk.`
+      };
+    }
+    if (fileLst.isSymbolicLink() || !fileLst.isFile()) {
+      return {
+        ok: false,
+        reason: `Recorded probe source file "${rel}" is not a regular file.`
+      };
+    }
+    const fileReal = fs.realpathSync(abs);
+    const relFromProbes = path.relative(probesReal, fileReal);
+    if (!relFromProbes || relFromProbes.startsWith('..') || path.isAbsolute(relFromProbes)) {
+      return {
+        ok: false,
+        reason: `Recorded probe source file "${rel}" escapes .probes/ directory.`
+      };
+    }
+    const normalized = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
+    recomputed.update(`PR:${rel}:${normalized}\0`);
+  }
+  const actualHash = recomputed.digest('hex').slice(0, 16);
+  if (actualHash !== metaProbe.probeHash) {
+    return {
+      ok: false,
+      reason: `On-disk probe source hash (${actualHash}) differs from receipt probeHash (${metaProbe.probeHash}).`
+    };
+  }
+
+  if (metaProbe.runnerKind === 'configured') {
+    const cfgCmd = config.verification.probeCommand?.trim() ?? '';
+    if (!cfgCmd || metaProbe.command !== cfgCmd) {
+      return {
+        ok: false,
+        reason: 'Configured verification.probeCommand changed after the last probe execution.'
+      };
+    }
+  }
+  return { ok: true };
+}
+
+function assertProbeStackMatchesRepo(projectRoot: string, probeRelPaths: string[]): void {
+  const compiledExts = probeRelPaths
+    .map((p) => path.extname(p).toLowerCase())
+    .filter((ext) => /\.(?:c|cc|cpp|cxx|cs|java|kt|rs|go)$/.test(ext));
+  if (compiledExts.length === 0) return;
+
+  const SKIP_SCAN = new Set([
+    '.git',
+    'node_modules',
+    'specrule',
+    'dist',
+    'build',
+    'target',
+    '.venv',
+    'venv',
+    '__pycache__'
+  ]);
+
+  let hasNativeProd = false;
+  const matchedFamilies = new Set<string>();
+  const familyOfExt = (ext: string): string => {
+    if (ext === '.rs') return 'rust';
+    if (ext === '.go') return 'go';
+    if (ext === '.cs') return 'csharp';
+    if (ext === '.java' || ext === '.kt') return 'jvm';
+    return 'cpp';
+  };
+
+  const stack: Array<{ dir: string; depth: number }> = [{ dir: projectRoot, depth: 0 }];
+  while (stack.length > 0) {
+    const { dir, depth } = stack.pop()!;
+    if (depth > 5) continue;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (SKIP_SCAN.has(entry.name) || entry.name.startsWith('.')) continue;
+        stack.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+      } else if (entry.isFile()) {
+        const lower = entry.name.toLowerCase();
+        const rel = toPosixPath(path.relative(projectRoot, path.join(dir, entry.name)));
+        if (
+          /^(?:src|lib|app|packages)\//.test(rel) &&
+          /\.(?:[cm]?[jt]sx?|py)$/.test(lower) &&
+          !/(?:\.(?:test|spec)\.[a-z0-9]+$|^test_.*\.py$|_test\.py$)/.test(lower)
+        ) {
+          hasNativeProd = true;
+        }
+        if (lower === 'cargo.toml' || lower.endsWith('.rs')) matchedFamilies.add('rust');
+        if (lower === 'go.mod' || lower.endsWith('.go')) matchedFamilies.add('go');
+        if (/\.(?:cs|csproj|sln|fsproj)$/.test(lower)) matchedFamilies.add('csharp');
+        if (
+          lower === 'pom.xml' ||
+          lower === 'build.gradle' ||
+          lower === 'build.gradle.kts' ||
+          lower.endsWith('.java') ||
+          lower.endsWith('.kt')
+        ) {
+          matchedFamilies.add('jvm');
+        }
+        if (
+          lower === 'cmakelists.txt' ||
+          lower === 'makefile' ||
+          /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/.test(lower)
+        ) {
+          matchedFamilies.add('cpp');
+        }
+      }
+    }
+  }
+
+  if (!hasNativeProd) return;
+  for (const rel of probeRelPaths) {
+    const ext = path.extname(rel).toLowerCase();
+    if (!/\.(?:c|cc|cpp|cxx|cs|java|kt|rs|go)$/.test(ext)) continue;
+    const fam = familyOfExt(ext);
+    if (!matchedFamilies.has(fam)) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Polyglot probe mismatch — "${rel}" targets compiled stack "${fam}", but this repository contains JS/TS/Python production code with no matching "${fam}" sources or manifests. Write a native probe matching the repository stack.`
+      );
+    }
+  }
+}
+
+function assertProbeCommandNotReusingOrdinaryTestCmd(
+  config: SpecRuleConfig,
+  command: string,
+  probeRelPaths: string[],
+  mountedCount: number
+): void {
+  if (mountedCount > 0) return;
+  const trimmed = command.trim();
+  const referencesProbe =
+    trimmed.includes('.probes') || probeRelPaths.some((p) => trimmed.includes(path.basename(p)));
+  if (referencesProbe) return;
+  const ordinaryCmds = [
+    config.verification.testCommand,
+    config.verification.lintCommand,
+    config.verification.buildCommand
+  ]
+    .map((c) => c?.trim())
+    .filter((c): c is string => Boolean(c));
+  if (ordinaryCmds.includes(trimmed)) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: Refusing to reuse ordinary verification command ("${trimmed}") as a probe command when no probe file was mounted and the command does not target .probes/.`
+    );
+  }
 }
 
 function collectDeclaredSpecTokens(
@@ -490,6 +746,7 @@ function staticAuditProbeFiles(
 
 interface ProbeRunnerPlan {
   command: string;
+  runnerKind: 'native' | 'configured' | 'custom';
   argv?: { bin: string; args: string[] };
   tempFiles: string[];
   createdDirs: string[];
@@ -727,9 +984,16 @@ function resolveTrustedProbeCommand(
   changeId: string,
   config: SpecRuleConfig,
   customCmd?: string
-): string | null {
-  if (customCmd?.trim()) {
-    return customCmd.trim();
+): { command: string; runnerKind: 'configured' | 'custom' } | null {
+  const trimmedCustom = customCmd?.trim();
+  if (trimmedCustom) {
+    if (!isCommandSetTrusted(projectRoot, [trimmedCustom])) {
+      throw new SpecRuleError(
+        'VERIFY_COMMANDS_UNTRUSTED',
+        `VERIFY_COMMANDS_UNTRUSTED: Probe command passed via --cmd is not trusted on this machine: "${trimmedCustom}". Configure verification.probeCommand in specrule/config.yaml and trust it in an interactive terminal (\`specrule probe ${changeId} --trust\`) — non-interactive sessions cannot self-trust ad-hoc --cmd commands.`
+      );
+    }
+    return { command: trimmedCustom, runnerKind: 'custom' };
   }
   const cfgProbeCmd = config.verification.probeCommand?.trim();
   if (!cfgProbeCmd) {
@@ -738,10 +1002,10 @@ function resolveTrustedProbeCommand(
   if (!isCommandSetTrusted(projectRoot, [cfgProbeCmd])) {
     throw new SpecRuleError(
       'VERIFY_COMMANDS_UNTRUSTED',
-      `VERIFY_COMMANDS_UNTRUSTED: Configured verification.probeCommand in specrule/config.yaml is not trusted on this machine: "${cfgProbeCmd}". Pass \`specrule probe ${changeId} --cmd "..."\` explicitly or trust it via \`specrule verify ${changeId} --trust\` / \`specrule probe ${changeId} --trust\`.`
+      `VERIFY_COMMANDS_UNTRUSTED: Configured verification.probeCommand in specrule/config.yaml is not trusted on this machine: "${cfgProbeCmd}". Trust it via \`specrule verify ${changeId} --trust\` / \`specrule probe ${changeId} --trust\`.`
     );
   }
-  return cfgProbeCmd;
+  return { command: cfgProbeCmd, runnerKind: 'configured' };
 }
 
 function buildCompiledProbeRunnerHint(changeId: string, relPath: string): string {
@@ -882,17 +1146,33 @@ function detectProbeRunnerCommand(
   config: SpecRuleConfig,
   customCmd?: string
 ): ProbeRunnerPlan {
-  // 1. Python probes (.py): `python -B -m pytest` if available & preferred, else zero-config stdlib `python -B -m unittest discover` (all argv + shell:false)
+  // Reject fake compiled/Go probes dropped into pure JS/TS/Python repos to evade native runners
+  assertProbeStackMatchesRepo(projectRoot, probeRelPaths);
+
+  // 1. Python probes (.py): native `python -B -m pytest` / stdlib `unittest` (CLI `--cmd` forbidden to prevent bypass)
   const pyProbes = probeRelPaths.filter((p) => p.toLowerCase().endsWith('.py'));
   if (pyProbes.length > 0) {
+    if (customCmd?.trim()) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: CLI --cmd is forbidden for Python probes because SpecRule provides a deterministic native runner. Remove --cmd so SpecRule executes .probes/ directly (or configure a trusted verification.probeCommand in specrule/config.yaml).`
+      );
+    }
     const existingPyPath = process.env.PYTHONPATH;
     const pyEnv: NodeJS.ProcessEnv = {
       PYTHONDONTWRITEBYTECODE: '1',
       PYTHONPATH: existingPyPath ? `${projectRoot}${path.delimiter}${existingPyPath}` : projectRoot
     };
-    const explicitOrCfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config, customCmd);
-    if (explicitOrCfgCmd) {
-      return { command: explicitOrCfgCmd, tempFiles: [], createdDirs: [], env: pyEnv };
+    const cfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config);
+    if (cfgCmd) {
+      assertProbeCommandNotReusingOrdinaryTestCmd(config, cfgCmd.command, pyProbes, 0);
+      return {
+        command: cfgCmd.command,
+        runnerKind: cfgCmd.runnerKind,
+        tempFiles: [],
+        createdDirs: [],
+        env: pyEnv
+      };
     }
     const pythonBin = detectPythonBinary();
     const prefersUnittest = /\bunittest\b/i.test(config.verification.testCommand ?? '');
@@ -902,6 +1182,7 @@ function detectProbeRunnerCommand(
       const args = ['-B', '-m', 'pytest', '-p', 'no:cacheprovider', ...pyProbes];
       return {
         command: `${pythonBin} ${args.join(' ')}`,
+        runnerKind: 'native',
         argv: { bin: pythonBin, args },
         tempFiles: [],
         createdDirs: [],
@@ -912,6 +1193,7 @@ function detectProbeRunnerCommand(
     const args = ['-B', '-c', PY_UNITTEST_LOADER, ...absPyProbes];
     return {
       command: `${pythonBin} -B -c "<specrule-unittest-loader>" ${pyProbes.join(' ')}`,
+      runnerKind: 'native',
       argv: { bin: pythonBin, args },
       tempFiles: [],
       createdDirs: [],
@@ -985,7 +1267,18 @@ function detectProbeRunnerCommand(
     }
 
     if (explicitOrCfgCmd) {
-      return { command: explicitOrCfgCmd, tempFiles, createdDirs };
+      assertProbeCommandNotReusingOrdinaryTestCmd(
+        config,
+        explicitOrCfgCmd.command,
+        rsProbes,
+        tempFiles.length
+      );
+      return {
+        command: explicitOrCfgCmd.command,
+        runnerKind: explicitOrCfgCmd.runnerKind,
+        tempFiles,
+        createdDirs
+      };
     }
     if (!mountedInRootTests || stems.length === 0) {
       cleanupMountedArtifacts(tempFiles, createdDirs);
@@ -994,6 +1287,7 @@ function detectProbeRunnerCommand(
     const cargoArgs = ['test', ...stems.flatMap((s) => ['--test', s])];
     return {
       command: `cargo ${cargoArgs.join(' ')}`,
+      runnerKind: 'native',
       argv: { bin: 'cargo', args: cargoArgs },
       tempFiles,
       createdDirs
@@ -1003,6 +1297,24 @@ function detectProbeRunnerCommand(
   // 3. Go probes (.go): safe mounting into matching package directory
   const goProbes = probeRelPaths.filter((p) => p.toLowerCase().endsWith('.go'));
   if (goProbes.length > 0) {
+    if (
+      customCmd?.trim() &&
+      isExecutableWorking('go', ['version']) &&
+      goProbes.every((rel) =>
+        Boolean(
+          resolveGoProbeTargetDir(
+            projectRoot,
+            path.join(projectRoot, ...rel.split('/')),
+            config.verification.probeTargetDir
+          )
+        )
+      )
+    ) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: CLI --cmd is forbidden for Go probes when the native \`go test\` runner can resolve the target package. Remove --cmd.`
+      );
+    }
     const explicitOrCfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config, customCmd);
     const hasExplicitMount =
       Boolean(config.verification.probeTargetDir?.trim()) ||
@@ -1010,8 +1322,18 @@ function detectProbeRunnerCommand(
         extractProbeDirDirective(fs.readFileSync(path.join(projectRoot, ...rel.split('/')), 'utf8'))
           .present
       );
-    if (explicitOrCfgCmd && !hasExplicitMount) {
-      return { command: explicitOrCfgCmd, tempFiles: [], createdDirs: [] };
+    const cmdTargetsProbesDirectly =
+      Boolean(explicitOrCfgCmd) &&
+      (explicitOrCfgCmd!.command.includes('.probes') ||
+        goProbes.some((p) => explicitOrCfgCmd!.command.includes(path.basename(p))));
+    if (explicitOrCfgCmd && !hasExplicitMount && cmdTargetsProbesDirectly) {
+      assertProbeCommandNotReusingOrdinaryTestCmd(config, explicitOrCfgCmd.command, goProbes, 0);
+      return {
+        command: explicitOrCfgCmd.command,
+        runnerKind: explicitOrCfgCmd.runnerKind,
+        tempFiles: [],
+        createdDirs: []
+      };
     }
 
     const tempFiles: string[] = [];
@@ -1042,11 +1364,17 @@ function detectProbeRunnerCommand(
       throw err;
     }
     if (explicitOrCfgCmd) {
-      return { command: explicitOrCfgCmd, tempFiles, createdDirs: [] };
+      return {
+        command: explicitOrCfgCmd.command,
+        runnerKind: explicitOrCfgCmd.runnerKind,
+        tempFiles,
+        createdDirs: []
+      };
     }
     const goArgs = ['test', '-run', 'TestSRProbe', '-v', ...Array.from(pkgTargets)];
     return {
       command: `go ${goArgs.join(' ')}`,
+      runnerKind: 'native',
       argv: { bin: 'go', args: goArgs },
       tempFiles,
       createdDirs: []
@@ -1129,13 +1457,37 @@ function detectProbeRunnerCommand(
       throw err;
     }
 
-    return { command: explicitOrCfgCmd, tempFiles, createdDirs };
+    assertProbeCommandNotReusingOrdinaryTestCmd(
+      config,
+      explicitOrCfgCmd.command,
+      compiledProbes,
+      tempFiles.length
+    );
+
+    return {
+      command: explicitOrCfgCmd.command,
+      runnerKind: explicitOrCfgCmd.runnerKind,
+      tempFiles,
+      createdDirs
+    };
   }
 
-  // 5. JS / TS probes: explicit --cmd or trusted probeCommand, else Vitest or Node built-in test runner
-  const explicitOrCfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config, customCmd);
-  if (explicitOrCfgCmd) {
-    return { command: explicitOrCfgCmd, tempFiles: [], createdDirs: [] };
+  // 5. JS / TS probes: CLI `--cmd` forbidden (must execute via native Vitest/Node runner or trusted config.yaml probeCommand)
+  if (customCmd?.trim()) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: CLI --cmd is forbidden for JS/TS probes because SpecRule provides a deterministic native runner (Vitest / Node test runner). Remove --cmd so SpecRule executes .probes/ directly (or configure a trusted verification.probeCommand in specrule/config.yaml).`
+    );
+  }
+  const cfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config);
+  if (cfgCmd) {
+    assertProbeCommandNotReusingOrdinaryTestCmd(config, cfgCmd.command, probeRelPaths, 0);
+    return {
+      command: cfgCmd.command,
+      runnerKind: cfgCmd.runnerKind,
+      tempFiles: [],
+      createdDirs: []
+    };
   }
 
   // Detect Vitest in package.json (write an ephemeral probe-only vitest config so user include=['tests/**'] never blocks .probes/)
@@ -1154,15 +1506,28 @@ function detectProbeRunnerCommand(
       if (usesVitest) {
         const probesDir = path.join(getChangeDir(projectRoot, changeId), PROBES_DIR_NAME);
         const tempConfigPath = path.join(probesDir, '.vitest.probe.config.mjs');
+        try {
+          const cfgLst = fs.lstatSync(tempConfigPath);
+          if (cfgLst.isSymbolicLink() || !cfgLst.isFile()) {
+            throw new SpecRuleError(
+              'PROBE_INVALID',
+              `PROBE_INVALID: Refusing symlink or non-file "${toPosixPath(path.relative(projectRoot, tempConfigPath))}" in .probes/.`
+            );
+          }
+          fs.rmSync(tempConfigPath, { force: true });
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+        }
         const probeGlob = `specrule/changes/${changeId}/${PROBES_DIR_NAME}/**/*.{test,spec}.{ts,tsx,js,mjs,cjs}`;
         fs.writeFileSync(
           tempConfigPath,
           `export default { test: { include: [${JSON.stringify(probeGlob)}] } };\n`,
-          'utf8'
+          { encoding: 'utf8', flag: 'wx' }
         );
         const relCfg = toPosixPath(path.relative(projectRoot, tempConfigPath));
         return {
           command: `npx vitest run --config "${relCfg}"`,
+          runnerKind: 'native',
           tempFiles: [tempConfigPath],
           createdDirs: []
         };
@@ -1174,6 +1539,7 @@ function detectProbeRunnerCommand(
   const nodeArgs = ['--test', ...probeRelPaths];
   return {
     command: `"${process.execPath}" --test ${probeRelPaths.map((p) => `"${p}"`).join(' ')}`,
+    runnerKind: 'native',
     argv: { bin: process.execPath, args: nodeArgs },
     tempFiles: [],
     createdDirs: []
@@ -1286,7 +1652,7 @@ export async function runChangeProbes(
     config,
     options.command
   );
-  const { command, argv, tempFiles, createdDirs, env, isUnittestFallback } = runnerPlan;
+  const { command, runnerKind, argv, tempFiles, createdDirs, env, isUnittestFallback } = runnerPlan;
 
   let runResult: { exitCode: number; timedOut: boolean; durationMs: number; output: string };
   try {
@@ -1330,7 +1696,9 @@ export async function runChangeProbes(
     durationMs: runResult.durationMs,
     attempts: prevAttempts + 1,
     updatedAt: now,
-    probeFiles
+    probeFiles,
+    command,
+    runnerKind
   };
 
   const receiptPath = path.join(changeDir, PROBES_DIR_NAME, PROBE_RECEIPT_FILE);
@@ -1390,6 +1758,12 @@ export function promoteChangeProbes(
   projectRoot: string,
   changeId: string
 ): PromoteProbesResult {
+  if (!isValidChangeId(changeId)) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: Invalid changeId "${changeId}" for --promote.`
+    );
+  }
   const probeFiles = listProbeFiles(projectRoot, changeId);
   if (probeFiles.length === 0) {
     throw new SpecRuleError(
@@ -1398,25 +1772,129 @@ export function promoteChangeProbes(
     );
   }
 
-  const testsDir = path.join(projectRoot, 'tests');
-  fs.mkdirSync(testsDir, { recursive: true });
-  const promotedFiles: Array<{ from: string; to: string }> = [];
+  // Containment & symlink check on `tests/` directory (never follows symlinks/junctions outside repo)
+  const { absDir: testsDir, createdDirs } = resolveContainedProbeTargetDir(projectRoot, 'tests', {
+    allowCreate: true
+  });
 
-  for (const rel of probeFiles) {
-    const absSrc = path.join(projectRoot, ...rel.split('/'));
-    const baseName = path.basename(rel).replace(/^__sr_probe_/i, `probe-${changeId}-`);
-    const absDst = path.join(testsDir, baseName);
-    const raw = fs.readFileSync(absSrc, 'utf8');
-    // Adjust 4-level deep relative imports (`specrule/changes/<id>/.probes/`) -> 1-level `tests/`
-    const rewritten = raw.replace(
-      /(from\s+['"]|require\s*\(\s*['"])(?:\.\.\/){4}/g,
-      '$1../'
-    );
-    writeFileAtomically(absDst, rewritten);
-    promotedFiles.push({
-      from: rel,
-      to: toPosixPath(path.relative(projectRoot, absDst))
-    });
+  const existingEntries = new Map<string, string>();
+  try {
+    for (const name of fs.readdirSync(testsDir)) {
+      existingEntries.set(name.toLowerCase(), name);
+    }
+  } catch (err) {
+    cleanupMountedArtifacts([], createdDirs);
+    throw err;
+  }
+
+  // Pre-flight ALL targets BEFORE writing any file (all-or-nothing, zero partial clobber)
+  const plan: Array<{
+    from: string;
+    toRel: string;
+    absDst: string;
+    rewritten: string;
+    idempotentSkip: boolean;
+  }> = [];
+  const plannedLowerNames = new Set<string>();
+
+  try {
+    for (const rel of probeFiles) {
+      const absSrc = path.join(projectRoot, ...rel.split('/'));
+      const rawBase = path.basename(rel).replace(/^__sr_probe_/i, `probe-${changeId}-`);
+      const baseName = path.basename(rawBase);
+      const stem = baseName.split('.')[0] ?? '';
+      if (
+        !baseName ||
+        baseName !== rawBase ||
+        /[\\/:*?"<>|\0]/.test(baseName) ||
+        baseName.includes('..') ||
+        WIN_RESERVED_DEVICE_RE.test(stem)
+      ) {
+        throw new SpecRuleError(
+          'PROBE_INVALID',
+          `PROBE_INVALID: Refusing unsafe promoted probe filename "${rawBase}".`
+        );
+      }
+      const lowerName = baseName.toLowerCase();
+      if (plannedLowerNames.has(lowerName)) {
+        throw new SpecRuleError(
+          'PROBE_INVALID',
+          `PROBE_INVALID: Case-insensitive filename collision while promoting "${baseName}".`
+        );
+      }
+      plannedLowerNames.add(lowerName);
+
+      const absDst = path.join(testsDir, baseName);
+      const toRel = toPosixPath(path.relative(projectRoot, absDst));
+      const raw = fs.readFileSync(absSrc, 'utf8');
+      // Adjust 4-level deep relative imports (`specrule/changes/<id>/.probes/`) -> 1-level `tests/`
+      // Covers static `from`, `require(...)`, dynamic `import(...)`, and `vi.mock(...)` / `jest.mock(...)`
+      const rewritten = raw.replace(
+        /((?:from\s+|(?:require|import|(?:vi|jest)\.(?:do)?[Mm]ock)\s*\(\s*)['"])(?:\.\.\/){4}/g,
+        '$1../'
+      );
+
+      // Check existing entry (exact or case-insensitive) via lstatSync (catches dangling symlinks too!)
+      const collidingName = existingEntries.get(lowerName);
+      let exactLst: fs.Stats | null = null;
+      try {
+        exactLst = fs.lstatSync(absDst);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+      }
+
+      if (collidingName && collidingName !== baseName) {
+        throw new SpecRuleError(
+          'PROBE_INVALID',
+          `PROBE_INVALID: Refusing to promote "${rel}" to "${toRel}" because case-conflicting entry "tests/${collidingName}" already exists.`
+        );
+      }
+
+      let idempotentSkip = false;
+      if (exactLst) {
+        if (exactLst.isSymbolicLink() || !exactLst.isFile()) {
+          throw new SpecRuleError(
+            'PROBE_INVALID',
+            `PROBE_INVALID: Refusing to overwrite existing symlink or non-file "${toRel}" during --promote.`
+          );
+        }
+        const existingContent = fs.readFileSync(absDst, 'utf8');
+        if (existingContent === rewritten) {
+          idempotentSkip = true;
+        } else {
+          throw new SpecRuleError(
+            'PROBE_INVALID',
+            `PROBE_INVALID: Refusing to overwrite existing user test file "${toRel}" with different content during --promote. Rename or merge manually.`
+          );
+        }
+      }
+
+      plan.push({ from: rel, toRel, absDst, rewritten, idempotentSkip });
+    }
+  } catch (err) {
+    cleanupMountedArtifacts([], createdDirs);
+    throw err;
+  }
+
+  const createdFiles: string[] = [];
+  const promotedFiles: Array<{ from: string; to: string }> = [];
+  try {
+    for (const item of plan) {
+      if (!item.idempotentSkip) {
+        fs.writeFileSync(item.absDst, item.rewritten, { encoding: 'utf8', flag: 'wx' });
+        createdFiles.push(item.absDst);
+      }
+      promotedFiles.push({ from: item.from, to: item.toRel });
+    }
+  } catch (err) {
+    cleanupMountedArtifacts(createdFiles, createdDirs);
+    if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Target test file appeared concurrently during --promote; aborted without overwriting.`
+      );
+    }
+    throw err;
   }
 
   return { changeId, promotedFiles };

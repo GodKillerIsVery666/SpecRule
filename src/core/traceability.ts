@@ -11,6 +11,10 @@ import {
   toProjectRelPath
 } from './git-commits.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from './paths.js';
+import {
+  computeFencedLineMask,
+  stripHtmlCommentsOutsideCode
+} from './markdown-fence.js';
 import { isProductionSourcePath, isTestSourcePath } from './review-planner.js';
 import { parseDeltaSpec } from './spec-parser.js';
 import { listDeltaSpecCapabilities } from './validator.js';
@@ -95,7 +99,10 @@ export function extractScenarioIdFromHeading(name: string): string | null {
 export function extractScenarioIdsFromMarkdown(markdown: string): string[] {
   const ids = new Set<string>();
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-  for (const line of lines) {
+  const { mask } = computeFencedLineMask(lines);
+  for (let i = 0; i < lines.length; i++) {
+    if (mask[i]) continue;
+    const line = lines[i]!;
     if (!/^####\s+(?:Scenario|场景)\b/i.test(line)) continue;
     const id = extractScenarioIdFromHeading(line);
     if (id) ids.add(id);
@@ -122,7 +129,8 @@ export function normalizeInvariantKey(text: string): string {
  * (ignoring HTML placeholder comments and deduplicating in order via NFKC normalization).
  */
 export function extractInvariantsFromMarkdown(markdown: string): string[] {
-  const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, '');
+  // Mask fenced code blocks & strip closed HTML comments strictly outside code spans
+  const withoutComments = stripHtmlCommentsOutsideCode(markdown);
   const lines = withoutComments.replace(/\r\n/g, '\n').split('\n');
   const invariants: string[] = [];
   const seen = new Set<string>();
@@ -190,13 +198,15 @@ export function collectChangeScenarios(
   if (scenarios.length === 0 && fs.existsSync(microSpecPath)) {
     const rel = toPosixPath(path.relative(projectRoot, microSpecPath));
     const lines = fs.readFileSync(microSpecPath, 'utf8').replace(/\r\n/g, '\n').split('\n');
+    const { mask } = computeFencedLineMask(lines);
     for (let i = 0; i < lines.length; i++) {
+      if (mask[i]) continue;
       const m = lines[i]!.match(/^####\s+(?:Scenario|场景)\s*[:：]?\s*(.+)$/i);
       if (!m) continue;
       const name = m[1]!.trim();
       const bodyLines: string[] = [];
       for (let j = i + 1; j < lines.length; j++) {
-        if (/^#{1,4}\s+/.test(lines[j]!)) break;
+        if (!mask[j] && /^#{1,4}\s+/.test(lines[j]!)) break;
         bodyLines.push(lines[j]!);
       }
       const body = bodyLines.join('\n');

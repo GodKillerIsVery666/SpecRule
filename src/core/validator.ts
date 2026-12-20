@@ -29,6 +29,7 @@ import {
   isValidChangeId,
   toPosixPath
 } from './paths.js';
+import { computeFencedLineMask, maskMarkdownFencedCodeBlocks } from './markdown-fence.js';
 import {
   normalizeRequirementKey,
   parseDeltaSpec,
@@ -179,7 +180,9 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
           : undefined,
         redEvidence: normalizeRedEvidence(parsed.redEvidence),
         probe: normalizeProbeReceipt(parsed.probe),
-        review: normalizeReviewRecord(parsed.review)
+        review: normalizeReviewRecord(parsed.review),
+        forced: typeof parsed.forced === 'boolean' ? parsed.forced : undefined,
+        forcedAt: typeof parsed.forcedAt === 'string' ? parsed.forcedAt : undefined
       };
     } catch {
       // Fall back to safe defaults if metadata YAML is corrupt
@@ -305,7 +308,11 @@ function normalizeProbeReceipt(raw: unknown): ProbeReceiptSummary | undefined {
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date().toISOString(),
     probeFiles: Array.isArray(r.probeFiles)
       ? r.probeFiles.filter((f): f is string => typeof f === 'string')
-      : []
+      : [],
+    ...(typeof r.command === 'string' && r.command.trim() ? { command: r.command } : {}),
+    ...(r.runnerKind === 'native' || r.runnerKind === 'configured' || r.runnerKind === 'custom'
+      ? { runnerKind: r.runnerKind }
+      : {})
   };
 }
 
@@ -509,7 +516,9 @@ function collectDuplicateScenarioIssues(
 ): ValidationIssue[] {
   const counts = new Map<string, { count: number; firstLine: number }>();
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const { mask } = computeFencedLineMask(lines);
   for (let i = 0; i < lines.length; i++) {
+    if (mask[i]) continue;
     const line = lines[i]!;
     if (!SCENARIO_HEADING_RE.test(line)) continue;
     const match = line.match(EXPLICIT_SCENARIO_ID_RE);
@@ -595,7 +604,7 @@ export function validateChange(
         message: 'tasks.md must contain at least one Markdown checklist item (- [ ] ...).'
       });
     }
-    if (strict && PLACEHOLDER_PATTERNS.some((re) => re.test(tasksRaw))) {
+    if (strict && PLACEHOLDER_PATTERNS.some((re) => re.test(maskMarkdownFencedCodeBlocks(tasksRaw)))) {
       issues.push({
         severity: 'warning',
         code: 'PLACEHOLDER_TEXT',
@@ -611,7 +620,17 @@ export function validateChange(
     const relMicro = toPosixPath(path.relative(projectRoot, microSpecPath));
     const microRaw = fs.readFileSync(microSpecPath, 'utf8');
     const microLines = microRaw.split(/\r?\n/);
-    if (strict && /<!--\s*(?:1 句话|1-line|不可破坏|1 non-negotiable)/i.test(microRaw)) {
+    const microFence = computeFencedLineMask(microLines);
+    if (microFence.hasUnclosedFence) {
+      issues.push({
+        severity: 'error',
+        code: 'SPEC_UNCLOSED_FENCE',
+        file: relMicro,
+        line: microFence.unclosedFenceLine ?? undefined,
+        message: `Unclosed Markdown fenced code block starting at line ${microFence.unclosedFenceLine ?? '?'} in ${relMicro}. Close the fence so subsequent scenarios/invariants are not swallowed.`
+      });
+    }
+    if (strict && /<!--\s*(?:1 句话|1-line|不可破坏|1 non-negotiable)/i.test(maskMarkdownFencedCodeBlocks(microRaw))) {
       issues.push({
         severity: 'warning',
         code: 'PLACEHOLDER_MICRO_SPEC',
@@ -627,7 +646,8 @@ export function validateChange(
         message: `Quick micro spec.md is ${microLines.length} lines (guideline <= 15 lines). Consider \`specrule mode ${changeId} full\` if scope grew.`
       });
     }
-    const scenarioHeadings = microRaw.match(/^####\s+(?:Scenario|场景)\b.+$/gim) ?? [];
+    const scenarioHeadings =
+      maskMarkdownFencedCodeBlocks(microRaw).match(/^####\s+(?:Scenario|场景)\b.+$/gim) ?? [];
     if (scenarioHeadings.length === 0) {
       issues.push({
         severity: 'warning',
@@ -654,10 +674,20 @@ export function validateChange(
     const deltaPath = path.join(changeDir, 'specs', cap, 'spec.md');
     const relDeltaPath = toPosixPath(path.relative(projectRoot, deltaPath));
     const deltaRaw = fs.readFileSync(deltaPath, 'utf8');
+    const deltaFence = computeFencedLineMask(deltaRaw.split(/\r?\n/));
+    if (deltaFence.hasUnclosedFence) {
+      issues.push({
+        severity: 'error',
+        code: 'SPEC_UNCLOSED_FENCE',
+        file: relDeltaPath,
+        line: deltaFence.unclosedFenceLine ?? undefined,
+        message: `Unclosed Markdown fenced code block starting at line ${deltaFence.unclosedFenceLine ?? '?'} in delta spec "${cap}". Close the fence so subsequent requirements/scenarios are not swallowed.`
+      });
+    }
     const parsedDelta = parseDeltaSpec(deltaRaw);
     issues.push(...collectDuplicateScenarioIssues(deltaRaw, relDeltaPath));
 
-    if (PLACEHOLDER_PATTERNS.some((re) => re.test(deltaRaw))) {
+    if (PLACEHOLDER_PATTERNS.some((re) => re.test(maskMarkdownFencedCodeBlocks(deltaRaw)))) {
       issues.push({
         severity: strict ? 'error' : 'warning',
         code: 'PLACEHOLDER_SPEC',
@@ -845,6 +875,16 @@ export function validateLivingSpec(projectRoot: string, capability: string): Val
   }
 
   const raw = fs.readFileSync(specPath, 'utf8');
+  const livingFence = computeFencedLineMask(raw.split(/\r?\n/));
+  if (livingFence.hasUnclosedFence) {
+    issues.push({
+      severity: 'error',
+      code: 'SPEC_UNCLOSED_FENCE',
+      file: relPath,
+      line: livingFence.unclosedFenceLine ?? undefined,
+      message: `Unclosed Markdown fenced code block starting at line ${livingFence.unclosedFenceLine ?? '?'} in living spec "${capability}".`
+    });
+  }
   const parsed = parseLivingSpec(raw);
 
   if (parsed.requirements.length === 0) {

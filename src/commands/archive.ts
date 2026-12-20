@@ -36,7 +36,8 @@ export function runArchiveCommand(
     const result = archiveChange(projectRoot, changeId, {
       dryRun: Boolean(options.dryRun),
       skipSpecs: Boolean(options.skipSpecs),
-      force: Boolean(options.force)
+      force: Boolean(options.force),
+      enforceNonTtyStrictSeal: !process.stdin.isTTY
     });
 
     if (result.dryRun) {

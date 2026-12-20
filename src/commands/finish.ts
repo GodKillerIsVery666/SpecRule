@@ -13,7 +13,12 @@ import {
 } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../core/paths.js';
-import { computeChangeSpecHash, detectProjectProbeLang, probeFileHint } from '../core/probe-runner.js';
+import {
+  computeChangeSpecHash,
+  detectProjectProbeLang,
+  probeFileHint,
+  verifyProbeReceiptConsistency
+} from '../core/probe-runner.js';
 import { renderArchivedFlowBanner } from '../core/protocol.js';
 import { verifyRedReceiptAtGreen } from '../core/red-receipt.js';
 import {
@@ -133,7 +138,10 @@ export async function runFinishCommand(
     .filter(Boolean);
   const commandsToTrust = [
     ...configCommands,
-    ...(config.verification.probeCommand?.trim() ? [config.verification.probeCommand.trim()] : [])
+    // Never silently auto-trust config.yaml#probeCommand during non-TTY `finish --trust`
+    ...(process.stdin.isTTY && config.verification.probeCommand?.trim()
+      ? [config.verification.probeCommand.trim()]
+      : [])
   ];
 
   if (options.trust && commandsToTrust.length > 0) {
@@ -446,7 +454,14 @@ export async function runFinishCommand(
     if (plan.computedTier === 'strict') {
       const latestMeta = readChangeMetadata(changeDir, changeId);
       const currentSpecHash = computeChangeSpecHash(changeDir);
+      const receiptSync = verifyProbeReceiptConsistency(
+        projectRoot,
+        changeDir,
+        latestMeta.probe,
+        config
+      );
       const probeBaseOk =
+        receiptSync.ok &&
         Boolean(latestMeta.probe) &&
         latestMeta.probe?.codeFingerprint === result.fingerprint &&
         latestMeta.probe.caseCount >= 2 &&
@@ -455,11 +470,27 @@ export async function runFinishCommand(
         probeBaseOk &&
         latestMeta.probe?.exitCode === 0 &&
         (!latestMeta.probe.specHash || latestMeta.probe.specHash === currentSpecHash);
+      const validSpecGapNote = Boolean(
+        latestMeta.probe?.adjudicationNote &&
+          /^UNSPECIFIED\s*[:：]\s*\S.{9,}/i.test(latestMeta.probe.adjudicationNote.trim())
+      );
+      const evidencePath = path.join(changeDir, 'evidence.md');
+      const evidenceHasReviewBlock =
+        fs.existsSync(evidencePath) &&
+        fs.readFileSync(evidencePath, 'utf8').includes('<!-- SPECRULE:REVIEW:START -->');
+      // Require BOTH a prior recorded review matching this fingerprint + evidence block AND a detailed UNSPECIFIED note
+      // (preserves post-adjudication spec clarification while blocking hand-edited `.specrule.yaml` without review)
+      const hasPriorAdjudicationReview =
+        latestMeta.review?.stage1 === 'pass' &&
+        latestMeta.review?.stage2 === 'pass' &&
+        latestMeta.review?.fingerprint === result.fingerprint &&
+        evidenceHasReviewBlock;
       const probeAdjudicatedSpecGap =
         probeBaseOk &&
         latestMeta.probe?.exitCode !== 0 &&
         latestMeta.probe?.adjudication === 'spec-gap' &&
-        Boolean(latestMeta.probe?.adjudicationNote?.trim());
+        validSpecGapNote &&
+        (Boolean(process.stdin.isTTY) || hasPriorAdjudicationReview);
       const probeReady = probePassed || probeAdjudicatedSpecGap;
 
       if (!probeReady) {

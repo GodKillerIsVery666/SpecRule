@@ -223,7 +223,10 @@ export async function runVerifyCommand(
     .filter(Boolean);
   const commandsToTrust = [
     ...configCommands,
-    ...(config.verification.probeCommand?.trim() ? [config.verification.probeCommand.trim()] : [])
+    // Never silently auto-trust config.yaml#probeCommand during non-TTY `verify --trust`
+    ...(process.stdin.isTTY && config.verification.probeCommand?.trim()
+      ? [config.verification.probeCommand.trim()]
+      : [])
   ];
 
   if (options.trust && commandsToTrust.length > 0) {

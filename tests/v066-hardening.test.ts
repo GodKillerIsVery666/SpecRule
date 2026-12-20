@@ -56,7 +56,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
   it('[S1] blocks post-review spec/living-spec tamper, unmapped scenario, Python test deletion, deleted RED receipt, and legacy v1 snapshots with zero file mutation while allowing bounded fix + tasks ticking', () => {
     const dir = makeTempDir('sr-v066-s1-');
     initGit(dir);
-    const testCmd = 'python -m unittest discover -s tests -p "test_*.py"';
+    const testCmd = 'python -B -m unittest discover -s tests -p "test_*.py"';
 
     fs.mkdirSync(path.join(dir, 'src', 'pricing'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'tests'), { recursive: true });
@@ -111,7 +111,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
       fs.readFileSync(testPath, 'utf8') +
       `\n    def test_s2_fee(self):\n        """[S2] fee"""\n        self.assertEqual(calc(3, 4, 2), 14)\n`;
     fs.writeFileSync(testPath, testWithS2, 'utf8');
-    expect(runBin(dir, ['verify', 'add-fee', '--red', '--test', 'python -m unittest tests/test_calc.py']).status).toBe(0);
+    expect(runBin(dir, ['verify', 'add-fee', '--red', '--test', 'python -B -m unittest tests/test_calc.py']).status).toBe(0);
 
     const prodPath = path.join(dir, 'src', 'pricing', 'calc.py');
     const prodV1 = 'def calc(a: int, b: int, fee: int = 0) -> int:\n    if a < 0 or b < 0 or fee < 0:\n        raise ValueError("neg")\n    return a * b + fee\n';
@@ -304,7 +304,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
   it('[S1b] blind-probe regressions: blocks --refresh-review with --allow-no-red/--test, config/stores/spec-index/CI/.husky tamper, >256KB files, and assertion-emptied tests with zero evidence/meta mutation', () => {
     const dir = makeTempDir('sr-v066-s1b-');
     initGit(dir);
-    const testCmd = 'python -m unittest discover -s tests -p "test_*.py"';
+    const testCmd = 'python -B -m unittest discover -s tests -p "test_*.py"';
 
     fs.mkdirSync(path.join(dir, 'src', 'pricing'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'tests'), { recursive: true });
@@ -362,7 +362,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
       `import unittest\nfrom src.pricing.calc import calc\n\nclass CalcTests(unittest.TestCase):\n    def test_s1_basic(self):\n        """[S1] basic"""\n        self.assertEqual(calc(2), 4)\n\n    def test_extra_helper(self):\n        self.assertEqual(calc(5), 7)\n`,
       'utf8'
     );
-    expect(runBin(dir, ['verify', 'chg-hard', '--red', '--test', 'python -m unittest tests/test_calc.py']).status).toBe(0);
+    expect(runBin(dir, ['verify', 'chg-hard', '--red', '--test', 'python -B -m unittest tests/test_calc.py']).status).toBe(0);
     const prodPath = path.join(dir, 'src', 'pricing', 'calc.py');
     const prodOrig = 'def calc(a: int) -> int:\n    return a + 2\n';
     fs.writeFileSync(prodPath, prodOrig, 'utf8');

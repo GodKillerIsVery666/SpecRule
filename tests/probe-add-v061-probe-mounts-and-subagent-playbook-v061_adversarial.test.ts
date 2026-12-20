@@ -111,6 +111,7 @@ describe('v0.6.1 adversarial blind probe', () => {
 
       const inspectAndFailCmd =
         'node -e "const fs=require(\'fs\');const m=fs.readdirSync(\'tests\').filter(f=>/^sr_probe_exec_[0-9a-f]+\\.rs$/.test(f));process.exit(m.length===1?2:9)"';
+      trustVerificationCommands(tmp, [inspectAndFailCmd, NOOP_CMD]);
       const res = await runChangeProbes(tmp, 'c1', { command: inspectAndFailCmd });
       expect({ passed: res.passed, exitCode: res.receipt.exitCode, testsDirCleaned: !fs.existsSync(path.join(tmp, 'tests')) }).toEqual({
         passed: false,
@@ -135,6 +136,7 @@ describe('v0.6.1 adversarial blind probe', () => {
       fs.mkdirSync(path.join(javaRepo, 'src', 'test', 'java'), { recursive: true });
       const jp = setupChange(javaRepo, 'c1');
       fs.writeFileSync(path.join(jp, 'SrProbeReservedTest.java'), makeJavaProbe('// specrule-probe-dir: src/test/java', 'package com.acme.sec;', 'CON'), 'utf8');
+      trustVerificationCommands(javaRepo, [NOOP_CMD]);
       await expect(runChangeProbes(javaRepo, 'c1', { command: NOOP_CMD })).rejects.toThrow(/PROBE_INVALID/);
 
       const pyRepo = path.join(tmp, 'py-repo');

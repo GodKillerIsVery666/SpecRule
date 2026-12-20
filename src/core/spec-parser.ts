@@ -9,6 +9,7 @@ import type {
   TaskItem,
   TaskSummary
 } from '../types.js';
+import { computeFencedLineMask } from './markdown-fence.js';
 
 const LIVING_REQUIREMENTS_HEADING = /^##\s+(?:Requirements|需求规范|需求)\s*$/i;
 const REQUIREMENT_HEADING = /^###\s+(?:Requirement|需求)\s*[:：]\s*(.+?)\s*$/i;
@@ -28,11 +29,16 @@ export function normalizeRequirementKey(name: string): string {
 
 export function parseScenarios(body: string, startLine: number): SpecScenario[] {
   const lines = body.split(/\r?\n/);
+  const { mask } = computeFencedLineMask(lines);
   const scenarios: SpecScenario[] = [];
   let current: { name: string; lines: string[]; line: number } | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
+    if (mask[i]) {
+      if (current) current.lines.push(line);
+      continue;
+    }
     const match = line.match(SCENARIO_HEADING);
     if (match) {
       if (current) {
@@ -76,6 +82,7 @@ export function parseScenarios(body: string, startLine: number): SpecScenario[] 
 
 export function parseRequirementsBlock(block: string, baseLine: number): SpecRequirement[] {
   const lines = block.split(/\r?\n/);
+  const { mask } = computeFencedLineMask(lines);
   const requirements: SpecRequirement[] = [];
   let current: {
     name: string;
@@ -86,12 +93,19 @@ export function parseRequirementsBlock(block: string, baseLine: number): SpecReq
 
   const flush = () => {
     if (!current) return;
+    const leadingBlankLines = (() => {
+      let lead = 0;
+      while (lead < current.lines.length && !(current.lines[lead] ?? '').trim()) {
+        lead++;
+      }
+      return lead;
+    })();
     const body = current.lines.join('\n').trim();
     requirements.push({
       name: current.name,
       rawHeading: current.rawHeading,
       body,
-      scenarios: parseScenarios(body, current.line + 1),
+      scenarios: parseScenarios(body, current.line + 1 + leadingBlankLines),
       line: current.line
     });
     current = null;
@@ -99,6 +113,10 @@ export function parseRequirementsBlock(block: string, baseLine: number): SpecReq
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
+    if (mask[i]) {
+      if (current) current.lines.push(line);
+      continue;
+    }
     const match = line.match(REQUIREMENT_HEADING);
     if (match) {
       flush();
@@ -119,11 +137,13 @@ export function parseRequirementsBlock(block: string, baseLine: number): SpecReq
 
 export function parseLivingSpec(markdown: string): ParsedLivingSpec {
   const lines = markdown.split(/\r?\n/);
+  const { mask } = computeFencedLineMask(lines);
   let reqStart = -1;
   let reqEnd = lines.length;
   let requirementsHeading = '## Requirements';
 
   for (let i = 0; i < lines.length; i++) {
+    if (mask[i]) continue;
     const line = lines[i] ?? '';
     if (reqStart === -1) {
       if (LIVING_REQUIREMENTS_HEADING.test(line)) {
@@ -160,6 +180,7 @@ export function parseLivingSpec(markdown: string): ParsedLivingSpec {
 
 export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
   const lines = markdown.split(/\r?\n/);
+  const { mask } = computeFencedLineMask(lines);
   const result: ParsedDeltaSpec = {
     added: [],
     modified: [],
@@ -180,6 +201,10 @@ export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
+    if (mask[i]) {
+      if (current) current.lines.push(line);
+      continue;
+    }
     const deltaMatch = line.match(DELTA_SECTION_HEADING);
     if (deltaMatch) {
       if (current) sections.push(current);
@@ -231,10 +256,12 @@ export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
 }
 
 function parseRenamePairs(lines: string[], startLine: number): DeltaRename[] {
+  const { mask } = computeFencedLineMask(lines);
   const pairs: DeltaRename[] = [];
   let pendingFrom: { value: string; line: number } | null = null;
 
   for (let i = 0; i < lines.length; i++) {
+    if (mask[i]) continue;
     const line = (lines[i] ?? '').trim();
     const fromMatch = line.match(RENAME_FROM);
     if (fromMatch) {
@@ -282,9 +309,11 @@ export function renderLivingSpec(spec: ParsedLivingSpec): string {
 
 export function parseTasks(markdown: string): TaskSummary {
   const lines = markdown.split(/\r?\n/);
+  const { mask } = computeFencedLineMask(lines);
   const items: TaskItem[] = [];
 
   for (let i = 0; i < lines.length; i++) {
+    if (mask[i]) continue;
     const line = lines[i] ?? '';
     const match = line.match(TASK_CHECKBOX);
     if (match) {
