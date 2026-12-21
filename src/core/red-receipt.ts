@@ -306,16 +306,17 @@ function stripStringsForAssertionScan(
   return out.join('');
 }
 
-const MULTI_LANG_ASSERT_LINE_RE =
-  /(?:(?:^|:)\s*assert(?:\s+|\()|(?<!\.\s*)(?<![.\w$])expect\s*\(|\bself\.assert\w*\s*\(|(?<!\.\s*)(?<![.\w$])assert(?:\.\w+)?\s*\(|(?<!\.\s*)(?<![.\w$])(?:assertEquals|assertNotEquals|assertTrue|assertFalse|assertNull|assertNotNull|assertSame|assertNotSame|assertArrayEquals|assertIterableEquals|assertLinesMatch|assertThrows(?:[A-Z]\w*)?|assertDoesNotThrow|assertAll|assertTimeout(?:Preemptively)?|assertThat)\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/;
+export const SHARED_MULTI_LANG_ASSERT_PATTERN_SOURCE =
+  '(?:(?:^|:)\\s*assert(?:\\s+|\\()|(?<!\\.\\s*)(?<![.\\w$])expect\\s*\\(|\\bself\\.assert\\w*\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])assert(?:\\.\\w+)?\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])(?:assertEquals|assertNotEquals|assertTrue|assertFalse|assertNull|assertNotNull|assertSame|assertNotSame|assertArrayEquals|assertIterableEquals|assertLinesMatch|assertThrows(?:[A-Z]\\w*)?|assertDoesNotThrow|assertAll|assertTimeout(?:Preemptively)?|assertThat)\\s*\\(|\\bthrow\\s+new\\s+(?:java\\.lang\\.)?AssertionError\\s*\\(|\\b(?:debug_)?assert(?:_eq|_ne)?!\\s*\\(|\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\\s*\\(|\\b(?:require|assert)\\.\\w+\\s*\\(|\\bpytest\\.raises\\s*\\(|\\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\\w+)?\\s*\\(|\\b(?:Assert|Assertions)\\.\\w+\\s*\\()';
 
-const MULTI_LANG_ASSERT_COUNT_RE =
-  /(?:(?:^|:)\s*assert(?:\s+|\()|(?<!\.\s*)(?<![.\w$])expect\s*\(|\bself\.assert\w*\s*\(|(?<!\.\s*)(?<![.\w$])assert(?:\.\w+)?\s*\(|(?<!\.\s*)(?<![.\w$])(?:assertEquals|assertNotEquals|assertTrue|assertFalse|assertNull|assertNotNull|assertSame|assertNotSame|assertArrayEquals|assertIterableEquals|assertLinesMatch|assertThrows(?:[A-Z]\w*)?|assertDoesNotThrow|assertAll|assertTimeout(?:Preemptively)?|assertThat)\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/gm;
+const MULTI_LANG_ASSERT_LINE_RE = new RegExp(SHARED_MULTI_LANG_ASSERT_PATTERN_SOURCE);
+
+const MULTI_LANG_ASSERT_COUNT_RE = new RegExp(SHARED_MULTI_LANG_ASSERT_PATTERN_SOURCE, 'gm');
 
 /**
  * Extracts normalized assertion statement tokens from a test block body (comment/whitespace stripped)
  * so benign formatting or comment tweaks do NOT invalidate RED receipts while deleted or weakened
- * assertions are strictly caught.
+ * assertions are strictly caught. Also handles multiline plain-JDK `throw\n  new AssertionError(...)`.
  */
 export function extractAssertionTokens(
   rawBlock: string,
@@ -327,24 +328,112 @@ export function extractAssertionTokens(
   const maskedLines = stringMasked.split('\n');
 
   const tokens: string[] = [];
+  const matchedLineIndices = new Set<number>();
   for (let i = 0; i < rawLines.length; i++) {
     const line = (rawLines[i] ?? '').trim();
     const maskedLine = (maskedLines[i] ?? '').trim();
     if (!line || !maskedLine) continue;
     if (MULTI_LANG_ASSERT_LINE_RE.test(maskedLine)) {
+      matchedLineIndices.add(i);
       tokens.push(line.replace(/\s+/g, ' ').replace(/;$/, '').trim());
+    }
+  }
+
+  // Handle multiline plain-JDK `throw\n  new [java.lang.]AssertionError(` statements cleanly
+  if (style === 'c-family') {
+    const singleLineThrowRe = /\bthrow\s+new\s+(?:java\.lang\.)?AssertionError\s*\(/;
+    const multilineThrowRe = /\bthrow\s+new\s+(?:java\.lang\.)?AssertionError\s*\(/gm;
+    let m: RegExpExecArray | null;
+    while ((m = multilineThrowRe.exec(stringMasked)) !== null) {
+      if (!m[0].includes('\n')) continue;
+      const startLine = stringMasked.slice(0, m.index).split('\n').length - 1;
+      const endLine = stringMasked.slice(0, m.index + m[0].length).split('\n').length - 1;
+      let alreadyMatchedAsThrow = false;
+      for (let ln = startLine; ln <= endLine; ln++) {
+        if (singleLineThrowRe.test(maskedLines[ln] ?? '')) {
+          alreadyMatchedAsThrow = true;
+          break;
+        }
+      }
+      if (alreadyMatchedAsThrow) continue;
+      const joined = rawLines
+        .slice(startLine, endLine + 1)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .replace(/;$/, '')
+        .trim();
+      if (joined) {
+        tokens.push(joined);
+      }
     }
   }
   return tokens;
 }
 
-export function countAssertionsInTestContent(content: string): number {
-  const style: 'c-family' | 'python' =
-    /^\s*(?:def\s+(?:test_|\w+\s*\(\s*self\b)|class\s+\w+\s*\([^)]*unittest\.TestCase|import\s+pytest|import\s+unittest|from\s+pytest)|\bself\.assert\w*\s*\(/m.test(
-      content
+function stripTripleQuotedStringsOnly(code: string): string {
+  const out: string[] = [];
+  let i = 0;
+  const n = code.length;
+  while (i < n) {
+    const ch = code[i]!;
+    if ((ch === '"' || ch === "'") && code.slice(i, i + 3) === ch.repeat(3)) {
+      const delim = ch.repeat(3);
+      out.push(ch + ch);
+      i += 3;
+      while (i < n) {
+        if (code[i] === '\\' && i + 1 < n) {
+          if (code[i + 1] === '\n') out.push('\n');
+          i += 2;
+          continue;
+        }
+        if (code.slice(i, i + 3) === delim) {
+          i += 3;
+          break;
+        }
+        if (code[i] === '\n') out.push('\n');
+        i++;
+      }
+      continue;
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join('');
+}
+
+function detectAssertionScanCommentStyle(content: string): 'c-family' | 'python' {
+  // Strip triple-quoted strings FIRST (safe for both Python docstrings and Java `"""..."""` text blocks)
+  // without running C-style `/*` block-comment stripping across Python `#` comments (prevents `# /*` from
+  // swallowing a real Python test file!), while ignoring C-family `//` & `#` comment lines.
+  const normalized = content.replace(/\r\n/g, '\n');
+  const noTriple = stripTripleQuotedStringsOnly(normalized);
+  const nonCommentLines = noTriple
+    .split('\n')
+    .filter((l) => !/^\s*(?:\/\/|#|\/\*|\*)/.test(l))
+    .join('\n');
+
+  if (
+    /^\s*(?:(?:async\s+)?def\s+(?:test_|\w+\s*\(\s*self\b)|class\s+\w+\s*\([^)]*unittest\.TestCase|import\s+(?:pytest|unittest)\b|from\s+(?:pytest|unittest)\b)/m.test(
+      nonCommentLines
     )
-      ? 'python'
-      : 'c-family';
+  ) {
+    return 'python';
+  }
+  // Check `self.assert*(` strictly outside both C-family (`//`, `/*...*/`) and Python (`#`) comments
+  const cAndPyCommentStripped = stripStringsForAssertionScan(
+    stripCommentsPreservingLiterals(
+      noTriple.replace(/^\s*#.*$/gm, ''),
+      'c-family'
+    ),
+    'c-family'
+  );
+  return /\bself\.assert\w*\s*\(/.test(cAndPyCommentStripped) ? 'python' : 'c-family';
+}
+
+export function countAssertionsInTestContent(content: string): number {
+  const style = detectAssertionScanCommentStyle(content);
   const stripped = stripStringsForAssertionScan(
     stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style),
     style
@@ -387,7 +476,7 @@ function normalizePythonBlockLines(raw: string): string[] {
 }
 
 const IMPORT_LINE_RE =
-  /^(?:import\s+.+|from\s+[\w.]+\s+import\s+.+|(?:const|let|var)\s+[^=]+=\s*require\s*\(.+|use\s+[\w:]+.+|#include\s+[<"].+|using\s+[\w.]+;)/;
+  /^(?:import\s+.+|export\s+\{[^}]*\}\s+from\s+['"].+|from\s+[\w.]+\s+import\s+.+|(?:const|let|var)\s+[^=]+=\s*require\s*\(.+|use\s+[\w:]+.+|#include\s+[<"].+|using\s+[\w.]+;)/;
 
 /**
  * Masks comments (//..., /*...*\/, #...) with spaces while preserving ALL string literals
@@ -515,9 +604,163 @@ function detectTestFileCommentStyle(content: string): 'c-family' | 'python' {
     : 'c-family';
 }
 
+function canPrecedeJsRegexLiteral(prevNonWs: string): boolean {
+  if (!prevNonWs) return true;
+  return '([,{;:=!&|?+-*%^~<>'.includes(prevNonWs);
+}
+
+function findJsRegexLiteralEnd(code: string, slashIdx: number): number {
+  let inClass = false;
+  for (let i = slashIdx + 1; i < code.length; i++) {
+    const ch = code[i]!;
+    if (ch === '\n' || ch === '\r') return -1;
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (ch === '[') {
+      inClass = true;
+      continue;
+    }
+    if (ch === ']') {
+      inClass = false;
+      continue;
+    }
+    if (ch === '/' && !inClass) {
+      let end = i;
+      while (end + 1 < code.length && /[a-z]/i.test(code[end + 1]!)) end++;
+      return end;
+    }
+  }
+  return -1;
+}
+
 /**
- * Collapses multiline `import { ... } from '...'` and Python `from ... import (...)` statements
- * into single normalized logical lines before import parsing.
+ * Replaces JS/TS backtick template literal interiors (`...`) with empty backticks (preserving
+ * line breaks), properly handling JS regex literals (e.g. `/`/`) and nested `${...}` template
+ * expressions (including strings/regexes/nested templates inside `${...}`) so backtick state
+ * can NEVER desync to expose fake `import` lines embedded inside template literals.
+ */
+function stripJsTemplateLiteralBodies(code: string): string {
+  const out: string[] = [];
+  const n = code.length;
+
+  const consumeTemplate = (startIdx: number): number => {
+    out.push('``');
+    let j = startIdx + 1;
+    while (j < n) {
+      const c = code[j]!;
+      if (c === '\\' && j + 1 < n) {
+        if (code[j + 1] === '\n') out.push('\n');
+        j += 2;
+        continue;
+      }
+      if (c === '`') {
+        return j + 1;
+      }
+      if (c === '$' && code[j + 1] === '{') {
+        j += 2;
+        let braceDepth = 1;
+        let innerPrevNonWs = '{';
+        while (j < n && braceDepth > 0) {
+          const ic = code[j]!;
+          if (ic === '"' || ic === "'") {
+            let k = j + 1;
+            while (k < n) {
+              if (code[k] === '\\' && k + 1 < n) {
+                k += 2;
+                continue;
+              }
+              if (code[k] === ic || code[k] === '\n') {
+                k++;
+                break;
+              }
+              k++;
+            }
+            j = k;
+            innerPrevNonWs = ic;
+            continue;
+          }
+          if (ic === '`') {
+            j = consumeTemplate(j);
+            innerPrevNonWs = '`';
+            continue;
+          }
+          if (ic === '/' && canPrecedeJsRegexLiteral(innerPrevNonWs)) {
+            const reEnd = findJsRegexLiteralEnd(code, j);
+            if (reEnd !== -1) {
+              j = reEnd + 1;
+              innerPrevNonWs = '/';
+              continue;
+            }
+          }
+          if (ic === '{') {
+            braceDepth++;
+            innerPrevNonWs = '{';
+          } else if (ic === '}') {
+            braceDepth--;
+            innerPrevNonWs = '}';
+          } else if (ic === '\n') {
+            out.push('\n');
+          } else if (!/\s/.test(ic)) {
+            innerPrevNonWs = ic;
+          }
+          j++;
+        }
+        continue;
+      }
+      if (c === '\n') out.push('\n');
+      j++;
+    }
+    return j;
+  };
+
+  let i = 0;
+  let prevNonWs = '';
+  while (i < n) {
+    const ch = code[i]!;
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < n) {
+        if (code[j] === '\\' && j + 1 < n) {
+          j += 2;
+          continue;
+        }
+        if (code[j] === ch || code[j] === '\n') {
+          j++;
+          break;
+        }
+        j++;
+      }
+      out.push(code.slice(i, j));
+      i = j;
+      prevNonWs = ch;
+      continue;
+    }
+    if (ch === '/' && canPrecedeJsRegexLiteral(prevNonWs)) {
+      const reEnd = findJsRegexLiteralEnd(code, i);
+      if (reEnd !== -1) {
+        out.push(code.slice(i, reEnd + 1));
+        i = reEnd + 1;
+        prevNonWs = '/';
+        continue;
+      }
+    }
+    if (ch === '`') {
+      i = consumeTemplate(i);
+      prevNonWs = '`';
+      continue;
+    }
+    out.push(ch);
+    if (!/\s/.test(ch)) prevNonWs = ch;
+    i++;
+  }
+  return out.join('');
+}
+
+/**
+ * Collapses multiline `import ... from '...'`, `export { ... } from '...'`, and Python
+ * `from ... import (...)` statements into single normalized logical lines before import parsing.
  */
 function collapseMultilineImports(stripped: string): string[] {
   const rawLines = stripped.split('\n');
@@ -525,8 +768,10 @@ function collapseMultilineImports(stripped: string): string[] {
   for (let i = 0; i < rawLines.length; i++) {
     let cur = rawLines[i]!.trim();
     if (!cur) continue;
-    // Multiline JS/TS `import ...` spanning braces until `from`
-    if (/^import\b/.test(cur) && !/\bfrom\b/.test(cur) && (cur.includes('{') || !cur.endsWith(';'))) {
+    // Multiline JS/TS `import ...` or `export { ... } from ...` spanning braces/newlines until `from`
+    const isJsImportStart = /^import(?:\s|$)/.test(cur) && !/\bfrom\s+['"]/.test(cur) && !cur.endsWith(';');
+    const isJsReexportStart = /^export\s*(?:type\s+)?\{/.test(cur) && !/\bfrom\s+['"]/.test(cur) && !cur.endsWith(';');
+    if (isJsImportStart || isJsReexportStart) {
       let openBraces = (cur.match(/\{/g)?.length ?? 0) - (cur.match(/\}/g)?.length ?? 0);
       while (i + 1 < rawLines.length && (openBraces > 0 || !/\bfrom\s+['"]/.test(cur))) {
         const nextLine = rawLines[i + 1]!.trim();
@@ -534,8 +779,17 @@ function collapseMultilineImports(stripped: string): string[] {
           i++;
           continue;
         }
-        // Stop merging if next line clearly begins another statement
-        if (openBraces <= 0 && !nextLine.startsWith('}') && !nextLine.startsWith('from ')) {
+        // Stop merging if next line clearly begins another unrelated statement
+        const canContinue =
+          openBraces > 0 ||
+          nextLine.startsWith('{') ||
+          nextLine.startsWith('}') ||
+          nextLine.startsWith('*') ||
+          nextLine.startsWith(',') ||
+          /^from\b/.test(nextLine) ||
+          /^type\b/.test(nextLine) ||
+          (cur === 'import' && /^[A-Za-z_$]/.test(nextLine));
+        if (!canContinue) {
           break;
         }
         cur = `${cur} ${nextLine}`;
@@ -559,7 +813,8 @@ function extractImportMetadata(content: string): {
   importedIdentifiers: string[];
 } {
   const style = detectTestFileCommentStyle(content);
-  const stripped = stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style);
+  const commentStripped = stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style);
+  const stripped = style === 'c-family' ? stripJsTemplateLiteralBodies(commentStripped) : commentStripped;
   const importStatements: string[] = [];
   const idSet = new Set<string>();
 
@@ -1383,15 +1638,81 @@ export function extractTestBlocks(content: string): TestBlockSnapshot[] {
   return blocks;
 }
 
+export interface MissingEsmExportMatch {
+  moduleSpecifier: string;
+  exportName: string;
+}
+
+const ANSI_ESCAPE_RE = /\x1B\[[0-9;]*m/g;
+
+const NODE_ESM_MISSING_EXPORT_LINE_RE =
+  /^\s*(?:Uncaught\s+)?(?:Error:\s*)?SyntaxError:\s*The requested module\s+(['"])([^'"]+)\1\s+does not provide an export named\s+(['"])([A-Za-z_$][\w$]*)\3\.?\s*$/;
+
+const BUN_ESM_MISSING_EXPORT_LINE_RE =
+  /^\s*(?:Uncaught\s+)?(?:Error:\s*)?SyntaxError:\s*Export named\s+(['"])([A-Za-z_$][\w$]*)\1\s+not found in module\s+(['"])([^'"]+)\3\.?\s*$/;
+
+function extractEsmMissingExportFromLine(rawLine: string): MissingEsmExportMatch | null {
+  const line = rawLine.replace(ANSI_ESCAPE_RE, '').trim();
+  const nodeMatch = line.match(NODE_ESM_MISSING_EXPORT_LINE_RE);
+  if (nodeMatch) {
+    return { moduleSpecifier: nodeMatch[2]!, exportName: nodeMatch[4]! };
+  }
+  const bunMatch = line.match(BUN_ESM_MISSING_EXPORT_LINE_RE);
+  if (bunMatch) {
+    return { moduleSpecifier: bunMatch[4]!, exportName: bunMatch[2]! };
+  }
+  return null;
+}
+
+function isNonFatalSyntaxMentionLine(cleanLine: string): boolean {
+  // Never exempt lines that contain an actual runtime/compiler syntax error header (`SyntaxError:`,
+  // `ParseError:`, `IndentationError:`) or bare `Unexpected token` outside quoted source literals.
+  const trimmed = cleanLine.trim();
+  // 1. Vitest/Jest numbered code-frame snippets (`  63|   "SyntaxError: ..."`):
+  //    Exempt ONLY when the syntax keyword sits inside a quoted string/comment, NEVER a bare `12 | ParseError: ...`!
+  const codeFrameMatch = trimmed.match(/^(?:>\s*)?\d+\s*\|(.*)$/);
+  if (codeFrameMatch) {
+    const frameBody = codeFrameMatch[1] ?? '';
+    const frameCodeOnly = stripStringsForAssertionScan(
+      stripCommentsPreservingLiterals(frameBody, 'c-family'),
+      'c-family'
+    );
+    return !/\b(?:SyntaxError|IndentationError|ParseError|Unexpected token)\b/i.test(frameCodeOnly);
+  }
+  // 2. Failing test-title headers (`FAIL tests/parser.test.ts > throws SyntaxError on invalid JSON`):
+  //    MUST NOT start with `FAIL SyntaxError` / `✖ SyntaxError` or contain `SyntaxError:` / `Unexpected token|end of input|identifier|EOF`!
+  if (/^(?:FAIL\s|✖\s|✗\s|×\s|test at\s)/i.test(trimmed)) {
+    if (/^(?:FAIL|✖|✗|×)\s+(?:SyntaxError|IndentationError|ParseError)\b/i.test(trimmed)) return false;
+    if (/(?:^|[\s:])(?:SyntaxError|IndentationError|ParseError)\s*:/i.test(trimmed)) return false;
+    if (/\bUnexpected\s+(?:token|end\s+of\s+input|identifier|EOF)\b/i.test(trimmed)) return false;
+    return true;
+  }
+  // 3. AssertionError / Expected / Received / Actual lines mentioning `SyntaxError` as an expected class name:
+  //    Reject if it embeds a real `SyntaxError:`/`ParseError:`/`IndentationError:` header or `Unexpected token|end of input`.
+  if (/^(?:AssertionError(?:\s*\[[^\]]+\])?|Expected|Received|Actual)\s*:/i.test(trimmed)) {
+    const colonIdx = trimmed.indexOf(':');
+    const rest = colonIdx === -1 ? '' : trimmed.slice(colonIdx + 1);
+    if (/(?:^|[\s:])(?:SyntaxError|IndentationError|ParseError)\s*:/i.test(rest)) return false;
+    if (/\bUnexpected\s+(?:token|end\s+of\s+input|identifier|EOF)\b/i.test(rest)) return false;
+    return true;
+  }
+  return false;
+}
+
 /**
  * Classifies RED test runner output into `strong` (real assertion failure),
- * `weak` (legitimate compile/missing-module failure before prod file exists),
+ * `weak` (legitimate compile/missing-module/missing-ESM-export failure before prod implementation),
  * or `invalid` (syntax error, zero tests collected, all skipped, or placeholder TODO cheat).
  */
 export function classifyRedOutput(
   output: string,
   exitCode: number
-): { quality: RedReceiptQuality; reason: string; failedCount: number } {
+): {
+  quality: RedReceiptQuality;
+  reason: string;
+  failedCount: number;
+  missingEsmExports?: MissingEsmExportMatch[];
+} {
   if (exitCode === 0) {
     return { quality: 'invalid', reason: 'Command exited 0 (passed) instead of failing RED.', failedCount: 0 };
   }
@@ -1401,7 +1722,25 @@ export function classifyRedOutput(
     return { quality: 'invalid', reason: 'Zero tests were executed during RED run.', failedCount: 0 };
   }
 
-  if (/\b(?:SyntaxError|IndentationError|ParseError|Unexpected token)\b/i.test(text)) {
+  const missingEsmExports: MissingEsmExportMatch[] = [];
+  let hasFatalSyntaxError = false;
+  for (const rawLine of text.replace(/\r\n/g, '\n').split('\n')) {
+    const cleanLine = rawLine.replace(ANSI_ESCAPE_RE, '');
+    const esmMissing = extractEsmMissingExportFromLine(cleanLine);
+    if (esmMissing) {
+      missingEsmExports.push(esmMissing);
+      continue;
+    }
+    if (isNonFatalSyntaxMentionLine(cleanLine)) {
+      continue;
+    }
+    if (/\b(?:SyntaxError|IndentationError|ParseError|Unexpected token)\b/i.test(cleanLine)) {
+      hasFatalSyntaxError = true;
+      break;
+    }
+  }
+
+  if (hasFatalSyntaxError) {
     return {
       quality: 'invalid',
       reason: 'RED failed due to SyntaxError/ParseError rather than missing behavior.',
@@ -1423,6 +1762,16 @@ export function classifyRedOutput(
     text.match(/FAILURES?\s*\((\d+)\)/i) ??
     text.match(/Tests?\s+(\d+)\s+failed/i);
   const failedCount = failCountMatch ? Math.max(1, Number(failCountMatch[1])) : 1;
+
+  if (missingEsmExports.length > 0) {
+    return {
+      quality: 'weak',
+      reason:
+        'Missing new ESM export (valid compile-phase TDD RED; implement the exported symbol and verify GREEN).',
+      failedCount,
+      missingEsmExports
+    };
+  }
 
   // Legitimate compile / missing newly-tested module RED (common in pure TDD for TS/Go/Rust/Python)
   if (
@@ -2824,6 +3173,359 @@ export function isSafeTargetedRedTestCommand(projectRoot: string, command: strin
   return parseSafeTargetedRedCommand(projectRoot, command) !== null;
 }
 
+function stripFileUrlPrefixStrict(spec: string): { pathStr: string; hasQueryOrHash: boolean } | null {
+  if (!/^file:\/\//i.test(spec)) {
+    const hasQueryOrHash = spec.includes('?') || spec.includes('#');
+    return { pathStr: spec, hasQueryOrHash };
+  }
+  try {
+    const u = new URL(spec);
+    const hasQueryOrHash = Boolean(u.search || u.hash);
+    let p = decodeURIComponent(u.pathname);
+    if (process.platform === 'win32' && /^\/[A-Za-z]:/.test(p)) {
+      p = p.slice(1);
+    }
+    return { pathStr: p, hasQueryOrHash };
+  } catch {
+    return null;
+  }
+}
+
+interface EsmStaticImportBinding {
+  testRelPath: string;
+  specifier: string;
+  exportName: string;
+  resolvedAbsPath: string | null;
+}
+
+function extractBindingIdentifiersFromPattern(pattern: string): Set<string> {
+  const names = new Set<string>();
+  const trimmed = pattern.trim();
+  if (!trimmed) return names;
+  if (/^[A-Za-z_$][\w$]*$/.test(trimmed)) {
+    names.add(trimmed);
+    return names;
+  }
+  // Recursively parse object `{ key: binding, shorthand }` and array `[a, ...rest]` patterns
+  const inner =
+    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
+      ? trimmed.slice(1, -1)
+      : trimmed;
+  const isObject = trimmed.startsWith('{') && trimmed.endsWith('}');
+  // Split on top-level commas
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i]!;
+    if (c === '{' || c === '[' || c === '(') depth++;
+    else if (c === '}' || c === ']' || c === ')') depth--;
+    else if (c === ',' && depth === 0) {
+      parts.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(inner.slice(start));
+
+  for (const rawPart of parts) {
+    let part = rawPart.trim();
+    if (!part) continue;
+    if (part.startsWith('...')) part = part.slice(3).trim();
+    // Strip top-level default initializer `= expr`
+    let eqDepth = 0;
+    let eqIdx = -1;
+    for (let i = 0; i < part.length; i++) {
+      const c = part[i]!;
+      if (c === '{' || c === '[' || c === '(') eqDepth++;
+      else if (c === '}' || c === ']' || c === ')') eqDepth--;
+      else if (c === '=' && eqDepth === 0) {
+        eqIdx = i;
+        break;
+      }
+    }
+    if (eqIdx !== -1) part = part.slice(0, eqIdx).trim();
+    if (!part) continue;
+
+    if (isObject) {
+      // Find top-level `:` separating property key from bound pattern
+      let colDepth = 0;
+      let colIdx = -1;
+      for (let i = 0; i < part.length; i++) {
+        const c = part[i]!;
+        if (c === '{' || c === '[' || c === '(') colDepth++;
+        else if (c === '}' || c === ']' || c === ')') colDepth--;
+        else if (c === ':' && colDepth === 0) {
+          colIdx = i;
+          break;
+        }
+      }
+      const target = colIdx !== -1 ? part.slice(colIdx + 1).trim() : part;
+      for (const id of extractBindingIdentifiersFromPattern(target)) names.add(id);
+    } else {
+      for (const id of extractBindingIdentifiersFromPattern(part)) names.add(id);
+    }
+  }
+  return names;
+}
+
+function extractExportedVarDeclNames(codeOnly: string): Set<string> {
+  const names = new Set<string>();
+  const re = /\bexport\s+(?:declare\s+)?(?:const|let|var)\s+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(codeOnly)) !== null) {
+    let i = m.index + m[0].length;
+    const len = codeOnly.length;
+    // Walk comma-separated declarators until statement terminates (`;` or unbracketed newline after complete initializer)
+    while (i < len) {
+      while (i < len && /\s/.test(codeOnly[i]!)) i++;
+      if (i >= len || codeOnly[i] === ';') break;
+      // Read binding pattern (identifier, `{ ... }`, or `[ ... ]`)
+      const patStart = i;
+      if (codeOnly[i] === '{' || codeOnly[i] === '[') {
+        const openCh = codeOnly[i]!;
+        const closeCh = openCh === '{' ? '}' : ']';
+        let d = 0;
+        while (i < len) {
+          if (codeOnly[i] === openCh) d++;
+          else if (codeOnly[i] === closeCh) {
+            d--;
+            if (d === 0) {
+              i++;
+              break;
+            }
+          }
+          i++;
+        }
+      } else {
+        while (i < len && /[A-Za-z0-9_$]/.test(codeOnly[i]!)) i++;
+      }
+      const pat = codeOnly.slice(patStart, i).trim();
+      for (const id of extractBindingIdentifiersFromPattern(pat)) names.add(id);
+
+      // Advance past optional `: Type` and `= initializer` until top-level `,` or `;`
+      let depth = 0;
+      let sawComma = false;
+      while (i < len) {
+        const c = codeOnly[i]!;
+        if (c === '{' || c === '[' || c === '(') {
+          depth++;
+        } else if (c === '}' || c === ']' || c === ')') {
+          if (depth > 0) depth--;
+        } else if (depth === 0) {
+          if (c === ';') {
+            i++;
+            break;
+          }
+          if (c === ',') {
+            sawComma = true;
+            i++;
+            break;
+          }
+        }
+        i++;
+      }
+      if (!sawComma) break;
+    }
+  }
+  return names;
+}
+
+function moduleFileAlreadyProvidesExport(
+  absFilePath: string,
+  exportName: string,
+  canonicalRoot: string,
+  visited = new Set<string>(),
+  depth = 0
+): boolean {
+  if (depth > 8) return false;
+  const visitKey = normalizeRepoKey(canonicalRealPath(absFilePath));
+  if (visited.has(visitKey)) return false;
+  visited.add(visitKey);
+
+  let raw: string;
+  try {
+    const lst = fs.lstatSync(absFilePath);
+    if (lst.isSymbolicLink() || !lst.isFile()) return false;
+    const real = fs.realpathSync.native(absFilePath);
+    if (!isContainedInRoot(real, canonicalRoot)) return false;
+    raw = fs.readFileSync(real, 'utf8');
+  } catch {
+    return false;
+  }
+
+  const commentStripped = stripCommentsPreservingLiterals(raw.replace(/\r\n/g, '\n'), 'c-family');
+  const codeOnly = stripStringsForAssertionScan(commentStripped, 'c-family');
+  if (exportName === 'default') {
+    if (/\bexport\s+default\b/.test(codeOnly)) return true;
+    if (/\bexport\s*\{[^}]*\bas\s+default\b/.test(codeOnly)) return true;
+    return false;
+  }
+  const escaped = exportName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // 1. Direct declarations: `export [async] function foo`, `export class foo`, `export enum foo`
+  if (
+    new RegExp(
+      `\\bexport\\s+(?:declare\\s+)?(?:(?:async\\s+)?function\\s*\\*?\\s+|(?:abstract\\s+)?class\\s+|enum\\s+)${escaped}\\b`
+    ).test(codeOnly)
+  ) {
+    return true;
+  }
+  // 2. Variable declarations (single, multi-variable comma list, and arbitrarily nested object/array destructuring!)
+  if (extractExportedVarDeclNames(codeOnly).has(exportName)) {
+    return true;
+  }
+  // 3. Namespace re-export: `export * as ns from '...'`
+  if (new RegExp(`\\bexport\\s+\\*\\s+as\\s+${escaped}\\s+from\\b`).test(codeOnly)) {
+    return true;
+  }
+  // 4. Export list: `export { foo }`, `export { bar as foo }`, `export { foo } from '...'`
+  const exportListRe = /\bexport\s*\{([^}]+)\}/g;
+  let em: RegExpExecArray | null;
+  while ((em = exportListRe.exec(codeOnly)) !== null) {
+    for (const part of em[1]!.split(',')) {
+      const cleaned = part.trim().replace(/^type\s+/, '');
+      if (!cleaned) continue;
+      const asMatch = cleaned.match(/\bas\s+([A-Za-z_$][\w$]*)$/);
+      const exported = asMatch ? asMatch[1] : cleaned.match(/^([A-Za-z_$][\w$]*)$/)?.[1];
+      if (exported === exportName) return true;
+    }
+  }
+  // 5. Wildcard barrel re-export: `export * from './impl.mjs'` (follows relative in-repo targets safely)
+  const noTemplates = stripJsTemplateLiteralBodies(commentStripped);
+  const starReexportRe = /\bexport\s+\*\s+from\s+(['"])([^'"]+)\1/g;
+  let sm: RegExpExecArray | null;
+  while ((sm = starReexportRe.exec(noTemplates)) !== null) {
+    const spec = sm[2]!;
+    if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+    const nextAbs = path.resolve(path.dirname(absFilePath), spec);
+    if (moduleFileAlreadyProvidesExport(nextAbs, exportName, canonicalRoot, visited, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function collectEsmStaticImportBindings(
+  projectRoot: string,
+  testFiles: readonly RedTestFileSnapshot[]
+): EsmStaticImportBinding[] {
+  const bindings: EsmStaticImportBinding[] = [];
+  for (const tf of testFiles) {
+    const testDir = path.dirname(path.resolve(projectRoot, ...tf.relPath.split('/')));
+    for (const stmt of tf.importStatements ?? []) {
+      const fromMatch = stmt.match(/\bfrom\s+(['"])([^'"]+)\1\s*$/);
+      if (!fromMatch) continue;
+      const specifier = fromMatch[2]!;
+      // Only relative in-repo module specifiers are valid targets for TDD missing-export RED
+      // (blocks `node:path`, bare npm packages, and arbitrary non-relative spoofs).
+      if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
+      const resolvedAbsPath = canonicalRealPath(path.resolve(testDir, specifier));
+
+      // 1. Named import or static re-export: `import { a, b as c } from '...'` / `export { a } from '...'`
+      const esNamed = stmt.match(/^(?:import|export)\s+(?:type\s+)?\{([^}]+)\}\s+from\b/);
+      if (esNamed) {
+        if (/^(?:import|export)\s+type\s+\{/.test(stmt)) continue;
+        for (const rawPart of esNamed[1]!.split(',')) {
+          const cleaned = rawPart.trim();
+          if (!cleaned || /^type\s+/.test(cleaned)) continue;
+          const origMatch = cleaned.match(/^(?:(['"])([^'"]+)\1|([A-Za-z_$][\w$]*))(?:\s+as\s+[A-Za-z_$][\w$]*)?$/);
+          const origName = origMatch?.[2] ?? origMatch?.[3];
+          if (origName) {
+            bindings.push({ testRelPath: tf.relPath, specifier, exportName: origName, resolvedAbsPath });
+          }
+        }
+        continue;
+      }
+
+      // 2. Default + namespace: `import Def, * as ns from '...'`
+      const esDefaultAndStar = stmt.match(
+        /^import\s+(?!type\s+)([A-Za-z_$][\w$]*)\s*,\s*\*\s+as\s+[A-Za-z_$][\w$]*\s+from\b/
+      );
+      if (esDefaultAndStar) {
+        bindings.push({ testRelPath: tf.relPath, specifier, exportName: 'default', resolvedAbsPath });
+        continue;
+      }
+
+      // 3. Default [and optional named]: `import Def from '...'` / `import Def, { a as x } from '...'`
+      const esDefaultAndNamed = stmt.match(
+        /^import\s+(?!type\s+)([A-Za-z_$][\w$]*)\s*(?:,\s*\{([^}]+)\})?\s+from\b/
+      );
+      if (esDefaultAndNamed) {
+        bindings.push({ testRelPath: tf.relPath, specifier, exportName: 'default', resolvedAbsPath });
+        if (esDefaultAndNamed[2]) {
+          for (const rawPart of esDefaultAndNamed[2].split(',')) {
+            const cleaned = rawPart.trim();
+            if (!cleaned || /^type\s+/.test(cleaned)) continue;
+            const origMatch = cleaned.match(/^(?:(['"])([^'"]+)\1|([A-Za-z_$][\w$]*))(?:\s+as\s+[A-Za-z_$][\w$]*)?$/);
+            const origName = origMatch?.[2] ?? origMatch?.[3];
+            if (origName) {
+              bindings.push({ testRelPath: tf.relPath, specifier, exportName: origName, resolvedAbsPath });
+            }
+          }
+        }
+      }
+    }
+  }
+  return bindings;
+}
+
+function matchesAnyStaticEsmImportBinding(
+  projectRoot: string,
+  bindings: readonly EsmStaticImportBinding[],
+  reported: MissingEsmExportMatch
+): boolean {
+  const canonicalRoot = canonicalRealPath(projectRoot);
+  const repSpecRaw = reported.moduleSpecifier.trim();
+  const parsedRep = stripFileUrlPrefixStrict(repSpecRaw);
+  if (!parsedRep) return false;
+  const repSpecPath = parsedRep.pathStr;
+  const isRepAbs = path.isAbsolute(repSpecPath) || /^[A-Za-z]:[\\/]/.test(repSpecPath);
+  const repAbsKey = isRepAbs ? normalizeRepoKey(canonicalRealPath(repSpecPath)) : null;
+
+  for (const b of bindings) {
+    if (b.exportName !== reported.exportName) continue;
+    if (!b.resolvedAbsPath) continue;
+
+    // Enforce URL query/hash parity (blocks `file:///.../slug.mjs?evil=1` when import has no `?evil=1`)
+    const bindHasQueryOrHash = b.specifier.includes('?') || b.specifier.includes('#');
+    if (parsedRep.hasQueryOrHash && !bindHasQueryOrHash) continue;
+
+    // Enforce strict in-repo containment & non-symlink regular file on target module
+    if (!isContainedInRoot(b.resolvedAbsPath, canonicalRoot)) continue;
+    try {
+      const st = fs.lstatSync(b.resolvedAbsPath);
+      if (st.isSymbolicLink() || !st.isFile()) continue;
+    } catch {
+      continue;
+    }
+
+    // Specifier matching: exact string OR resolved canonical path match
+    let specMatches = b.specifier === repSpecRaw;
+    if (!specMatches) {
+      const bindKey = normalizeRepoKey(b.resolvedAbsPath);
+      if (repAbsKey && bindKey === repAbsKey) {
+        specMatches = true;
+      } else if (repSpecPath.startsWith('./') || repSpecPath.startsWith('../')) {
+        const testDir = path.dirname(path.resolve(projectRoot, ...b.testRelPath.split('/')));
+        const repFromTestKey = normalizeRepoKey(canonicalRealPath(path.resolve(testDir, repSpecPath)));
+        if (bindKey === repFromTestKey) {
+          specMatches = true;
+        }
+      }
+    }
+    if (!specMatches) continue;
+
+    // Anti-spoof verification: if the on-disk target module ALREADY provides `exportName`,
+    // Node/Bun could NOT have thrown a real missing-export SyntaxError (console spoof)!
+    if (moduleFileAlreadyProvidesExport(b.resolvedAbsPath, reported.exportName, canonicalRoot)) {
+      continue;
+    }
+
+    return true;
+  }
+  return false;
+}
+
 export function findRegisteredSliceWorktreeMatchForRed(
   projectRoot: string,
   changeId: string
@@ -2916,6 +3618,27 @@ export async function recordRedReceipt(
       'RED_RECEIPT_INVALID',
       `RED_RECEIPT_INVALID: ${classification.reason}`
     );
+  }
+
+  // Cross-verify ESM missing-export SyntaxErrors against actual static import bindings
+  // (restricted to explicitly targeted test file(s) when present in `cmd` to prevent cross-file
+  // borrowing across unrelated dirty test files, checking original exported name, in-repo relative
+  // specifier match, URL query parity, and verifying target module does NOT already export the symbol).
+  if (classification.missingEsmExports && classification.missingEsmExports.length > 0) {
+    const explicitCmdTests = extractExplicitTestFilesFromCommand(projectRoot, cmd);
+    const scopedTestFiles =
+      explicitCmdTests.length > 0
+        ? testFiles.filter((tf) => explicitCmdTests.includes(tf.relPath))
+        : testFiles;
+    const validBindings = collectEsmStaticImportBindings(projectRoot, scopedTestFiles);
+    for (const reported of classification.missingEsmExports) {
+      if (!matchesAnyStaticEsmImportBinding(projectRoot, validBindings, reported)) {
+        throw new SpecRuleError(
+          'RED_RECEIPT_INVALID',
+          `RED_RECEIPT_INVALID: Reported ESM missing export "${reported.exportName}" from "${reported.moduleSpecifier}" does not match any unexported in-repo static import binding in target test file(s).`
+        );
+      }
+    }
   }
 
   const now = new Date().toISOString();

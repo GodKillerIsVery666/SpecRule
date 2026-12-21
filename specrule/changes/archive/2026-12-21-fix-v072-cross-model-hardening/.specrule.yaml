@@ -1,0 +1,45 @@
+id: fix-v072-cross-model-hardening
+title: v0.7.2 跨模型短板加固（ESM RED、高危 defer、Java 断言、废弃工作树清理）
+mode: full
+phase: archive
+createdAt: 2026-12-21T09:38:36.350Z
+updatedAt: 2026-12-21T10:25:07.697Z
+baseSha: bee476da764c92a977c5b0806fbf67c899546101
+baseTree: 0b1f59620c16a58f120cc0d1af8ca0a54c9a0364
+verifiedAt: 2026-12-21T10:24:31.631Z
+verifiedFingerprint: b9c909b99fac7977
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-21T09:44:20.687Z
+  prodFingerprintAtRed: 23a103f124c63594
+  testFiles:
+    - tests/v072-cross-model-hardening.test.ts
+  failedCount: 7
+probe:
+  probeHash: 97342e7257d4a784
+  codeFingerprint: b9c909b99fac7977
+  specHash: 24a50c34b928faa5
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 10
+  durationMs: 9070
+  attempts: 1
+  updatedAt: 2026-12-21T10:24:45.854Z
+  probeFiles:
+    - specrule/changes/fix-v072-cross-model-hardening/.probes/__sr_probe_v072.test.ts
+  command: npx vitest run --config
+    "specrule/changes/fix-v072-cross-model-hardening/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: b9c909b99fac7977
+  artifactsFingerprint: b6c328720eb29645
+  updatedAt: 2026-12-21T10:25:04.533Z
+  notes: 独立盲测审查员完成 143 项对抗向量与 4 用例正式盲探针（Probe Hash 97342e7257d4a784，由 4/4 FAIL 转
+    4/4 PASS）；[S1]-[S8] 8/8 场景可追溯，RED->GREEN 强断言守恒与 39/39 全量单测通过；已修复 ESM
+    缺导出识别及防伪造、高危安全/数据损毁 defer 阻断、纯 JDK AssertionError 同源计数与 Python 注释兼容，以及
+    abandon/worktree remove 前缀碰撞、detached HEAD、孤儿分支与重试 SHA 合并审计。

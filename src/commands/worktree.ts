@@ -12,6 +12,7 @@ import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface WorktreeCommandOptions {
   slice?: string;
+  allSlices?: boolean;
   touch?: string | string[];
   clean?: boolean;
   force?: boolean;
@@ -189,10 +190,19 @@ export function runWorktreeCommand(
     if (act === 'remove') {
       const res = removeChangeWorktree(projectRoot, changeId, {
         slice: options.slice,
+        allSlices: Boolean(options.allSlices),
         force: Boolean(options.force)
       });
       if (options.json) {
         console.log(JSON.stringify(res, null, 2));
+        return;
+      }
+      if (res.removedSlices && res.removedSlices.length > 0) {
+        console.log(
+          ansi.green(
+            `✔ Removed ${res.removedSlices.length} slice worktree(s) for "${changeId}" (${res.removedSlices.join(', ')}).`
+          )
+        );
         return;
       }
       console.log(

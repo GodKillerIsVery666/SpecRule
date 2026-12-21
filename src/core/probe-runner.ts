@@ -1613,7 +1613,7 @@ function detectProbeRunnerCommand(
         const probeGlob = `specrule/changes/${changeId}/${PROBES_DIR_NAME}/**/*.{test,spec}.{ts,tsx,js,mjs,cjs}`;
         fs.writeFileSync(
           tempConfigPath,
-          `export default { test: { include: [${JSON.stringify(probeGlob)}] } };\n`,
+          `export default { test: { testTimeout: 30000, include: [${JSON.stringify(probeGlob)}] } };\n`,
           { encoding: 'utf8', flag: 'wx' }
         );
         const relCfg = toPosixPath(path.relative(projectRoot, tempConfigPath));

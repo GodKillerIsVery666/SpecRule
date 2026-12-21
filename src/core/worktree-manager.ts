@@ -89,6 +89,20 @@ export interface RemoveWorktreeResult {
   branch?: string | null;
   branchDeleted?: boolean;
   removed: boolean;
+  removedSlices?: string[];
+}
+
+export interface ActiveWorktreeInspection {
+  slice?: string;
+  worktreePath: string | null;
+  branch: string | null;
+  dirExists: boolean;
+  branchExists: boolean;
+  dirty: boolean;
+  dirtyCount: number;
+  unmerged: boolean;
+  headSha?: string;
+  isCurrentCwd: boolean;
 }
 
 export function isSafeWorktreeToken(token: string): boolean {
@@ -580,19 +594,20 @@ export function createChangeWorktree(
     );
   }
 
+  // Persist a lightweight ownership pointer inside the linked worktree's private git admin dir
+  // (auto-cleaned by `git worktree remove`, zero working-tree/git-status impact) for BOTH slice
+  // and primary linked worktrees so detached-HEAD & prefix-collision ownership checks are exact.
+  try {
+    const linkedGitDir = resolveGitDir(worktreePath);
+    writeFileAtomically(
+      path.join(linkedGitDir, 'specrule-slice.json'),
+      `${JSON.stringify({ changeId, ...(slice ? { slice } : {}), branch, primaryRepoRoot: repoRoot, worktree: worktreePath }, null, 2)}\n`
+    );
+  } catch {
+    // Best-effort metadata pointer
+  }
+
   if (slice) {
-    // Persist a lightweight back-pointer inside the slice's private git admin dir (auto-cleaned by
-    // `git worktree remove`, zero working-tree/git-status impact) so even `--separate-git-dir`
-    // repos (whose external git dir has no back-pointer to primary working tree) can resolve primary metadata.
-    try {
-      const sliceGitDir = resolveGitDir(worktreePath);
-      writeFileAtomically(
-        path.join(sliceGitDir, 'specrule-slice.json'),
-        `${JSON.stringify({ changeId, slice, branch, primaryRepoRoot: repoRoot, worktree: worktreePath }, null, 2)}\n`
-      );
-    } catch {
-      // Best-effort metadata pointer
-    }
     const sliceRec: WorktreeSliceRecord = {
       worktree: worktreePath,
       branch,
@@ -635,7 +650,7 @@ export function createChangeWorktree(
 
 export function listChangeWorktrees(
   projectRoot: string,
-  options: { slice?: string } = {}
+  options: { slice?: string; skipDirtyCheck?: boolean } = {}
 ): GitWorktreeEntry[] {
   const filterSlice = options.slice?.trim() || undefined;
   if (filterSlice && !isSafeWorktreeToken(filterSlice)) {
@@ -708,10 +723,12 @@ export function listChangeWorktrees(
   if (cur) results.push(cur);
 
   const filtered = filterSlice ? results.filter((wt) => wt.slice === filterSlice) : results;
-  for (const wt of filtered) {
-    if (fs.existsSync(wt.worktreePath)) {
-      const dirtyRes = getGitDirtyFilesStrict(wt.worktreePath);
-      wt.dirty = dirtyRes.ok ? dirtyRes.files.length > 0 : true;
+  if (!options.skipDirtyCheck) {
+    for (const wt of filtered) {
+      if (fs.existsSync(wt.worktreePath)) {
+        const dirtyRes = getGitDirtyFilesStrict(wt.worktreePath);
+        wt.dirty = dirtyRes.ok ? dirtyRes.files.length > 0 : true;
+      }
     }
   }
   return filtered;
@@ -1083,19 +1100,585 @@ export function mergeChangeWorktree(
   };
 }
 
+function canonicalPathSafe(p: string): string {
+  const resolved = path.resolve(p);
+  try {
+    return fs.realpathSync.native(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function isPathInsideDir(targetPath: string, baseDir: string): boolean {
+  const t = canonicalPathSafe(targetPath);
+  const b = canonicalPathSafe(baseDir);
+  const cmpT = process.platform === 'win32' || process.platform === 'darwin' ? t.toLowerCase() : t;
+  const cmpB = process.platform === 'win32' || process.platform === 'darwin' ? b.toLowerCase() : b;
+  return cmpT === cmpB || cmpT.startsWith(cmpB + path.sep);
+}
+
+function isCommitMergedIntoHead(repoRoot: string, refOrSha: string): boolean {
+  const res = spawnSync('git', ['merge-base', '--is-ancestor', refOrSha, 'HEAD'], {
+    cwd: repoRoot,
+    stdio: 'ignore'
+  });
+  return res.status === 0;
+}
+
+function isBranchMergedIntoHead(repoRoot: string, branch: string): boolean {
+  if (!isSafeBranchRef(branch) || !localBranchExists(repoRoot, branch)) return true;
+  return isCommitMergedIntoHead(repoRoot, branch);
+}
+
+interface WorktreeAdminMarker {
+  changeId?: string;
+  slice?: string;
+  branch?: string;
+  primaryRepoRoot?: string;
+  worktree?: string;
+}
+
+function readWorktreeAdminMarker(worktreePath: string): WorktreeAdminMarker | null {
+  if (!worktreePath || !fs.existsSync(worktreePath)) return null;
+  try {
+    let gitDir: string | null = null;
+    const dotGitPath = path.join(worktreePath, '.git');
+    try {
+      const st = fs.lstatSync(dotGitPath);
+      if (st.isFile()) {
+        const raw = fs.readFileSync(dotGitPath, 'utf8');
+        const m = raw.match(/^gitdir:\s*(.+)$/m);
+        if (m?.[1]) {
+          gitDir = path.resolve(worktreePath, m[1].trim());
+        }
+      } else if (st.isDirectory()) {
+        gitDir = dotGitPath;
+      }
+    } catch {
+      // Fall back to git rev-parse
+    }
+    if (!gitDir) {
+      gitDir = resolveGitDir(worktreePath);
+    }
+    const markerPath = path.join(gitDir, 'specrule-slice.json');
+    if (!fs.existsSync(markerPath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(markerPath, 'utf8')) as WorktreeAdminMarker;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+interface ChangeOwnershipIndex {
+  foreignChangeIds: Set<string>;
+  foreignBranches: Set<string>;
+}
+
+function buildChangeOwnershipIndex(projectRoot: string, changeId: string): ChangeOwnershipIndex {
+  const foreignChangeIds = new Set<string>();
+  const foreignBranches = new Set<string>();
+  const changesDir = getChangesDir(projectRoot);
+  if (!fs.existsSync(changesDir)) {
+    return { foreignChangeIds, foreignBranches };
+  }
+
+  for (const entry of fs.readdirSync(changesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    if (entry.name === 'archive' || entry.name === 'abandoned') {
+      const subDir = path.join(changesDir, entry.name);
+      try {
+        for (const sub of fs.readdirSync(subDir, { withFileTypes: true })) {
+          if (!sub.isDirectory()) continue;
+          const subAbs = path.join(subDir, sub.name);
+          // Read true authoritative `id` from `.specrule.yaml` or `abandoned.json` first so
+          // duplicate-archive suffixes like `archive/2026-12-21-chg-a-2` (with `id: chg-a`) NEVER
+          // falsely register as a foreign change `chg-a-2` blocking `chg-a`'s own slice `"2"`!
+          let resolvedId: string | null = null;
+          const metaPath = path.join(subAbs, CHANGE_META_FILE);
+          if (fs.existsSync(metaPath)) {
+            try {
+              const parsed = YAML.parse(fs.readFileSync(metaPath, 'utf8')) as { id?: unknown };
+              if (typeof parsed?.id === 'string' && parsed.id.trim()) {
+                resolvedId = parsed.id.trim();
+              }
+            } catch {
+              // Fall back below
+            }
+          }
+          if (!resolvedId) {
+            const abPath = path.join(subAbs, 'abandoned.json');
+            if (fs.existsSync(abPath)) {
+              try {
+                const parsed = JSON.parse(fs.readFileSync(abPath, 'utf8')) as { changeId?: unknown };
+                if (typeof parsed?.changeId === 'string' && parsed.changeId.trim()) {
+                  resolvedId = parsed.changeId.trim();
+                }
+              } catch {
+                // Fall back below
+              }
+            }
+          }
+          if (resolvedId) {
+            if (resolvedId !== changeId) foreignChangeIds.add(resolvedId);
+          } else {
+            const stripped = sub.name.replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/-\d+$/, '');
+            if (stripped && stripped !== changeId) foreignChangeIds.add(stripped);
+            const rawStripped = sub.name.replace(/^\d{4}-\d{2}-\d{2}-/, '');
+            if (rawStripped && rawStripped !== changeId) foreignChangeIds.add(rawStripped);
+          }
+        }
+      } catch {
+        // Ignore unreadable subdir
+      }
+      continue;
+    }
+    if (entry.name === changeId) continue;
+    foreignChangeIds.add(entry.name);
+    try {
+      const otherMeta = readChangeMetadata(getChangeDir(projectRoot, entry.name), entry.name);
+      if (otherMeta.branch) foreignBranches.add(otherMeta.branch);
+      if (otherMeta.worktreeSlices) {
+        for (const rec of Object.values(otherMeta.worktreeSlices)) {
+          if (rec.branch) foreignBranches.add(rec.branch);
+        }
+      }
+    } catch {
+      // Ignore unreadable foreign metadata
+    }
+  }
+  return { foreignChangeIds, foreignBranches };
+}
+
+/**
+ * Authoritatively determines whether a `specrule/<...>` branch/worktree belongs to `changeId`
+ * (preventing prefix collisions where independent change `chg-a-2` matches `specrule/chg-a-`!).
+ */
+function isBranchOwnedByChange(
+  branch: string,
+  worktreePath: string | null,
+  changeId: string,
+  ownership: ChangeOwnershipIndex
+): boolean {
+  // 1. Authoritative private git-admin marker inside existing linked worktree
+  if (worktreePath && fs.existsSync(worktreePath)) {
+    const marker = readWorktreeAdminMarker(worktreePath);
+    if (marker?.changeId) {
+      return marker.changeId === changeId;
+    }
+  }
+  // 2. Claimed explicitly by another active change's metadata
+  if (ownership.foreignBranches.has(branch)) {
+    return false;
+  }
+  const exactBranch = `specrule/${changeId}`;
+  if (branch === exactBranch) {
+    return true;
+  }
+  const slicePrefix = `specrule/${changeId}-`;
+  if (!branch.startsWith(slicePrefix)) {
+    return false;
+  }
+  // 3. Longest-prefix disambiguation against all known foreign active/archived/abandoned change IDs
+  const rest = branch.slice('specrule/'.length);
+  if (ownership.foreignChangeIds.has(rest)) {
+    return false;
+  }
+  for (const otherId of ownership.foreignChangeIds) {
+    if (otherId.length > changeId.length && (rest === otherId || rest.startsWith(`${otherId}-`))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function getBranchHeadSha(repoRoot: string, branch: string): string | undefined {
+  if (!isSafeBranchRef(branch)) return undefined;
+  const res = spawnSync('git', ['rev-parse', `refs/heads/${branch}`], {
+    cwd: repoRoot,
+    encoding: 'utf8'
+  });
+  if (res.status !== 0) return undefined;
+  const sha = (res.stdout ?? '').trim();
+  return /^[0-9a-f]{7,40}$/i.test(sha) ? sha : undefined;
+}
+
+function listLocalBranchesByPrefix(repoRoot: string, prefix: string): string[] {
+  const res = spawnSync(
+    'git',
+    ['for-each-ref', '--format=%(refname:short)', `refs/heads/${prefix}*`],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8'
+    }
+  );
+  if (res.status !== 0) return [];
+  return (res.stdout ?? '')
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function findWorktreeCheckingOutBranch(repoRoot: string, branch: string): string | null {
+  const findLive = () => {
+    const entries = listChangeWorktrees(repoRoot, { skipDirtyCheck: true });
+    return entries.find((wt) => wt.branch === branch) ?? null;
+  };
+  let match = findLive();
+  if (!match) return null;
+  if (!fs.existsSync(match.worktreePath)) {
+    // Prune stale manually-deleted worktree registration so branch cleanup never deadlocks!
+    spawnSync('git', ['worktree', 'prune'], { cwd: repoRoot, stdio: 'ignore' });
+    match = findLive();
+    if (!match || !fs.existsSync(match.worktreePath)) return null;
+  }
+  return match.worktreePath;
+}
+
+/**
+ * Checks whether `projectRoot` (or current process cwd) is inside a linked worktree
+ * belonging to `changeId` (handling detached HEAD and preventing prefix collisions like `chg-a` vs `chg-a-2`).
+ */
+export function isCurrentProjectInsideChangeWorktree(
+  projectRoot: string,
+  changeId: string
+): { branch: string; worktreePath: string } | null {
+  const checkDir = (dir: string): { branch: string; worktreePath: string } | null => {
+    const res = spawnSync(
+      'git',
+      ['rev-parse', '--is-inside-work-tree', '--git-dir', '--git-common-dir', '--show-toplevel', '--abbrev-ref', 'HEAD'],
+      { cwd: dir, encoding: 'utf8' }
+    );
+    if (res.status !== 0) return null;
+    const lines = (res.stdout ?? '').split(/\r?\n/).map((l) => l.trim());
+    if (lines[0] !== 'true') return null;
+    const gitDir = canonicalPathSafe(path.resolve(dir, lines[1] ?? ''));
+    const commonDir = canonicalPathSafe(path.resolve(dir, lines[2] ?? ''));
+    const toplevel = canonicalPathSafe(lines[3] ?? dir);
+    const curBranch = lines[4] ?? '';
+    const sameDir =
+      process.platform === 'win32' || process.platform === 'darwin'
+        ? gitDir.toLowerCase() === commonDir.toLowerCase()
+        : gitDir === commonDir;
+    if (sameDir) return null; // Primary repo worktree -> allowed
+
+    // 1. Authoritative private admin marker inside linked worktree's gitdir (works on detached HEAD & defeats prefix collision!)
+    const markerPath = path.join(gitDir, 'specrule-slice.json');
+    if (fs.existsSync(markerPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(markerPath, 'utf8')) as WorktreeAdminMarker;
+        if (parsed.changeId) {
+          if (parsed.changeId === changeId) {
+            return { branch: parsed.branch || curBranch || `specrule/${changeId}`, worktreePath: toplevel };
+          }
+          return null; // Authoritatively belongs to a different change!
+        }
+      } catch {
+        // Ignore malformed marker
+      }
+    }
+
+    // 2. Fallback to branch name disambiguated against primary repo's known foreign change IDs
+    const primaryRoot = path.dirname(commonDir);
+    const ownership = buildChangeOwnershipIndex(primaryRoot, changeId);
+    if (curBranch && isBranchOwnedByChange(curBranch, toplevel, changeId, ownership)) {
+      return { branch: curBranch, worktreePath: toplevel };
+    }
+    return null;
+  };
+
+  return checkDir(projectRoot) ?? checkDir(process.cwd());
+}
+
+/**
+ * Inspects ALL active worktrees & branches (main change worktree + every registered,
+ * detached-HEAD, or git-listed slice worktree) strictly owned by `changeId`, reporting dirty
+ * (incl. untracked), unmerged status (checking BOTH branch ref AND actual worktree HEAD for
+ * detached-HEAD commits), accurate HEAD SHA, and self-cwd presence.
+ */
+export function inspectChangeActiveWorktrees(
+  projectRoot: string,
+  changeId: string
+): ActiveWorktreeInspection[] {
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (!gitCtx.isGit) return [];
+
+  const repoRoot = gitCtx.repoRoot;
+  const changeDir = getChangeDir(projectRoot, changeId);
+  const meta = fs.existsSync(changeDir) ? readChangeMetadata(changeDir, changeId) : null;
+  const ownership = buildChangeOwnershipIndex(projectRoot, changeId);
+  const gitWorktrees = listChangeWorktrees(repoRoot, { skipDirtyCheck: true });
+  const wtByBranch = new Map<string, GitWorktreeEntry>();
+  for (const wt of gitWorktrees) {
+    if (wt.branch) wtByBranch.set(wt.branch, wt);
+  }
+
+  const seenKeys = new Set<string>();
+  const rawTargets: Array<{ slice?: string; worktreePath: string | null; branch: string | null }> = [];
+  const addTarget = (slice: string | undefined, worktreePath: string | null, branch: string | null) => {
+    const key = `${slice ?? ''}::${branch ?? ''}::${worktreePath ? canonicalPathSafe(worktreePath).toLowerCase() : ''}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    rawTargets.push({ slice, worktreePath, branch });
+  };
+
+  // 1. Metadata primary worktree / branch
+  if (meta?.worktree || meta?.branch) {
+    const br = meta.branch ?? null;
+    const wtPath = meta.worktree ?? (br ? (wtByBranch.get(br)?.worktreePath ?? null) : null);
+    const dirExists = Boolean(wtPath && fs.existsSync(wtPath));
+    const branchExists = Boolean(br && localBranchExists(repoRoot, br));
+    if (dirExists || branchExists) {
+      addTarget(undefined, wtPath, br);
+    }
+  }
+
+  // 2. Metadata pruned slices
+  const prunedSlices = pruneDeadWorktreeSlices(repoRoot, meta?.worktreeSlices);
+  if (prunedSlices) {
+    for (const sliceName of Object.keys(prunedSlices).sort()) {
+      const rec = prunedSlices[sliceName]!;
+      const br = rec.branch || `specrule/${changeId}-${sliceName}`;
+      const wtPath = rec.worktree || wtByBranch.get(br)?.worktreePath || null;
+      addTarget(sliceName, wtPath, br);
+    }
+  }
+
+  // 3. Any additional live git worktrees owned by `changeId` (incl. unregistered orphans & detached HEAD!)
+  const exactBranch = `specrule/${changeId}`;
+  const slicePrefix = `specrule/${changeId}-`;
+  const hasMatchingTarget = (wtPath: string, br?: string) => {
+    const wtCanon = canonicalPathSafe(wtPath).toLowerCase();
+    return rawTargets.some(
+      (t) =>
+        (br && t.branch === br) ||
+        (t.worktreePath && canonicalPathSafe(t.worktreePath).toLowerCase() === wtCanon)
+    );
+  };
+  for (const wt of gitWorktrees) {
+    if (wt.branch) {
+      if (!isBranchOwnedByChange(wt.branch, wt.worktreePath, changeId, ownership)) continue;
+      if (hasMatchingTarget(wt.worktreePath, wt.branch)) continue;
+      if (wt.branch === exactBranch) {
+        addTarget(undefined, wt.worktreePath, wt.branch);
+      } else if (wt.branch.startsWith(slicePrefix)) {
+        const derivedSlice = wt.branch.slice(slicePrefix.length);
+        if (isSafeWorktreeToken(derivedSlice)) {
+          addTarget(derivedSlice, wt.worktreePath, wt.branch);
+        }
+      }
+    } else if (fs.existsSync(wt.worktreePath)) {
+      // Detached HEAD worktree -> check private admin marker
+      const marker = readWorktreeAdminMarker(wt.worktreePath);
+      if (marker?.changeId === changeId && !hasMatchingTarget(wt.worktreePath, marker.branch)) {
+        addTarget(marker.slice, wt.worktreePath, marker.branch ?? null);
+      }
+    }
+  }
+
+  // 4. Any orphaned local branches owned by `changeId` with no worktree dir and missing metadata
+  const candidateOrphanBranches = [
+    ...(localBranchExists(repoRoot, exactBranch) ? [exactBranch] : []),
+    ...listLocalBranchesByPrefix(repoRoot, slicePrefix)
+  ];
+  for (const br of candidateOrphanBranches) {
+    if (!isBranchOwnedByChange(br, null, changeId, ownership)) continue;
+    if (rawTargets.some((t) => t.branch === br)) continue;
+    if (br === exactBranch) {
+      addTarget(undefined, null, br);
+    } else if (br.startsWith(slicePrefix)) {
+      const derivedSlice = br.slice(slicePrefix.length);
+      if (isSafeWorktreeToken(derivedSlice)) {
+        addTarget(derivedSlice, null, br);
+      }
+    }
+  }
+
+  const inspections: ActiveWorktreeInspection[] = [];
+  for (const t of rawTargets) {
+    const dirExists = Boolean(t.worktreePath && fs.existsSync(t.worktreePath));
+    const branchExists = Boolean(t.branch && localBranchExists(repoRoot, t.branch));
+    if (!dirExists && !branchExists) continue;
+
+    let dirty = false;
+    let dirtyCount = 0;
+    if (dirExists && t.worktreePath) {
+      const dirtyRes = getGitDirtyFilesStrict(t.worktreePath);
+      dirty = !dirtyRes.ok || dirtyRes.files.length > 0;
+      dirtyCount = dirtyRes.ok ? dirtyRes.files.length : 1;
+    }
+
+    const wtHeadSha = dirExists && t.worktreePath ? getHeadSha(t.worktreePath) : undefined;
+    const branchHeadSha = branchExists && t.branch ? getBranchHeadSha(repoRoot, t.branch) : undefined;
+    const branchUnmerged = branchExists && t.branch ? !isBranchMergedIntoHead(repoRoot, t.branch) : false;
+    const wtHeadUnmerged = wtHeadSha ? !isCommitMergedIntoHead(repoRoot, wtHeadSha) : false;
+    const unmerged = branchUnmerged || wtHeadUnmerged;
+    // Prefer actual checked-out worktree HEAD SHA so detached-HEAD commits are accurately audited!
+    const headSha = wtHeadSha ?? branchHeadSha;
+
+    const isCurrentCwd = Boolean(
+      dirExists &&
+        t.worktreePath &&
+        (isPathInsideDir(projectRoot, t.worktreePath) || isPathInsideDir(process.cwd(), t.worktreePath))
+    );
+
+    inspections.push({
+      ...(t.slice ? { slice: t.slice } : {}),
+      worktreePath: t.worktreePath,
+      branch: t.branch,
+      dirExists,
+      branchExists,
+      dirty,
+      dirtyCount,
+      unmerged,
+      ...(headSha ? { headSha } : {}),
+      isCurrentCwd
+    });
+  }
+  return inspections;
+}
+
 export function removeChangeWorktree(
   projectRoot: string,
   changeId: string,
-  options: { slice?: string; force?: boolean } = {}
+  options: { slice?: string; allSlices?: boolean; force?: boolean } = {}
 ): RemoveWorktreeResult {
   const slice = options.slice?.trim() || undefined;
   if (slice && !isSafeWorktreeToken(slice)) {
     throw new SpecRuleError('WORKTREE_ERROR', `Invalid worktree slice name "${slice}".`);
   }
+  if (slice && options.allSlices) {
+    throw new SpecRuleError(
+      'WORKTREE_ERROR',
+      'Cannot combine --slice and --all-slices in `specrule worktree remove`.'
+    );
+  }
 
   const repoRoot = resolveGitTopLevel(projectRoot);
   const changeDir = getChangeDir(projectRoot, changeId);
   const hasActiveChange = fs.existsSync(changeDir);
+  const ownership = buildChangeOwnershipIndex(projectRoot, changeId);
+
+  if (options.allSlices) {
+    const sliceNames = new Set<string>();
+    const slicePrefix = `specrule/${changeId}-`;
+    if (hasActiveChange) {
+      const m = readChangeMetadata(changeDir, changeId);
+      const pruned = pruneDeadWorktreeSlices(repoRoot, m.worktreeSlices);
+      if (pruned) {
+        for (const s of Object.keys(pruned)) sliceNames.add(s);
+      }
+    }
+    const allWts = listChangeWorktrees(repoRoot, { skipDirtyCheck: true });
+    for (const wt of allWts) {
+      if (wt.branch?.startsWith(slicePrefix)) {
+        if (!isBranchOwnedByChange(wt.branch, wt.worktreePath, changeId, ownership)) continue;
+        const s = wt.branch.slice(slicePrefix.length);
+        if (isSafeWorktreeToken(s)) sliceNames.add(s);
+      } else if (!wt.branch && fs.existsSync(wt.worktreePath)) {
+        const marker = readWorktreeAdminMarker(wt.worktreePath);
+        if (marker?.changeId === changeId && marker.slice && isSafeWorktreeToken(marker.slice)) {
+          sliceNames.add(marker.slice);
+        }
+      }
+    }
+    for (const br of listLocalBranchesByPrefix(repoRoot, slicePrefix)) {
+      const wtForBr = allWts.find((w) => w.branch === br)?.worktreePath ?? null;
+      if (!isBranchOwnedByChange(br, wtForBr, changeId, ownership)) continue;
+      const s = br.slice(slicePrefix.length);
+      if (isSafeWorktreeToken(s)) sliceNames.add(s);
+    }
+
+    const sortedSlices = Array.from(sliceNames).sort();
+    if (sortedSlices.length === 0) {
+      if (!hasActiveChange) {
+        throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+      }
+      return {
+        changeId,
+        worktreePath: null,
+        branch: null,
+        branchDeleted: false,
+        removed: false,
+        removedSlices: []
+      };
+    }
+
+    // All-or-nothing pre-flight across ALL owned slices BEFORE deleting any worktree or branch!
+    const activeMeta = hasActiveChange ? readChangeMetadata(changeDir, changeId) : null;
+    for (const sl of sortedSlices) {
+      const rec = activeMeta?.worktreeSlices?.[sl];
+      const br = rec?.branch ?? `specrule/${changeId}-${sl}`;
+      const wtPath =
+        rec?.worktree ??
+        allWts.find((w) => w.branch === br)?.worktreePath ??
+        allWts.find((w) => {
+          const mk = readWorktreeAdminMarker(w.worktreePath);
+          return mk?.changeId === changeId && mk.slice === sl;
+        })?.worktreePath ??
+        null;
+      if (wtPath && fs.existsSync(wtPath)) {
+        if (isPathInsideDir(projectRoot, wtPath) || isPathInsideDir(process.cwd(), wtPath)) {
+          throw new SpecRuleError(
+            'WORKTREE_ERROR',
+            `Refusing to remove slice worktree "${sl}" (${wtPath}) because current working directory is inside it.`
+          );
+        }
+        const dirtyRes = getGitDirtyFilesStrict(wtPath);
+        if (!dirtyRes.ok && !options.force) {
+          throw new SpecRuleError(
+            'WORKTREE_ERROR',
+            `Failed to inspect slice "${sl}" worktree "${wtPath}" status: ${dirtyRes.error}. Pass --force to override.`
+          );
+        }
+        if (dirtyRes.files.length > 0 && !options.force) {
+          throw new SpecRuleError(
+            'WORKTREE_ERROR',
+            `Refusing to remove dirty slice "${sl}" worktree "${wtPath}" (${dirtyRes.files.length} uncommitted file(s)). Commit changes or pass --force.`
+          );
+        }
+        const wtHead = getHeadSha(wtPath);
+        const isDetachedWt = getCurrentBranch(wtPath) === 'HEAD';
+        if (
+          !options.force &&
+          wtHead &&
+          (!hasActiveChange || isDetachedWt) &&
+          !isCommitMergedIntoHead(repoRoot, wtHead)
+        ) {
+          throw new SpecRuleError(
+            'WORKTREE_ERROR',
+            `Refusing to remove unmerged detached-HEAD slice "${sl}" worktree "${wtPath}" (${wtHead}) without --force.`
+          );
+        }
+      }
+      if (!hasActiveChange && !options.force && isSafeBranchRef(br) && localBranchExists(repoRoot, br)) {
+        if (!isBranchMergedIntoHead(repoRoot, br)) {
+          throw new SpecRuleError(
+            'WORKTREE_ERROR',
+            `Refusing to remove unmerged slice worktree branch "${br}" after archive/abandon without --force. Merge it first or pass --force.`
+          );
+        }
+      }
+    }
+
+    const removedSlices: string[] = [];
+    let anyRemoved = false;
+    let anyBranchDeleted = false;
+    for (const sl of sortedSlices) {
+      const r = removeChangeWorktree(projectRoot, changeId, { slice: sl, force: options.force });
+      removedSlices.push(sl);
+      if (r.removed) anyRemoved = true;
+      if (r.branchDeleted) anyBranchDeleted = true;
+    }
+    return {
+      changeId,
+      worktreePath: null,
+      branch: null,
+      branchDeleted: anyBranchDeleted,
+      removed: anyRemoved,
+      removedSlices
+    };
+  }
+
   let meta: ChangeMetadata | null = null;
   let worktreePath: string | null = null;
   let branch: string | null = null;
@@ -1105,34 +1688,145 @@ export function removeChangeWorktree(
     const sliceRec = slice ? meta.worktreeSlices?.[slice] : undefined;
     worktreePath = slice ? (sliceRec?.worktree ?? null) : (meta.worktree ?? null);
     branch = slice ? (sliceRec?.branch ?? null) : (meta.branch ?? null);
+
+    // Fallback to live Git worktree/branch strictly owned by `changeId` when metadata missed an unregistered orphan!
+    const expectedBranch = slice ? `specrule/${changeId}-${slice}` : `specrule/${changeId}`;
+    if (!worktreePath || !branch) {
+      const allWorktrees = listChangeWorktrees(repoRoot, { skipDirtyCheck: true });
+      const matchedWt =
+        allWorktrees.find(
+          (wt) => wt.branch === expectedBranch && isBranchOwnedByChange(wt.branch, wt.worktreePath, changeId, ownership)
+        ) ??
+        allWorktrees.find((wt) => {
+          const mk = readWorktreeAdminMarker(wt.worktreePath);
+          return mk?.changeId === changeId && (slice ? mk.slice === slice : !mk.slice);
+        });
+      if (!worktreePath && matchedWt) {
+        worktreePath = matchedWt.worktreePath;
+      }
+      if (!branch && isSafeBranchRef(expectedBranch) && isBranchOwnedByChange(expectedBranch, worktreePath, changeId, ownership)) {
+        if (matchedWt?.branch === expectedBranch || localBranchExists(repoRoot, expectedBranch)) {
+          branch = expectedBranch;
+        }
+      }
+    }
+
+    if (!slice && !worktreePath && !branch) {
+      const activeSlices = pruneDeadWorktreeSlices(repoRoot, meta.worktreeSlices);
+      const liveSliceSet = new Set<string>(activeSlices ? Object.keys(activeSlices) : []);
+      const slicePrefix = `specrule/${changeId}-`;
+      for (const wt of listChangeWorktrees(repoRoot, { skipDirtyCheck: true })) {
+        if (wt.branch?.startsWith(slicePrefix) && isBranchOwnedByChange(wt.branch, wt.worktreePath, changeId, ownership)) {
+          const s = wt.branch.slice(slicePrefix.length);
+          if (isSafeWorktreeToken(s)) liveSliceSet.add(s);
+        } else if (!wt.branch && fs.existsSync(wt.worktreePath)) {
+          const mk = readWorktreeAdminMarker(wt.worktreePath);
+          if (mk?.changeId === changeId && mk.slice && isSafeWorktreeToken(mk.slice)) {
+            liveSliceSet.add(mk.slice);
+          }
+        }
+      }
+      const liveSliceNames = Array.from(liveSliceSet).sort();
+      if (liveSliceNames.length > 0) {
+        throw new SpecRuleError(
+          'WORKTREE_ERROR',
+          `Active slice worktree(s) remain for "${changeId}": ${liveSliceNames.join(', ')}. Pass --slice <name> (e.g. \`specrule worktree remove ${changeId} --slice ${liveSliceNames[0]}\`) or --all-slices.`
+        );
+      }
+    }
   } else {
-    // Allow post-archive / post-abandon cleanup of orphaned worktrees matching `specrule/<id>` or `specrule/<id>-<slice>`
+    // Allow post-archive / post-abandon cleanup of orphaned worktrees strictly owned by `changeId`
     const expectedBranch = slice ? `specrule/${changeId}-${slice}` : `specrule/${changeId}`;
     if (!isSafeBranchRef(expectedBranch)) {
       throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
     }
-    const allWorktrees = listChangeWorktrees(projectRoot);
-    const matchedWt = allWorktrees.find((wt) => wt.branch === expectedBranch);
-    const hasLocalBr = localBranchExists(repoRoot, expectedBranch);
+    const allWorktrees = listChangeWorktrees(repoRoot, { skipDirtyCheck: true });
+    const matchedWt =
+      allWorktrees.find(
+        (wt) => wt.branch === expectedBranch && isBranchOwnedByChange(wt.branch, wt.worktreePath, changeId, ownership)
+      ) ??
+      allWorktrees.find((wt) => {
+        const mk = readWorktreeAdminMarker(wt.worktreePath);
+        return mk?.changeId === changeId && (slice ? mk.slice === slice : !mk.slice);
+      });
+    const hasLocalBr =
+      localBranchExists(repoRoot, expectedBranch) &&
+      isBranchOwnedByChange(expectedBranch, matchedWt?.worktreePath ?? null, changeId, ownership);
     if (!matchedWt && !hasLocalBr) {
+      if (!slice) {
+        const slicePrefix = `specrule/${changeId}-`;
+        const orphanSlices = Array.from(
+          new Set([
+            ...allWorktrees
+              .filter(
+                (w) =>
+                  w.branch?.startsWith(slicePrefix) &&
+                  isBranchOwnedByChange(w.branch, w.worktreePath, changeId, ownership)
+              )
+              .map((w) => w.branch!.slice(slicePrefix.length)),
+            ...allWorktrees
+              .filter((w) => !w.branch && fs.existsSync(w.worktreePath))
+              .map((w) => {
+                const mk = readWorktreeAdminMarker(w.worktreePath);
+                return mk?.changeId === changeId && mk.slice ? mk.slice : '';
+              })
+              .filter(Boolean),
+            ...listLocalBranchesByPrefix(repoRoot, slicePrefix)
+              .filter((b) =>
+                isBranchOwnedByChange(b, allWorktrees.find((w) => w.branch === b)?.worktreePath ?? null, changeId, ownership)
+              )
+              .map((b) => b.slice(slicePrefix.length))
+          ])
+        )
+          .filter(isSafeWorktreeToken)
+          .sort();
+        if (orphanSlices.length > 0) {
+          throw new SpecRuleError(
+            'WORKTREE_ERROR',
+            `Orphaned slice worktree(s) remain for "${changeId}": ${orphanSlices.join(', ')}. Pass --slice <name> or --all-slices.`
+          );
+        }
+      }
       throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
     }
     worktreePath = matchedWt?.worktreePath ?? null;
-    branch = expectedBranch;
+    branch = hasLocalBr || matchedWt?.branch === expectedBranch ? expectedBranch : null;
   }
 
-  // For archived/abandoned changes, refuse to remove unmerged branches/worktrees without --force
-  // BEFORE deleting the worktree directory so unmerged commits are never silently orphaned.
-  if (!hasActiveChange && !options.force && branch && isSafeBranchRef(branch) && localBranchExists(repoRoot, branch)) {
-    const mergedCheck = spawnSync('git', ['merge-base', '--is-ancestor', branch, 'HEAD'], {
-      cwd: repoRoot,
-      stdio: 'ignore'
-    });
-    if (mergedCheck.status !== 0) {
+  if (worktreePath && fs.existsSync(worktreePath)) {
+    if (isPathInsideDir(projectRoot, worktreePath) || isPathInsideDir(process.cwd(), worktreePath)) {
+      throw new SpecRuleError(
+        'WORKTREE_ERROR',
+        `Refusing to remove worktree "${worktreePath}" because current working directory is inside it.`
+      );
+    }
+  }
+
+  // Refuse to remove unmerged branches after archive/abandon without --force, AND ALWAYS refuse
+  // to destroy unmerged detached-HEAD worktree commits without --force (even for active changes,
+  // since deleting a detached-HEAD worktree permanently strands commits with no branch ref!).
+  if (!options.force) {
+    if (
+      !hasActiveChange &&
+      branch &&
+      isSafeBranchRef(branch) &&
+      localBranchExists(repoRoot, branch) &&
+      !isBranchMergedIntoHead(repoRoot, branch)
+    ) {
       throw new SpecRuleError(
         'WORKTREE_ERROR',
         `Refusing to remove unmerged worktree branch "${branch}" after archive without --force. Merge it first or pass --force.`
       );
+    }
+    if (worktreePath && fs.existsSync(worktreePath)) {
+      const wtHead = getHeadSha(worktreePath);
+      const isDetachedWt = getCurrentBranch(worktreePath) === 'HEAD';
+      if (wtHead && (!hasActiveChange || isDetachedWt) && !isCommitMergedIntoHead(repoRoot, wtHead)) {
+        throw new SpecRuleError(
+          'WORKTREE_ERROR',
+          `Refusing to remove unmerged detached-HEAD worktree "${worktreePath}" (${wtHead}) without --force.`
+        );
+      }
     }
   }
 
@@ -1163,10 +1857,20 @@ export function removeChangeWorktree(
       );
     }
     removed = true;
+  } else if (worktreePath && !fs.existsSync(worktreePath)) {
+    // Worktree dir was manually deleted -> prune stale prunable git worktree admin entry so branch deletion succeeds!
+    spawnSync('git', ['worktree', 'prune'], { cwd: repoRoot, stdio: 'ignore' });
   }
 
   let branchDeleted = false;
   if (branch && isSafeBranchRef(branch) && localBranchExists(repoRoot, branch)) {
+    const checkedOutElsewhere = findWorktreeCheckingOutBranch(repoRoot, branch);
+    if (checkedOutElsewhere) {
+      throw new SpecRuleError(
+        'WORKTREE_ERROR',
+        `Refusing to delete branch "${branch}" because it is still checked out at "${checkedOutElsewhere}".`
+      );
+    }
     const delFlag = options.force ? '-D' : '-d';
     const brRes = spawnSync('git', ['branch', delFlag, '--', branch], {
       cwd: repoRoot,

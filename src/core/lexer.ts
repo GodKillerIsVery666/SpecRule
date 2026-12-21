@@ -148,16 +148,23 @@ export function stripCommentsPreservingLiterals(
       continue;
     }
 
-    // C-family block comment `/* ... */`
+    // C-family block comment `/* ... */` (always separates adjacent tokens like `throw/*c*/new`)
     if (ch === '/' && next === '*') {
       i += 2;
+      let sawNewline = false;
       while (i < len) {
-        if (code[i] === '\n') out += '\n';
+        if (code[i] === '\n') {
+          out += '\n';
+          sawNewline = true;
+        }
         if (code[i] === '*' && i + 1 < len && code[i + 1] === '/') {
           i++;
           break;
         }
         i++;
+      }
+      if (!sawNewline && out.length > 0 && !/\s$/.test(out)) {
+        out += ' ';
       }
       continue;
     }

@@ -230,6 +230,7 @@ export function createProgram(): Command {
     .command('worktree <action> [change-id]')
     .description('Manage isolated git worktrees & write-set slices (create | list | status | merge | remove)')
     .option('--slice <name>', 'Optional parallel subagent slice suffix (creates specrule/<id>-<slice>)')
+    .option('--all-slices', 'Remove all active slice worktrees for a change (remove action only)')
     .option(
       '--touch <globs>',
       'Write-set glob(s) (comma-separated or repeatable) to validate against active changes',
@@ -308,6 +309,7 @@ export function createProgram(): Command {
     .command('abandon <change-id>')
     .description('Move a stale or timed-out active change into specrule/changes/abandoned/ so it never blocks new tasks')
     .option('--reason <text>', 'Reason for abandoning the change')
+    .option('--force', 'Force-remove dirty or unmerged worktrees/slices after recording branch SHAs in abandoned.json')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action((changeId, opts) => {

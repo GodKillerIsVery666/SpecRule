@@ -8,6 +8,7 @@ import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface AbandonCommandOptions {
   reason?: string;
+  force?: boolean;
   json?: boolean;
   lang?: string;
   cwd?: string;
@@ -31,7 +32,8 @@ export function runAbandonCommand(
     const res = abandonChange(
       projectRoot,
       changeId,
-      options.reason ?? 'Abandoned stale or superseded change'
+      options.reason ?? 'Abandoned stale or superseded change',
+      { force: Boolean(options.force) }
     );
     const rel = toPosixPath(path.relative(projectRoot, res.abandonedDir));
     if (options.json) {
@@ -39,6 +41,11 @@ export function runAbandonCommand(
       return;
     }
     console.log(ansi.yellow(`✔ Abandoned change "${changeId}" -> ${rel}`));
+    if (res.cleanedWorktrees && res.cleanedWorktrees.length > 0) {
+      console.log(
+        `  Cleaned worktrees (${res.cleanedWorktrees.length}): ${res.cleanedWorktrees.map((w) => w.branch ?? w.worktreePath ?? '(unknown)').join(', ')}`
+      );
+    }
     console.log(`  Reason: ${res.reason}\n`);
   } catch (err) {
     const code = isSpecRuleError(err) ? err.code : 'ABANDON_FAILED';

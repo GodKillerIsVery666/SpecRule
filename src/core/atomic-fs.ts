@@ -33,12 +33,30 @@ function isRetryableFsError(err: unknown): boolean {
  * contention while failing immediately on deterministic errors (`EROFS`/`ENOENT`/`EISDIR`)
  * and never deleting the target file prior to rename.
  */
-export function writeFileAtomically(targetPath: string, content: string): void {
+export function writeFileAtomically(
+  targetPath: string,
+  content: string,
+  options?: { fsync?: boolean }
+): void {
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   const tmpPath = `${targetPath}.specrule-tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   const retryDelays = [10, 20, 35, 50, 75, 100, 120];
   try {
-    fs.writeFileSync(tmpPath, content, 'utf8');
+    if (options?.fsync) {
+      const fd = fs.openSync(tmpPath, 'w');
+      try {
+        fs.writeSync(fd, content, 0, 'utf8');
+        try {
+          fs.fsyncSync(fd);
+        } catch {
+          // Best-effort fsync on filesystems that do not support sync
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+    } else {
+      fs.writeFileSync(tmpPath, content, 'utf8');
+    }
     let attempt = 0;
     while (true) {
       try {
