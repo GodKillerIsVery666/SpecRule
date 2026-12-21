@@ -991,7 +991,7 @@ function computeReviewPlanWithPaths(
 
   const noTestRerunDirective =
     computedTier === 'strict'
-      ? 'Blind subagent MUST NOT read design.md, run git commands, or re-run existing test suites; inspect .review-brief.md + truncated files and run ONLY 2-3 executable adversarial probes in specrule/changes/<id>/.probes/ (<=60s, no prod edits).'
+      ? 'Blind subagent MUST NOT read design.md, run git commands, or re-run existing test suites; inspect .review-brief.md + truncated files and write EXACTLY 1 probe file in specrule/changes/<id>/.probes/ (2-4 cases, <=12 assertions, <=150 lines, <=60s, no prod edits).'
       : 'Do NOT run git diff/log or re-run the test suite; perform Stage 1 + adversarial SECOND-PASS directly from .review-brief.md, evidence.md, and any truncated files.';
 
   const { behaviorDomains, failureClassChecklist } = detectBehaviorDomains(

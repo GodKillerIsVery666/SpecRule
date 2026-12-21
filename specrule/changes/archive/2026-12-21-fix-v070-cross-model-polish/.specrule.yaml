@@ -1,0 +1,42 @@
+id: fix-v070-cross-model-polish
+title: Fix V070 Cross Model Polish
+mode: full
+phase: archive
+createdAt: 2026-12-21T05:52:39.571Z
+updatedAt: 2026-12-21T06:23:45.696Z
+baseSha: 0de7b7166c57b4067a79f725831365bba2e265cb
+baseTree: bcb6b6942d6bcb1eabbad6237ca53b9cd9850e00
+verifiedAt: 2026-12-21T06:23:23.333Z
+verifiedFingerprint: d7f0debb121e20a9
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-21T06:02:43.732Z
+  prodFingerprintAtRed: 9cd2a6cafb4ee292
+  testFiles:
+    - tests/v070-cross-model-polish.test.ts
+  failedCount: 6
+probe:
+  probeHash: c068043dec860739
+  codeFingerprint: d7f0debb121e20a9
+  specHash: 3fdcb6fb8209bfe8
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 5646
+  attempts: 1
+  updatedAt: 2026-12-21T06:20:16.001Z
+  probeFiles:
+    - specrule/changes/fix-v070-cross-model-polish/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/fix-v070-cross-model-polish/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: d7f0debb121e20a9
+  artifactsFingerprint: c14352e97a774809
+  updatedAt: 2026-12-21T06:23:41.990Z
+  notes: 独立盲测审查完成：79组对抗攻击从35项攻破归零至79/79全防住，官方盲探针4用例11断言PASS，全量36文件208测试绿，覆盖Python点号目标安全白名单、单文件探针指引与纯Java统计

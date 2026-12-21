@@ -683,9 +683,10 @@ function staticAuditProbeFiles(
   }
 
   if (probeRelPaths.length > MAX_PROBE_FILES) {
+    const foundNames = probeRelPaths.map((p) => path.posix.basename(p)).join(', ');
     throw new SpecRuleError(
       'PROBE_TOO_LARGE',
-      `PROBE_TOO_LARGE: Found ${probeRelPaths.length} probe files (hard limit <= ${MAX_PROBE_FILES}). Consolidate into 1 focused ${expectedHint} file (<= ${MAX_PROBE_CASES} cases, <= ${MAX_PROBE_ASSERTIONS} assertions, <= ${MAX_PROBE_LINES} lines).`
+      `PROBE_TOO_LARGE: Found ${probeRelPaths.length} probe files (${foundNames}; hard limit <= ${MAX_PROBE_FILES}). Delete extra files and consolidate into 1 focused ${expectedHint} file (2-${MAX_PROBE_CASES} cases, <= ${MAX_PROBE_ASSERTIONS} assertions, <= ${MAX_PROBE_LINES} lines).`
     );
   }
 

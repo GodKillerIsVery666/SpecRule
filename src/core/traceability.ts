@@ -10,6 +10,7 @@ import {
   resolveValidMergedCommits,
   toProjectRelPath
 } from './git-commits.js';
+import { detectCommentStyle, stripCommentsPreservingLiterals } from './lexer.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from './paths.js';
 import {
   computeFencedLineMask,
@@ -71,13 +72,13 @@ const NEGATIVE_BOUNDARY_REGEX =
 const EXPLICIT_SCENARIO_ID_REGEX = /\[([A-Za-z][A-Za-z0-9_-]{0,15})(?::[a-z]+)?\]/;
 
 const TEST_DECL_REGEX =
-  /^\s*(?:(?:it|test|describe)(?:\.(?:only|each))?\s*\(|(?:async\s+)?def\s+test_[a-zA-Z0-9_]+\s*\(|func\s+Test[a-zA-Z0-9_]+\s*\(|t\.Run\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]|(?:TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO|START_TEST)\s*\(|void\s+test_[a-zA-Z0-9_]+\s*\(|\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)/;
+  /^\s*(?:(?:it|test|describe)(?:\.(?:only|each))?\s*\(|(?:async\s+)?def\s+test_[a-zA-Z0-9_]+\s*\(|func\s+Test[a-zA-Z0-9_]+\s*\(|t\.Run\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]|(?:TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO|START_TEST)\s*\(|(?:@(?!Disabled\b|Ignore\b)[A-Za-z_][A-Za-z0-9_.]*(?:\([^)]*\))?\s+)*(?:(?:public|protected|static|final|synchronized|strictfp)\s+)*void\s+test_[a-zA-Z0-9_]+\s*\((?:\s*void\s*)?\)(?![^{]*;)|\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)/;
 
 const SKIP_DECL_REGEX =
   /(?:\b(?:it|test|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[ignore\]|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
 
 const NEGATIVE_ASSERT_REGEX =
-  /(?:\.toThrow\b|\.rejects\b|assert\.throws\b|assert\.rejects\b|pytest\.raises\b|assertRaises\b|#\[should_panic\]|expect\s*\([^)]*\)\.toBeNull\b|expect\s*\([^)]*\)\.toBe\(false\)|err\s*!=\s*nil|(?:EXPECT|ASSERT)_(?:ANY_)?THROW\b|REQUIRE_THROWS\b|Assert\.Throws\w*\b|Assertions\.assertThrows\b|RangeError|SyntaxError|TypeError|Error\b)/i;
+  /(?:\.toThrow(?:Error)?\b|\.rejects\b|assert\.throws\b|assert\.rejects\b|pytest\.raises\b|assertRaises\w*\b|#\[should_panic\]|expect\s*\([^)]*\)\.toBeNull\b|expect\s*\([^)]*\)\.toBe\(false\)|err\s*!=\s*nil|(?:EXPECT|ASSERT)_(?:ANY_)?THROW\b|REQUIRE_THROWS\b|Assert\.Throws\w*\b|Assertions\.assertThrows\w*\b|\bassertThrows\w*\b|\bexpectThrows\w*\b|\b(?:[A-Z][A-Za-z0-9_]*)?Error\b)/;
 
 const SKIP_DIRS = new Set([
   '.git',
@@ -935,20 +936,23 @@ function stripCommentsAndStringBodies(code: string, lang: CountLang): string {
       if (i < len && src[i] === '\n') out += '\n';
       continue;
     }
-    // C-family block comment (supports nested /* /* */ */ for Rust & Kotlin)
+    // C-family block comment (supports nested /* /* */ */ for Rust & Kotlin; preserves spaces & newlines)
     if (ch === '/' && next === '*') {
       const supportsNested = lang === 'rust' || lang === 'kotlin';
       let depth = 1;
       let j = i + 2;
+      out += '  ';
       while (j < len && depth > 0) {
         if (supportsNested && src[j] === '/' && src[j + 1] === '*') {
           depth++;
+          out += '  ';
           j += 2;
         } else if (src[j] === '*' && src[j + 1] === '/') {
           depth--;
+          out += '  ';
           j += 2;
         } else {
-          if (src[j] === '\n') out += '\n';
+          out += src[j] === '\n' ? '\n' : ' ';
           j++;
         }
       }
@@ -1375,48 +1379,38 @@ export function countTestCases(content: string, filePath?: string): number {
     return count;
   }
 
-  // Java / Kotlin (supports multi-line annotation arguments and inline multiple annotations)
+  // Java / Kotlin (brace- & semicolon-aware scanner supporting multi-line annotations,
+  // multi-line pure-Java `void test_*() {` signatures, Kotlin expression-body `@Test`,
+  // same-line multiple methods, and strict exclusion of `;`-terminated interface/abstract declarations).
+  const PLAIN_JAVA_TEST_HEADER_RE =
+    /^(?:(?:public|protected|static|final|synchronized|strictfp)\s+)*void\s+test_[A-Za-z0-9_]+\s*\(\s*\)(?:\s+throws\s+[A-Za-z0-9_.$]+(?:\s*,\s*[A-Za-z0-9_.$]+)*)?$/;
   let hasTestAnno = false;
   let hasSkipAnno = false;
-  let inAnnoArgs = false;
-  let parenDepth = 0;
+  let headerHasTestAnno = false;
+  let headerHasSkipAnno = false;
+  let headerBuf = '';
   const flushJavaAnnos = () => {
     if (hasTestAnno && !hasSkipAnno) count++;
+    if (hasTestAnno) headerHasTestAnno = true;
+    if (hasSkipAnno) headerHasSkipAnno = true;
     hasTestAnno = false;
     hasSkipAnno = false;
   };
-  for (const line of lines) {
-    let rest = line.trim();
-    if (!rest) continue;
-    while (rest) {
-      if (inAnnoArgs) {
-        let closePos = -1;
-        for (let idx = 0; idx < rest.length; idx++) {
-          const c = rest[idx]!;
-          if (c === '(' || c === '[' || c === '{') parenDepth++;
-          else if (c === ')' || c === ']' || c === '}') {
-            parenDepth--;
-            if (parenDepth === 0) {
-              closePos = idx;
-              break;
-            }
-          }
-        }
-        if (closePos === -1) {
-          rest = '';
-        } else {
-          inAnnoArgs = false;
-          rest = rest.slice(closePos + 1).trim();
-        }
-        continue;
-      }
-      if (rest.startsWith('@')) {
-        const m = rest.match(/^@([A-Za-z_][A-Za-z0-9_.]*)/);
-        if (!m) {
-          flushJavaAnnos();
-          rest = '';
-          continue;
-        }
+  const resetHeader = () => {
+    headerBuf = '';
+    headerHasTestAnno = false;
+    headerHasSkipAnno = false;
+  };
+
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i]!;
+    if (/\s/.test(ch)) {
+      if (headerBuf && !headerBuf.endsWith(' ')) headerBuf += ' ';
+      continue;
+    }
+    if (ch === '@') {
+      const m = cleaned.slice(i).match(/^@([A-Za-z_][A-Za-z0-9_.]*)/);
+      if (m) {
         const annoName = m[1]!;
         if (/(?:^|\.)(?:Test|ParameterizedTest|RepeatedTest)$/.test(annoName)) {
           hasTestAnno = true;
@@ -1424,36 +1418,50 @@ export function countTestCases(content: string, filePath?: string): number {
         if (/(?:^|\.)(?:Disabled|Ignore)$/.test(annoName)) {
           hasSkipAnno = true;
         }
-        let after = rest.slice(m[0].length).trimStart();
-        if (after.startsWith('(')) {
+        let j = i + m[0].length;
+        while (j < cleaned.length && /\s/.test(cleaned[j]!)) j++;
+        if (cleaned[j] === '(') {
           let depth = 0;
-          let closePos = -1;
-          for (let idx = 0; idx < after.length; idx++) {
-            const c = after[idx]!;
+          while (j < cleaned.length) {
+            const c = cleaned[j]!;
             if (c === '(' || c === '[' || c === '{') depth++;
             else if (c === ')' || c === ']' || c === '}') {
               depth--;
               if (depth === 0) {
-                closePos = idx;
+                j++;
                 break;
               }
             }
+            j++;
           }
-          if (closePos === -1) {
-            inAnnoArgs = true;
-            parenDepth = depth;
-            rest = '';
-          } else {
-            rest = after.slice(closePos + 1).trim();
-          }
-        } else {
-          rest = after;
         }
+        i = j - 1;
         continue;
       }
-      flushJavaAnnos();
-      rest = '';
     }
+    if (ch === '{') {
+      flushJavaAnnos();
+      const normalizedHeader = headerBuf.replace(/\s+/g, ' ').trim();
+      if (
+        !headerHasTestAnno &&
+        !headerHasSkipAnno &&
+        PLAIN_JAVA_TEST_HEADER_RE.test(normalizedHeader)
+      ) {
+        count++;
+      }
+      resetHeader();
+      continue;
+    }
+    if (ch === ';' || ch === '}') {
+      flushJavaAnnos();
+      resetHeader();
+      continue;
+    }
+    // Regular declaration token: flush any pending annotation stack onto current header
+    if (hasTestAnno || hasSkipAnno) {
+      flushJavaAnnos();
+    }
+    headerBuf += ch;
   }
   flushJavaAnnos();
   return count;
@@ -1494,6 +1502,16 @@ export function computeDiffToTestAudit(
 
   let addedProdText = '';
   let addedTestText = '';
+  const mergedAddedTestByFile = new Map<string, string>();
+  const workingTreeAddedLinesByTestFile = new Map<string, Set<number>>();
+  const untrackedTestFiles = new Set<string>();
+  const stripTestForNeg = (code: string, rel: string): string => {
+    const lang = detectCountLang(rel);
+    if (lang === 'unknown') {
+      return stripCommentsPreservingLiterals(code, detectCommentStyle(rel));
+    }
+    return stripCommentsAndStringBodies(code, lang);
+  };
   let addedTestCases = 0;
 
   const gitCtx = resolveGitProjectContext(projectRoot);
@@ -1576,22 +1594,63 @@ export function computeDiffToTestAudit(
           { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 10 * 1024 * 1024 }
         );
         let currentFile: string | null = null;
+        let currentGitPath: string | null = null;
         let inHeader = false;
+        let newLineNo = 0;
+        const mergedLinesInCommit = new Map<string, { gitPath: string; lines: Set<number> }>();
         for (const line of rawMergedDiff.split(/\r?\n/)) {
           if (line.startsWith('diff --git ')) {
             currentFile = null;
+            currentGitPath = null;
             inHeader = true;
           } else if (inHeader && line.startsWith('+++ b/')) {
             const rawPosix = toPosixPath(line.slice(6).replace(/\t$/, '').trim());
+            currentGitPath = rawPosix;
             currentFile = toProjectRelPath(rawPosix, gitCtx.relPrefix);
           } else if (inHeader && line.startsWith('+++ /dev/null')) {
             currentFile = null;
+            currentGitPath = null;
           } else if (line.startsWith('@@ ')) {
             inHeader = false;
+            const hm = line.match(/\+(\d+)(?:,\d+)?/);
+            newLineNo = hm ? Number.parseInt(hm[1]!, 10) : 0;
           } else if (!inHeader && line.startsWith('+') && currentFile) {
             const content = line.slice(1);
-            if (isProductionSourcePath(currentFile)) addedProdText += `${content}\n`;
-            else if (isTestSourcePath(currentFile)) addedTestText += `${content}\n`;
+            if (isProductionSourcePath(currentFile)) {
+              addedProdText += `${content}\n`;
+            } else if (isTestSourcePath(currentFile)) {
+              addedTestText += `${content}\n`;
+              if (currentGitPath && newLineNo > 0) {
+                let rec = mergedLinesInCommit.get(currentFile);
+                if (!rec) {
+                  rec = { gitPath: currentGitPath, lines: new Set<number>() };
+                  mergedLinesInCommit.set(currentFile, rec);
+                }
+                rec.lines.add(newLineNo);
+              }
+            }
+            if (newLineNo > 0) newLineNo++;
+          } else if (!inHeader && !line.startsWith('-') && !line.startsWith('\\') && newLineNo > 0) {
+            newLineNo++;
+          }
+        }
+        // Extract full-file comment/string-stripped lines at the merged commit snapshot
+        for (const [rel, rec] of mergedLinesInCommit.entries()) {
+          try {
+            const fullAtMerge = execFileSync('git', ['show', `${mc.mergeSha}:${rec.gitPath}`], {
+              cwd: gitCtx.repoRoot,
+              encoding: 'utf8',
+              stdio: ['ignore', 'pipe', 'ignore'],
+              maxBuffer: 5 * 1024 * 1024
+            });
+            const cleanedLines = stripTestForNeg(fullAtMerge, rel).split('\n');
+            const extracted = Array.from(rec.lines)
+              .sort((a, b) => a - b)
+              .map((ln) => cleanedLines[ln - 1] ?? '')
+              .join('\n');
+            mergedAddedTestByFile.set(rel, `${mergedAddedTestByFile.get(rel) ?? ''}${extracted}\n`);
+          } catch {
+            // Ignore unreadable merged commit blob
           }
         }
       } catch {
@@ -1701,6 +1760,7 @@ export function computeDiffToTestAudit(
       });
       let currentFile: string | null = null;
       let inHeader = false;
+      let newLineNo = 0;
       for (const line of rawDiff.split(/\r?\n/)) {
         if (line.startsWith('diff --git ')) {
           currentFile = null;
@@ -1712,10 +1772,26 @@ export function computeDiffToTestAudit(
           currentFile = null;
         } else if (line.startsWith('@@ ')) {
           inHeader = false;
+          const hm = line.match(/\+(\d+)(?:,\d+)?/);
+          newLineNo = hm ? Number.parseInt(hm[1]!, 10) : 0;
         } else if (!inHeader && line.startsWith('+') && currentFile) {
           const content = line.slice(1);
-          if (isProductionSourcePath(currentFile)) addedProdText += `${content}\n`;
-          else if (isTestSourcePath(currentFile)) addedTestText += `${content}\n`;
+          if (isProductionSourcePath(currentFile)) {
+            addedProdText += `${content}\n`;
+          } else if (isTestSourcePath(currentFile)) {
+            addedTestText += `${content}\n`;
+            if (newLineNo > 0) {
+              let set = workingTreeAddedLinesByTestFile.get(currentFile);
+              if (!set) {
+                set = new Set<number>();
+                workingTreeAddedLinesByTestFile.set(currentFile, set);
+              }
+              set.add(newLineNo);
+            }
+          }
+          if (newLineNo > 0) newLineNo++;
+        } else if (!inHeader && !line.startsWith('-') && !line.startsWith('\\') && newLineNo > 0) {
+          newLineNo++;
         }
       }
     } catch {}
@@ -1736,8 +1812,12 @@ export function computeDiffToTestAudit(
         const stat = fs.statSync(abs);
         if (!stat.isFile() || stat.size > 256 * 1024) continue;
         const text = fs.readFileSync(abs, 'utf8');
-        if (isProductionSourcePath(rel)) addedProdText += `${text}\n`;
-        else if (isTestSourcePath(rel)) addedTestText += `${text}\n`;
+        if (isProductionSourcePath(rel)) {
+          addedProdText += `${text}\n`;
+        } else if (isTestSourcePath(rel)) {
+          addedTestText += `${text}\n`;
+          untrackedTestFiles.add(rel);
+        }
       }
     } catch {}
   }
@@ -1749,12 +1829,15 @@ export function computeDiffToTestAudit(
   // Fallback for non-git or already-committed test text scanning
   const allTests = listAllTestFiles(projectRoot);
   let allTestCorpus = addedTestText;
+  let allTestStrippedForNeg = '';
   for (const rel of allTests) {
     try {
       const abs = path.join(projectRoot, ...rel.split('/'));
       const stat = fs.statSync(abs);
       if (stat.isFile() && stat.size <= 256 * 1024) {
-        allTestCorpus += `\n${fs.readFileSync(abs, 'utf8')}`;
+        const raw = fs.readFileSync(abs, 'utf8');
+        allTestCorpus += `\n${raw}`;
+        allTestStrippedForNeg += `\n${stripTestForNeg(raw, rel)}`;
       }
     } catch {}
   }
@@ -1770,8 +1853,36 @@ export function computeDiffToTestAudit(
   );
   const addedThrowOrGuardLines = throwMatches ? throwMatches.length : 0;
 
-  const negSource = addedTestText.trim() ? addedTestText : allTestCorpus;
-  const negMatches = negSource.match(new RegExp(NEGATIVE_ASSERT_REGEX.source, 'gi'));
+  // Build line-accurate comment & string-body stripped negative-assertion corpus from full files
+  // so `git diff -U0` fragments inside multi-line `/* ... */` blocks never false-positive or swallow code.
+  let addedTestStrippedForNeg = '';
+  for (const chunk of mergedAddedTestByFile.values()) {
+    addedTestStrippedForNeg += `${chunk}\n`;
+  }
+  for (const rel of untrackedTestFiles) {
+    try {
+      const abs = path.join(projectRoot, ...rel.split('/'));
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        addedTestStrippedForNeg += `${stripTestForNeg(fs.readFileSync(abs, 'utf8'), rel)}\n`;
+      }
+    } catch {}
+  }
+  for (const [rel, lineNums] of workingTreeAddedLinesByTestFile.entries()) {
+    if (untrackedTestFiles.has(rel)) continue;
+    try {
+      const abs = path.join(projectRoot, ...rel.split('/'));
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        const cleanedLines = stripTestForNeg(fs.readFileSync(abs, 'utf8'), rel).split('\n');
+        const extracted = Array.from(lineNums)
+          .sort((a, b) => a - b)
+          .map((ln) => cleanedLines[ln - 1] ?? '')
+          .join('\n');
+        addedTestStrippedForNeg += `${extracted}\n`;
+      }
+    } catch {}
+  }
+  const negSource = addedTestText.trim() ? addedTestStrippedForNeg : allTestStrippedForNeg;
+  const negMatches = negSource.match(new RegExp(NEGATIVE_ASSERT_REGEX.source, 'g'));
   const addedNegativeAssertions = negMatches ? negMatches.length : 0;
 
   const summaryLines = [

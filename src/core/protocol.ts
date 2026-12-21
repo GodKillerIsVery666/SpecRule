@@ -80,7 +80,7 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     : '- **Git Worktree (`specrule-worktree`)**: Recommended for parallel or risky refactors.';
 
   const reviewLine = config.workflow.requireTwoStageReview
-    ? '- **Tiered SDD+TDD Verification & Review (`specrule-review`)**: `verify` checks RED→GREEN conservation, explicit `[Sn]` scenario traceability, Diff-to-Test negative coverage, and living-spec contract test integrity, and auto-writes `.review-brief.md`. `quick` closes via `verify <id> --close --notes "<verified boundaries>"` (exit 2 once on missing boundaries, exit 4 on high-risk); `standard` runs in-session Stage 1 + `SECOND-PASS`; `strict` dispatches 1 fresh blind subagent (NO `design.md` / `tests/`) to write >=2 probes in `.probes/` and run `specrule probe <id>` (hard gate `PROBE_EVIDENCE_REQUIRED`).'
+    ? '- **Tiered SDD+TDD Verification & Review (`specrule-review`)**: `verify` checks RED→GREEN conservation, explicit `[Sn]` scenario traceability, Diff-to-Test negative coverage, and living-spec contract test integrity, and auto-writes `.review-brief.md`. `quick` closes via `verify <id> --close --notes "<verified boundaries>"` (exit 2 once on missing boundaries, exit 4 on high-risk); `standard` runs in-session Stage 1 + `SECOND-PASS`; `strict` dispatches 1 fresh blind subagent (NO `design.md` / `tests/`) to write 1 probe file (2-4 cases, <=12 assertions, <=150 lines) in `.probes/` and run `specrule probe <id>` (hard gate `PROBE_EVIDENCE_REQUIRED`).'
     : '- **Review (`specrule-review`)**: Review against `specrule diff` before archiving.';
 
   const autoPromptLine = config.workflow.autoPromptFlow

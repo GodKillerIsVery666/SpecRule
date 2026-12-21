@@ -1518,7 +1518,186 @@ function unwrapStrictQuotedValue(val: string): string | null {
   return trimmed;
 }
 
-function extractExplicitTestFilesFromCommand(projectRoot: string, testCommand?: string): string[] {
+const PYTHON_DOTTED_SEGMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const PYTHON_PEP420_SAFE_TOPLEVEL_RE = /^(?:tests|test_[A-Za-z0-9_]+)$/;
+const PYTHON_ROOT_TEST_MODULE_RE = /^test_[A-Za-z0-9_]+$/;
+const PYTHON_RESERVED_TOPLEVEL_MODULES = new Set([
+  // Built-ins, interpreter-startup / unittest-loaded & Python 3.x stdlib top-level modules
+  // that shadow sys.path[0] or expose stdlib side effects (checked case-insensitively).
+  'sys', 'builtins', 'os', 'io', 'abc', 're', 'stat', 'nt', 'posix', 'posixpath', 'ntpath',
+  'genericpath', 'site', 'importlib', 'types', 'warnings', 'linecache', 'tokenize', 'token',
+  'codecs', 'collections', 'functools', 'itertools', 'operator', 'keyword', 'reprlib', 'enum',
+  'sre_compile', 'sre_parse', 'sre_constants', 'traceback', 'unittest', 'argparse', 'gettext',
+  'locale', 'shutil', 'fnmatch', 'signal', 'difflib', 'pprint', 'inspect', 'dis', 'opcode',
+  'ast', 'contextlib', 'dataclasses', 'pathlib', 'typing', 'subprocess', 'http', 'urllib',
+  'socket', 'ssl', 'ctypes', 'pickle', 'antigravity', 'webbrowser', 'runpy', 'pip', 'venv',
+  'ensurepip', 'pdb', 'code', 'pydoc', 'doctest', 'test', 'json', 'logging', 'time', 'datetime',
+  'math', 'cmath', 'random', 'hashlib', 'hmac', 'base64', 'threading', 'multiprocessing',
+  'asyncio', 'concurrent', 'marshal', 'gc', 'atexit', 'errno', 'winreg', 'msvcrt', 'array',
+  'mmap', 'select', 'faulthandler', 'zlib', 'binascii', 'pytest', 'email', 'xml', 'html',
+  'tarfile', 'zipfile', 'sqlite3', 'tempfile', 'csv', 'configparser', 'copy', 'decimal',
+  'fractions', 'glob', 'gzip', 'bz2', 'lzma', 'heapq', 'bisect', 'queue', 'sched', 'secrets',
+  'string', 'struct', 'textwrap', 'unicodedata', 'uuid', 'weakref', 'zoneinfo', 'calendar',
+  'cmd', 'compileall', 'curses', 'dbm', 'filecmp', 'fileinput', 'ftplib', 'getopt', 'getpass',
+  'grp', 'pwd', 'imaplib', 'ipaddress', 'mailbox', 'mimetypes', 'netrc', 'numbers', 'optparse',
+  'pkgutil', 'platform', 'plistlib', 'poplib', 'profile', 'cprofile', 'pstats', 'quopri',
+  'rlcompleter', 'shelve', 'shlex', 'smtplib', 'statistics', 'sysconfig', 'tabnanny',
+  'telnetlib', 'timeit', 'tkinter', 'trace', 'tracemalloc', 'tty', 'turtle', 'wave', 'wsgiref',
+  'xmlrpc', 'zipapp', 'zipimport', '_thread', '_io', '_abc', '_codecs', '_collections',
+  '_functools', '_imp', '_operator', '_signal', '_sre', '_stat', '_string', '_symtable',
+  '_tracemalloc', '_warnings', '_weakref'
+]);
+
+const PYTHON_UNITTEST_SAFE_FLAGS = new Set(['-v', '-q', '--verbose', '-f', '--failfast']);
+
+/**
+ * Resolves a Python `unittest` dotted target (e.g. `tests.test_auth`, `tests.test_auth.TestAuth`,
+ * `tests.test_auth.TestAuth.test_s1`) strictly to an existing, in-repo, non-symlink `.py` test
+ * file passing `isTestSourcePath`, blocking stdlib/built-in shadowing (case-insensitively),
+ * on-disk case mismatches, dunder segments, symlink/junction escapes & collisions, production
+ * modules, and `.py` suffix confusion.
+ *
+ * Security trust boundary: in-repo `<pkg>/__init__.py` files share the same repository trust
+ * boundary as `tests/test_*.py` (all verified non-symlink and strictly inside `canonicalRoot`).
+ */
+export function resolvePythonUnittestDottedTestFile(
+  projectRoot: string,
+  canonicalRoot: string,
+  rawTarget: string
+): string | null {
+  if (
+    !rawTarget ||
+    rawTarget.startsWith('-') ||
+    rawTarget.includes('/') ||
+    rawTarget.includes('\\') ||
+    rawTarget.includes(':') ||
+    /\s/.test(rawTarget) ||
+    RED_SHELL_METACHAR_RE.test(rawTarget)
+  ) {
+    return null;
+  }
+
+  const segs = rawTarget.split('.');
+  if (segs.length < 1 || segs.length > 6) return null;
+  for (const seg of segs) {
+    if (!seg || seg.startsWith('__') || !PYTHON_DOTTED_SEGMENT_RE.test(seg)) {
+      return null;
+    }
+  }
+
+  const firstSeg = segs[0]!;
+  if (PYTHON_RESERVED_TOPLEVEL_MODULES.has(firstSeg.toLowerCase())) {
+    return null;
+  }
+
+  // Try resolving longest matching `.py` module prefix with at most 2 trailing Class/method segments
+  const minK = Math.max(0, segs.length - 3);
+  for (let k = segs.length - 1; k >= minK; k--) {
+    // Reject accidental `.py` filename suffix written in dotted notation (`tests.test_a.py`)
+    if (k < segs.length - 1 && segs[segs.length - 1]!.toLowerCase() === 'py') {
+      continue;
+    }
+    if (k === 0 && !PYTHON_ROOT_TEST_MODULE_RE.test(firstSeg)) {
+      continue;
+    }
+
+    // Verify all parent directory segments exist, are non-symlink directories inside canonicalRoot
+    let parentsValid = true;
+    let allParentsHaveInit = true;
+    for (let i = 0; i < k; i++) {
+      const curDir = path.resolve(projectRoot, ...segs.slice(0, i + 1));
+      if (!isContainedInRoot(curDir, projectRoot)) {
+        parentsValid = false;
+        break;
+      }
+      try {
+        const lst = fs.lstatSync(curDir);
+        if (lst.isSymbolicLink() || !lst.isDirectory()) {
+          parentsValid = false;
+          break;
+        }
+        const realDir = fs.realpathSync.native(curDir);
+        if (!isContainedInRoot(realDir, canonicalRoot)) {
+          parentsValid = false;
+          break;
+        }
+      } catch {
+        parentsValid = false;
+        break;
+      }
+
+      // Check optional `__init__.py`; if present, it must also be a regular non-symlink file in repo
+      const initPy = path.join(curDir, '__init__.py');
+      try {
+        const initLst = fs.lstatSync(initPy);
+        if (initLst.isSymbolicLink() || !initLst.isFile()) {
+          parentsValid = false;
+          break;
+        }
+        const realInit = fs.realpathSync.native(initPy);
+        if (!isContainedInRoot(realInit, canonicalRoot)) {
+          parentsValid = false;
+          break;
+        }
+      } catch {
+        allParentsHaveInit = false;
+      }
+    }
+
+    if (!parentsValid) continue;
+
+    // PEP 420 namespace package (missing `__init__.py` in any parent dir):
+    // strictly restrict top-level directory to `tests` or `test_*` (blocks `test`/arbitrary dirs)
+    if (k >= 1 && !allParentsHaveInit && !PYTHON_PEP420_SAFE_TOPLEVEL_RE.test(firstSeg)) {
+      continue;
+    }
+
+    // Reject package/module name collision where a same-named directory OR symlink/NTFS junction
+    // shadows `<mod>.py` (lstatSync.isDirectory() is false for symlinks/junctions!)
+    const sameNameDir = path.resolve(projectRoot, ...segs.slice(0, k + 1));
+    try {
+      const colLst = fs.lstatSync(sameNameDir);
+      if (colLst.isDirectory() || colLst.isSymbolicLink()) {
+        continue;
+      }
+    } catch {
+      // No colliding entry — expected
+    }
+
+    const relPy = `${segs.slice(0, k + 1).join('/')}.py`;
+    if (!isTestSourcePath(relPy)) continue;
+
+    const absPy = path.resolve(projectRoot, ...relPy.split('/'));
+    if (!isContainedInRoot(absPy, projectRoot)) continue;
+
+    try {
+      const lst = fs.lstatSync(absPy);
+      if (lst.isSymbolicLink() || !lst.isFile()) continue;
+      const realPy = fs.realpathSync.native(absPy);
+      if (!isContainedInRoot(realPy, canonicalRoot)) continue;
+      const canonicalRel = toPosixPath(path.relative(canonicalRoot, realPy));
+      if (!canonicalRel || canonicalRel.startsWith('..') || !isTestSourcePath(canonicalRel)) {
+        continue;
+      }
+      // Enforce exact on-disk casing for every module/dir segment (blocks Windows/macOS
+      // case-insensitive mismatches like `OS.test_x` -> `os/test_x.py` or `TESTS.test_a`)
+      const diskSegs = canonicalRel.replace(/\.py$/i, '').split('/');
+      if (diskSegs.length !== k + 1 || !diskSegs.every((d, idx) => d === segs[idx])) {
+        continue;
+      }
+      return canonicalRel;
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
+
+export function extractExplicitTestFilesFromCommand(
+  projectRoot: string,
+  testCommand?: string
+): string[] {
   if (!testCommand?.trim()) return [];
   const found = new Set<string>();
   let canonicalRoot = path.resolve(projectRoot);
@@ -1528,10 +1707,50 @@ function extractExplicitTestFilesFromCommand(projectRoot: string, testCommand?: 
     // Keep resolved root
   }
 
-  for (const tok of tokenizeCommandLine(testCommand)) {
+  const rawTokens = tokenizeCommandLine(testCommand);
+  const unwrapped = rawTokens.map((tok) =>
+    tok.unclosedQuote ? null : unwrapStrictQuotedValue(tok.raw)
+  );
+  // Detect `python|python3|py [-B] -m unittest` prefix so dotted module targets are resolved
+  // ONLY for verified Python unittest positional arguments (never arbitrary commands/flags).
+  let pythonUnittestArgStart = -1;
+  if (unwrapped.length >= 4 && unwrapped[0]) {
+    const exeBase = unwrapped[0];
+    if (
+      !exeBase.includes('/') &&
+      !exeBase.includes('\\') &&
+      !exeBase.includes(':') &&
+      /^(?:python|python3|py)(?:\.exe)?$/i.test(exeBase)
+    ) {
+      let idx = 1;
+      if (unwrapped[idx] === '-B') idx++;
+      if (unwrapped[idx] === '-m' && unwrapped[idx + 1] === 'unittest') {
+        pythonUnittestArgStart = idx + 2;
+      }
+    }
+  }
+
+  // Enforce strict unittest security boundaries in explicit file extraction as well:
+  // reject shell metacharacters, unclosed quotes, and non-whitelisted flags (e.g. `-k`, `-c`, `-s`, `-p`, `--test-name-pattern=`)
+  if (pythonUnittestArgStart !== -1) {
+    if (RED_SHELL_METACHAR_RE.test(testCommand) || rawTokens.some((t) => t.unclosedQuote)) {
+      return [];
+    }
+    for (let i = pythonUnittestArgStart; i < unwrapped.length; i++) {
+      const val = unwrapped[i];
+      if (!val) return [];
+      if (val.startsWith('-') && !PYTHON_UNITTEST_SAFE_FLAGS.has(val)) {
+        return [];
+      }
+    }
+  }
+
+  for (let tokIdx = 0; tokIdx < rawTokens.length; tokIdx++) {
+    const tok = rawTokens[tokIdx]!;
     if (tok.unclosedQuote) continue;
     let candidate: string | null = null;
-    if (tok.raw.startsWith('-')) {
+    const isFlagToken = tok.raw.startsWith('-');
+    if (isFlagToken) {
       const eqIdx = tok.raw.indexOf('=');
       if (eqIdx === -1) continue;
       const key = tok.raw.slice(0, eqIdx);
@@ -1555,6 +1774,14 @@ function extractExplicitTestFilesFromCommand(projectRoot: string, testCommand?: 
       path.isAbsolute(rel) ||
       !isTestSourcePath(rel)
     ) {
+      if (
+        !isFlagToken &&
+        pythonUnittestArgStart !== -1 &&
+        tokIdx >= pythonUnittestArgStart
+      ) {
+        const dottedRel = resolvePythonUnittestDottedTestFile(projectRoot, canonicalRoot, candidate);
+        if (dottedRel) found.add(dottedRel);
+      }
       continue;
     }
     const abs = path.resolve(projectRoot, ...rel.split('/'));
@@ -2113,6 +2340,7 @@ export function parseSafeTargetedRedCommand(
 
   const rawExe = tokens[0]!;
   let resolvedExe: string | null = null;
+  let runnerKind: 'node' | 'python-unittest' | null = null;
   let argStartIdx = -1;
 
   // Match exact process.execPath or bare `node` (never relative/arbitrary paths!)
@@ -2130,6 +2358,7 @@ export function parseSafeTargetedRedCommand(
   if (isCurrentNodeExe || (!hasPathSep && /^(?:node|node\.exe)$/i.test(rawExe))) {
     if (tokens[1] === '--test') {
       resolvedExe = process.execPath;
+      runnerKind = 'node';
       argStartIdx = 2;
     }
   } else if (!hasPathSep && /^(?:python|python3|py)(?:\.exe)?$/i.test(rawExe)) {
@@ -2138,11 +2367,12 @@ export function parseSafeTargetedRedCommand(
     if (tokens[idx] === '-m' && tokens[idx + 1] === 'unittest') {
       const bare = rawExe.toLowerCase().replace(/\.exe$/, '');
       resolvedExe = resolveSystemExecutableOutsideRepo(bare, projectRoot);
+      runnerKind = 'python-unittest';
       argStartIdx = idx + 2;
     }
   }
 
-  if (!resolvedExe || argStartIdx === -1 || argStartIdx >= tokens.length) return null;
+  if (!resolvedExe || !runnerKind || argStartIdx === -1 || argStartIdx >= tokens.length) return null;
 
   let canonicalRoot = path.resolve(projectRoot);
   try {
@@ -2155,7 +2385,18 @@ export function parseSafeTargetedRedCommand(
   for (let i = argStartIdx; i < tokens.length; i++) {
     const arg = tokens[i]!;
     if (arg.startsWith('-')) {
-      if (arg === '-v' || arg === '-q' || arg === '--verbose') continue;
+      if (runnerKind === 'python-unittest') {
+        if (
+          arg === '-v' ||
+          arg === '-q' ||
+          arg === '--verbose' ||
+          arg === '-f' ||
+          arg === '--failfast'
+        ) {
+          continue;
+        }
+        return null;
+      }
       if (arg.startsWith('--test-name-pattern=')) {
         const pat = arg.slice('--test-name-pattern='.length);
         if (!pat || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) return null;
@@ -2163,22 +2404,19 @@ export function parseSafeTargetedRedCommand(
       }
       return null;
     }
-    if (path.isAbsolute(arg) || /^[A-Za-z]:/.test(arg)) return null;
-    const norm = path.posix.normalize(toPosixPath(arg).replace(/\\/g, '/')).replace(/^\.\//, '');
-    if (!norm || norm === '.' || norm === '..' || norm.startsWith('../') || !isTestSourcePath(norm)) {
-      return null;
-    }
-    const abs = path.resolve(projectRoot, ...norm.split('/'));
-    if (!isContainedInRoot(abs, projectRoot)) return null;
-    try {
-      const lst = fs.lstatSync(abs);
-      if (lst.isSymbolicLink() || !lst.isFile()) return null;
-      const realAbs = fs.realpathSync.native(abs);
-      if (!isContainedInRoot(realAbs, canonicalRoot)) return null;
+
+    if (verifyInRepoNonSymlinkTestFile(projectRoot, canonicalRoot, arg)) {
       verifiedFileCount++;
-    } catch {
-      return null;
+      continue;
     }
+    if (
+      runnerKind === 'python-unittest' &&
+      resolvePythonUnittestDottedTestFile(projectRoot, canonicalRoot, arg) !== null
+    ) {
+      verifiedFileCount++;
+      continue;
+    }
+    return null;
   }
 
   if (verifiedFileCount === 0) return null;
@@ -2197,13 +2435,30 @@ function verifyInRepoNonSymlinkTestFile(
   if (!norm || norm === '.' || norm === '..' || norm.startsWith('../') || !isTestSourcePath(norm)) {
     return false;
   }
-  const abs = path.resolve(projectRoot, ...norm.split('/'));
+  const parts = norm.split('/');
+  // Verify every parent directory segment is a real non-symlink directory inside canonicalRoot
+  // (blocks in-repo symlink/junction `tests/ -> src/` pointing at non-test production files!)
+  let curDir = path.resolve(projectRoot);
+  for (let i = 0; i < parts.length - 1; i++) {
+    curDir = path.join(curDir, parts[i]!);
+    if (!isContainedInRoot(curDir, projectRoot)) return false;
+    try {
+      const dirLst = fs.lstatSync(curDir);
+      if (dirLst.isSymbolicLink() || !dirLst.isDirectory()) return false;
+      if (!isContainedInRoot(fs.realpathSync.native(curDir), canonicalRoot)) return false;
+    } catch {
+      return false;
+    }
+  }
+  const abs = path.resolve(projectRoot, ...parts);
   if (!isContainedInRoot(abs, projectRoot)) return false;
   try {
     const lst = fs.lstatSync(abs);
     if (lst.isSymbolicLink() || !lst.isFile()) return false;
     const realAbs = fs.realpathSync.native(abs);
-    return isContainedInRoot(realAbs, canonicalRoot);
+    if (!isContainedInRoot(realAbs, canonicalRoot)) return false;
+    const canonicalRel = toPosixPath(path.relative(canonicalRoot, realAbs));
+    return Boolean(canonicalRel && !canonicalRel.startsWith('..') && isTestSourcePath(canonicalRel));
   } catch {
     return false;
   }

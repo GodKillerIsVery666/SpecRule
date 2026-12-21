@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "changeId": "fix-v070-cross-model-polish",
+  "recordedAt": "2026-12-21T06:02:43.732Z",
+  "command": "npx vitest run tests/v070-cross-model-polish.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "9cd2a6cafb4ee292",
+  "baseShaAtRed": "0de7b7166c57b4067a79f725831365bba2e265cb",
+  "failedCount": 6,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v070-cross-model-polish.test.ts:\u001b[2m407:43\u001b[22m\u001b[39m\n    \u001b[90m405|\u001b[39m     // Exactly 3 real negative assertions: assertThrowsIllegalArg + ex…\n    \u001b[90m406|\u001b[39m     // (NOT assertDoesNotThrow, NOT // assertThrows, NOT /* expectThro…\n    \u001b[90m407|\u001b[39m     \u001b[34mexpect\u001b[39m(audit\u001b[33m.\u001b[39maddedNegativeAssertions)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[34m3\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                           \u001b[31m^\u001b[39m\n    \u001b[90m408|\u001b[39m     // +1 Java plain static void test_s1_neg() + 1 Rust #[test] = +2 t…\n    \u001b[90m409|\u001b[39m     \u001b[34mexpect\u001b[39m(audit\u001b[33m.\u001b[39maddedTestCases)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[34m2\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m6 failed\u001b[39m\u001b[22m\u001b[90m (6)\u001b[39m\n\u001b[2m   Start at \u001b[22m 14:02:41\n\u001b[2m   Duration \u001b[22m 1.89s\u001b[2m (tests 88%, import 7%, transform 5%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v070-cross-model-polish.test.ts",
+      "sha256": "c00712445d6d8779466202a6c64db86df104aa95f8c0707584e921093967eb4a",
+      "assertionCount": 57,
+      "blocks": [
+        {
+          "id": "[S1] allows valid Python unittest dotted targets (regular pkg, PEP 420 tests/, class/method, py/python3 aliases, Windows backslash) and maps explicit test files",
+          "normalizedBody": "it('[S1] allows valid Python unittest dotted targets (regular pkg, PEP 420 tests/, class/method, py/python3 aliases, Windows backslash) and maps explicit test files', async () => { const dir = makeTempDir('py-dotted-ok'); fs.mkdirSync(path.join(dir, 'tests', 'sub'), { recursive: true }); fs.mkdirSync(path.join(dir, 'my_pkg', 'tests'), { recursive: true }); fs.mkdirSync(path.join(dir, 'test_unit'), { recursive: true }); fs.writeFileSync(path.join(dir, 'my_pkg', '__init__.py'), '', 'utf8'); fs.writeFileSync(path.join(dir, 'my_pkg', 'tests', '__init__.py'), '', 'utf8'); fs.writeFileSync( path.join(dir, 'my_pkg', 'tests', 'test_wallet.py'), 'import unittest\\nclass TestWallet(unittest.TestCase):\\n def test_ok(self): pass\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'tests', 'test_signed_auth.py'), 'import unittest\\nclass TestSignedAuth(unittest.TestCase):\\n def test_s1(self): pass\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'tests', 'sub', 'test_nested.py'), 'import unittest\\nclass TestNested(unittest.TestCase):\\n def test_n1(self): pass\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'test_unit', 'test_edge.py'), 'import unittest\\nclass TestEdge(unittest.TestCase):\\n def test_e1(self): pass\\n', 'utf8' ); const pyExe = parseSafeTargetedRedCommand(dir, 'python -m unittest tests/test_signed_auth.py') ? 'python' : 'python3'; const c1 = parseSafeTargetedRedCommand(dir, `${pyExe} -m unittest tests.test_signed_auth`); expect(c1).not.toBeNull(); expect(c1!.args).toEqual(['-m', 'unittest', 'tests.test_signed_auth']); const c2 = parseSafeTargetedRedCommand(dir, `${pyExe} -m unittest tests.test_signed_auth -v`); expect(c2).not.toBeNull(); const c3 = parseSafeTargetedRedCommand( dir, `${pyExe} -B -m unittest tests.test_signed_auth.TestSignedAuth.test_s1 -f` ); expect(c3).not.toBeNull(); const c4 = parseSafeTargetedRedCommand( dir, `${pyExe} -m unittest tests.sub.test_nested.TestNested` ); expect(c4).not.toBeNull(); const c5 = parseSafeTargetedRedCommand(dir, `${pyExe} -m unittest my_pkg.tests.test_wallet -q`); expect(c5).not.toBeNull(); const c6 = parseSafeTargetedRedCommand(dir, `${pyExe} -m unittest test_unit.test_edge`); expect(c6).not.toBeNull(); const c7 = parseSafeTargetedRedCommand(dir, `${pyExe} -m unittest tests\\\\test_signed_auth.py -v`); expect(c7).not.toBeNull(); if (process.platform === 'win32') { const cPy = parseSafeTargetedRedCommand(dir, 'py -m unittest tests.test_signed_auth -v'); if (parseSafeTargetedRedCommand(dir, 'py -m unittest tests/test_signed_auth.py')) { expect(cPy).not.toBeNull(); } } else { const cPy3 = parseSafeTargetedRedCommand(dir, 'python3 -m unittest tests.test_signed_auth -v'); expect(cPy3).not.toBeNull(); } const rrMod = (await import('../src/core/red-receipt.js')) as Record<string, unknown>; expect(typeof rrMod.extractExplicitTestFilesFromCommand).toBe('function'); const extractFn = rrMod.extractExplicitTestFilesFromCommand as ( root: string, cmd?: string ) => string[]; expect(extractFn(dir, 'python -m unittest tests.test_signed_auth -v')).toEqual([ 'tests/test_signed_auth.py' ]); expect(extractFn(dir, 'py -m unittest tests.test_signed_auth')).toEqual([ 'tests/test_signed_auth.py' ]); expect( extractFn(dir, 'python -m unittest tests.test_signed_auth.TestSignedAuth.test_s1') ).toEqual(['tests/test_signed_auth.py']); expect(extractFn(dir, 'python -m unittest my_pkg.tests.test_wallet')).toEqual([ 'my_pkg/tests/test_wallet.py' ]); })",
+          "assertionTokens": [
+            "expect(c1).not.toBeNull()",
+            "expect(c1!.args).toEqual(['-m', 'unittest', 'tests.test_signed_auth'])",
+            "expect(c2).not.toBeNull()",
+            "expect(c3).not.toBeNull()",
+            "expect(c4).not.toBeNull()",
+            "expect(c5).not.toBeNull()",
+            "expect(c6).not.toBeNull()",
+            "expect(c7).not.toBeNull()",
+            "expect(cPy).not.toBeNull()",
+            "expect(cPy3).not.toBeNull()",
+            "expect(typeof rrMod.extractExplicitTestFilesFromCommand).toBe('function')",
+            "expect(extractFn(dir, 'python -m unittest tests.test_signed_auth -v')).toEqual([",
+            "expect(extractFn(dir, 'py -m unittest tests.test_signed_auth')).toEqual([",
+            "expect(",
+            "expect(extractFn(dir, 'python -m unittest my_pkg.tests.test_wallet')).toEqual(["
+          ],
+          "headerContext": "it('[S1] allows valid Python unittest dotted targets (regular pkg, PEP 420 tests/, class/method, py/python3 aliases, Windows backslash) and maps explicit test files', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2:security] blocks stdlib/builtin shadowing, non-test prod modules, dunder segments, >2 trailing attrs, symlinks, and dangerous unittest flags",
+          "normalizedBody": "it('[S2:security] blocks stdlib/builtin shadowing, non-test prod modules, dunder segments, >2 trailing attrs, symlinks, and dangerous unittest flags', async () => { const dir = makeTempDir('py-dotted-sec'); const outside = makeTempDir('py-dotted-outside'); fs.mkdirSync(path.join(dir, 'tests'), { recursive: true }); fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true }); fs.mkdirSync(path.join(dir, 'test'), { recursive: true }); fs.mkdirSync(path.join(dir, 'http'), { recursive: true }); fs.mkdirSync(path.join(dir, 'sys'), { recursive: true }); fs.mkdirSync(path.join(dir, 'custom_ns'), { recursive: true }); fs.writeFileSync(path.join(dir, 'tests', '__init__.py'), '', 'utf8'); fs.writeFileSync(path.join(dir, 'tests', 'test_ok.py'), 'import unittest\\n', 'utf8'); fs.writeFileSync(path.join(dir, 'src', '__init__.py'), '', 'utf8'); fs.writeFileSync(path.join(dir, 'src', 'auth', '__init__.py'), '', 'utf8'); fs.writeFileSync(path.join(dir, 'src', 'auth', 'token.py'), 'x = 1\\n', 'utf8'); fs.writeFileSync(path.join(dir, 'test', 'test_shadow.py'), 'import unittest\\n', 'utf8'); fs.writeFileSync(path.join(dir, 'http', 'test_server.py'), 'import unittest\\n', 'utf8'); fs.writeFileSync(path.join(dir, 'sys', '__init__.py'), '', 'utf8'); fs.writeFileSync(path.join(dir, 'sys', 'test_builtin.py'), 'import unittest\\n', 'utf8'); fs.writeFileSync(path.join(dir, 'custom_ns', 'test_ns.py'), 'import unittest\\n', 'utf8'); fs.writeFileSync(path.join(outside, 'test_evil.py'), 'import unittest\\n', 'utf8'); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest os')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest http.server')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest subprocess')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest builtins')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest antigravity')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest test.test_shadow')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest http.test_server')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest sys.test_builtin')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest custom_ns.test_ns')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest src.auth.token')).toBeNull(); expect(parseSafeTargetedRedCommand(dir, 'python -m unittest tests.__init__')).toBeNull(); expect( parseSafeTargetedRedCommand(dir, 'python -m unittest tests.test_ok.__builtins__') ).toBeNull(); expect( parseSafeTargetedRedCommand(dir, 'python -m unittest tests.test_ok.Cls.meth.extra') ).toBeNull(); expect( parseSafeTargetedRedCommand(dir, 'python -m unittest tests.test_ok -k foo') ).toBeNull(); expect( parseSafeTargetedRedCommand(dir, 'python -m unittest tests.test_ok --test-name-pattern=foo') ).toBeNull(); expect( parseSafeTargetedRedCommand(dir, 'python -m unittest -c \"print(1)\" tests.test_ok') ).toBeNull(); expect( parseSafeTargetedRedCommand(dir, 'python -m unittest discover -s tests -p test_*.py') ).toBeNull(); expect( parseSafeTargetedRedCommand(dir, 'python -m unittest tests.test_ok; whoami') ).toBeNull(); const linkSub = path.join(dir, 'tests', 'escaped_sub'); try { fs.symlinkSync(outside, linkSub, process.platform === 'win32' ? 'junction' : 'dir'); expect( parseSafeTargetedRedCommand(dir, 'python -m unittest tests.escaped_sub.test_evil') ).toBeNull(); } catch { } const rrMod = (await import('../src/core/red-receipt.js')) as Record<string, unknown>; expect(typeof rrMod.extractExplicitTestFilesFromCommand).toBe('function'); const extractFn = rrMod.extractExplicitTestFilesFromCommand as ( root: string, cmd?: string ) => string[]; expect(extractFn(dir, 'python -m unittest src.auth.token')).toEqual([]); expect(extractFn(dir, 'python -m unittest test.test_shadow')).toEqual([]); expect(extractFn(dir, 'python -m unittest http.server')).toEqual([]); })",
+          "assertionTokens": [
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest os')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest http.server')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest subprocess')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest builtins')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest antigravity')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest test.test_shadow')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest http.test_server')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest sys.test_builtin')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest custom_ns.test_ns')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest src.auth.token')).toBeNull()",
+            "expect(parseSafeTargetedRedCommand(dir, 'python -m unittest tests.__init__')).toBeNull()",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(typeof rrMod.extractExplicitTestFilesFromCommand).toBe('function')",
+            "expect(extractFn(dir, 'python -m unittest src.auth.token')).toEqual([])",
+            "expect(extractFn(dir, 'python -m unittest test.test_shadow')).toEqual([])",
+            "expect(extractFn(dir, 'python -m unittest http.server')).toEqual([])"
+          ],
+          "headerContext": "it('[S2:security] blocks stdlib/builtin shadowing, non-test prod modules, dunder segments, >2 trailing attrs, symlinks, and dangerous unittest flags', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] unifies strict single-file probe guidance across protocol, review-planner, SKILL.md and lists conflicting filenames in PROBE_TOO_LARGE",
+          "normalizedBody": "it('[S3] unifies strict single-file probe guidance across protocol, review-planner, SKILL.md and lists conflicting filenames in PROBE_TOO_LARGE', async () => { const dir = makeTempDir('probe-wording'); initGit(dir); fs.mkdirSync(path.join(dir, 'specrule'), { recursive: true }); fs.writeFileSync( path.join(dir, 'specrule', 'config.yaml'), 'version: 1\\nmode: full\\nlanguage: zh-CN\\nverification:\\n testCommand: \"node --test\"\\n', 'utf8' ); fs.mkdirSync(path.join(dir, 'src', 'auth'), { recursive: true }); fs.writeFileSync(path.join(dir, 'src', 'auth', 'login.ts'), 'export const a = 1;\\n', 'utf8'); commitAll(dir, 'init'); createChange(dir, { id: 'strict-wording', mode: 'full', capabilities: ['auth'], noTasks: true }); fs.writeFileSync( path.join(dir, 'src', 'auth', 'login.ts'), 'export const a = 2;\\nexport function verifyToken(t: string) { if (!t) throw new Error(\"BAD\"); return t; }\\n', 'utf8' ); const cfg = loadConfig(dir); const managed = renderManagedInstructionBody(cfg); expect(managed).not.toContain('write >=2 probes'); expect(managed).toContain('1 probe file'); expect(managed).toContain('2-4 cases'); expect(managed).toContain('<=12 assertions'); expect(managed).toContain('<=150 lines'); const plan = computeReviewPlan(dir, 'strict-wording'); expect(plan.computedTier).toBe('strict'); expect(plan.noTestRerunDirective).not.toContain('2-3 executable adversarial probes'); expect(plan.noTestRerunDirective).toContain('1 probe file'); expect(plan.noTestRerunDirective).toContain('2-4 cases'); expect(plan.noTestRerunDirective).toContain('<=12 assertions'); expect(plan.noTestRerunDirective).toContain('<=150 lines'); const skillText = fs.readFileSync( path.resolve('skills', 'specrule-review', 'SKILL.md'), 'utf8' ); expect(skillText).toContain('1 single file'); expect(skillText).toContain('2-4 cases'); const probesDir = path.join(dir, 'specrule', 'changes', 'strict-wording', '.probes'); fs.mkdirSync(probesDir, { recursive: true }); fs.writeFileSync( path.join(probesDir, '__sr_probe_one.test.mjs'), 'import test from \"node:test\"; test(\"[S1] a\", () => {});\\n', 'utf8' ); fs.writeFileSync( path.join(probesDir, '__sr_probe_two.test.mjs'), 'import test from \"node:test\"; test(\"[S2] b\", () => {});\\n', 'utf8' ); await expect(runChangeProbes(dir, 'strict-wording')).rejects.toThrow( /PROBE_TOO_LARGE:.*__sr_probe_one\\.test\\.mjs.*__sr_probe_two\\.test\\.mjs/ ); })",
+          "assertionTokens": [
+            "expect(managed).not.toContain('write >=2 probes')",
+            "expect(managed).toContain('1 probe file')",
+            "expect(managed).toContain('2-4 cases')",
+            "expect(managed).toContain('<=12 assertions')",
+            "expect(managed).toContain('<=150 lines')",
+            "expect(plan.computedTier).toBe('strict')",
+            "expect(plan.noTestRerunDirective).not.toContain('2-3 executable adversarial probes')",
+            "expect(plan.noTestRerunDirective).toContain('1 probe file')",
+            "expect(plan.noTestRerunDirective).toContain('2-4 cases')",
+            "expect(plan.noTestRerunDirective).toContain('<=12 assertions')",
+            "expect(plan.noTestRerunDirective).toContain('<=150 lines')",
+            "expect(skillText).toContain('1 single file')",
+            "expect(skillText).toContain('2-4 cases')",
+            "await expect(runChangeProbes(dir, 'strict-wording')).rejects.toThrow("
+          ],
+          "headerContext": "it('[S3] unifies strict single-file probe guidance across protocol, review-planner, SKILL.md and lists conflicting filenames in PROBE_TOO_LARGE', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S1] a",
+          "normalizedBody": "test(\"[S1] a\", () => {})",
+          "assertionTokens": [],
+          "headerContext": "test(\"[S1] a\", () => {});\\n',",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] b",
+          "normalizedBody": "test(\"[S2] b\", () => {})",
+          "assertionTokens": [],
+          "headerContext": "test(\"[S2] b\", () => {});\\n',",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] counts plain pure-Java zero-arg void test_*() methods and deduplicates @Test-annotated test_*() methods",
+          "normalizedBody": "it('[S4] counts plain pure-Java zero-arg void test_*() methods and deduplicates @Test-annotated test_*() methods', () => { const javaPureAndJunit = [ 'public class SettlementTest {', ' static void test_s1_basic() {', ' assert true;', ' }', ' public static void test_s2_throws() throws Exception {', ' assert true;', ' }', ' void test_s3_pkg_private() {', ' assert true;', ' }', ' protected final void test_s4_protected() {', ' assert true;', ' }', ' @Test', ' public void test_s5_junit_annotated() {', ' assert true;', ' }', ' @Test public void test_s6_inline_annotated() {}', '}' ].join('\\n'); expect(countTestCases(javaPureAndJunit, 'tests/SettlementTest.java')).toBe(6); })",
+          "assertionTokens": [
+            "expect(countTestCases(javaPureAndJunit, 'tests/SettlementTest.java')).toBe(6)"
+          ],
+          "headerContext": "it('[S4] counts plain pure-Java zero-arg void test_*() methods and deduplicates @Test-annotated test_*() methods', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S5:edge] excludes private/parameterized Java helpers, @Disabled/@Ignore plain test_*(), and commented/string fakes",
+          "normalizedBody": "it('[S5:edge] excludes private/parameterized Java helpers, @Disabled/@Ignore plain test_*(), and commented/string fakes', () => { const javaEdge = [ 'public class SettlementEdgeTest {', ' // static void test_commented_out() {}', ' /* public static void test_block_comment() {} */', ' private static final String FAKE = \"static void test_in_string() {}\";', ' private static void test_private_helper() {}', ' private void test_private_instance() {}', ' static void test_with_param(String input) {}', ' static int test_returns_int() { return 1; }', ' @Disabled(\"temporarily off\")', ' static void test_disabled_plain() {}', ' @Ignore', ' public void test_ignored_plain() {}', ' public static void main(String[] args) {', ' test_real_one();', ' }', ' static void test_real_one() {}', '}' ].join('\\n'); expect(countTestCases(javaEdge, 'tests/SettlementEdgeTest.java')).toBe(1); })",
+          "assertionTokens": [
+            "expect(countTestCases(javaEdge, 'tests/SettlementEdgeTest.java')).toBe(1)"
+          ],
+          "headerContext": "it('[S5:edge] excludes private/parameterized Java helpers, @Disabled/@Ignore plain test_*(), and commented/string fakes', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S6:edge] counts unqualified assertThrows*/expectThrows* and Rust #[should_panic] while ignoring assertDoesNotThrow and commented assertions",
+          "normalizedBody": "it('[S6:edge] counts unqualified assertThrows*/expectThrows* and Rust #[should_panic] while ignoring assertDoesNotThrow and commented assertions', () => { const dir = makeTempDir('java-neg-audit'); initGit(dir); fs.mkdirSync(path.join(dir, 'src', 'com', 'acme'), { recursive: true }); fs.mkdirSync(path.join(dir, 'tests'), { recursive: true }); fs.writeFileSync( path.join(dir, 'src', 'com', 'acme', 'Pay.java'), 'package com.acme;\\npublic class Pay { public int run(int x) { return x; } }\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'tests', 'PayTest.java'), 'public class PayTest {\\n static void test_smoke() {}\\n}\\n', 'utf8' ); commitAll(dir, 'base java'); fs.writeFileSync( path.join(dir, 'src', 'com', 'acme', 'Pay.java'), [ 'package com.acme;', 'public class Pay {', ' public int run(int x) {', ' if (x < 0) throw new IllegalArgumentException(\"NEG\");', ' if (x > 100) throw new IllegalStateException(\"MAX\");', ' return x;', ' }', '}' ].join('\\n') + '\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'tests', 'PayTest.java'), [ 'public class PayTest {', ' static void test_smoke() {}', ' static void test_s1_neg() {', ' // assertThrows(IllegalArgumentException.class, () -> {});', ' /* expectThrows(IllegalStateException.class, () -> {}); */', ' assertDoesNotThrow(() -> new Pay().run(1));', ' assertThrowsIllegalArg(() -> new Pay().run(-1));', ' expectThrows(IllegalStateException.class, () -> new Pay().run(200));', ' }', '}' ].join('\\n') + '\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'tests', 'rust_panic_test.rs'), [ '// #[should_panic]', '#[test]', '#[should_panic]', 'fn test_rust_panics() { panic!(\"boom\"); }' ].join('\\n') + '\\n', 'utf8' ); const audit = computeDiffToTestAudit(dir); expect(audit.addedThrowOrGuardLines).toBe(2); expect(audit.addedNegativeAssertions).toBe(3); expect(audit.addedTestCases).toBe(2); })",
+          "assertionTokens": [
+            "expect(audit.addedThrowOrGuardLines).toBe(2)",
+            "expect(audit.addedNegativeAssertions).toBe(3)",
+            "expect(audit.addedTestCases).toBe(2)"
+          ],
+          "headerContext": "it('[S6:edge] counts unqualified assertThrows*/expectThrows* and Rust #[should_panic] while ignoring assertDoesNotThrow and commented assertions', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { loadConfig } from '../src/core/config.js'",
+        "import { runChangeProbes } from '../src/core/probe-runner.js'",
+        "import { renderManagedInstructionBody } from '../src/core/protocol.js'",
+        "import { parseSafeTargetedRedCommand } from '../src/core/red-receipt.js'",
+        "import { computeReviewPlan } from '../src/core/review-planner.js'",
+        "import { computeDiffToTestAudit, countTestCases } from '../src/core/traceability.js'",
+        "import { createChange } from '../src/core/change-manager.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "computeDiffToTestAudit",
+        "computeReviewPlan",
+        "countTestCases",
+        "createChange",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "it",
+        "loadConfig",
+        "os",
+        "parseSafeTargetedRedCommand",
+        "path",
+        "renderManagedInstructionBody",
+        "runChangeProbes"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { loadConfig } from '../src/core/config.js' import { runChangeProbes } from '../src/core/probe-runner.js' import { renderManagedInstructionBody } from '../src/core/protocol.js' import { parseSafeTargetedRedCommand } from '../src/core/red-receipt.js' import { computeReviewPlan } from '../src/core/review-planner.js' import { computeDiffToTestAudit, countTestCases } from '../src/core/traceability.js' import { createChange } from '../src/core/change-manager.js' const tempDirs: string[] = [] function makeTempDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-v070-polish-${prefix}-`)) tempDirs.push(dir) return dir } function initGit(dir: string): void { execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' }) } function commitAll(dir: string, msg: string): void { execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', msg], { cwd: dir, stdio: 'ignore' }) } afterEach(() => { while (tempDirs.length > 0) { const dir = tempDirs.pop()! try { fs.rmSync(dir, { recursive: true, force: true }) } catch { } } }) describe('v0.7.0 cross-model polish (Python unittest dotted target, single-file probe wording, pure-Java metrics)', () => { <<SR_BLOCK:[S1] allows valid Python unittest dotted targets (regular pkg, PEP 420 tests/, class/method, py/python3 aliases, Windows backslash) and maps explicit test files>> <<SR_BLOCK:[S2:security] blocks stdlib/builtin shadowing, non-test prod modules, dunder segments, >2 trailing attrs, symlinks, and dangerous unittest flags>> <<SR_BLOCK:[S3] unifies strict single-file probe guidance across protocol, review-planner, SKILL.md and lists conflicting filenames in PROBE_TOO_LARGE>> <<SR_BLOCK:[S4] counts plain pure-Java zero-arg void test_*() methods and deduplicates @Test-annotated test_*() methods>> <<SR_BLOCK:[S5:edge] excludes private/parameterized Java helpers, @Disabled/@Ignore plain test_*(), and commented/string fakes>> <<SR_BLOCK:[S6:edge] counts unqualified assertThrows*/expectThrows* and Rust #[should_panic] while ignoring assertDoesNotThrow and commented assertions>> })"
+    }
+  ]
+}
