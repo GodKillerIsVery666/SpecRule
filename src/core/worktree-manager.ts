@@ -417,10 +417,135 @@ function collectMergeSnapshotFiles(repoRoot: string, baseSha: string, mergeSha: 
   return Array.from(new Set(files)).sort().slice(0, MAX_MERGED_COMMIT_FILES);
 }
 
+function gitArgsWithLongPaths(args: string[]): string[] {
+  return process.platform === 'win32' ? ['-c', 'core.longpaths=true', ...args] : args;
+}
+
+const WIN_LONGPATH_OR_LOCK_ERROR_RE =
+  /Filename too long|ENAMETOOLONG|unable to unlink|Permission denied|EBUSY|EACCES|failed to delete/i;
+
+function isSamePathOs(a: string, b: string): boolean {
+  const ca = canonicalPathSafe(a);
+  const cb = canonicalPathSafe(b);
+  return process.platform === 'win32' || process.platform === 'darwin'
+    ? ca.toLowerCase() === cb.toLowerCase()
+    : ca === cb;
+}
+
+function getExpectedWorktreeSiblingBase(repoRoot: string): string {
+  return path.join(path.dirname(repoRoot), `${path.basename(repoRoot)}-worktrees`);
+}
+
+function isSymlinkPathSync(targetPath: string): boolean {
+  try {
+    return fs.lstatSync(targetPath).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function listRegisteredGitWorktreePaths(repoRoot: string): string[] {
+  const res = spawnSync(
+    'git',
+    gitArgsWithLongPaths(['-c', 'core.quotepath=false', 'worktree', 'list', '--porcelain']),
+    { cwd: repoRoot, encoding: 'utf8' }
+  );
+  if (res.status !== 0) return [];
+  const paths: string[] = [];
+  for (const line of (res.stdout ?? '').split(/\r?\n/)) {
+    if (line.startsWith('worktree ')) {
+      const p = line.slice('worktree '.length).trim();
+      if (p) paths.push(path.resolve(p));
+    }
+  }
+  return paths;
+}
+
+/**
+ * Removes a linked git worktree directory using per-invocation `-c core.longpaths=true` on Windows,
+ * and falls back to Windows extended-length (`\\?\`) `fs.rmSync` + `git worktree prune` ONLY when:
+ * 1) platform is `win32` and `git worktree remove` failed with a long-path/handle error,
+ * 2) target is registered in fresh `git worktree list --porcelain` as a linked worktree (NEVER primary),
+ * 3) target realpath is strictly inside `<repo>-worktrees` (case-insensitive on Windows, never equal to siblingBase),
+ * 4) fresh TOCTOU `lstatSync` confirms target is a real directory and NOT a symlink/junction,
+ * 5) target is clean (or `force: true`) and neither `projectRoot` nor `process.cwd()` is inside target.
+ */
+function removeWorktreeDirSafely(
+  repoRoot: string,
+  projectRoot: string,
+  worktreePath: string,
+  options: { force: boolean }
+): { ok: boolean; error?: string } {
+  const siblingBase = getExpectedWorktreeSiblingBase(repoRoot);
+  if (isSymlinkPathSync(worktreePath)) {
+    return {
+      ok: false,
+      error: `Refusing to remove symlink/junction worktree path "${worktreePath}".`
+    };
+  }
+  const registered = listRegisteredGitWorktreePaths(repoRoot);
+  const matchedRegistered = registered.find((wtPath) => isSamePathOs(wtPath, worktreePath));
+  if (!matchedRegistered || isSamePathOs(matchedRegistered, repoRoot)) {
+    return {
+      ok: false,
+      error: `Refusing to remove unregistered or primary worktree path "${worktreePath}".`
+    };
+  }
+
+  const args = options.force
+    ? ['worktree', 'remove', '--force', worktreePath]
+    : ['worktree', 'remove', worktreePath];
+  const rmRes = spawnSync('git', gitArgsWithLongPaths(args), {
+    cwd: repoRoot,
+    encoding: 'utf8'
+  });
+  if (rmRes.status === 0) {
+    return { ok: true };
+  }
+  const rawErr = (rmRes.stderr || rmRes.stdout || `exit ${rmRes.status}`).trim();
+
+  if (process.platform === 'win32' && WIN_LONGPATH_OR_LOCK_ERROR_RE.test(rawErr)) {
+    // Re-verify all 5 hard guards immediately before extended-path fs.rmSync (TOCTOU defense)
+    try {
+      const freshRegistered = listRegisteredGitWorktreePaths(repoRoot);
+      const isLinked = freshRegistered.some(
+        (wtPath) => isSamePathOs(wtPath, worktreePath) && !isSamePathOs(wtPath, repoRoot)
+      );
+      const inSiblingBase =
+        isPathInsideDir(worktreePath, siblingBase) && !isSamePathOs(worktreePath, siblingBase);
+      const lst = fs.lstatSync(worktreePath);
+      const isRealDir = lst.isDirectory() && !lst.isSymbolicLink();
+      const outsideCwd =
+        !isPathInsideDir(projectRoot, worktreePath) && !isPathInsideDir(process.cwd(), worktreePath);
+      const cleanOk = options.force || (() => {
+        const st = getGitDirtyFilesStrict(worktreePath);
+        return st.ok && st.files.length === 0;
+      })();
+
+      if (isLinked && inSiblingBase && isRealDir && outsideCwd && cleanOk) {
+        const resolvedAbs = path.resolve(worktreePath);
+        const extPath = resolvedAbs.startsWith('\\\\?\\') ? resolvedAbs : `\\\\?\\${resolvedAbs}`;
+        fs.rmSync(extPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+        spawnSync('git', gitArgsWithLongPaths(['worktree', 'prune']), {
+          cwd: repoRoot,
+          stdio: 'ignore'
+        });
+        if (!fs.existsSync(worktreePath)) {
+          return { ok: true };
+        }
+      }
+    } catch {
+      // Fall through to returning original git error
+    }
+  }
+
+  return { ok: false, error: rawErr };
+}
+
 function getGitDirtyFilesStrict(cwd: string): { ok: boolean; files: string[]; error?: string } {
   const res = spawnSync(
     'git',
-    ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall', '-z'],
+    gitArgsWithLongPaths(['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall', '-z']),
     {
       cwd,
       encoding: 'utf8'
@@ -583,15 +708,53 @@ export function createChangeWorktree(
 
   const baseSha = getHeadSha(repoRoot);
   fs.mkdirSync(siblingBase, { recursive: true });
-  const addRes = spawnSync('git', ['worktree', 'add', '-b', branch, worktreePath], {
-    cwd: repoRoot,
-    encoding: 'utf8'
-  });
+  const addRes = spawnSync(
+    'git',
+    gitArgsWithLongPaths(['worktree', 'add', '-b', branch, worktreePath]),
+    {
+      cwd: repoRoot,
+      encoding: 'utf8'
+    }
+  );
   if (addRes.status !== 0) {
     throw new SpecRuleError(
       'WORKTREE_ERROR',
       `git worktree add failed: ${(addRes.stderr || addRes.stdout || '').trim()}`
     );
+  }
+
+  // On Windows, if the newly created linked worktree's paths actually trigger MAX_PATH (248/260)
+  // under plain `git status` (note: Git for Windows falsely reports ` M <long-path>` with exit 0!)
+  // and repo-local `core.longpaths` is unset, enable it repo-locally (NEVER mutating global ~/.gitconfig)
+  // so subsequent user/agent `git status`/`git add`/`git commit` inside the worktree works reliably.
+  if (process.platform === 'win32') {
+    const localLongPaths = spawnSync('git', ['config', '--local', '--get', 'core.longpaths'], {
+      cwd: repoRoot,
+      encoding: 'utf8'
+    });
+    if (localLongPaths.status !== 0) {
+      const probeStatus = spawnSync('git', ['status', '--porcelain', '-uall'], {
+        cwd: worktreePath,
+        encoding: 'utf8'
+      });
+      const probeOut = `${probeStatus.stdout ?? ''}\n${probeStatus.stderr ?? ''}`;
+      const hasMaxPathRisk =
+        probeStatus.status !== 0 ||
+        Boolean((probeStatus.stdout ?? '').trim()) ||
+        /Filename too long|ENAMETOOLONG/i.test(probeOut) ||
+        (() => {
+          const lsRes = spawnSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' });
+          if (lsRes.status !== 0) return false;
+          const baseLen = path.resolve(worktreePath).length + 1;
+          return (lsRes.stdout ?? '').split('\0').some((rel) => rel && baseLen + rel.length >= 248);
+        })();
+      if (hasMaxPathRisk) {
+        spawnSync('git', ['config', '--local', 'core.longpaths', 'true'], {
+          cwd: repoRoot,
+          stdio: 'ignore'
+        });
+      }
+    }
   }
 
   // Persist a lightweight ownership pointer inside the linked worktree's private git admin dir
@@ -957,9 +1120,13 @@ export function mergeChangeWorktree(
     (f) => !isUnderDirPrefix(f, specrulePrefix)
   );
   if (blockingPrimaryDirty.length > 0) {
+    const sampleFile = blockingPrimaryDirty[0]!;
+    const quotedSample = /[\s"'`$]/.test(sampleFile)
+      ? `"${sampleFile.replace(/"/g, '\\"')}"`
+      : sampleFile;
     throw new SpecRuleError(
       'WORKTREE_ERROR',
-      `Primary worktree has uncommitted changes (${blockingPrimaryDirty.slice(0, 5).join(', ')}). Commit or stash them before merging.`
+      `Primary worktree has uncommitted changes (${blockingPrimaryDirty.slice(0, 5).join(', ')}). Commit them or stash tracked files via \`git stash push -- ${quotedSample}\` before merging (avoid \`git stash -u\`, which also stashes specrule/ metadata).`
     );
   }
 
@@ -967,22 +1134,32 @@ export function mergeChangeWorktree(
   const preMergeMeta = readChangeMetadata(changeDir, changeId);
   const preMergeSha = getHeadSha(repoRoot);
 
-  const mergeMsg = slice
-    ? `Merge specrule change ${changeId} (slice ${slice})`
-    : `Merge specrule change ${changeId}`;
-  const mergeRes = spawnSync('git', ['merge', '--no-ff', status.branch, '-m', mergeMsg], {
-    cwd: repoRoot,
-    encoding: 'utf8'
-  });
-  if (mergeRes.status !== 0) {
-    // Only abort if THIS merge call created MERGE_HEAD
-    if (fs.existsSync(mergeHeadPath)) {
-      spawnSync('git', ['merge', '--abort'], { cwd: repoRoot, stdio: 'ignore' });
-    }
-    throw new SpecRuleError(
-      'WORKTREE_ERROR',
-      `Merge conflict while merging "${status.branch}" into current branch (aborted cleanly to keep primary worktree safe): ${(mergeRes.stderr || mergeRes.stdout || '').trim()}`
+  const alreadyMergedIntoHead = isBranchMergedIntoHead(repoRoot, status.branch);
+  if (!alreadyMergedIntoHead) {
+    const mergeMsg = slice
+      ? `Merge specrule change ${changeId} (slice ${slice})`
+      : `Merge specrule change ${changeId}`;
+    const mergeRes = spawnSync(
+      'git',
+      gitArgsWithLongPaths(['merge', '--no-ff', status.branch, '-m', mergeMsg]),
+      {
+        cwd: repoRoot,
+        encoding: 'utf8'
+      }
     );
+    if (mergeRes.status !== 0) {
+      // Only abort if THIS merge call created MERGE_HEAD
+      if (fs.existsSync(mergeHeadPath)) {
+        spawnSync('git', gitArgsWithLongPaths(['merge', '--abort']), {
+          cwd: repoRoot,
+          stdio: 'ignore'
+        });
+      }
+      throw new SpecRuleError(
+        'WORKTREE_ERROR',
+        `Merge conflict while merging "${status.branch}" into current branch (aborted cleanly to keep primary worktree safe): ${(mergeRes.stderr || mergeRes.stdout || '').trim()}`
+      );
+    }
   }
 
   const postMergeSha = getHeadSha(repoRoot);
@@ -1006,11 +1183,10 @@ export function mergeChangeWorktree(
   let cleaned = false;
   if (options.clean) {
     if (status.worktreePath && fs.existsSync(status.worktreePath)) {
-      const rmRes = spawnSync('git', ['worktree', 'remove', status.worktreePath], {
-        cwd: repoRoot,
-        encoding: 'utf8'
+      const rmOutcome = removeWorktreeDirSafely(repoRoot, projectRoot, status.worktreePath, {
+        force: false
       });
-      if (rmRes.status !== 0) {
+      if (!rmOutcome.ok) {
         // Persist completed merge commit on top of authoritative preMergeMeta before throwing
         const errMeta: ChangeMetadata = {
           ...preMergeMeta,
@@ -1021,11 +1197,18 @@ export function mergeChangeWorktree(
           path.join(changeDir, CHANGE_META_FILE),
           YAML.stringify(errMeta, { indent: 2 })
         );
+        const retryCmd = `specrule worktree merge ${changeId}${slice ? ` --slice ${slice}` : ''} --clean`;
         throw new SpecRuleError(
           'WORKTREE_ERROR',
-          `Merged "${status.branch}", but failed to remove worktree "${status.worktreePath}": ${(rmRes.stderr || rmRes.stdout || '').trim()}`
+          `Merged "${status.branch}", but failed to remove worktree "${status.worktreePath}": ${rmOutcome.error}. Re-run \`${retryCmd}\` or \`specrule worktree remove ${changeId}${slice ? ` --slice ${slice}` : ''}\` to finish cleanup.`
         );
       }
+      cleaned = true;
+    } else if (status.worktreePath && !fs.existsSync(status.worktreePath)) {
+      spawnSync('git', gitArgsWithLongPaths(['worktree', 'prune']), {
+        cwd: repoRoot,
+        stdio: 'ignore'
+      });
       cleaned = true;
     }
     if (localBranchExists(repoRoot, status.branch)) {
@@ -1114,7 +1297,14 @@ function isPathInsideDir(targetPath: string, baseDir: string): boolean {
   const b = canonicalPathSafe(baseDir);
   const cmpT = process.platform === 'win32' || process.platform === 'darwin' ? t.toLowerCase() : t;
   const cmpB = process.platform === 'win32' || process.platform === 'darwin' ? b.toLowerCase() : b;
-  return cmpT === cmpB || cmpT.startsWith(cmpB + path.sep);
+  if (cmpT === cmpB) return true;
+  return cmpB.endsWith(path.sep) ? cmpT.startsWith(cmpB) : cmpT.startsWith(cmpB + path.sep);
+}
+
+function resolveMetaWorktreePath(repoRoot: string, rawPath?: string | null): string | null {
+  const trimmed = (rawPath ?? '').trim();
+  if (!trimmed || trimmed === '.' || trimmed === './') return null;
+  return path.resolve(repoRoot, trimmed);
 }
 
 function isCommitMergedIntoHead(repoRoot: string, refOrSha: string): boolean {
@@ -1609,7 +1799,7 @@ export function removeChangeWorktree(
       const rec = activeMeta?.worktreeSlices?.[sl];
       const br = rec?.branch ?? `specrule/${changeId}-${sl}`;
       const wtPath =
-        rec?.worktree ??
+        resolveMetaWorktreePath(repoRoot, rec?.worktree) ??
         allWts.find((w) => w.branch === br)?.worktreePath ??
         allWts.find((w) => {
           const mk = readWorktreeAdminMarker(w.worktreePath);
@@ -1686,7 +1876,9 @@ export function removeChangeWorktree(
   if (hasActiveChange) {
     meta = readChangeMetadata(changeDir, changeId);
     const sliceRec = slice ? meta.worktreeSlices?.[slice] : undefined;
-    worktreePath = slice ? (sliceRec?.worktree ?? null) : (meta.worktree ?? null);
+    worktreePath = slice
+      ? resolveMetaWorktreePath(repoRoot, sliceRec?.worktree)
+      : resolveMetaWorktreePath(repoRoot, meta.worktree);
     branch = slice ? (sliceRec?.branch ?? null) : (meta.branch ?? null);
 
     // Fallback to live Git worktree/branch strictly owned by `changeId` when metadata missed an unregistered orphan!
@@ -1846,20 +2038,22 @@ export function removeChangeWorktree(
       );
     }
 
-    const args = options.force
-      ? ['worktree', 'remove', '--force', worktreePath]
-      : ['worktree', 'remove', worktreePath];
-    const rmRes = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
-    if (rmRes.status !== 0) {
+    const rmOutcome = removeWorktreeDirSafely(repoRoot, projectRoot, worktreePath, {
+      force: Boolean(options.force)
+    });
+    if (!rmOutcome.ok) {
       throw new SpecRuleError(
         'WORKTREE_ERROR',
-        `git worktree remove failed: ${(rmRes.stderr || rmRes.stdout || '').trim()}`
+        `git worktree remove failed: ${rmOutcome.error}`
       );
     }
     removed = true;
   } else if (worktreePath && !fs.existsSync(worktreePath)) {
     // Worktree dir was manually deleted -> prune stale prunable git worktree admin entry so branch deletion succeeds!
-    spawnSync('git', ['worktree', 'prune'], { cwd: repoRoot, stdio: 'ignore' });
+    spawnSync('git', gitArgsWithLongPaths(['worktree', 'prune']), {
+      cwd: repoRoot,
+      stdio: 'ignore'
+    });
   }
 
   let branchDeleted = false;

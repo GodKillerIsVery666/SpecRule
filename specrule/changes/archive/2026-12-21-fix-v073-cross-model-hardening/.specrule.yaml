@@ -1,0 +1,45 @@
+id: fix-v073-cross-model-hardening
+title: v0.7.3 跨模型实战短板加固（Invariant 保全、Windows 长路径 Worktree、Verify 诊断与 Finish Review 复用）
+mode: full
+phase: archive
+createdAt: 2026-12-21T12:42:01.006Z
+updatedAt: 2026-12-21T13:18:29.331Z
+baseSha: fe4fc622c458e8d2770315ce0549174d39398035
+baseTree: 343166baea3a796561eb9510e67220ec7b6494de
+verifiedAt: 2026-12-21T13:18:15.348Z
+verifiedFingerprint: fdbd2e1d6e4d0eeb
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-21T12:49:50.835Z
+  prodFingerprintAtRed: 0610d765935f3c9f
+  testFiles:
+    - tests/v073-cross-model-hardening.test.ts
+  failedCount: 6
+probe:
+  probeHash: 2255737bd6428a97
+  codeFingerprint: fdbd2e1d6e4d0eeb
+  specHash: a60a0516c75fc9e1
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 7163
+  attempts: 1
+  updatedAt: 2026-12-21T13:18:25.918Z
+  probeFiles:
+    - specrule/changes/fix-v073-cross-model-hardening/.probes/__sr_probe_v073.test.ts
+  command: npx vitest run --config
+    "specrule/changes/fix-v073-cross-model-hardening/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: fdbd2e1d6e4d0eeb
+  artifactsFingerprint: ba664b0ac1a1e0ef
+  updatedAt: 2026-12-21T13:18:26.742Z
+  notes: 独立盲测审查员审计 72 个对抗向量复现 9 项漏洞（P0×2、P1×4、P2×3），已全部修复并补充 5
+    项盲测回归单测（tests/v073-blind-audit-hardening.test.ts），官方盲探针
+    __sr_probe_v073.test.ts（4 用例 11 断言，Probe Hash 2255737bd6428a97）由 4/4 FAIL
+    翻转为 4/4 PASS，全仓库 41/41 测试文件与 RED->GREEN 守恒及 8/8 场景追溯全绿。

@@ -20,6 +20,7 @@ import { detectProjectProbeLang, probeFileHint } from '../core/probe-runner.js';
 import { renderArchivedFlowBanner, renderFlowBanner } from '../core/protocol.js';
 import {
   findRegisteredSliceWorktreeMatchForRed,
+  isExternalVitestNodeModulesBlocked,
   parseSafeTargetedRedCommand,
   parseTrustedBaseRedSpecialization,
   recordRedReceipt,
@@ -80,6 +81,40 @@ function buildAutoQuickNotes(
   return `Quick auto-summary: ${mapped}; ${plan.productionFiles.length} prod file(s) (${files}), +${diffAudit.addedTestCases} test(s), ${diffAudit.addedNegativeAssertions} negative assertion(s).`;
 }
 
+const UNSAFE_FIX_SHELL_META_RE = /[;&|<>`$()\r\n]/;
+
+function formatSafeRedFixCommand(changeId: string, redRawCmd: string, isCliRedOverride: boolean): string {
+  if (!isCliRedOverride) {
+    return `specrule verify ${changeId} --red --trust`;
+  }
+  if (UNSAFE_FIX_SHELL_META_RE.test(redRawCmd)) {
+    return `specrule verify ${changeId} --red --trust --test "<verified-test-command>"`;
+  }
+  const escaped = redRawCmd.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `specrule verify ${changeId} --red --trust --test "${escaped}"`;
+}
+
+type RedUntrustedReason =
+  | 'config_untrusted'
+  | 'external_node_modules_symlink'
+  | 'cli_override_untrusted';
+
+function diagnoseRedUntrustedReason(
+  projectRoot: string,
+  redRawCmd: string,
+  configTestCmd: string,
+  isCliRedOverride: boolean,
+  configTestTrusted: boolean
+): RedUntrustedReason {
+  if (!isCliRedOverride || !configTestTrusted) {
+    return 'config_untrusted';
+  }
+  if (isExternalVitestNodeModulesBlocked(projectRoot, redRawCmd, configTestCmd)) {
+    return 'external_node_modules_symlink';
+  }
+  return 'cli_override_untrusted';
+}
+
 export async function runVerifyCommand(
   changeId: string,
   options: VerifyCommandOptions
@@ -137,17 +172,12 @@ export async function runVerifyCommand(
     const redRawCmd = (options.test ?? config.verification.testCommand ?? '').trim();
     const isCliRedOverride = Boolean(options.test?.trim());
     const configTestCmd = (config.verification.testCommand ?? '').trim();
+    const configTestTrusted = Boolean(configTestCmd && isCommandSetTrusted(projectRoot, [configTestCmd]));
     let parsedSafeRed =
       isCliRedOverride && redRawCmd
         ? parseSafeTargetedRedCommand(projectRoot, redRawCmd)
         : null;
-    if (
-      !parsedSafeRed &&
-      isCliRedOverride &&
-      redRawCmd &&
-      configTestCmd &&
-      isCommandSetTrusted(projectRoot, [configTestCmd])
-    ) {
+    if (!parsedSafeRed && isCliRedOverride && redRawCmd && configTestTrusted) {
       parsedSafeRed = parseTrustedBaseRedSpecialization(projectRoot, redRawCmd, configTestCmd);
     }
     if (redRawCmd) {
@@ -189,14 +219,32 @@ export async function runVerifyCommand(
             rl.close();
           }
         } else {
-          const fixCmd = `specrule verify ${changeId} --red --trust`;
+          const reason = diagnoseRedUntrustedReason(
+            projectRoot,
+            redRawCmd,
+            configTestCmd,
+            isCliRedOverride,
+            configTestTrusted
+          );
+          const fixCmd = formatSafeRedFixCommand(changeId, redRawCmd, isCliRedOverride);
+          const detailMsg =
+            reason === 'external_node_modules_symlink'
+              ? lang === 'zh-CN'
+                ? `配置命令已受信任，但检测到 node_modules / node_modules/vitest 为指向仓库外的 symlink/junction，安全守卫已拦截自动特化。请单次显式传 --trust 执行，或直接运行 \`specrule verify ${changeId} --red\` 使用配置命令。`
+                : `Configured testCommand is trusted, but node_modules / node_modules/vitest is an external symlink/junction outside repository boundary so automatic --test specialization was blocked. Pass one-shot --trust or run \`specrule verify ${changeId} --red\`.`
+              : reason === 'cli_override_untrusted'
+                ? lang === 'zh-CN'
+                  ? `配置命令已受信任，但本次 CLI \`--test\` 覆写命令不在免审自动特化白名单内。请单次显式传 --trust 执行（不会写入持久化信任库）。`
+                  : `Configured testCommand is trusted, but this ad-hoc CLI --test override is outside the safe auto-specialization allowlist. Pass one-shot --trust (never persisted to trust store).`
+                : t(lang, 'verifyUntrustedNonTty');
           if (options.json) {
             console.log(
               JSON.stringify(
                 {
                   error: {
                     code: 'VERIFY_COMMANDS_UNTRUSTED',
-                    message: t(lang, 'verifyUntrustedNonTty'),
+                    reason,
+                    message: detailMsg,
                     commands: [redRawCmd],
                     fix: fixCmd
                   }
@@ -206,7 +254,7 @@ export async function runVerifyCommand(
               )
             );
           } else {
-            console.error(ansi.red(`✖ [VERIFY_COMMANDS_UNTRUSTED] ${t(lang, 'verifyUntrustedNonTty')}`));
+            console.error(ansi.red(`✖ [VERIFY_COMMANDS_UNTRUSTED] ${detailMsg}`));
             console.error(`    $ ${redRawCmd}`);
             console.error(ansi.yellow(`  Fix: ${fixCmd}`));
           }

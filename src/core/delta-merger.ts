@@ -50,31 +50,52 @@ function deduplicateInvariantHeadings(markdown: string): string {
       out.push(line);
       continue;
     }
-    const m = line.match(/^###\s+(?:Invariant|不变量)\s*[:：]?\s*(.*)$/i);
+    const m = line.match(/^###\s+(?:Invariants?|不变量)(?:\s*[:：]\s*(.*)|\s*)$/i);
     if (!m) {
       out.push(line);
       continue;
     }
-    const inlineTitle = m[1]!.trim();
+    const inlineTitle = (m[1] ?? '').trim();
     const blockLines: string[] = [line];
-    let detail = '';
+    const detailLines: string[] = [];
     let endIdx = i;
+    const nextNonBlankIsBullet = (fromIdx: number): boolean => {
+      for (let k = fromIdx; k < lines.length; k++) {
+        if (mask[k]) return false;
+        const raw = lines[k]!;
+        const trimmed = raw.trim();
+        if (!trimmed) continue;
+        if (/^#{1,4}\s+/.test(raw)) return false;
+        return /^[-*+]\s+/.test(trimmed);
+      }
+      return false;
+    };
     // Consume multi-line invariant body lines up to the next heading, fenced code block, or blank separator after body
     let sawBody = false;
     for (let j = i + 1; j < lines.length; j++) {
       if (mask[j]) break;
       const nextRaw = lines[j]!;
       const nextTrim = nextRaw.trim();
-      if (/^#{1,4}\s+/.test(nextTrim)) break;
+      if (/^#{1,4}\s+/.test(nextRaw)) break;
       if (!nextTrim) {
-        if (sawBody || inlineTitle) break;
-        blockLines.push(nextRaw);
-        endIdx = j;
-        continue;
+        if (!inlineTitle && !sawBody) {
+          blockLines.push(nextRaw);
+          endIdx = j;
+          continue;
+        }
+        if (sawBody && nextNonBlankIsBullet(j + 1)) {
+          blockLines.push(nextRaw);
+          endIdx = j;
+          continue;
+        }
+        break;
       }
-      if (!inlineTitle || /^[-*]\s+/.test(nextTrim)) {
+      if (!inlineTitle || /^[-*+]\s+/.test(nextTrim)) {
         sawBody = true;
-        if (!detail) detail = nextTrim.replace(/^[-*]\s+/, '');
+        const cleanedLine = nextTrim.replace(/^[-*+]\s+/, '').trim();
+        if (cleanedLine && !cleanedLine.startsWith('<!--')) {
+          detailLines.push(cleanedLine);
+        }
         blockLines.push(nextRaw);
         endIdx = j;
         continue;
@@ -83,9 +104,9 @@ function deduplicateInvariantHeadings(markdown: string): string {
     }
 
     const cleanInline = inlineTitle.startsWith('<!--') ? '' : inlineTitle;
-    const cleanDetail = detail.startsWith('<!--') ? '' : detail;
+    const cleanDetail = detailLines.join(' | ');
     const combined =
-      cleanInline && cleanDetail && !cleanDetail.includes(cleanInline)
+      cleanInline && cleanDetail
         ? `${cleanInline}: ${cleanDetail}`
         : cleanInline || cleanDetail;
 
@@ -147,11 +168,18 @@ export function mergeDeltaSpec(
   };
   let unchanged = 0;
 
+  if (delta.renameErrors && delta.renameErrors.length > 0) {
+    for (const re of delta.renameErrors) {
+      errors.push(re.message);
+    }
+  }
+
   if (
     delta.added.length === 0 &&
     delta.modified.length === 0 &&
     delta.removed.length === 0 &&
-    delta.renamed.length === 0
+    delta.renamed.length === 0 &&
+    (!delta.renameErrors || delta.renameErrors.length === 0)
   ) {
     errors.push(
       `Delta spec for "${capabilityName}" contains no ADDED, MODIFIED, REMOVED, or RENAMED requirements.`
@@ -291,10 +319,13 @@ export function mergeDeltaSpec(
     );
   }
 
+  const mergedInvariants = [...(spec.invariants ?? []), ...(delta.invariants ?? [])];
+
   const mergedMarkdown = deduplicateInvariantHeadings(
     renderLivingSpec({
       ...spec,
-      requirements
+      requirements,
+      ...(mergedInvariants.length > 0 ? { invariants: mergedInvariants } : {})
     })
   );
 

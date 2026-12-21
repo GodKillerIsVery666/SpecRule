@@ -9,10 +9,13 @@ import {
   archiveChange,
   findArchivedChangeDir,
   getChangeSummary,
+  isBlockingDeferItem,
   recordChangeReview
 } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
+import { computeArtifactsFingerprint } from '../core/fingerprint.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
+import type { ChangeReviewRecord, ReviewTier } from '../types.js';
 import {
   computeChangeSpecHash,
   detectProjectProbeLang,
@@ -67,6 +70,66 @@ export interface FinishCommandOptions {
  * - `strict` or any blocking gap: stops cleanly at the first failure point, writes `.review-brief.md`,
  *   and prints the exact next command without ever bypassing security review.
  */
+const REVIEW_TIER_RANK: Record<ReviewTier, number> = {
+  light: 0,
+  standard: 1,
+  strict: 2
+};
+
+function normalizeReviewNoteKey(text: string): string {
+  return text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function mergeReviewNotesMonotonic(
+  existingNotes: string | undefined,
+  extraNotes: string | undefined
+): string {
+  const prev = (existingNotes ?? '').trim();
+  const next = (extraNotes ?? '').trim();
+  if (!next) return prev;
+  if (!prev) return next;
+  const prevParts = prev
+    .split(/\s*\|\s*|\r?\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const seen = new Set(prevParts.map(normalizeReviewNoteKey));
+  const nextParts = next
+    .split(/\s*\|\s*|\r?\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const appended: string[] = [];
+  for (const part of nextParts) {
+    const key = normalizeReviewNoteKey(part);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    appended.push(part);
+  }
+  if (appended.length === 0) return prev;
+  return `${prev} | ${appended.join(' | ')}`;
+}
+
+function canReuseValidReview(
+  review: ChangeReviewRecord | undefined,
+  currentCodeFp: string,
+  currentArtifactsFp: string,
+  requiredTier: ReviewTier,
+  requireSubagent: boolean
+): review is ChangeReviewRecord {
+  if (!review) return false;
+  if (review.stage1 !== 'pass' || review.stage2 !== 'pass') return false;
+  if (review.fingerprint !== currentCodeFp) return false;
+  if (review.artifactsFingerprint !== currentArtifactsFp) return false;
+  const rank = review.tier ? REVIEW_TIER_RANK[review.tier] : undefined;
+  const reqRank = REVIEW_TIER_RANK[requiredTier];
+  if (rank === undefined || reqRank === undefined || rank < reqRank) return false;
+  if (!review.reviewer || !review.notes?.trim()) return false;
+  if (requireSubagent && review.reviewer !== 'subagent') return false;
+  if (Array.isArray(review.deferred) && review.deferred.length > 0 && !review.deferApproved) {
+    return false;
+  }
+  return true;
+}
+
 export async function runFinishCommand(
   changeId: string,
   options: FinishCommandOptions
@@ -560,6 +623,56 @@ export async function runFinishCommand(
     }
 
     const redWaiverSuffix = allowNoRedReason ? ` [RED waived: ${allowNoRedReason}]` : '';
+    const redWaiverNoteTag = allowNoRedReason ? `[RED waived: ${allowNoRedReason}]` : '';
+    const currentArtifactsFp = computeArtifactsFingerprint(projectRoot, changeId);
+
+    // Block automated `finish` archival if the current review carries unapproved or blocking deferred items
+    const preDeferMeta = readChangeMetadata(changeDir, changeId);
+    const currentDeferred =
+      preDeferMeta.review?.fingerprint === result.fingerprint &&
+      preDeferMeta.review?.artifactsFingerprint === currentArtifactsFp &&
+      Array.isArray(preDeferMeta.review?.deferred)
+        ? preDeferMeta.review.deferred
+        : [];
+    if (currentDeferred.length > 0) {
+      const blockingItem = currentDeferred.find((item) => isBlockingDeferItem(item));
+      if (blockingItem) {
+        const msg = `REVIEW_DEFER_BLOCKING: Cannot finish "${changeId}" while blocking deferred item remains: ${blockingItem}`;
+        if (options.json) {
+          console.log(
+            JSON.stringify(
+              { ...result, finished: false, error: { code: 'REVIEW_DEFER_BLOCKING', message: msg } },
+              null,
+              2
+            )
+          );
+        } else {
+          console.error(ansi.red(`\n✖ [${msg}]\n`));
+        }
+        process.exitCode = 1;
+        return;
+      }
+      if (!preDeferMeta.review?.deferApproved) {
+        const msg = `REVIEW_DEFER_APPROVAL_REQUIRED: "${changeId}" has ${currentDeferred.length} unapproved deferred review item(s) (${currentDeferred.join('; ')}). Confirm approval via \`specrule review ${changeId} --defer-approved\` or resolve them before running \`specrule finish ${changeId}\`.`;
+        if (options.json) {
+          console.log(
+            JSON.stringify(
+              {
+                ...result,
+                finished: false,
+                error: { code: 'REVIEW_DEFER_APPROVAL_REQUIRED', message: msg }
+              },
+              null,
+              2
+            )
+          );
+        } else {
+          console.error(ansi.red(`\n✖ [${msg}]\n`));
+        }
+        process.exitCode = 1;
+        return;
+      }
+    }
 
     // Hard stop #4: STRICT tier NEVER auto-archives without blind subagent `specrule probe <id>` receipt
     if (plan.computedTier === 'strict') {
@@ -655,28 +768,61 @@ export async function runFinishCommand(
 
       // Probe passed (or explicitly adjudicated spec-gap) on current fingerprint -> complete strict review + archive cleanly!
       persistRedWaiverIfNeeded();
-      const notes =
-        options.notes?.trim() ||
-        `${probeAdjudicatedSpecGap ? `Verified STRICT change (probe spec-gap adjudicated: ${latestMeta.probe!.adjudicationNote})` : `Verified STRICT change (${plan.productionFiles.length} prod file(s), probe ${latestMeta.probe!.caseCount} cases / ${latestMeta.probe!.assertionCount} assertions PASS)`}.${redWaiverSuffix}`;
-      const rev = recordChangeReview(projectRoot, changeId, {
-        stage1: 'pass',
-        stage2: 'pass',
-        tier: 'strict',
-        reviewer: 'subagent',
-        notes,
-        ...(probeAdjudicatedSpecGap
-          ? {
-              adjudicateProbe: 'spec-gap' as const,
-              probeAdjudicationNote: latestMeta.probe!.adjudicationNote
-            }
-          : {})
-      });
+      const canReuseStrict = canReuseValidReview(
+        latestMeta.review,
+        result.fingerprint,
+        currentArtifactsFp,
+        'strict',
+        true
+      );
+      let effectiveStrictReview: ChangeReviewRecord;
+      const strictAppendParts = [options.notes?.trim(), redWaiverNoteTag].filter(Boolean).join(' | ');
+      if (canReuseStrict && !strictAppendParts) {
+        effectiveStrictReview = latestMeta.review!;
+      } else {
+        const defaultStrictNotes = `${probeAdjudicatedSpecGap ? `Verified STRICT change (probe spec-gap adjudicated: ${latestMeta.probe!.adjudicationNote})` : `Verified STRICT change (${plan.productionFiles.length} prod file(s), probe ${latestMeta.probe!.caseCount} cases / ${latestMeta.probe!.assertionCount} assertions PASS)`}.${redWaiverSuffix}`;
+        const strictNotes = canReuseStrict
+          ? mergeReviewNotesMonotonic(latestMeta.review!.notes, strictAppendParts)
+          : options.notes?.trim()
+            ? mergeReviewNotesMonotonic(options.notes.trim(), redWaiverNoteTag)
+            : defaultStrictNotes;
+        const rev = recordChangeReview(projectRoot, changeId, {
+          stage1: 'pass',
+          stage2: 'pass',
+          tier: 'strict',
+          reviewer: 'subagent',
+          notes: strictNotes,
+          ...(canReuseStrict && latestMeta.review?.overrideReason?.trim()
+            ? { overrideTier: latestMeta.review.overrideReason.trim() }
+            : {}),
+          ...(canReuseStrict && latestMeta.review?.degraded ? { allowDegraded: true } : {}),
+          ...(canReuseStrict && latestMeta.review?.deferred?.length
+            ? {
+                defer: latestMeta.review.deferred,
+                deferApproved: latestMeta.review.deferApproved
+              }
+            : {}),
+          ...(probeAdjudicatedSpecGap
+            ? {
+                adjudicateProbe: 'spec-gap' as const,
+                probeAdjudicationNote: latestMeta.probe!.adjudicationNote
+              }
+            : {})
+        });
+        effectiveStrictReview = rev.review;
+      }
       const arch = archiveChange(projectRoot, changeId);
       const relArch = toPosixPath(path.relative(projectRoot, arch.archiveDir));
       if (options.json) {
         console.log(
           JSON.stringify(
-            { ...result, finished: true, review: rev.review, archiveDir: relArch },
+            {
+              ...result,
+              finished: true,
+              reviewReused: canReuseStrict,
+              review: effectiveStrictReview,
+              archiveDir: relArch
+            },
             null,
             2
           )
@@ -690,19 +836,59 @@ export async function runFinishCommand(
       return;
     }
 
-    // Light / Standard with 0 blocking findings -> skip redundant SECOND-PASS, record host review + archive in ONE command!
+    // Light / Standard with 0 blocking findings -> preserve existing matching passing review, or auto-record host review + archive!
     persistRedWaiverIfNeeded();
-    const autoNotes =
-      options.notes?.trim() ||
-      `SECOND_PASS: skipped (0 findings); verified ${plan.productionFiles.length} prod file(s), ${traceability.explicitIds.length} scenario(s) mapped, ${diffAudit.addedTestCases} test(s) added.${redWaiverSuffix}`;
-
-    const rev = recordChangeReview(projectRoot, changeId, {
-      stage1: 'pass',
-      stage2: 'pass',
-      tier: plan.computedTier,
-      reviewer: 'host',
-      notes: autoNotes
-    });
+    const latestMetaForLight = readChangeMetadata(changeDir, changeId);
+    const canReuseLightOrStd = canReuseValidReview(
+      latestMetaForLight.review,
+      result.fingerprint,
+      currentArtifactsFp,
+      plan.computedTier,
+      false
+    );
+    let effectiveReview: ChangeReviewRecord;
+    let secondPassSkipped = false;
+    const lightAppendParts = [options.notes?.trim(), redWaiverNoteTag].filter(Boolean).join(' | ');
+    if (canReuseLightOrStd && !lightAppendParts) {
+      effectiveReview = latestMetaForLight.review!;
+    } else if (canReuseLightOrStd) {
+      const mergedNotes = mergeReviewNotesMonotonic(
+        latestMetaForLight.review!.notes,
+        lightAppendParts
+      );
+      const rev = recordChangeReview(projectRoot, changeId, {
+        stage1: 'pass',
+        stage2: 'pass',
+        tier: latestMetaForLight.review!.tier ?? plan.computedTier,
+        reviewer: latestMetaForLight.review!.reviewer ?? 'host',
+        notes: mergedNotes,
+        ...(latestMetaForLight.review?.overrideReason?.trim()
+          ? { overrideTier: latestMetaForLight.review.overrideReason.trim() }
+          : {}),
+        ...(latestMetaForLight.review?.degraded ? { allowDegraded: true } : {}),
+        ...(latestMetaForLight.review?.deferred?.length
+          ? {
+              defer: latestMetaForLight.review.deferred,
+              deferApproved: latestMetaForLight.review.deferApproved
+            }
+          : {})
+      });
+      effectiveReview = rev.review;
+    } else {
+      secondPassSkipped = true;
+      const autoNotes =
+        options.notes?.trim()
+          ? mergeReviewNotesMonotonic(options.notes.trim(), redWaiverNoteTag)
+          : `SECOND_PASS: skipped (0 findings); verified ${plan.productionFiles.length} prod file(s), ${traceability.explicitIds.length} scenario(s) mapped, ${diffAudit.addedTestCases} test(s) added.${redWaiverSuffix}`;
+      const rev = recordChangeReview(projectRoot, changeId, {
+        stage1: 'pass',
+        stage2: 'pass',
+        tier: plan.computedTier,
+        reviewer: 'host',
+        notes: autoNotes
+      });
+      effectiveReview = rev.review;
+    }
     const arch = archiveChange(projectRoot, changeId);
     const relArch = toPosixPath(path.relative(projectRoot, arch.archiveDir));
 
@@ -712,8 +898,9 @@ export async function runFinishCommand(
           {
             ...result,
             finished: true,
-            secondPassSkipped: true,
-            review: rev.review,
+            secondPassSkipped,
+            reviewReused: canReuseLightOrStd,
+            review: effectiveReview,
             archiveDir: relArch,
             mergedCapabilities: arch.mergedCapabilities.map((m) => m.capability),
             warnings: [...uncoveredSpecWarnings, ...arch.warnings]
@@ -725,9 +912,12 @@ export async function runFinishCommand(
       return;
     }
 
+    const reviewLabel = canReuseLightOrStd
+      ? `${(effectiveReview.tier ?? plan.computedTier).toUpperCase()} | existing review preserved`
+      : `${plan.computedTier.toUpperCase()} | SECOND_PASS: skipped (0 findings)`;
     console.log(
       ansi.green(
-        `\n✔ Verified, reviewed (${plan.computedTier.toUpperCase()} | SECOND_PASS: skipped (0 findings)), and archived "${changeId}" -> ${relArch}`
+        `\n✔ Verified, reviewed (${reviewLabel}), and archived "${changeId}" -> ${relArch}`
       )
     );
     for (const l of diffAudit.summaryLines) console.log(`  ${ansi.dim(l)}`);

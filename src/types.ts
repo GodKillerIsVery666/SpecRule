@@ -188,10 +188,11 @@ export interface ParsedLivingSpec {
   preamble: string;
   requirementsHeading: string;
   requirements: SpecRequirement[];
+  invariants?: string[];
   trailing: string;
 }
 
-export type DeltaSectionType = 'ADDED' | 'MODIFIED' | 'REMOVED' | 'RENAMED';
+export type DeltaSectionType = 'ADDED' | 'MODIFIED' | 'REMOVED' | 'RENAMED' | 'INVARIANTS';
 
 export interface DeltaRename {
   from: string;
@@ -199,11 +200,18 @@ export interface DeltaRename {
   line: number;
 }
 
+export interface DeltaRenameError {
+  line: number;
+  message: string;
+}
+
 export interface ParsedDeltaSpec {
   added: SpecRequirement[];
   modified: SpecRequirement[];
   removed: SpecRequirement[];
   renamed: DeltaRename[];
+  invariants?: string[];
+  renameErrors?: DeltaRenameError[];
   unknownSections: string[];
 }
 

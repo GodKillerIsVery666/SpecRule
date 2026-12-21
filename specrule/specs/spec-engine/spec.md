@@ -87,8 +87,6 @@ SpecRule SHALL provide single-command `specrule finish <id>` (delegating `quick`
 - **WHEN** `validateChange`, `specrule finish`, and `computeReviewPlan` execute
 - **THEN** same-file duplicate scenario IDs fail validation with `DUPLICATE_SCENARIO_ID` (while separate capability files remain independent), and `specrule/` internal paths are excluded from `untrackedFiles` and `.review-brief.md`
 
-### Invariant: 全链路 SDD×TDD 确定性门禁（RED 守恒、唯一 `[Sn]` 追溯、契约测试防删、`strict` 盲探针与 `specHash`）不得被静默绕过，且所有命令与 Hook 必须跨 Windows/macOS/Linux 原生运行。
-
 ### Requirement: Verification Trust Display, Safe Config Normalization, Accurate Fingerprinting, and Finish/Hook Consistency
 `specrule finish` SHALL display repository verification commands before interactive trust prompts (catching store errors with exit code 3), persist `--allow-no-red` waivers only after non-RED gates pass and only when RED is not already valid, honor `workflow.requireTdd: false`, and propagate hang exit codes `124`/`125`. Config detection SHALL emit `bun run <script>` for Bun repos and strip non-array `riskGlobs`/`quickForbiddenPaths`. Fingerprinting SHALL hash quick-mode top-level `spec.md`, guard disk cache against same-millisecond same-size mutations and space-padded paths, and `session-start.mjs` SHALL scan all changes for `STALE_CHANGE` before truncating display.
 
@@ -132,8 +130,6 @@ SpecRule SHALL provide single-command `specrule finish <id>` (delegating `quick`
 - **WHEN** 调用 `renderFlowBanner(summary, 'zh-CN')`
 - **THEN** 中文下一步提示明确引导探索与需求对齐，绝不误落入 `archive` 分支
 
-### Invariant: 确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。
-
 ### Requirement: Zero-Dependency Lexical Scanner and Multi-Language Verification, Traceability & Probe Support
 SpecRule SHALL use a zero-dependency lexical scanner (`src/core/lexer.ts`) to strip comments and match brace/block boundaries while preserving string, template, raw-string, and regex literals. Test path detection, scenario traceability, RED assertion extraction, verification command auto-detection, and probe execution SHALL support JS/TS, Python, Go, Rust, C, C++, C#, and Java/Kotlin cleanly, provide a universal `@spec Sn` comment traceability fallback for any other language, and NEVER route non-JS probe files to `node --test`.
 
@@ -161,8 +157,6 @@ SpecRule SHALL use a zero-dependency lexical scanner (`src/core/lexer.ts`) to st
 - **GIVEN** 变更 `.probes/` 下放置 `sr_probe_auth_test.go`（含 `// specrule-probe-dir:` 或包目录）、`sr_probe_auth_test.rs`、`SrProbeAuthTests.cs` 或 `sr_probe_auth_test.cpp`
 - **WHEN** 校验探针生产模块引用并执行 `specrule probe`（含无 `--cmd` 的负向边界与有 `--cmd` 的正向边界）
 - **THEN** 各类生产导入（`use crate::`、`#include "..."`、`using App;`、`import com.app.*`）均被识别；Go 探针使用 `go test` 分派并在 `finally` 清理包内临时文件；对需显式命令的非 JS 探针若缺 `--cmd` 则报明确 `PROBE_RUNNER_REQUIRED` 错误而非静默调用 `node --test`
-
-### Invariant: 零外部原生/WASM 依赖，词法与多语言增强绝不得破坏既有 JS/TS/Python 全部 91 项单测与既有 RED 守恒/契约防删/探针硬上限门禁。
 
 ### Requirement: Isolated Git Worktree Lifecycle and Static Write-Set Conflict Prevention for Parallel Subagents
 SpecRule SHALL expose a single aggregated `specrule worktree <create|list|status|merge|remove>` CLI command alongside `specrule new --touch <globs>` (persisted as `touchGlobs` in `.specrule.yaml`) and optional `tasks.md` `[files: ...]` slice annotations. Before spawning parallel worktrees or merging branches, SpecRule SHALL statically reject overlapping write sets across active changes or parallel slices (`WORKTREE_WRITE_SET_CONFLICT`), reject unsafe branch/slice names or dirty worktree removals without `--force`, and safely abort conflicted merges without leaving the primary working tree corrupted.
@@ -192,8 +186,6 @@ SpecRule SHALL expose a single aggregated `specrule worktree <create|list|status
 - **WHEN** 不带 `--force` 运行 `specrule worktree remove feat-wt`（负向），随后带 `--force` 运行移除（正向）
 - **THEN** 不带 `--force` 时报错拒绝删除并完整保留未提交修改；带 `--force` 时干净移除工作树并清空 `.specrule.yaml` 的 worktree 字段，且仓库根绝不产生 `.specrule/` 目录
 
-### Invariant: 严禁在仓库根创建 `.specrule/` 隐藏目录；Worktree 与写集编排不得破坏单分支常规 `quick`/`full` 流程，且对脏工作树与合并冲突必须 fail-closed 保护主工作区。
-
 ### Requirement: Post-Merge Worktree Review Baseline, Diff-to-Test Fidelity, and Stale Slice Metadata Pruning
 Whenever `specrule worktree merge` merges a change or slice branch into the primary branch, SpecRule SHALL persist the exact merge commit pair (`{ baseSha, mergeSha, branch, slice?, mergedAt }`) in `.specrule.yaml` (`mergedCommits`) and preserve it across `--clean`. `computeReviewPlan`, `buildReviewBrief`, `computeDiffToTestAudit`, and `updateSpecIndex` SHALL combine uncommitted workspace changes with the recorded `mergedCommits` diffs (strictly isolated from unrelated commits on the primary branch) so `STRICT` risk tiers, Diff-to-Test coverage, and `spec-index.json` path/contract bindings can never be silently downgraded or dropped after `worktree merge --clean`. Additionally, `merge --clean` and `remove` SHALL reconcile `.specrule.yaml` and prune any stale `worktreeSlices` entries whose worktree directory and local branch no longer exist.
 
@@ -217,8 +209,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **WHEN** 运行 `computeReviewPlan`、`computeDiffToTestAudit` 与 `updateSpecIndex`
 - **THEN** 非法条目被静默过滤拒绝传参给 Git（零命令注入、零崩溃），同时 `skills/specrule-worktree/SKILL.md` 明确说明仅在并行子代理或高危长分支时使用 worktree
 
-### Invariant: `specrule worktree merge --clean` 绝不得导致 `computeReviewPlan` 绕过 `STRICT` 审查门禁或丢失 `spec-index.json` 路径/契约绑定，且精准合并区间绝不得把无关主分支提交混入当前变更。
-
 ### Requirement: Lightweight Polyglot Probe Mounting and Python unittest Fallback
 `specrule probe` SHALL automatically fall back to Python's stdlib `unittest` using an `importlib.util.spec_from_file_location` loader (`python -B -c ... -- <abs-paths>`, registering unique `sr_probe_<i>` module names in `sys.modules`, `shell: false`, zero `__pycache__`) when running `.py` probes without `pytest` or when `verification.testCommand` prefers `unittest`, supporting valid `.py` probe filenames containing dots or hyphens and returning exit code `5` on 0 discovered tests and `2` on syntax/load errors. Static probe tag audits SHALL tokenize identifier words across snake_case and CamelCase so `test_Invariant_*`, `TestInvariant*`, and declared `test_s1_*` match while still failing closed (`PROBE_TAG_UNSPECIFIED`) on `invariants`, `InvariantX`, untagged cases, or undeclared `[S99]` tags. CLI probe guidance SHALL emit language-appropriate probe filenames via `probeFileHint`. For multi-slice worktree execution, `recordRedReceipt` SHALL identify registered slice worktrees by comparing the canonical `realpathSync.native` of the current linked worktree top-level against `worktreeSlices[*].worktree` in the primary worktree's `.specrule.yaml` (blocking both named slice branches and detached HEAD inside slice worktrees, including monorepo subdirectories, while never blocking the primary worktree or ordinary developer git worktrees). Command trust keys in `normalizeRepoKey` SHALL canonicalize paths via `fs.realpathSync.native` (lowercasing on `win32` only) so case-insensitive macOS APFS volumes align to true on-disk casing without ever collapsing distinct repositories on case-sensitive volumes.
 
@@ -231,8 +221,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **GIVEN** 含混合大小写目录（`MixedCaseRepo`）及其符号链接的仓库，在大小写不敏感卷上以不同大小写访问、在大小写敏感卷上并存大小写不同同名目录
 - **WHEN** 调用 `normalizeRepoKey`、`trustVerificationCommands` 与 `isCommandSetTrusted`
 - **THEN** 内部调用 `fs.realpathSync.native`；符号链接与真实路径归一为同一信任键；大小写不敏感卷上不同大小写访问命中同一磁盘规范键（非 `win32` 不盲目全小写）；大小写敏感卷上两目录信任键严格分离不碰撞
-
-### Invariant: `recordRedReceipt` 的切片守卫严禁误伤主工作树或普通开发者 git worktree；`normalizeRepoKey` 严禁在 POSIX/macOS 上盲目 `toLowerCase()` 导致大小写敏感卷跨仓信任键碰撞。
 
 ### Requirement: Monorepo Subdirectory Git Path Normalization and Lifecycle Closure
 系统 MUST 在同根 Monorepo 子目录（`projectRoot` 为 Git 仓库根目录下的子包目录，如 `packages/ledger/`）中通过统一 Git 上下文与 NUL 分隔（`-z`）解析器对齐仓根相对路径与子项目相对路径，确保 Worktree 多切片顺序合并、审查简报与风险分级、Diff-to-Test 审计、TDD RED 快照与主元数据守卫以及 `spec-index.json` 活规范契约绑定全链路准确闭环。
@@ -262,8 +250,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **WHEN** 执行 `updateSpecIndex`、`archiveChange` 与 `checkLivingContractIntegrity`
 - **THEN** `spec-index.json` 的 `contractTests` 准确绑定为子项目相对路径且非空，`paths` 不含 `specrule/` 泄漏，归档后的 `.specrule.yaml` 清理僵尸切片（保留活跃切片），且 `checkLivingContractIntegrity` 对历史带前缀契约路径保持向后兼容与缩减拦截
 
-### Invariant: Monorepo 子目录 Git 路径归一化严禁对 `git ls-files` 二次去前缀，严禁因跳过同级包改动而漏审跨包高风险修改，且严禁破坏既有单仓根路径与活规范契约保护。
-
 ### Requirement: Deep Monorepo Diff-Stat Filtering, Trace-Backed Contract Binding, and Committed-RED Scoping
 系统 MUST 在深层 Monorepo 路径与「主分支提交 RED 测试 → 切片工作树仅改生产代码 → 归档」工作流中保持 `.review-brief.md` 零 `.specrule.yaml` 泄漏、`spec-index.json#contractTests` 非空准确绑定及已提交 RED 测试快照精准收敛。
 
@@ -281,8 +267,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **GIVEN** 工作树无脏测试文件（`tests/fee-committed.test.mjs` 与 `tests/settlement.test.mjs` 均已提交）
 - **WHEN** 执行 `recordRedReceipt(..., { testCommand: 'node --test tests/fee-committed.test.mjs' })`；以及当命令未指定具体测试文件或包含不存在路径时
 - **THEN** 显式指定存在测试文件时快照仅包含 `tests/fee-committed.test.mjs`（不拉入无关 `tests/settlement.test.mjs`）；未指定或不存在时安全回退全量测试扫描不崩溃
-
-### Invariant: `updateSpecIndex` 纳入场景追踪测试文件时绝不得绑定不存在的幽灵文件或跨越子项目边界，且 `recordRedReceipt` 在未显式传入测试文件时必须保留既有全量扫描兼容行为。
 
 ### Requirement: Cross-Language Risk Path Tokenization, 8-Language Test Case Counting, and Non-Standard Git Hardening
 系统 MUST 支持跨语言 PascalCase/CamelCase 路径风险识别、按扩展名分流的 8 语言统一测试用例计数与旧基线无损迁移、非标准 Git 布局切片 RED 守卫、白名单等号测试参数提取，以及永不截断的 `numstat -z` 审查统计过滤。
@@ -312,8 +296,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **WHEN** 执行 `buildReviewBrief`
 - **THEN** `Tracked Diff Stat` 基于 `--numstat --no-renames --no-ext-diff --no-textconv -z` 完整过滤所有 `specrule/` 路径（零截断泄漏），准确展示生产文件、`docs/spec.md` 与二进制 `Bin` 行，且超过 40 行时优雅截断并附总计行
 
-### Invariant: 风险路径 CamelCase 分词严禁将 `token`/`author`/`clock`/`syntax`/`restore` 误升档；统一 8 语言测试计数严禁把 `describe(` 或跳过用例计为有效测试，且对旧版 `spec-index.json` 必须兼顾零升级误拦与真实删测拦截；非标准 Git 布局守卫严禁误伤主工作树或普通开发者 worktree。
-
 ### Requirement: Cross-Process Trust Locking, Audited Contract Migration, Scoped Attribution, and Read-Only Guardrails
 系统 MUST 在并发写入信任账本时提供跨进程互斥与 Windows `EPERM`/`EBUSY` 退避重试、在合法重构与废弃需求时提供受控可审计的契约迁移/退役通道、在多能力变更中精准归属契约测试并幂等去重 `Invariant`、在只读 Store 与活规范中支持机械强校验 `specrule-forbid` 护栏，并在无 `pytest` 的 Python 仓与 Autopilot 暂停场景提供可执行直指。
 
@@ -341,8 +323,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **GIVEN** 启用中文协议渲染 `renderManagedInstructionBody`，以及一个变更 `.py` 生产文件且无 `pytest` 环境的 Python 仓库
 - **WHEN** 生成协议指令、`.review-brief.md` 与 `PROBE_EVIDENCE_REQUIRED` 提示
 - **THEN** 协议明确要求多文件 `full` 任务暂停确认前先 `specrule new` 落盘草稿并原样保留精确错误码/常量；Python 无 `pytest` 简报与探针提示明确指出须编写 `unittest.TestCase` 子类而非裸 `def test_*` 函数
-
-### Invariant: 跨进程文件锁严禁在超时或错误时降级为无锁写或误删他人锁；受控契约迁移严禁向纯 `ADDED` 变更开口子，且基线取值必须严格来自 `spec-index.json`；`specrule-forbid` 护栏对未声明该指令的仓库必须 100% 零影响、零误报，对只读 Store 与基线规则必须防篡改 fail-closed。
 
 ### Requirement: Lossless Quick-to-Full Escalation & Aligned Risk Classification
 当 `quick` 模式变更在 `verify --close` / `finish` 中命中高危域触发 `QUICK_ESCALATION_REQUIRED`（exit 4）时，引擎 SHALL 自动以 `noTasks: true` 升级为 `full` 模式、无损迁移 quick `spec.md` 中的场景与不变量至增量规范（幂等不覆盖既有增量规范）、记录 `escalatedFromQuick` 审计元数据并输出无矛盾的确定性续接指引；同时风险分类器 SHALL 识别 `createHmac`/`timingSafeEqual`/`hmac.new`/`hmac.compare_digest` 与带边界切词的 `token`/`tokens` 域且对 `tokenizer` 零误报。
@@ -386,8 +366,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **WHEN** 校验冲突变更或运行 `specrule list`
 - **THEN** 告警与列表标注 `[STALE: Xd]` 与 `specrule abandon old-stale --reason "..."`，不自动删除目录且不破坏原退出码语义
 
-### Invariant: 任何升档、能力名归一化、Docstring 追溯、卸载清理与陈旧提示增强都绝不能静默绕过 TDD RED/STRICT 探针门禁、绝不能发生路径穿越或误删用户非受控文件
-
 ### Requirement: Full-Gate Zero-Side-Effect Post-Review Refresh
 `verify --refresh-review` 与 `refreshReviewAfterImportantFix` SHALL 将审查快照升级为 `version: 2`（绑定 8 语言 `countTestCases`、`artifactsFingerprint`、`livingSpecsHash` 及 `redReceipt` 哈希），拒绝旧版 `version < 2` 快照，在一次原子落盘前强制校验规格/活规范未篡改、场景 100% 追溯、RED 回执未删除且守恒有效，并在任一门禁拒绝时保证 `.specrule.yaml`、`.reviewed-snapshot.json` 与 `spec-index.json` 逐字节不变。
 
@@ -403,8 +381,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **GIVEN** 刚将 `specrule/config.yaml` 改为 `guardMode: block`（与 `protocol.json` 同时间戳）的仓库，以及子目录 `cwd`、仓库外 `docs/plans/x.md`、规范化变体 `docs/./plans/a.md` / `docs/x/../plans/a.md`、指向 `docs/plans` 的目录符号链接/junction、与 >2MB 超大 stdin
 - **WHEN** 分别调用 `hooks/pre-tool-guard.mjs`
 - **THEN** 实时按 `block` 拦截仓库内全部冲突路径变体与 junction（含子目录 `cwd` 场景），对 >2MB stdin 在 `block` 模式显式 fail-closed（带清晰 stderr 说明）且 `warn` 模式退出 0，仓库外 `docs/plans/x.md` 放行不误拦
-
-### Invariant: 审后有界热修绝不能绕过 Stage 1 规格一致性、8 语言测试守恒、RED 回执与护栏门禁，PreToolUse Hook 绝不能因陈旧缓存或路径变体在 `block` 模式下 fail-open
 
 ### Requirement: 探针执行信任边界与升级防覆盖
 `src/commands/probe.ts` 与 `src/core/probe-runner.ts` SHALL 阻止任意 `--cmd` 绕过原生探针运行器或机器信任门禁，校验 `.probes/` 文件真实落于目录内且回执双边一致，并在 `--promote` 时以原子预检防止覆盖已有用户测试文件或发生符号链接越界。
@@ -449,9 +425,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **GIVEN** 在 Monorepo 子目录或 Windows Junction 目录中启动 `hooks/session-start.mjs`，或以与 `protocol.json` 相同 mtime 修改 `config.yaml` 语言，或损坏 `spec-index.json` / 注入 block scalar 配置
 - **WHEN** 执行 `hooks/session-start.mjs`
 - **THEN** 均能准确向上定位仓库根并输出真实活规范不变量，实时反映最新合法语言配置，拒绝 block scalar/非白名单注入，并在回退扫描活规范时跳过围栏内假不变量
-
-### Invariant: 确定性安全门禁与用户正文不可逆保护
-任何探针命令覆写、STRICT 降级、围栏示例代码、畸形受管标记或子目录会话启动均不得伪造通过回执、静默跳过盲测探针或破坏用户既有文件正文。
 
 ### Requirement: CLI Verification Override Governance & Unified Trust Gate
 `specrule verify`（含 `--red` 与 `--close`）与 `specrule finish` MUST 在任何子进程执行前完成配置覆盖合法性检查与 Trust Gate 校验：非空配置命令在非 TTY 下不得被异源 `--test`/`--lint`/`--build` 静默替换，任何未受信任命令不得无 `--trust` 直接执行。
@@ -501,8 +474,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **WHEN** 两次调用 `computeWorkspaceFingerprint()` 与 `computeProductionTokenFingerprint()` 并在其间修改仓外文件内容
 - **THEN** 不抛异常、不陷入死循环，且前后指纹完全一致（外部编辑零影响）。
 
-### Invariant: 全链路命令信任、TDD RED 不可逆守恒、适配器路径围栏与零跟随指纹不得在任何 CLI 入口或跨平台文件系统上退化绕过
-
 ### Requirement: Bounded Ancestor Symlink Check for Managed Blocks
 `managed-block.ts` 的 `assertNotSymlinkTarget` MUST 仅校验目标文件相对于 `boundaryRoot`（或独立调用时的安全容器根 / Git 仓库根）之下的路径段，绝不因仓库之上的系统软链（如 macOS `/var -> /private/var`、`/tmp`）或用户工作区挂载软链误报失败，同时继续拦截仓库内任意深度的祖先符号链接或 Junction。
 
@@ -540,8 +511,6 @@ Whenever `specrule worktree merge` merges a change or slice branch into the prim
 - **WHEN** 执行 `specrule finish <id> --allow-no-red "escalated from quick: verified"`
 - **THEN** 仍以退出码 `2` 拦截并要求先跑 `specrule probe <id>`（不提前持久化豁免），同时在 `Next:` 提示中完整回显带 `--allow-no-red` 参数的复跑命令。
 
-### Invariant: 零误伤体验优化绝不降低既有安全围栏（零信任拒止、19 项 Y1 防篡改、仓内任意深度软链拦截与 STRICT 探针硬门保持 100% 生效）
-
 ### Requirement: Change Baseline Anchor & Committed Diff Governance
 `specrule new` MUST record the repository baseline (`baseSha`, `baseTree`, and local Git ref `refs/specrule/anchors/<change-id>`) so commits made during an active change remain fully visible to `specrule-forbid` guardrails, risk tier classification, contract-test integrity, and test suite delta computation, while failing closed (`BASELINE_TAMPERED`) whenever the anchor is tampered with or unreachable.
 
@@ -575,8 +544,6 @@ Worktree CLI MUST accumulate repeated `--touch` flags, support post-archive `wor
 - **WHEN** a probe references an undeclared tag like `[P1]` or a user runs `specrule sync --stores`
 - **THEN** `[P1]` MUST be reported only once per test case in `PROBE_TAG_UNSPECIFIED`, and `specrule sync --stores` MUST sync configured read-only stores identically to `specrule update` (failing cleanly on invalid/missing stores without fallback).
 
-### Invariant: 变更基线锚点篡改（`BASELINE_TAMPERED`）、注释/字符串伪造断言、Rust `.expect()` 误计以及 Java `main()` 跳过/删除调用绝不得静默绕过确定性门禁，且归档后 `worktree remove` 不得删除脏工作树或未合并分支（无 `--force`）。
-
 ### Requirement: Python Unittest Dotted-Module Target Resolution & Anti-Shadowing Whitelist
 `parseSafeTargetedRedCommand` 与 `extractExplicitTestFilesFromCommand` MUST 共享同一解析函数，在严格安全围栏下支持 `python|python3|py [-B] -m unittest` 的点号模块/类/方法目标与 Windows 反斜杠文件路径。
 
@@ -609,8 +576,6 @@ Worktree CLI MUST accumulate repeated `--touch` flags, support post-archive `wor
 #### Scenario: [S6:edge] 无前缀 assertThrows/expectThrows 计入负向覆盖且排除 assertDoesNotThrow 与注释
 - **WHEN** `computeDiffToTestAudit` 审计包含 `assertThrowsIllegalArg(...)`、`expectThrows(...)`、`assertDoesNotThrow(...)`、注释 `// assertThrows(...)` 以及 Rust `#[should_panic]` 的测试变更
 - **THEN** `assertThrows*`/`expectThrows*` 与 Rust `#[should_panic]` 正确计入 `addedNegativeAssertions`，而 `assertDoesNotThrow(...)` 与注释内的假断言不被计入。
-
-### Invariant: Python `unittest` 点号白名单绝不得放行任意标准库/内置/非测试模块执行、软链或仓外路径逃逸及危险 CLI 参数注入，且纯 Java 计数与负向覆盖补齐绝不得破坏既有 8 语言单测与 `CONTRACT_TEST_SHRINK` 基线。
 
 ### Requirement: Ordinary-Path Structured SQL DML & Auth Declaration Risk Escalation
 `computeReviewPlan` MUST 在普通生产路径上识别去注释后的结构化 SQL DML 与鉴权/权限控制函数声明，在 `quick` 模式下触发 `exit 4` 升级，同时避免对纯 UI 辅助函数、注释 SQL 及普通英文文案误报。
@@ -651,8 +616,6 @@ Worktree CLI MUST accumulate repeated `--touch` flags, support post-archive `wor
 #### Scenario: [S7:edge] Rust 负向断言全覆盖且排除正向断言与非断言控制流
 - **WHEN** `computeDiffToTestAudit` 审计新增 `#[should_panic(expected = "bad ) paren")]`、`#[should_panic ]`、`assert!(res.is_err())`、`res.unwrap_err()`、`res.expect_err("msg")`、`assert!(matches!(res, Err("E")))`、`assert!(res.is_ok())`、`if res.is_err() { return; }` 的 `.rs` 测试文件，以及含 `matches!(x, Err(1))` 的非 `.rs` 文件
 - **THEN** `.rs` 测试文件精确计 6 条负向断言，`assert!(res.is_ok())`、裸 `if res.is_err()` 与非 `.rs` 文件中的 Rust 语法均不被误计。
-
-### Invariant: 普通路径风险升档、Monorepo 提升依赖解析与子目录向上定位绝不得突破 Git 仓库边界或软链 containment，且不得对纯 UI 代码、英文文案、`--json` 输出或既有 `quick`/全量单测产生误伤回归。
 
 ### Requirement: ESM 缺失命名导出编译期 RED 识别与防伪造校验
 `classifyRedOutput` 与 `recordRedReceipt` MUST 将 Node/V8/Bun ESM 纯 TDD 缺失命名导出 `SyntaxError` 识别为合法 `weak` 编译期 RED，同时严格拒绝真实语法错误与伪造输出。
@@ -706,4 +669,85 @@ Worktree CLI MUST accumulate repeated `--touch` flags, support post-archive `wor
 - **WHEN** 在主仓库执行 `specrule abandon <id> --force`
 - **THEN** 必须先将待删分支与 HEAD SHA 落盘并 fsync 到 `abandoned.json`，待全部工作树与分支删除成功后再移入 `abandoned/`；若当前目录位于待删工作树内部则 fail-closed 拒绝
 
+### Requirement: First-Class Invariant Preservation, Strict Deterministic Renames, Windows Long-Path Worktree Safety, Actionable RED Trust Diagnostics, and Non-Destructive Finish Review Reuse
+SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变量:` blocks (single-line and multi-line lists) and `## Invariants` / `## 不变量` sections independently of `### Requirement:` bodies in `parseLivingSpec`, `parseDeltaSpec`, and `mergeDeltaSpec`, preserving all baseline living invariants across `RENAMED`/`REMOVED`/`MODIFIED`/`ADDED` operations with order-preserving NFKC deduplication (retaining original text) while never allowing fenced or 4-space indented code examples to truncate a requirement body; `parseRenamePairs` SHALL deterministically accept `-`/`*`/`+`/bare `FROM:`/`TO:` lines (with optional `**bold**`, backticks/quotes, `### Requirement:`/`### 需求:` prefix, and ASCII/full-width colons) while reporting explicit line-numbered errors for dangling `FROM:` or non-empty `## RENAMED Requirements` sections yielding 0 valid pairs. In `worktree-manager.ts`, Windows git worktree/merge/remove/status calls SHALL pass per-invocation `-c core.longpaths=true` (never mutating global git config), support idempotent `--clean` retry when a slice branch is already merged, apply a 5-guard extended-path (`\\?\`) `fs.rmSync` + `git worktree prune` fallback ONLY for Windows long-path/handle removal errors on verified-clean non-symlink linked worktrees strictly realpath-contained inside `siblingBase` and outside CWD, and warn against `git stash -u` in primary dirty-worktree errors. In `verify.ts`, `parseTrustedBaseRedSpecialization` SHALL keep strict `node_modules` symlink containment unchanged while `VERIFY_COMMANDS_UNTRUSTED` for `--red --test` SHALL preserve `--test "<cmd>"` in `Fix:` and distinguish untrusted config, CLI `--test` override, and external-symlink `node_modules` rejection without persisting ad-hoc CLI overrides. In `finish.ts`, when an existing passing `review` matches current `fingerprint` and `artifactsFingerprint`, has ordered tier rank (`light < standard < strict`) >= `plan.computedTier`, and (for `strict`) has `reviewer === 'subagent'` with valid probe proof, `specrule finish` SHALL preserve that review (`notes`/`reviewer`/`deferred`) instead of clobbering it with `SECOND_PASS: skipped`, and when explicit `--notes` is supplied SHALL append with normalized deduplication so note length is monotonically non-decreasing.
+
+#### Scenario [S1]: 末条需求 REMOVED/MODIFIED 后活规范 Invariant 完好保留且多形态 RENAMED 与 `## Invariants` 正常合并
+- **GIVEN** 含 `### Invariant:`（单行或多行列表）的既有活规范与同时包含 `## RENAMED`（含 `- **FROM**:` / `* TO:` / 裸 `FROM:` 等确定性写法）、`## REMOVED`（移除末条需求）、`## MODIFIED` 与 `## Invariants` 的 delta spec
+- **WHEN** 执行 `parseLivingSpec`、`parseDeltaSpec`、`mergeDeltaSpec` 与 `specrule diff`
+- **THEN** 基线与新增 `Invariant` 原文均完整保留、按 NFKC 去重保序且不报 `unknownSections`，所有合法 `RENAMED` 均准确生效
+
+#### Scenario [S2]: 围栏/缩进代码块内伪 Invariant 绝不截断需求且畸形 RENAMED 显式报错
+- **GIVEN** 需求体包含围栏代码块（`` ``` `` / `~~~`）或 4 空格缩进代码块内的 `### Invariant: fake`，以及包含孤立 `FROM:` 或非空但 0 对可解析项的 `## RENAMED Requirements`
+- **WHEN** 执行 `parseLivingSpec`、`parseDeltaSpec`、`mergeDeltaSpec` 与 `validateChange`
+- **THEN** 伪 `### Invariant:` 完整留在需求正文不被提取截断，而孤立 `FROM:`、零解析 `RENAMED` 节、基线缺失 `FROM` 或冲突 `TO` 均报出含行号的显式错误（绝不静默返回 `⇄0 renamed`）
+
+#### Scenario [S3]: Windows 超长路径（>260 字符）下 Worktree 创建、合并清理与失败后幂等续清全绿
+- **GIVEN** 嵌套深度使 worktree 内文件路径超过 260 字符的 Git 仓库（以及已合并分支但残留 worktree 的切片状态）
+- **WHEN** 执行 `createChangeWorktree`、`mergeChangeWorktree(..., { clean: true })` 与 `removeChangeWorktree`
+- **THEN** 单次 `-c core.longpaths=true` 使长路径 `add`/`merge --clean`/`remove` 全部成功且不改全局 git 配置，且对已合并切片重跑 `merge --clean` 幂等跳过重复合并并完成清理
+
+#### Scenario [S4]: Windows 清理兜底 5 重硬守卫拦截越界/符号链接/脏树且脏主树提示严禁 `git stash -u`
+- **GIVEN** 指向 `siblingBase` 外部的符号链接/junction、未在 `git worktree list --porcelain` 登记的目录、含未提交改动的脏切片工作树、或主工作树存在未提交文件
+- **WHEN** 触发 `removeChangeWorktree` / `mergeChangeWorktree` 及其兜底校验路径
+- **THEN** 5 重硬守卫拒绝一切越界/外链/脏目录删除（不触发 `fs.rmSync`），且主树脏阻断错误明确建议使用 `git stash push -- <file>` 并警告禁止 `git stash -u`
+
+#### Scenario [S5]: `verify --red --test` 保持外链 `node_modules` 严格拦截并输出三态可复制 `Fix:` 诊断
+- **GIVEN** 已信任 `npx vitest run` 但 `node_modules` 为外部 symlink/junction 的仓库、已信任配置下的非受信任 CLI `--test` 覆写、以及配置本身未信任的仓库
+- **WHEN** 在非交互模式下执行 `specrule verify <id> --red --test "npx vitest run tests/a.test.ts"`
+- **THEN** `parseTrustedBaseRedSpecialization` 继续返回 `null`（零安全回退），退出码为 `3`，报错明确区分三类原因且 `Fix:` 完整保留 `--test "npx vitest run tests/a.test.ts"` 参数
+
+#### Scenario [S6]: `--red --trust --test` 绝不持久化任意 CLI 命令或放宽前缀通配与注入防线
+- **GIVEN** 含 shell 元字符/非法标志的 `--red --test` 命令，以及一次性的 `specrule verify <id> --red --trust --test "<custom>"` 调用
+- **WHEN** 执行 `runVerifyCommand` 并检查本地 `trusted-commands.json`
+- **THEN** 未带 `--trust` 的注入/非法标志命令仍被阻断，且带 `--trust` 的一次性 CLI `--test` 覆写不会被写入持久信任存储，后续不带 `--trust` 仍按严格策略校验
+
+#### Scenario [S7]: `finish` 复用同指纹同产物指纹的有效 Review 并支持去重追加 `--notes`
+- **GIVEN** 已通过 `verify` 且已录入详细 `review.notes`（`stage1: pass`, `stage2: pass`，`fingerprint` 与 `artifactsFingerprint` 均匹配，档位 ≥ `computedTier`，`strict` 含有效 `subagent` + probe）的变更
+- **WHEN** 依次执行 `specrule finish <id>` 或 `specrule finish <id> --notes "补充边界核验"`
+- **THEN** 不传 `--notes` 时原样保留已有 `review.notes`/`reviewer`/`deferred` 不覆写为 `SECOND_PASS: skipped`；传 `--notes` 时以追加方式保留原 notes 且按规范化文本去重（长度单调不减）
+
+#### Scenario [S8]: 代码/产物指纹漂移、档位不足或 `strict` 缺有效 probe 时 `finish` 拒绝复用旧 Review
+- **GIVEN** 代码或 delta spec 在审查后被修改导致 `fingerprint`/`artifactsFingerprint` 失配，或旧审查档位 `light` 低于当前 `standard`/`strict`，或 `strict` 档旧审查缺少有效 `subagent` / probe 回执
+- **WHEN** 执行 `specrule finish <id>`
+- **THEN** 引擎拒绝复用旧审查记录（`light`/`standard` 重新按当前指纹记录；`strict` 无有效 probe 时以 exit `2` + `PROBE_EVIDENCE_REQUIRED` 阻断）
+
+### Invariant: 全链路 SDD×TDD 确定性门禁（RED 守恒、唯一 `[Sn]` 追溯、契约测试防删、`strict` 盲探针与 `specHash`）不得被静默绕过，且所有命令与 Hook 必须跨 Windows/macOS/Linux 原生运行。
+
+### Invariant: 确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。
+
+### Invariant: 零外部原生/WASM 依赖，词法与多语言增强绝不得破坏既有 JS/TS/Python 全部 91 项单测与既有 RED 守恒/契约防删/探针硬上限门禁。
+
+### Invariant: 严禁在仓库根创建 `.specrule/` 隐藏目录；Worktree 与写集编排不得破坏单分支常规 `quick`/`full` 流程，且对脏工作树与合并冲突必须 fail-closed 保护主工作区。
+
+### Invariant: `specrule worktree merge --clean` 绝不得导致 `computeReviewPlan` 绕过 `STRICT` 审查门禁或丢失 `spec-index.json` 路径/契约绑定，且精准合并区间绝不得把无关主分支提交混入当前变更。
+
+### Invariant: `recordRedReceipt` 的切片守卫严禁误伤主工作树或普通开发者 git worktree；`normalizeRepoKey` 严禁在 POSIX/macOS 上盲目 `toLowerCase()` 导致大小写敏感卷跨仓信任键碰撞。
+
+### Invariant: Monorepo 子目录 Git 路径归一化严禁对 `git ls-files` 二次去前缀，严禁因跳过同级包改动而漏审跨包高风险修改，且严禁破坏既有单仓根路径与活规范契约保护。
+
+### Invariant: `updateSpecIndex` 纳入场景追踪测试文件时绝不得绑定不存在的幽灵文件或跨越子项目边界，且 `recordRedReceipt` 在未显式传入测试文件时必须保留既有全量扫描兼容行为。
+
+### Invariant: 风险路径 CamelCase 分词严禁将 `token`/`author`/`clock`/`syntax`/`restore` 误升档；统一 8 语言测试计数严禁把 `describe(` 或跳过用例计为有效测试，且对旧版 `spec-index.json` 必须兼顾零升级误拦与真实删测拦截；非标准 Git 布局守卫严禁误伤主工作树或普通开发者 worktree。
+
+### Invariant: 跨进程文件锁严禁在超时或错误时降级为无锁写或误删他人锁；受控契约迁移严禁向纯 `ADDED` 变更开口子，且基线取值必须严格来自 `spec-index.json`；`specrule-forbid` 护栏对未声明该指令的仓库必须 100% 零影响、零误报，对只读 Store 与基线规则必须防篡改 fail-closed。
+
+### Invariant: 任何升档、能力名归一化、Docstring 追溯、卸载清理与陈旧提示增强都绝不能静默绕过 TDD RED/STRICT 探针门禁、绝不能发生路径穿越或误删用户非受控文件
+
+### Invariant: 审后有界热修绝不能绕过 Stage 1 规格一致性、8 语言测试守恒、RED 回执与护栏门禁，PreToolUse Hook 绝不能因陈旧缓存或路径变体在 `block` 模式下 fail-open
+
+### Invariant: 确定性安全门禁与用户正文不可逆保护
+
+### Invariant: 全链路命令信任、TDD RED 不可逆守恒、适配器路径围栏与零跟随指纹不得在任何 CLI 入口或跨平台文件系统上退化绕过
+
+### Invariant: 零误伤体验优化绝不降低既有安全围栏（零信任拒止、19 项 Y1 防篡改、仓内任意深度软链拦截与 STRICT 探针硬门保持 100% 生效）
+
+### Invariant: 变更基线锚点篡改（`BASELINE_TAMPERED`）、注释/字符串伪造断言、Rust `.expect()` 误计以及 Java `main()` 跳过/删除调用绝不得静默绕过确定性门禁，且归档后 `worktree remove` 不得删除脏工作树或未合并分支（无 `--force`）。
+
+### Invariant: Python `unittest` 点号白名单绝不得放行任意标准库/内置/非测试模块执行、软链或仓外路径逃逸及危险 CLI 参数注入，且纯 Java 计数与负向覆盖补齐绝不得破坏既有 8 语言单测与 `CONTRACT_TEST_SHRINK` 基线。
+
+### Invariant: 普通路径风险升档、Monorepo 提升依赖解析与子目录向上定位绝不得突破 Git 仓库边界或软链 containment，且不得对纯 UI 代码、英文文案、`--json` 输出或既有 `quick`/全量单测产生误伤回归。
+
 ### Invariant: ESM 缺失导出放行、安全类 `--defer` 拦截、纯 JDK 断言识别与 `abandon`/`worktree remove` 切片清理均必须严格遵循 fail-closed 原则，不得通过注释/字符串/伪造输出或部分清理失败绕过任何确定性门禁。
+
+### Invariant: 任何 Delta 合并绝不得静默删减活规范 `Invariant`，任何 Windows 长路径 Worktree 清理兜底绝不得删除主树、未登记目录或符号链接目标，任何 RED 诊断优化绝不得放松 `v0.7.1` 外链 `node_modules` 安全拦截，且 `finish` 绝不得静默覆写同指纹有效审查结论。

@@ -3173,6 +3173,135 @@ export function isSafeTargetedRedTestCommand(projectRoot: string, command: strin
   return parseSafeTargetedRedCommand(projectRoot, command) !== null;
 }
 
+/**
+ * Diagnostics helper ONLY (never authorizes execution): returns `true` strictly when
+ * `scopedCmd` is a syntactically safe, shell-metacharacter-free, allowed-flag-only Vitest
+ * specialization of already-trusted `trustedConfigTestCmd` whose ONLY reason for failing
+ * `parseTrustedBaseRedSpecialization` is an external/dangling symlink/junction on
+ * `node_modules`, `node_modules/vitest`, or the resolved vitest entry/bin target outside
+ * the Git repository boundary (`boundaryRoot`).
+ */
+export function isExternalVitestNodeModulesBlocked(
+  projectRoot: string,
+  scopedCmd: string,
+  trustedConfigTestCmd: string
+): boolean {
+  if (parseTrustedBaseRedSpecialization(projectRoot, scopedCmd, trustedConfigTestCmd) !== null) {
+    return false;
+  }
+  const scopedTokens = parseStrictArgvTokens(scopedCmd);
+  const baseTokens = parseStrictArgvTokens(trustedConfigTestCmd);
+  if (!scopedTokens || !baseTokens || scopedTokens.length <= baseTokens.length) return false;
+  const rawExe = scopedTokens[0]!;
+  if (rawExe.includes('/') || rawExe.includes('\\') || rawExe.includes(':')) return false;
+
+  const baseHead = baseTokens.map((t) => t.toLowerCase());
+  const scopedHead = scopedTokens.map((t) => t.toLowerCase());
+  const isBaseNpxVitest =
+    baseHead.length === 3 && baseHead[0] === 'npx' && baseHead[1] === 'vitest' && baseHead[2] === 'run';
+  const isBaseVitest =
+    baseHead.length === 2 && baseHead[0] === 'vitest' && baseHead[1] === 'run';
+  const matchesVitestBase =
+    (isBaseNpxVitest && scopedHead[0] === 'npx' && scopedHead[1] === 'vitest' && scopedHead[2] === 'run') ||
+    (isBaseVitest && scopedHead[0] === 'vitest' && scopedHead[1] === 'run');
+  if (!matchesVitestBase) return false;
+
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = fs.realpathSync.native(canonicalRoot);
+  } catch {
+    // Keep resolved root
+  }
+
+  const appended = scopedTokens.slice(baseTokens.length);
+  if (appended.length === 0) return false;
+  let fileCount = 0;
+  for (let i = 0; i < appended.length; i++) {
+    const arg = appended[i]!;
+    if (arg === '-t' && i + 1 < appended.length) {
+      if (!SAFE_TEST_NAME_PATTERN_RE.test(appended[i + 1]!)) return false;
+      i++;
+      continue;
+    }
+    if (arg.startsWith('--testNamePattern=')) {
+      const pat = arg.slice('--testNamePattern='.length);
+      if (!pat || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) return false;
+      continue;
+    }
+    if (arg.startsWith('-')) return false;
+    if (!verifyInRepoNonSymlinkTestFile(projectRoot, canonicalRoot, arg)) return false;
+    fileCount++;
+  }
+  if (fileCount === 0) return false;
+
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  let boundaryRoot = canonicalRoot;
+  if (gitCtx.isGit) {
+    try {
+      const canonicalRepoRoot = fs.realpathSync.native(path.resolve(gitCtx.repoRoot));
+      if (isContainedInRoot(canonicalRoot, canonicalRepoRoot)) {
+        boundaryRoot = canonicalRepoRoot;
+      }
+    } catch {
+      // Keep canonicalRoot boundary
+    }
+  }
+  const sameDirOs = (a: string, b: string): boolean =>
+    process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  const isOutsideOrDanglingSymlink = (p: string): boolean => {
+    try {
+      const lst = fs.lstatSync(p);
+      if (lst.isSymbolicLink()) {
+        try {
+          return !isContainedInRoot(fs.realpathSync.native(p), boundaryRoot);
+        } catch {
+          return true;
+        }
+      }
+      const real = fs.realpathSync.native(p);
+      return !isContainedInRoot(real, boundaryRoot);
+    } catch {
+      return false;
+    }
+  };
+
+  let searchDir = canonicalRoot;
+  for (let depth = 0; depth < 32; depth++) {
+    if (!isContainedInRoot(searchDir, boundaryRoot)) break;
+    const nmDir = path.join(searchDir, 'node_modules');
+    if (fs.existsSync(nmDir) || (() => { try { fs.lstatSync(nmDir); return true; } catch { return false; } })()) {
+      if (isOutsideOrDanglingSymlink(nmDir)) return true;
+      const vitestDir = path.join(nmDir, 'vitest');
+      if (fs.existsSync(vitestDir) || (() => { try { fs.lstatSync(vitestDir); return true; } catch { return false; } })()) {
+        if (isOutsideOrDanglingSymlink(vitestDir)) return true;
+        const vitestEntry = path.join(vitestDir, 'vitest.mjs');
+        if (isOutsideOrDanglingSymlink(vitestEntry)) return true;
+        const pkgPath = path.join(vitestDir, 'package.json');
+        if (fs.existsSync(pkgPath)) {
+          try {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
+              bin?: string | Record<string, string>;
+            };
+            const binRel = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.vitest;
+            if (typeof binRel === 'string' && binRel.trim()) {
+              const binAbs = path.resolve(vitestDir, binRel);
+              if (isOutsideOrDanglingSymlink(binAbs)) return true;
+              if (isOutsideOrDanglingSymlink(path.dirname(binAbs))) return true;
+            }
+          } catch {
+            // Ignore malformed package.json
+          }
+        }
+      }
+    }
+    if (sameDirOs(searchDir, boundaryRoot)) break;
+    const parent = path.dirname(searchDir);
+    if (parent === searchDir) break;
+    searchDir = parent;
+  }
+  return false;
+}
+
 function stripFileUrlPrefixStrict(spec: string): { pathStr: string; hasQueryOrHash: boolean } | null {
   if (!/^file:\/\//i.test(spec)) {
     const hasQueryOrHash = spec.includes('?') || spec.includes('#');
