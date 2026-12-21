@@ -78,7 +78,78 @@ const SKIP_DECL_REGEX =
   /(?:\b(?:it|test|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[ignore\]|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
 
 const NEGATIVE_ASSERT_REGEX =
-  /(?:\.toThrow(?:Error)?\b|\.rejects\b|assert\.throws\b|assert\.rejects\b|pytest\.raises\b|assertRaises\w*\b|#\[should_panic\]|expect\s*\([^)]*\)\.toBeNull\b|expect\s*\([^)]*\)\.toBe\(false\)|err\s*!=\s*nil|(?:EXPECT|ASSERT)_(?:ANY_)?THROW\b|REQUIRE_THROWS\b|Assert\.Throws\w*\b|Assertions\.assertThrows\w*\b|\bassertThrows\w*\b|\bexpectThrows\w*\b|\b(?:[A-Z][A-Za-z0-9_]*)?Error\b)/;
+  /(?:\.toThrow(?:Error)?\b|\.rejects\b|assert\.throws\b|assert\.rejects\b|pytest\.raises\b|assertRaises\w*\b|#\[should_panic(?:\s*\([^)]*\))?\s*\]|expect\s*\([^)]*\)\.toBeNull\b|expect\s*\([^)]*\)\.toBe\(false\)|err\s*!=\s*nil|(?:EXPECT|ASSERT)_(?:ANY_)?THROW\b|REQUIRE_THROWS\b|Assert\.Throws\w*\b|Assertions\.assertThrows\w*\b|\bassertThrows\w*\b|\bexpectThrows\w*\b|\b(?:[A-Z][A-Za-z0-9_]*)?Error\b)/;
+
+const RUST_CHAR_LIT_RE =
+  /^'(?:[^'\\\n]|\\(?:[nrt0'\\"]|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}))'/;
+
+/**
+ * Balanced-parenthesis Rust negative assertion counter operating on comment/string-stripped Rust code:
+ * - Counts multi-line `assert!(... .is_err())`, `assert!(! ... .is_ok())`, `assert!(matches!(..., Err(...)))`
+ * - Excludes negated positive assertions (`assert!(!r.is_err())`, `assert!(!matches!(r, Err(_)))`)
+ *   and bare control-flow checks (`if r.is_err()`, `if matches!(r, Err(_))`)
+ * - Counts `.unwrap_err()` and `.expect_err(...)`.
+ */
+function countRustExtraNegativeAssertions(cleanedRust: string): number {
+  let count = 0;
+
+  // 1. Direct `.unwrap_err(` / `.expect_err(` calls
+  const unwrapMatches = cleanedRust.match(/\.(?:unwrap_err|expect_err)\s*\(/g);
+  if (unwrapMatches) count += unwrapMatches.length;
+
+  // 2. Balanced `assert!(...)` macro calls (handles rustfmt multiline splits cleanly)
+  const assertRe = /\bassert!\s*\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = assertRe.exec(cleanedRust)) !== null) {
+    const openIdx = m.index + m[0].length - 1;
+    let depth = 0;
+    let closeIdx = -1;
+    for (let j = openIdx; j < cleanedRust.length; j++) {
+      const c = cleanedRust[j]!;
+      if (c === '(') depth++;
+      else if (c === ')') {
+        depth--;
+        if (depth === 0) {
+          closeIdx = j;
+          break;
+        }
+      }
+    }
+    if (closeIdx === -1) continue;
+    // Extract first macro argument (before top-level comma for optional failure message)
+    let innerDepth = 0;
+    let firstArgEnd = closeIdx;
+    for (let j = openIdx + 1; j < closeIdx; j++) {
+      const c = cleanedRust[j]!;
+      if (c === '(' || c === '[' || c === '{') innerDepth++;
+      else if (c === ')' || c === ']' || c === '}') innerDepth--;
+      else if (c === ',' && innerDepth === 0) {
+        firstArgEnd = j;
+        break;
+      }
+    }
+    const expr = cleanedRust.slice(openIdx + 1, firstArgEnd).trim();
+    if (!expr) continue;
+
+    if (expr.startsWith('!')) {
+      // Negated assertion: `assert!(!r.is_ok())` is a true negative assertion,
+      // while `assert!(!r.is_err())` and `assert!(!matches!(r, Err(_)))` are positive assertions!
+      const body = expr.slice(1).trim();
+      if (/\.is_ok\s*\(\s*\)\s*$/.test(body) || /^matches!\s*\([\s\S]*\bOk\s*\(/.test(body)) {
+        count++;
+      }
+    } else {
+      if (
+        (/\.is_err\s*\(\s*\)/.test(expr) && !/==\s*false\b/.test(expr)) ||
+        /\bmatches!\s*\([\s\S]*\bErr\s*\(/.test(expr)
+      ) {
+        count++;
+      }
+    }
+  }
+
+  return count;
+}
 
 const SKIP_DIRS = new Set([
   '.git',
@@ -1102,8 +1173,20 @@ function stripCommentsAndStringBodies(code: string, lang: CountLang): string {
       continue;
     }
 
-    // Single-quoted string/char literal (same-line closed only, protecting Rust `'a` lifetimes)
+    // Single-quoted string/char literal (for Rust, ONLY strip valid char literals so dual lifetimes `'a`..`'b` NEVER swallow code!)
     if (ch === "'") {
+      if (lang === 'rust') {
+        const cm = src.slice(i).match(RUST_CHAR_LIT_RE);
+        if (cm) {
+          out += "'";
+          appendBlankPreservingNewlines(i + 1, i + cm[0].length - 1);
+          out += "'";
+          i += cm[0].length - 1;
+          continue;
+        }
+        out += ch;
+        continue;
+      }
       let j = i + 1;
       let found = -1;
       while (j < len && src[j] !== '\n') {
@@ -1829,7 +1912,7 @@ export function computeDiffToTestAudit(
   // Fallback for non-git or already-committed test text scanning
   const allTests = listAllTestFiles(projectRoot);
   let allTestCorpus = addedTestText;
-  let allTestStrippedForNeg = '';
+  const allTestStrippedEntries: Array<{ rel: string; text: string }> = [];
   for (const rel of allTests) {
     try {
       const abs = path.join(projectRoot, ...rel.split('/'));
@@ -1837,7 +1920,7 @@ export function computeDiffToTestAudit(
       if (stat.isFile() && stat.size <= 256 * 1024) {
         const raw = fs.readFileSync(abs, 'utf8');
         allTestCorpus += `\n${raw}`;
-        allTestStrippedForNeg += `\n${stripTestForNeg(raw, rel)}`;
+        allTestStrippedEntries.push({ rel, text: stripTestForNeg(raw, rel) });
       }
     } catch {}
   }
@@ -1855,15 +1938,15 @@ export function computeDiffToTestAudit(
 
   // Build line-accurate comment & string-body stripped negative-assertion corpus from full files
   // so `git diff -U0` fragments inside multi-line `/* ... */` blocks never false-positive or swallow code.
-  let addedTestStrippedForNeg = '';
-  for (const chunk of mergedAddedTestByFile.values()) {
-    addedTestStrippedForNeg += `${chunk}\n`;
+  const addedTestStrippedEntries: Array<{ rel: string; text: string }> = [];
+  for (const [rel, chunk] of mergedAddedTestByFile.entries()) {
+    addedTestStrippedEntries.push({ rel, text: chunk });
   }
   for (const rel of untrackedTestFiles) {
     try {
       const abs = path.join(projectRoot, ...rel.split('/'));
       if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-        addedTestStrippedForNeg += `${stripTestForNeg(fs.readFileSync(abs, 'utf8'), rel)}\n`;
+        addedTestStrippedEntries.push({ rel, text: stripTestForNeg(fs.readFileSync(abs, 'utf8'), rel) });
       }
     } catch {}
   }
@@ -1877,13 +1960,19 @@ export function computeDiffToTestAudit(
           .sort((a, b) => a - b)
           .map((ln) => cleanedLines[ln - 1] ?? '')
           .join('\n');
-        addedTestStrippedForNeg += `${extracted}\n`;
+        addedTestStrippedEntries.push({ rel, text: extracted });
       }
     } catch {}
   }
-  const negSource = addedTestText.trim() ? addedTestStrippedForNeg : allTestStrippedForNeg;
-  const negMatches = negSource.match(new RegExp(NEGATIVE_ASSERT_REGEX.source, 'g'));
-  const addedNegativeAssertions = negMatches ? negMatches.length : 0;
+  const negEntries = addedTestText.trim() ? addedTestStrippedEntries : allTestStrippedEntries;
+  let addedNegativeAssertions = 0;
+  for (const entry of negEntries) {
+    const baseMatches = entry.text.match(new RegExp(NEGATIVE_ASSERT_REGEX.source, 'g'));
+    if (baseMatches) addedNegativeAssertions += baseMatches.length;
+    if (/\.rs$/i.test(entry.rel)) {
+      addedNegativeAssertions += countRustExtraNegativeAssertions(entry.text);
+    }
+  }
 
   const summaryLines = [
     `Exports Coverage: ${referencedExports.length}/${exportedSymbols.length} changed export(s) referenced in tests${unreferencedExports.length > 0 ? ` (untested: ${unreferencedExports.slice(0, 5).join(', ')})` : ''}`,

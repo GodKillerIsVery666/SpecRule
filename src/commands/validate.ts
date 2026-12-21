@@ -1,3 +1,4 @@
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { validateAll, validateChange } from '../core/validator.js';
@@ -15,7 +16,7 @@ export function runValidateCommand(
   changeId: string | undefined,
   options: ValidateCommandOptions
 ): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

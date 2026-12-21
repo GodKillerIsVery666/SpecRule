@@ -19,7 +19,12 @@ import {
   toProjectRelPath
 } from './git-commits.js';
 import { getChangeDir, toPosixPath } from './paths.js';
-import { detectCommentStyle, stripCommentsPreservingLiterals } from './lexer.js';
+import {
+  detectCommentStyle,
+  findMatchingParenEnd,
+  stripCommentsAndStrings,
+  stripCommentsPreservingLiterals
+} from './lexer.js';
 import { validateChangeContractDirectives } from './spec-index.js';
 import { parseDeltaSpec } from './spec-parser.js';
 import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
@@ -154,8 +159,118 @@ const SOFT_STRICT_CONTENT_REGEX =
 const STRICT_CONTENT_REGEX =
   /(?:from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|createHmac|timingSafeEqual|pbkdf2|scrypt|bcrypt|argon2)\b|\bhmac\.(?:new|compare_digest)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b|\b(?:\$queryRawUnsafe|\$executeRawUnsafe|FromSqlRaw)\b/i;
 
-const SQL_DML_WINDOW_REGEX =
-  /\b(?:SELECT\b[^;\n]{0,400}\bFROM\b|INSERT\s+INTO\b|UPDATE\s+(?:"[^"\n]{1,80}"|`[^`\n]{1,80}`|\[[^\]\n]{1,80}\]|[A-Za-z0-9_.$]{1,80})\s+SET\b|DELETE\s+(?:[A-Za-z0-9_.,\s]{1,40}\s+)?FROM\b|MERGE\s+INTO\b)/i;
+// Structured SQL DML detection (avoids plain English prose like "Delete the temporary item from cart",
+// "Please insert into the slot", "Update settings set by user", and "Please select an option from menu",
+// while catching BOTH uppercase SQL and lowercase `select * from <table>` / `select ... from ... where`).
+const SQL_DML_STRUCTURED_CASE_SENSITIVE_RE =
+  /\bSELECT\b[^;\n]{0,400}\bFROM\s+(?:["'`[\w.$]+|\$\{[^}]+\})/;
+const SQL_DML_STRUCTURED_INSENSITIVE_RE =
+  /\b(?:select\s+(?:\*|distinct\b|[A-Za-z_][A-Za-z0-9_.]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_.]*)+)\s+from\s+(?:["'`[\w.$]+|\$\{[^}]+\})|select\s+[^;\n]{1,200}\bfrom\s+(?:["'`[\w.$]+|\$\{[^}]+\})[^;\n]{0,200}\b(?:where|join|group\s+by|order\s+by|limit|having|union|into)\b|insert\s+into\s+(?:["'`[\w.$]+|\$\{[^}]+\})\s*(?:\(|values\b|select\b|default\b|set\b|\$\{)|update\s+(?:"[^"\n]{1,80}"|`[^`\n]{1,80}`|\[[^\]\n]{1,80}\]|[A-Za-z0-9_.$]{1,80}|\$\{[^}]+\})\s+set\s+(?:["'`[\w.$]+|\$\{[^}]+\})\s*=|delete\s+(?:[A-Za-z_][A-Za-z0-9_.*]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_.*]*)*\s+)?from\s+(?:["'`[\w.$]+|\$\{[^}]+\})(?:\s+(?:where\b|using\b|order\b|limit\b|returning\b|;|$|["'`])|\s+[A-Za-z_][A-Za-z0-9_]*\s+(?:where\b|using\b))|merge\s+into\s+(?:["'`[\w.$]+|\$\{[^}]+\}))/i;
+
+const SQL_STATEMENT_START_RE =
+  /^(?:export\s+|default\s+|const\s+|let\s+|var\s+|function\s+|async\s+function\s+|return\s+|def\s+|fn\s+|pub\s+|func\s+|public\s+|private\s+|protected\s+)/;
+
+const AUTH_DECL_PATTERNS: RegExp[] = [
+  // JS/TS function declarations (including generics `<T>`)
+  /(?:^|[;{}])\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:<[^>{};]*>)?\s*\(/gm,
+  // JS/TS const/let/var single-param arrow or `= function` (multiline/parenthesized arrows checked with balanced parens below)
+  /(?:^|[;{}])\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::(?:[^=;{}\n]|=>)+)?=\s*(?:async\s+)?(?:[A-Za-z_$][A-Za-z0-9_$]*\s*=>|function\b)/gm,
+  // Python def
+  /^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/gm,
+  // Rust fn (including pub(crate), async/unsafe, generics/lifetimes `<'a, T>`)
+  /(?:^|[;{}])\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:async|const|unsafe)\s+)*fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>{};]*>)?\s*\(/gm,
+  // Go func (including receiver `func (s *Svc) name(` and generics `[T any]`)
+  /^\s*func\s+(?:\([^)]+\)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])?\s*\(/gm
+];
+// Balanced-paren head matchers for (a) const/let/var arrow fns with inline object/generic/multiline params,
+// and (b) TS/Java/C# class methods with inline object/generic/multiline params & return types.
+const AUTH_ARROW_HEAD_RE =
+  /(?:^|[;{}])\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::(?:[^=;{}\n]|=>)+)?=\s*(?:async\s+)?(?:<[^>{};]*>\s*)?\(/gm;
+const AUTH_METHOD_HEAD_RE =
+  /(?:^|[;{}])\s*(?:(?:public|private|protected|internal|static|final|async|override|virtual|abstract|synchronized|readonly)\s+)*(?:(?:[A-Za-z_][A-Za-z0-9_.<>,[\]? ]*?)\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:<[^>{};]*>)?\s*\(/gm;
+const CONTROL_FLOW_KEYWORDS = new Set([
+  'if', 'for', 'while', 'switch', 'catch', 'with', 'synchronized', 'return', 'typeof', 'delete',
+  'await', 'else', 'new', 'do', 'try', 'finally', 'case', 'default', 'throw', 'sizeof', 'lock'
+]);
+const AUTH_DECL_NAME_RE =
+  /^(?:(?:check|verify|assert|enforce|require|validate)[_-]?(?:permission|permissions|role|roles|tenant|access|rbac|acl|auth|authorization|ownership|policy)\w*|(?:authorize|authorise)(?:[A-Z_]\w*)?)$/i;
+const AUTH_UI_SUFFIX_RE =
+  /(?:Button|Modal|Banner|Dialog|Icon|Badge|Form|View|Page|Component|Label|Text|Link|Card|Style|Theme)$/i;
+const AUTH_TENANT_CONTEXT_RE =
+  /\b(?:tenantId|tenant_id|FORBIDDEN_TENANT|ownerId|owner_id|organizationId|orgId|org_id|workspaceId|accountId)\b/;
+const AUTH_SECURITY_IDENT_RE =
+  /\b(?:tenantId|tenant_id|FORBIDDEN_TENANT|FORBIDDEN|UNAUTHORIZED|rbac|acl|isAdmin|ownerId|owner_id|permission|permissions|role|roles|principal|claims|bearer|sessionId)\b/;
+const AUTH_ERROR_CODE_RE = /\b(?:FORBIDDEN_TENANT|UNAUTHORIZED)\b/;
+
+function detectAuthDeclarationRisk(
+  text: string,
+  relPath = ''
+): { hasAuthDecl: boolean; hasTenantContext: boolean; hasAuthSecurityContext: boolean } {
+  const style = relPath ? detectCommentStyle(relPath) : 'c-family';
+  const isRust = /\.rs$/i.test(relPath);
+  const commentsStripped = stripCommentsPreservingLiterals(text.replace(/\r\n/g, '\n'), style);
+  const codeOnly = stripCommentsAndStrings(text, style, isRust);
+
+  const hasTenantContext =
+    AUTH_TENANT_CONTEXT_RE.test(codeOnly) || /\bFORBIDDEN_TENANT\b/.test(commentsStripped);
+  const hasAuthSecurityContext =
+    hasTenantContext ||
+    AUTH_SECURITY_IDENT_RE.test(codeOnly) ||
+    AUTH_ERROR_CODE_RE.test(commentsStripped);
+
+  const acceptsName = (name: string): boolean => {
+    if (!name || CONTROL_FLOW_KEYWORDS.has(name) || !AUTH_DECL_NAME_RE.test(name)) return false;
+    if (AUTH_UI_SUFFIX_RE.test(name) && !hasAuthSecurityContext) return false;
+    return true;
+  };
+
+  let hasAuthDecl = false;
+  for (const pat of AUTH_DECL_PATTERNS) {
+    pat.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = pat.exec(codeOnly)) !== null) {
+      if (acceptsName(m[1] || '')) {
+        hasAuthDecl = true;
+        break;
+      }
+    }
+    if (hasAuthDecl) break;
+  }
+
+  // Balanced-paren arrow function check (`const authorizeOrder = (u: { id: string }, tenantId): boolean => ...`)
+  if (!hasAuthDecl) {
+    AUTH_ARROW_HEAD_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = AUTH_ARROW_HEAD_RE.exec(codeOnly)) !== null) {
+      if (!acceptsName(m[1] || '')) continue;
+      const openParenIdx = m.index + m[0].length - 1;
+      const afterParenIdx = findMatchingParenEnd(codeOnly, openParenIdx);
+      const after = codeOnly.slice(afterParenIdx, afterParenIdx + 120);
+      if (/^\s*(?::[^=>{};\n]+)?=>/.test(after)) {
+        hasAuthDecl = true;
+        break;
+      }
+    }
+  }
+
+  // Balanced-paren class method check (`authorizeOrder(\n  user: { id: string },\n  tenantId: string\n): boolean {`)
+  if (!hasAuthDecl) {
+    AUTH_METHOD_HEAD_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = AUTH_METHOD_HEAD_RE.exec(codeOnly)) !== null) {
+      if (!acceptsName(m[1] || '')) continue;
+      const openParenIdx = m.index + m[0].length - 1;
+      const afterParenIdx = findMatchingParenEnd(codeOnly, openParenIdx);
+      const after = codeOnly.slice(afterParenIdx, afterParenIdx + 160);
+      if (/^\s*(?::\s*[^;{}\n]+)?(?:throws\s+[^{;]+)?\{/.test(after)) {
+        hasAuthDecl = true;
+        break;
+      }
+    }
+  }
+
+  return { hasAuthDecl, hasTenantContext, hasAuthSecurityContext };
+}
 
 const SQL_INTERPOLATION_REGEX =
   /\$\{[^}]+\}|\+\s*[A-Za-z_$][\w$.]*|[A-Za-z_$][\w$.]*\s*\+\s*['"`]|%(?:\([^)\n]{1,40}\))?[sdrif]\b|\.format\s*\(|fmt\.Sprintf\s*\(|String\.format\s*\(|\bf['"]{1,3}/;
@@ -175,11 +290,18 @@ function hasLinearSqlRisk(
     const parts: string[] = [];
     for (let j = i; j < end; j++) {
       const seg = (lines[j] ?? '').trim().slice(0, 512);
-      if (seg) parts.push(seg);
+      if (!seg) continue;
+      // Do not stitch unrelated consecutive statements across statement boundaries
+      if (j > i && SQL_STATEMENT_START_RE.test(seg)) break;
+      parts.push(seg);
+      if (seg.endsWith(';')) break;
     }
     if (parts.length === 0) continue;
     const window = parts.join(' ');
-    if (SQL_DML_WINDOW_REGEX.test(window)) {
+    if (
+      SQL_DML_STRUCTURED_CASE_SENSITIVE_RE.test(window) ||
+      SQL_DML_STRUCTURED_INSENSITIVE_RE.test(window)
+    ) {
       hasDml = true;
       if (SQL_INTERPOLATION_REGEX.test(window)) {
         return { hasDml: true, hasInterpolatedDml: true };
@@ -401,6 +523,12 @@ export function hasStrictRiskSignal(
     ? hasLinearSqlRisk(addedText, clean)
     : { hasDml: false, hasInterpolatedDml: false };
   if (addedText && (STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasInterpolatedDml)) {
+    return true;
+  }
+  const authDecl = addedText
+    ? detectAuthDeclarationRisk(addedText, clean)
+    : { hasAuthDecl: false, hasTenantContext: false, hasAuthSecurityContext: false };
+  if (authDecl.hasAuthDecl && (sqlRisk.hasDml || authDecl.hasTenantContext)) {
     return true;
   }
   if (
@@ -880,6 +1008,23 @@ function computeReviewPlanWithPaths(
       continue;
     }
 
+    const authDecl = addedText
+      ? detectAuthDeclarationRisk(addedText, rel)
+      : { hasAuthDecl: false, hasTenantContext: false, hasAuthSecurityContext: false };
+
+    // Auth/access-control declaration paired with SQL or tenant isolation ALWAYS escalates to STRICT,
+    // including inside soft-strict paths (prevents purity escape downgrade on `src/billing/guard.ts`!)
+    if (authDecl.hasAuthDecl && (sqlRisk.hasDml || authDecl.hasTenantContext)) {
+      riskFloor = maxReviewTier(riskFloor, 'strict');
+      riskHits.push({
+        file: rel,
+        level: 'strict',
+        reason:
+          'auth/access-control declaration paired with SQL or tenant isolation in diff (AUTH_SQL_OR_TENANT)'
+      });
+      continue;
+    }
+
     if (isSoftStrictPath(rel)) {
       if (addedText && (SOFT_STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasDml)) {
         riskFloor = maxReviewTier(riskFloor, 'strict');
@@ -896,6 +1041,26 @@ function computeReviewPlanWithPaths(
           reason: 'pure in-memory financial/billing calculation (purity escape -> standard)'
         });
       }
+      continue;
+    }
+
+    if (authDecl.hasAuthDecl && authDecl.hasAuthSecurityContext) {
+      riskFloor = maxReviewTier(riskFloor, 'standard');
+      riskHits.push({
+        file: rel,
+        level: 'standard',
+        reason: 'auth/access-control declaration in diff (AUTH_DECLARATION)'
+      });
+      continue;
+    }
+
+    if (sqlRisk.hasDml) {
+      riskFloor = maxReviewTier(riskFloor, 'standard');
+      riskHits.push({
+        file: rel,
+        level: 'standard',
+        reason: 'structured SQL DML query in diff (SQL_DML)'
+      });
       continue;
     }
 

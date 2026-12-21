@@ -2551,18 +2551,120 @@ export function parseTrustedBaseRedSpecialization(
       fileCount++;
     }
     if (fileCount === 0) return null;
-    const vitestEntry = path.join(projectRoot, 'node_modules', 'vitest', 'vitest.mjs');
-    try {
-      if (!fs.existsSync(vitestEntry)) return null;
-      const st = fs.statSync(vitestEntry);
-      if (!st.isFile()) return null;
-      const vitestReal = fs.realpathSync.native(vitestEntry);
-      // Must stay strictly inside canonicalRoot (blocks symlinked `node_modules/vitest -> outside-evil` RCE!)
-      if (!isContainedInRoot(vitestReal, canonicalRoot)) return null;
-      return { exe: process.execPath, args: [vitestReal, 'run', ...appended] };
-    } catch {
-      return null;
+    // Resolve `node_modules/vitest/vitest.mjs` from projectRoot, or (in a Git Monorepo) hoisted up to gitCtx.repoRoot.
+    // Strictly requires realpath containment within `boundaryRoot` AND sibling `package.json` `name === "vitest"`,
+    // blocking out-of-repo symlinks, `/repo-evil` sibling prefixes, and forged non-vitest packages.
+    const gitCtx = resolveGitProjectContext(projectRoot);
+    let boundaryRoot = canonicalRoot;
+    if (gitCtx.isGit) {
+      try {
+        const canonicalRepoRoot = fs.realpathSync.native(path.resolve(gitCtx.repoRoot));
+        if (isContainedInRoot(canonicalRoot, canonicalRepoRoot)) {
+          boundaryRoot = canonicalRepoRoot;
+        }
+      } catch {
+        // Keep canonicalRoot boundary on error
+      }
     }
+
+    const sameDirOs = (a: string, b: string): boolean =>
+      process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+
+    let searchDir = canonicalRoot;
+    for (let depth = 0; depth < 32; depth++) {
+      if (!isContainedInRoot(searchDir, boundaryRoot)) break;
+
+      // Fail closed if `node_modules` or `node_modules/vitest` at this level is a symlink/junction
+      // pointing outside `boundaryRoot` or dangling (never skip past a malicious/dangling local symlink!)
+      const nmDir = path.join(searchDir, 'node_modules');
+      let nmLst: fs.Stats | null = null;
+      try {
+        nmLst = fs.lstatSync(nmDir);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') return null;
+      }
+      if (nmLst) {
+        if (nmLst.isSymbolicLink()) {
+          try {
+            const nmReal = fs.realpathSync.native(nmDir);
+            if (!isContainedInRoot(nmReal, boundaryRoot)) return null;
+          } catch {
+            return null; // Dangling symlink -> fail closed!
+          }
+        } else if (!nmLst.isDirectory()) {
+          return null;
+        }
+      }
+
+      if (nmLst) {
+        const vitestDir = path.join(nmDir, 'vitest');
+        let vdLst: fs.Stats | null = null;
+        try {
+          vdLst = fs.lstatSync(vitestDir);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') return null;
+        }
+        if (vdLst) {
+          if (vdLst.isSymbolicLink()) {
+            try {
+              const vdReal = fs.realpathSync.native(vitestDir);
+              if (!isContainedInRoot(vdReal, boundaryRoot)) return null;
+            } catch {
+              return null; // Dangling symlink -> fail closed!
+            }
+          } else if (!vdLst.isDirectory()) {
+            return null;
+          }
+        }
+
+        if (vdLst) {
+          const vitestEntry = path.join(vitestDir, 'vitest.mjs');
+          let entryLstatPresent = false;
+          try {
+            fs.lstatSync(vitestEntry);
+            entryLstatPresent = true;
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') return null;
+          }
+          if (entryLstatPresent) {
+            try {
+              const st = fs.statSync(vitestEntry);
+              if (!st.isFile()) return null;
+              const vitestReal = fs.realpathSync.native(vitestEntry);
+              if (!isContainedInRoot(vitestReal, boundaryRoot)) return null;
+
+              const pkgJsonPath = path.join(path.dirname(vitestReal), 'package.json');
+              let pkgLstatPresent = false;
+              try {
+                fs.lstatSync(pkgJsonPath);
+                pkgLstatPresent = true;
+              } catch (err) {
+                if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') return null;
+              }
+              if (pkgLstatPresent) {
+                const pkgSt = fs.statSync(pkgJsonPath);
+                if (!pkgSt.isFile()) return null;
+                const pkgReal = fs.realpathSync.native(pkgJsonPath);
+                if (!isContainedInRoot(pkgReal, boundaryRoot)) return null;
+                const pkg = JSON.parse(fs.readFileSync(pkgReal, 'utf8')) as { name?: unknown };
+                if (pkg.name !== 'vitest') return null;
+              } else if (depth > 0) {
+                return null;
+              }
+              return { exe: process.execPath, args: [vitestReal, 'run', ...appended] };
+            } catch {
+              return null;
+            }
+          }
+        }
+      }
+
+      if (sameDirOs(searchDir, boundaryRoot)) break;
+      const parent = path.dirname(searchDir);
+      if (parent === searchDir) break;
+      searchDir = parent;
+    }
+    return null;
   }
 
   // 2. Cargo (`cargo test`) -> `cargo test --test <ident> [-- --exact <ident> | --nocapture]`

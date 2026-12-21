@@ -1,3 +1,4 @@
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { installToolAdapters, isGitTrackedFile } from '../adapters/installer.js';
 import { resolveToolSelection } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
@@ -16,7 +17,7 @@ export interface UpdateCommandOptions {
 }
 
 export function runUpdateCommand(options: UpdateCommandOptions): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   if (!configExists(projectRoot)) {
     const lang = resolveLanguage(undefined, options.lang);
     console.error(ansi.red(t(lang, 'notInitialized')));

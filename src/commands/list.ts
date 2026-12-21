@@ -1,3 +1,4 @@
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { ansi } from '../core/ansi.js';
 import {
   DEFAULT_STALE_CHANGE_DAYS,
@@ -19,7 +20,7 @@ export interface ListCommandOptions {
 }
 
 export function runListCommand(options: ListCommandOptions): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

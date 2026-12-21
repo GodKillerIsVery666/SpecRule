@@ -3,7 +3,7 @@ import { ansi } from '../core/ansi.js';
 import { abandonChange } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { isSpecRuleError } from '../core/errors.js';
-import { toPosixPath } from '../core/paths.js';
+import { toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface AbandonCommandOptions {
@@ -17,7 +17,7 @@ export function runAbandonCommand(
   changeId: string,
   options: AbandonCommandOptions
 ): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

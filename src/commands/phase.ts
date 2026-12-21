@@ -1,3 +1,4 @@
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { buildPhaseBrief } from '../core/phase-brief.js';
@@ -14,7 +15,7 @@ export function runPhaseCommand(
   changeId: string | undefined,
   options: PhaseCommandOptions
 ): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

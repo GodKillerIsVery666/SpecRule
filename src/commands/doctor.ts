@@ -7,7 +7,7 @@ import { getToolById } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfigSafe } from '../core/config.js';
 import { hasManagedBlock, LOCAL_EXCLUDE_BLOCK_START } from '../core/managed-block.js';
-import { UNIVERSAL_SKILLS_DIR } from '../core/paths.js';
+import { UNIVERSAL_SKILLS_DIR, resolveCommandProjectRoot } from '../core/paths.js';
 import { loadCachedStoreSpecs } from '../core/stores.js';
 import {
   auditCompetingPlanDirs,
@@ -340,7 +340,7 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
 }
 
 export function runDoctorCommand(options: DoctorCommandOptions): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const { config } = loadConfigSafe(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
   const checks = runDoctorChecks(projectRoot);

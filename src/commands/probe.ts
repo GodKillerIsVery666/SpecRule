@@ -2,7 +2,7 @@ import path from 'node:path';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { isSpecRuleError } from '../core/errors.js';
-import { toPosixPath } from '../core/paths.js';
+import { toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import { listProbeFiles, promoteChangeProbes, runChangeProbes } from '../core/probe-runner.js';
 import { trustAdditionalVerificationCommands } from '../core/trust.js';
 import { resolveLanguage, t } from '../i18n/index.js';
@@ -21,7 +21,7 @@ export async function runProbeCommand(
   changeId: string,
   options: ProbeCommandOptions
 ): Promise<void> {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

@@ -1,3 +1,4 @@
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { ansi } from '../core/ansi.js';
 import { syncChangeSpecs } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
@@ -18,7 +19,7 @@ export function runSyncCommand(
   changeId: string | undefined,
   options: SyncCommandOptions
 ): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

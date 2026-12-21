@@ -3,7 +3,7 @@ import { ansi } from '../core/ansi.js';
 import { archiveChange } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { isSpecRuleError } from '../core/errors.js';
-import { getChangeDir, toPosixPath } from '../core/paths.js';
+import { getChangeDir, toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import { renderArchivedFlowBanner } from '../core/protocol.js';
 import { readChangeMetadata } from '../core/validator.js';
 import { resolveLanguage, t } from '../i18n/index.js';
@@ -20,7 +20,7 @@ export function runArchiveCommand(
   changeId: string,
   options: ArchiveCommandOptions
 ): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

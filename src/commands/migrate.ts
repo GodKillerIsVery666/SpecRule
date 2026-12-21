@@ -1,3 +1,4 @@
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { ansi } from '../core/ansi.js';
 import { migrateFromOpenSpec } from '../core/change-manager.js';
 import { configExists, createDefaultConfig, loadConfig, saveConfig } from '../core/config.js';
@@ -10,7 +11,7 @@ export interface MigrateCommandOptions {
 }
 
 export function runMigrateCommand(options: MigrateCommandOptions): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

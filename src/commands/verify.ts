@@ -15,7 +15,7 @@ import {
 } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { isSpecRuleError } from '../core/errors.js';
-import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../core/paths.js';
+import { CHANGE_META_FILE, getChangeDir, toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import { detectProjectProbeLang, probeFileHint } from '../core/probe-runner.js';
 import { renderArchivedFlowBanner, renderFlowBanner } from '../core/protocol.js';
 import {
@@ -84,7 +84,7 @@ export async function runVerifyCommand(
   changeId: string,
   options: VerifyCommandOptions
 ): Promise<void> {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

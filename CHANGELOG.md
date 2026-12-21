@@ -5,6 +5,20 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-21
+
+### Security & Fixed (Ordinary-Path SQL/Auth Escalation, Monorepo Hoisted Vitest Containment, Git-Bounded Subdirectory Root Discovery & Rust Negative Assertion Coverage)
+- **Ordinary-Path Structured SQL DML & Auth Declaration Risk Escalation (`src/core/review-planner.ts`, `src/core/lexer.ts`)**:
+  - Added comment+string-stripped `stripCommentsAndStrings()` in `lexer.ts` (preserving Rust `'a` lifetimes) and multi-language balanced-paren `detectAuthDeclarationRisk()` covering JS/TS functions, generics, multiline/typed/single-param arrows, class methods, Python `def`, Rust `fn`, Go receiver `func`, and Java/C# methods.
+  - Escalates ordinary production files (and soft-strict paths prior to purity escape) to `strict` (`AUTH_SQL_OR_TENANT`, synced with `hasStrictRiskSignal`) when an access-control declaration pairs with SQL DML or tenant isolation, to `standard` (`AUTH_DECLARATION` / `SQL_DML`) on standalone access-control declarations or structured SQL DML (including lowercase `select * from`), automatically triggering `quick` -> `full` (`exit 4`) while eliminating false positives on pure UI names (`authorizeBanner`), template-string fake declarations, commented SQL, and plain English prose (`"Delete the temporary item from cart"`, `"Please insert into the slot"`, `"Update settings set by user"`, cross-statement strings).
+- **Monorepo Hoisted Vitest Specialization Containment (`src/core/red-receipt.ts`)**:
+  - Updated `parseTrustedBaseRedSpecialization()` to resolve hoisted `<gitRepoRoot>/node_modules/vitest/vitest.mjs` (including pnpm `.pnpm` in-repo symlinks and linked Git worktrees) strictly within `canonicalRepoRoot`, verifying sibling `package.json` (`name === "vitest"`) on hoisted matches while failing closed immediately on dangling symlinks, out-of-repo `node_modules`/`vitest` symlinks, `/repo-evil` sibling prefixes, and non-Git parents.
+- **Git-Bounded Subdirectory CLI Root Discovery (`src/core/paths.ts`, `src/commands/*.ts`)**:
+  - Added zero-subprocess `resolveNearestSpecRuleRoot()` and `resolveCommandProjectRoot()` across all 20 non-`init`/`uninstall`/`tools` CLI commands so running SpecRule from subdirectories (e.g., `src/`, `specrule/changes/<id>/`, `packages/billing/src/`) automatically locates the nearest non-symlink `specrule/config.yaml` strictly within the enclosing validated `.git` boundary (`HEAD` / valid `gitdir:`), failing closed on decoy symlink `.git`, forged `.git` files, and symlinked subpackage `specrule/`, never walking upward outside Git or into uninitialized Monorepo siblings, and emitting the root notice solely to `stderr` so `--json` `stdout` remains pure.
+- **Rust Multi-Line Negative Assertion & Dual-Lifetime Lexer Hardening (`src/core/traceability.ts`)**:
+  - Fixed Rust dual-lifetime (`'a` .. `'b`) single-quote swallowing in `stripCommentsAndStringBodies()` by stripping only valid Rust char literals.
+  - Upgraded `computeDiffToTestAudit()` for `.rs` test files with `#[should_panic(...)]` (including `expected = "...) "` and whitespace) and balanced-paren `countRustExtraNegativeAssertions()` supporting `rustfmt` multiline `assert!(...is_err())`, `assert!(!...is_ok())`, `assert!(matches!(..., Err(...)))`, `.unwrap_err()`, and `.expect_err()` while excluding negated positive assertions (`assert!(!r.is_err())`, `assert!(!matches!(r, Err(_)))`), bare control-flow `if matches!`, and non-Rust files.
+
 ## [0.7.0] - 2026-12-21
 
 ### Security & Fixed (Dual-Anchor Committed Diff Governance, Multi-Language Lexical Assertion & Java `main()` Conservation, Pure-Java Probe Detection, Worktree Lifecycle Polish & `sync --stores`)

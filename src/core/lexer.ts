@@ -410,3 +410,187 @@ export function findMatchingBraceEnd(code: string, openBraceIdx: number): number
 export function findMatchingParenEnd(code: string, openParenIdx: number): number {
   return findMatchingDelimiterEnd(code, openParenIdx, '(', ')');
 }
+
+const RUST_CHAR_LITERAL_RE =
+  /^'(?:[^'\\\n]|\\(?:[nrt0'\\"]|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}))'/;
+
+/**
+ * Strips comments AND replaces string/template/raw-string literal bodies with spaces
+ * (preserving newlines 1:1 and never mis-lexing Rust `'a` lifetimes as single-quoted strings).
+ * Used by risk & declaration scanners so fake declarations or UI prose inside strings never trigger false positives.
+ */
+export function stripCommentsAndStrings(
+  code: string,
+  style: CommentLexStyle = 'c-family',
+  isRust = false
+): string {
+  const src = code.replace(/\r\n/g, '\n');
+  const len = src.length;
+  let out = '';
+  let prevNonWs = '';
+
+  const appendBlank = (start: number, end: number) => {
+    for (let k = start; k < end; k++) {
+      out += src[k] === '\n' ? '\n' : ' ';
+    }
+  };
+
+  for (let i = 0; i < len; i++) {
+    const ch = src[i]!;
+    const next = i + 1 < len ? src[i + 1]! : '';
+
+    if (style === 'python') {
+      if (ch === '#') {
+        while (i < len && src[i] !== '\n') i++;
+        if (i < len && src[i] === '\n') out += '\n';
+        continue;
+      }
+      if ((ch === '"' || ch === "'") && src.slice(i, i + 3) === ch.repeat(3)) {
+        const delim = ch.repeat(3);
+        out += delim;
+        let j = i + 3;
+        while (j < len) {
+          if (src[j] === '\\') { j += 2; continue; }
+          if (src[j] === ch && src[j + 1] === ch && src[j + 2] === ch) break;
+          j++;
+        }
+        appendBlank(i + 3, Math.min(j, len));
+        if (j < len) { out += delim; i = j + 2; } else { i = len - 1; }
+        prevNonWs = ch;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        out += ch;
+        let j = i + 1;
+        while (j < len && src[j] !== '\n') {
+          if (src[j] === '\\') { j += 2; continue; }
+          if (src[j] === ch) break;
+          j++;
+        }
+        appendBlank(i + 1, Math.min(j, len));
+        if (j < len && src[j] === ch) { out += ch; i = j; } else { i = j - 1; }
+        prevNonWs = ch;
+        continue;
+      }
+      out += ch;
+      if (!/\s/.test(ch)) prevNonWs = ch;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      while (i < len && src[i] !== '\n') i++;
+      if (i < len && src[i] === '\n') out += '\n';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      let j = i + 2;
+      out += '  ';
+      while (j < len) {
+        if (src[j] === '*' && src[j + 1] === '/') { out += '  '; j += 2; break; }
+        out += src[j] === '\n' ? '\n' : ' ';
+        j++;
+      }
+      i = j - 1;
+      continue;
+    }
+
+    // Rust raw strings r#"..."# / br#"..."#
+    const rawEnd = tryMatchRustRawStringEnd(src, i);
+    if (rawEnd !== -1) {
+      out += '"';
+      appendBlank(i + 1, rawEnd);
+      out += '"';
+      i = rawEnd;
+      prevNonWs = '"';
+      continue;
+    }
+
+    // Triple-quoted strings (Java/Kotlin text blocks)
+    if (ch === '"' && src[i + 1] === '"' && src[i + 2] === '"') {
+      out += '"""';
+      let j = i + 3;
+      while (j < len) {
+        if (src[j] === '\\') { j += 2; continue; }
+        if (src[j] === '"' && src[j + 1] === '"' && src[j + 2] === '"') break;
+        j++;
+      }
+      appendBlank(i + 3, Math.min(j, len));
+      if (j < len) { out += '"""'; i = j + 2; } else { i = len - 1; }
+      prevNonWs = '"';
+      continue;
+    }
+
+    // Backtick template / raw strings `...`
+    if (ch === '`') {
+      out += '`';
+      let j = i + 1;
+      while (j < len) {
+        if (src[j] === '\\') { j += 2; continue; }
+        if (src[j] === '`') break;
+        j++;
+      }
+      appendBlank(i + 1, Math.min(j, len));
+      if (j < len && src[j] === '`') { out += '`'; i = j; } else { i = len - 1; }
+      prevNonWs = '`';
+      continue;
+    }
+
+    // Double-quoted strings "..."
+    if (ch === '"') {
+      out += '"';
+      let j = i + 1;
+      while (j < len && src[j] !== '\n') {
+        if (src[j] === '\\') { j += 2; continue; }
+        if (src[j] === '"') break;
+        j++;
+      }
+      appendBlank(i + 1, Math.min(j, len));
+      if (j < len && src[j] === '"') { out += '"'; i = j; } else { i = j - 1; }
+      prevNonWs = '"';
+      continue;
+    }
+
+    // Single-quoted strings / Rust char literals
+    if (ch === "'") {
+      if (isRust) {
+        const cm = src.slice(i).match(RUST_CHAR_LITERAL_RE);
+        if (cm) {
+          out += "'";
+          appendBlank(i + 1, i + cm[0].length - 1);
+          out += "'";
+          i += cm[0].length - 1;
+          prevNonWs = "'";
+          continue;
+        }
+        // Rust lifetime `'a`, `'static` -> emit literally
+        out += ch;
+        prevNonWs = ch;
+        continue;
+      }
+      const end = findSameLineSingleQuoteEnd(src, i);
+      if (end !== -1) {
+        out += "'";
+        appendBlank(i + 1, end);
+        out += "'";
+        i = end;
+        prevNonWs = "'";
+        continue;
+      }
+    }
+
+    // JS/TS regex literals
+    if (!isRust && ch === '/' && canPrecedeRegexLiteral(prevNonWs)) {
+      const end = findRegexLiteralEnd(src, i);
+      if (end !== -1) {
+        out += src.slice(i, end + 1);
+        i = end;
+        prevNonWs = '/';
+        continue;
+      }
+    }
+
+    out += ch;
+    if (!/\s/.test(ch)) prevNonWs = ch;
+  }
+  return out;
+}

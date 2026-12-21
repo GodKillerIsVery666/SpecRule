@@ -1,0 +1,43 @@
+id: fix-v071-cross-model-hardening
+title: Fix V071 Cross Model Hardening
+mode: full
+phase: archive
+createdAt: 2026-12-21T07:51:02.041Z
+updatedAt: 2026-12-21T08:26:29.421Z
+baseSha: 8824740c06aa3b32ef8167db9406ef38c124c399
+baseTree: 857c9a3399b0b64842c84ad35fbd773b9c0d486c
+verifiedAt: 2026-12-21T08:26:10.955Z
+verifiedFingerprint: 1ba21c784802d87a
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-21T07:56:33.658Z
+  prodFingerprintAtRed: 51324a3ce5d57d30
+  testFiles:
+    - tests/v071-cross-model-hardening.test.ts
+  failedCount: 5
+probe:
+  probeHash: e1229a7fc32030cb
+  codeFingerprint: 1ba21c784802d87a
+  specHash: 798251ed2e163859
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 9
+  durationMs: 9227
+  attempts: 1
+  updatedAt: 2026-12-21T08:23:02.857Z
+  probeFiles:
+    - specrule/changes/fix-v071-cross-model-hardening/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/fix-v071-cross-model-hardening/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: 1ba21c784802d87a
+  artifactsFingerprint: 2266e3389381053f
+  updatedAt: 2026-12-21T08:26:26.940Z
+  notes: 独立盲测审查完成：93组真实攻击向量全部防住（含模板字符串假声明、英文文案误报、TS多行泛型/Java/Go鉴权声明、悬空软链与仓外node_modules
+    fail-closed、伪造.git与软链specrule拦截、Rust双生命周期与rustfmt多行折行），官方盲探针4用例9断言PASS，全量37文件216测试绿，导出覆盖3/3，场景追溯7/7

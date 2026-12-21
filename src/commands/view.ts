@@ -10,7 +10,7 @@ import {
   type LivingSpecSummary
 } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
-import { getSpecRuleRoot, toPosixPath } from '../core/paths.js';
+import { getSpecRuleRoot, toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import {
   auditCompetingPlanDirs,
   findCrossChangeConflicts,
@@ -228,7 +228,7 @@ export function renderViewHtml(
 }
 
 export function runViewCommand(options: ViewCommandOptions): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

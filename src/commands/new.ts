@@ -3,7 +3,7 @@ import type { WorkflowMode } from '../types.js';
 import { ansi } from '../core/ansi.js';
 import { createChange, getChangeSummary } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
-import { toPosixPath } from '../core/paths.js';
+import { toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import { buildPhaseBrief } from '../core/phase-brief.js';
 import { renderFlowBanner } from '../core/protocol.js';
 import { renderTopInvariantsBanner } from '../core/spec-index.js';
@@ -20,7 +20,7 @@ export interface NewCommandOptions {
 }
 
 export function runNewCommand(changeId: string, options: NewCommandOptions): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 

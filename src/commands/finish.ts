@@ -12,7 +12,7 @@ import {
   recordChangeReview
 } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
-import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../core/paths.js';
+import { CHANGE_META_FILE, getChangeDir, toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import {
   computeChangeSpecHash,
   detectProjectProbeLang,
@@ -71,7 +71,7 @@ export async function runFinishCommand(
   changeId: string,
   options: FinishCommandOptions
 ): Promise<void> {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 
@@ -123,7 +123,7 @@ export async function runFinishCommand(
       notes: options.notes,
       json: options.json,
       lang: options.lang,
-      cwd: options.cwd
+      cwd: projectRoot
     });
     return;
   }
