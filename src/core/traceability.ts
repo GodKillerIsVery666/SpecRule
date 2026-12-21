@@ -103,7 +103,7 @@ export function extractScenarioIdsFromMarkdown(markdown: string): string[] {
   for (let i = 0; i < lines.length; i++) {
     if (mask[i]) continue;
     const line = lines[i]!;
-    if (!/^####\s+(?:Scenario|场景)\b/i.test(line)) continue;
+    if (!/^####\s+(?:Scenario\b|场景(?=\s|\[|:|：|$))/i.test(line)) continue;
     const id = extractScenarioIdFromHeading(line);
     if (id) ids.add(id);
   }
@@ -201,7 +201,7 @@ export function collectChangeScenarios(
     const { mask } = computeFencedLineMask(lines);
     for (let i = 0; i < lines.length; i++) {
       if (mask[i]) continue;
-      const m = lines[i]!.match(/^####\s+(?:Scenario|场景)\s*[:：]?\s*(.+)$/i);
+      const m = lines[i]!.match(/^####\s+(?:Scenario\b|场景(?=\s|\[|:|：|$))\s*[:：]?\s*(.+)$/i);
       if (!m) continue;
       const name = m[1]!.trim();
       const bodyLines: string[] = [];

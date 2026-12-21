@@ -482,6 +482,23 @@ function extractImportMetadata(content: string): {
         const name = aliasMatch ? aliasMatch[1] : cleaned.match(/^([A-Za-z_]\w*)$/)?.[1];
         if (name && name !== '*') idSet.add(name);
       }
+      continue;
+    }
+    // Rust `use crate::mod::{a, b as c};` or `use crate::mod::foo;`
+    const rustUseGroup = line.match(/^use\s+[\w:]+::\{([^}]+)\}/);
+    if (rustUseGroup) {
+      for (const part of rustUseGroup[1]!.split(',')) {
+        const cleaned = part.trim();
+        const aliasMatch = cleaned.match(/\bas\s+([A-Za-z_]\w*)$/);
+        const name = aliasMatch ? aliasMatch[1] : cleaned.match(/([A-Za-z_]\w*)$/)?.[1];
+        if (name && name !== 'self' && name !== '*') idSet.add(name);
+      }
+      continue;
+    }
+    const rustUseSingle = line.match(/^use\s+[\w:]+::([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?$/);
+    if (rustUseSingle) {
+      const name = rustUseSingle[2] ?? rustUseSingle[1];
+      if (name && name !== 'self') idSet.add(name);
     }
   }
 
@@ -581,14 +598,312 @@ function locateLiveTestBlockSpans(content: string): ExtractedBlockSpan[] {
   return spans;
 }
 
+const RESERVED_TEST_HELPER_NAMES = new Set([
+  'assert',
+  'expect',
+  'test',
+  'it',
+  'describe',
+  'context',
+  'suite',
+  'before',
+  'beforeEach',
+  'beforeAll',
+  'after',
+  'afterEach',
+  'afterAll',
+  'setUp',
+  'tearDown',
+  'setUpClass',
+  'tearDownClass',
+  'init',
+  'main'
+]);
+
+const DISALLOWED_HELPER_BODY_RE =
+  /\b(?:eval|exec|Function|global|globals|locals|vars|nonlocal|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe|before|beforeEach|beforeAll|after|afterEach|afterAll|skip|only|todo)\b|\b(?:process\.exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.|t\.Skip(?:Now|f)?|pytest\.skip|unittest\.skip)\b|(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\]|::[A-Za-z_]\w*)\s*=(?!=)|=\s*(?:assert|expect|test|it|describe)\b/;
+
+const DISALLOWED_NEW_TEST_BLOCK_RE =
+  /\b(?:eval|exec|Function|globals|locals|vars|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe)\b|\b(?:process\.exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.)\b|\b(?:assert|expect|test|it|describe)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)|=\s*(?:assert|expect|test|it|describe)\b/;
+
+function extractReferencedIdentifiersFromBlocks(
+  blocks: readonly TestBlockSnapshot[],
+  outsideSkeleton?: string
+): Set<string> {
+  const ids = new Set<string>();
+  const identRe = /\b([A-Za-z_$][\w$]*)\b/g;
+  for (const b of blocks) {
+    let m: RegExpExecArray | null;
+    while ((m = identRe.exec(b.normalizedBody)) !== null) {
+      ids.add(m[1]!);
+    }
+  }
+  if (outsideSkeleton) {
+    const cleanedSkel = outsideSkeleton.replace(/<<SR_BLOCK:[^>]+>>/g, ' ');
+    let m: RegExpExecArray | null;
+    while ((m = identRe.exec(cleanedSkel)) !== null) {
+      ids.add(m[1]!);
+    }
+  }
+  return ids;
+}
+
+function isHelperBodySafe(body: string, protectedIds: Set<string>): boolean {
+  if (body.includes('<<SR_BLOCK:')) return false;
+  if (DISALLOWED_HELPER_BODY_RE.test(body)) return false;
+  // Reject any reassignment of a protected/imported/RED-referenced identifier inside helper body
+  const assignRe = /(?:^|[^\w.$])([A-Za-z_$][\w$]*)\s*=(?!=)/g;
+  let m: RegExpExecArray | null;
+  while ((m = assignRe.exec(body)) !== null) {
+    if (protectedIds.has(m[1]!)) return false;
+  }
+  return true;
+}
+
+/**
+ * Advances past optional return-type annotations (e.g., TS `: { id: number; ok: boolean }`,
+ * Rust `-> Result<T, E> where ...`, Go `(int, error)`) after a helper's parameter `)` to locate
+ * the true function body `{`.
+ */
+function findHelperBodyOpenBrace(text: string, afterCloseParenIdx: number): number {
+  let i = afterCloseParenIdx;
+  const n = text.length;
+  let seenColonOrArrow = false;
+  let angleDepth = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  while (i < n) {
+    const ch = text[i]!;
+    if (ch === ';') return -1;
+    if (ch === ':' && text[i + 1] !== ':') {
+      seenColonOrArrow = true;
+      i++;
+      continue;
+    }
+    if (ch === '-' && text[i + 1] === '>') {
+      seenColonOrArrow = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '<') {
+      angleDepth++;
+      i++;
+      continue;
+    }
+    if (ch === '>') {
+      if (angleDepth > 0) angleDepth--;
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      parenDepth++;
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      if (parenDepth > 0) parenDepth--;
+      i++;
+      continue;
+    }
+    if (ch === '[') {
+      bracketDepth++;
+      i++;
+      continue;
+    }
+    if (ch === ']') {
+      if (bracketDepth > 0) bracketDepth--;
+      i++;
+      continue;
+    }
+    if (ch === '{' && angleDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+      if (seenColonOrArrow) {
+        // Could be TS inline object return type `: { a: number; b: string } { ... }`
+        const closeTypeBrace = findMatchingBraceEnd(text, i);
+        if (closeTypeBrace !== -1) {
+          let look = closeTypeBrace;
+          while (look < n && /\s/.test(text[look]!)) look++;
+          // If followed by `{` or `|` / `&` / `[` (union/array return type), this `{...}` was a type!
+          if (
+            text[look] === '{' ||
+            text[look] === '|' ||
+            text[look] === '&' ||
+            text[look] === '['
+          ) {
+            i = closeTypeBrace;
+            continue;
+          }
+        }
+      }
+      return i;
+    }
+    i++;
+  }
+  return -1;
+}
+
+/**
+ * Strips strictly benign newly added top-level helper functions (`function`, Rust `fn`, Go `func`,
+ * Python `def`) from `rebuilt` when comparing GREEN outside-block skeleton against RED, ONLY if
+ * the helper does not shadow any protected/RED-referenced symbol, wraps zero RED blocks, and has
+ * zero monkey-patching/hook/global side effects.
+ */
+function stripBenignAdditiveHelpers(
+  rebuilt: string,
+  style: 'c-family' | 'python',
+  protectedIds: Set<string>
+): string {
+  if (style === 'python') {
+    const lines = rebuilt.split('\n');
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const cur = lines[i]!;
+      const m = cur.match(/^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/);
+      if (m) {
+        const indentLen = m[1]!.length;
+        const fnName = m[2]!;
+        let endLine = i;
+        for (let j = i + 1; j < lines.length; j++) {
+          const nxt = lines[j]!;
+          if (nxt.trim() === '') continue;
+          const nxtIndent = nxt.match(/^(\s*)/)?.[1]?.length ?? 0;
+          if (nxtIndent <= indentLen) break;
+          endLine = j;
+        }
+        const blockText = lines.slice(i, endLine + 1).join('\n');
+        // Extract full parameter list `( ... )` and reject any function call `(` inside default args
+        // (prevents import-time execution like `def f(_=globals().__setitem__(...)):`!).
+        const openP = blockText.indexOf('(');
+        const closeP = openP !== -1 ? findMatchingParenEnd(blockText, openP) : -1;
+        const paramInner = openP !== -1 && closeP !== -1 ? blockText.slice(openP + 1, closeP - 1) : '(';
+        const hasCallInDefaultArgs = paramInner.includes('(');
+        // Never strip decorated functions (e.g. @pytest.fixture) or anything colliding with protectedIds
+        const prevNonEmpty = out.length > 0 ? out[out.length - 1]!.trim() : '';
+        const hasDecoratorAbove = prevNonEmpty.startsWith('@');
+        if (
+          !hasCallInDefaultArgs &&
+          !hasDecoratorAbove &&
+          !fnName.startsWith('test_') &&
+          !protectedIds.has(fnName) &&
+          !RESERVED_TEST_HELPER_NAMES.has(fnName) &&
+          isHelperBodySafe(blockText, protectedIds)
+        ) {
+          i = endLine;
+          continue;
+        }
+      }
+      out.push(cur);
+    }
+    return out.join('\n');
+  }
+
+  // c-family: JS/TS `function foo(...) { ... }`, Rust `fn foo(...) -> ... { ... }`, Go `func foo(...) ... { ... }`
+  const helperHeaderRe =
+    /(?:^|\n)[ \t]*(?:(?:export[ \t]+)?(?:async[ \t]+)?function[ \t]+([A-Za-z_$][\w$]*)[ \t]*(?:<[^>{;]*>)?[ \t]*\(|(?:pub(?:\([^)]*\))?[ \t]+)?(?:async[ \t]+)?fn[ \t]+([A-Za-z_]\w*)(?:<[^>{;]*>)?[ \t]*\(|func[ \t]+([A-Za-z_]\w*)[ \t]*\()/gm;
+  const rangesToStrip: Array<[number, number]> = [];
+  let m: RegExpExecArray | null;
+  while ((m = helperHeaderRe.exec(rebuilt)) !== null) {
+    const fnName = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!fnName || protectedIds.has(fnName) || RESERVED_TEST_HELPER_NAMES.has(fnName)) continue;
+    const matchStart = m[0]!.startsWith('\n') ? m.index + 1 : m.index;
+    const openParen = rebuilt.indexOf('(', matchStart);
+    if (openParen === -1) continue;
+    const closeParen = findMatchingParenEnd(rebuilt, openParen);
+    if (closeParen === -1) continue;
+    const openBrace = findHelperBodyOpenBrace(rebuilt, closeParen);
+    if (openBrace === -1) continue;
+    const between = rebuilt.slice(closeParen, openBrace);
+    if (between.includes('<<SR_BLOCK:')) continue;
+    const endIdx = findMatchingBraceEnd(rebuilt, openBrace);
+    if (endIdx === -1) continue;
+    const fullHelper = rebuilt.slice(matchStart, endIdx);
+    if (!isHelperBodySafe(fullHelper, protectedIds)) continue;
+    rangesToStrip.push([matchStart, endIdx]);
+    helperHeaderRe.lastIndex = endIdx;
+  }
+
+  if (rangesToStrip.length === 0) return rebuilt;
+  let out = '';
+  let cursor = 0;
+  for (const [s, e] of rangesToStrip) {
+    if (s >= cursor) {
+      out += rebuilt.slice(cursor, s) + '\n';
+      cursor = e;
+    }
+  }
+  out += rebuilt.slice(cursor);
+  return out;
+}
+
+const STRICT_BENIGN_SUITE_HEADER_RE =
+  /^(?:describe|context|suite)\s*\(\s*(['"`])(?:\\.|(?!\1).)+\1\s*,\s*(?:async\s+)?(?:\(\s*\)\s*=>|function\s*\(\s*\))\s*\{/;
+
+/**
+ * Strips strictly empty newly added `describe`/`context`/`suite` blocks (zero `.skip`/`.only`/`.todo`,
+ * zero callback parameters/defaults/side-effect expressions before `{`, zero `<<SR_BLOCK:...>>`,
+ * and zero remaining statements/hooks/bindings inside after new test blocks & benign helpers have
+ * been stripped). Runs up to 5 passes for nested new `describe` groups.
+ */
+function stripEmptyBenignDescribeSuites(rebuilt: string): string {
+  let current = rebuilt;
+  const suiteRe =
+    /(?:^|[^\w.])(?:describe|context|suite)[ \t]*\([ \t]*(['"`])((?:\\.|(?!\1).)+)\1/gm;
+  for (let pass = 0; pass < 5; pass++) {
+    const ranges: Array<[number, number]> = [];
+    suiteRe.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = suiteRe.exec(current)) !== null) {
+      const leadingNonWord = /^[dcs]/.test(m[0]!) ? 0 : 1;
+      const startIdx = m.index + leadingNonWord;
+      const openParen = current.indexOf('(', startIdx);
+      if (openParen === -1) continue;
+      const closeParen = findMatchingParenEnd(current, openParen);
+      if (closeParen === -1) continue;
+      let endIdx = closeParen;
+      while (endIdx < current.length && (current[endIdx] === ' ' || current[endIdx] === '\t')) endIdx++;
+      if (current[endIdx] === ';') endIdx++;
+
+      const fullCall = current.slice(startIdx, closeParen);
+      if (fullCall.includes('<<SR_BLOCK:')) continue;
+      if (DISALLOWED_HELPER_BODY_RE.test(fullCall)) continue;
+      // Enforce strict zero-parameter callback header before `{` (blocks default-arg / comma / && side effects!)
+      const headerMatch = fullCall.match(STRICT_BENIGN_SUITE_HEADER_RE);
+      if (!headerMatch) continue;
+      const bodyOpenBrace = headerMatch[0].length - 1;
+      const bodyEndRel = findMatchingBraceEnd(fullCall, bodyOpenBrace);
+      if (bodyEndRel === -1) continue;
+      const afterBody = fullCall.slice(bodyEndRel, fullCall.length - 1).trim();
+      if (afterBody !== '') continue;
+      const innerBody = fullCall.slice(bodyOpenBrace + 1, bodyEndRel - 1);
+      // Inner body MUST be strictly empty (only whitespace and optional semicolons — zero hooks/statements!)
+      if (innerBody.replace(/[\s;]+/g, '') !== '') continue;
+
+      ranges.push([startIdx, endIdx]);
+      suiteRe.lastIndex = endIdx;
+    }
+    if (ranges.length === 0) break;
+    let next = '';
+    let cursor = 0;
+    for (const [s, e] of ranges) {
+      if (s >= cursor) {
+        next += current.slice(cursor, s) + '\n';
+        cursor = e;
+      }
+    }
+    next += current.slice(cursor);
+    current = next;
+  }
+  return current;
+}
+
 /**
  * Computes a deterministic structural skeleton of everything OUTSIDE test blocks:
  * - Each RED test block is anchored as `<<SR_BLOCK:<id>>>` at its exact structural position;
  * - Newly added independent test blocks (not in `redBlockIds`) are removed cleanly;
- * - Newly added safe `import`/`from ... import` lines (not present at RED and not colliding
- *   with RED identifiers) are ignored when comparing GREEN against RED;
+ * - When `ignoreNewSafeImports` is active at GREEN, benign additive imports, pure non-shadowing
+ *   helper functions, and empty newly added `describe`/`context`/`suite` blocks (zero hooks, zero
+ *   `.skip`/`.only`, zero RED blocks inside) are tolerated;
  * - ANY wrapper (`if (false)`, `describe.skip`), decorator (`@unittest.skip`), hook (`before`),
- *   multiline import swap, or top-level statement tampering immediately breaks skeleton equality!
+ *   multiline import swap, helper shadowing, or top-level statement tampering breaks skeleton equality!
  */
 function computeOutsideSkeleton(
   content: string,
@@ -622,6 +937,13 @@ function computeOutsideSkeleton(
     cursor = end;
   }
   rebuilt += masked.slice(cursor);
+
+  if (options.ignoreNewSafeImports) {
+    rebuilt = stripBenignAdditiveHelpers(rebuilt, style, options.ignoreNewSafeImports.protectedIds);
+    if (style === 'c-family') {
+      rebuilt = stripEmptyBenignDescribeSuites(rebuilt);
+    }
+  }
 
   const logicalLines = collapseMultilineImports(rebuilt);
   const kept: string[] = [];
@@ -1668,6 +1990,284 @@ export function parseSafeTargetedRedCommand(
   return { exe: resolvedExe, args: tokens.slice(1) };
 }
 
+const SAFE_RUST_OR_TEST_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_:-]{0,120}$/;
+
+function verifyInRepoNonSymlinkTestFile(
+  projectRoot: string,
+  canonicalRoot: string,
+  rawArg: string
+): boolean {
+  if (!rawArg || path.isAbsolute(rawArg) || /^[A-Za-z]:/.test(rawArg)) return false;
+  const norm = path.posix.normalize(toPosixPath(rawArg).replace(/\\/g, '/')).replace(/^\.\//, '');
+  if (!norm || norm === '.' || norm === '..' || norm.startsWith('../') || !isTestSourcePath(norm)) {
+    return false;
+  }
+  const abs = path.resolve(projectRoot, ...norm.split('/'));
+  if (!isContainedInRoot(abs, projectRoot)) return false;
+  try {
+    const lst = fs.lstatSync(abs);
+    if (lst.isSymbolicLink() || !lst.isFile()) return false;
+    const realAbs = fs.realpathSync.native(abs);
+    return isContainedInRoot(realAbs, canonicalRoot);
+  } catch {
+    return false;
+  }
+}
+
+function parseStrictArgvTokens(command: string): string[] | null {
+  const trimmed = command.trim();
+  if (!trimmed || RED_SHELL_METACHAR_RE.test(trimmed)) return null;
+  const rawTokens = tokenizeCommandLine(trimmed);
+  if (rawTokens.length === 0 || rawTokens.some((t) => t.unclosedQuote)) return null;
+  const tokens: string[] = [];
+  for (const tok of rawTokens) {
+    const val = unwrapStrictQuotedValue(tok.raw);
+    if (!val || RED_SHELL_METACHAR_RE.test(val)) return null;
+    tokens.push(val);
+  }
+  return tokens;
+}
+
+/**
+ * Authorizes a strict, shell-free single-file or single-target `--red --test <scopedCmd>`
+ * specialization ONLY when `trustedConfigTestCmd` is ALREADY verified as trusted in the
+ * machine trust store. Returns an explicit `{ exe, args }` tuple executed via `shell: false`
+ * (resolving Vitest directly to `node <node_modules/vitest/vitest.mjs> run ...` so Windows
+ * never spawns `npx.cmd` via a shell!).
+ */
+export function parseTrustedBaseRedSpecialization(
+  projectRoot: string,
+  scopedCmd: string,
+  trustedConfigTestCmd: string
+): { exe: string; args: string[] } | null {
+  const scopedTokens = parseStrictArgvTokens(scopedCmd);
+  const baseTokens = parseStrictArgvTokens(trustedConfigTestCmd);
+  if (!scopedTokens || !baseTokens || scopedTokens.length <= baseTokens.length) {
+    // Special case: `go test ./...` -> `go test ./pkg/foo` has equal length
+    if (
+      !scopedTokens ||
+      !baseTokens ||
+      !(baseTokens[0] === 'go' && baseTokens[1] === 'test' && scopedTokens.length >= 3)
+    ) {
+      return null;
+    }
+  }
+
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = fs.realpathSync.native(canonicalRoot);
+  } catch {
+    // Keep resolved root
+  }
+
+  const baseHead = baseTokens.map((t) => t.toLowerCase());
+  const scopedHead = scopedTokens.map((t) => t.toLowerCase());
+
+  // Reject any path separator on executable token (prevents `.\evil\pytest` / arbitrary binary swaps)
+  const rawExe = scopedTokens[0]!;
+  if (rawExe.includes('/') || rawExe.includes('\\') || rawExe.includes(':')) {
+    return null;
+  }
+
+  // 1. Vitest (`npx vitest run` or `vitest run`) -> run vitest.mjs directly via process.execPath (`shell: false`!)
+  const isBaseNpxVitest =
+    baseHead.length === 3 && baseHead[0] === 'npx' && baseHead[1] === 'vitest' && baseHead[2] === 'run';
+  const isBaseVitest =
+    baseHead.length === 2 && baseHead[0] === 'vitest' && baseHead[1] === 'run';
+  if (
+    (isBaseNpxVitest &&
+      scopedHead[0] === 'npx' &&
+      scopedHead[1] === 'vitest' &&
+      scopedHead[2] === 'run') ||
+    (isBaseVitest && scopedHead[0] === 'vitest' && scopedHead[1] === 'run')
+  ) {
+    const appended = scopedTokens.slice(baseTokens.length);
+    if (appended.length === 0) return null;
+    let fileCount = 0;
+    for (let i = 0; i < appended.length; i++) {
+      const arg = appended[i]!;
+      if (arg === '-t' && i + 1 < appended.length) {
+        if (!SAFE_TEST_NAME_PATTERN_RE.test(appended[i + 1]!)) return null;
+        i++;
+        continue;
+      }
+      if (arg.startsWith('--testNamePattern=')) {
+        const pat = arg.slice('--testNamePattern='.length);
+        if (!pat || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) return null;
+        continue;
+      }
+      if (arg.startsWith('-')) return null; // Reject --config, --root, --setupFiles, etc.
+      if (!verifyInRepoNonSymlinkTestFile(projectRoot, canonicalRoot, arg)) return null;
+      fileCount++;
+    }
+    if (fileCount === 0) return null;
+    const vitestEntry = path.join(projectRoot, 'node_modules', 'vitest', 'vitest.mjs');
+    try {
+      if (!fs.existsSync(vitestEntry)) return null;
+      const st = fs.statSync(vitestEntry);
+      if (!st.isFile()) return null;
+      const vitestReal = fs.realpathSync.native(vitestEntry);
+      // Must stay strictly inside canonicalRoot (blocks symlinked `node_modules/vitest -> outside-evil` RCE!)
+      if (!isContainedInRoot(vitestReal, canonicalRoot)) return null;
+      return { exe: process.execPath, args: [vitestReal, 'run', ...appended] };
+    } catch {
+      return null;
+    }
+  }
+
+  // 2. Cargo (`cargo test`) -> `cargo test --test <ident> [-- --exact <ident> | --nocapture]`
+  if (
+    baseHead.length >= 2 &&
+    baseHead[0] === 'cargo' &&
+    baseHead[1] === 'test' &&
+    scopedHead.length > baseTokens.length &&
+    baseTokens.every((tok, idx) => scopedTokens[idx] === tok)
+  ) {
+    const appended = scopedTokens.slice(baseTokens.length);
+    let targetCount = 0;
+    let seenDoubleDash = baseTokens.includes('--');
+    for (let i = 0; i < appended.length; i++) {
+      const arg = appended[i]!;
+      if (arg === '--') {
+        if (seenDoubleDash) return null;
+        seenDoubleDash = true;
+        continue;
+      }
+      if (!seenDoubleDash) {
+        if (arg === '--test' && i + 1 < appended.length) {
+          const targetName = appended[i + 1]!;
+          if (!SAFE_RUST_OR_TEST_IDENT_RE.test(targetName)) return null;
+          const rsSingle = path.join(projectRoot, 'tests', `${targetName}.rs`);
+          const rsDir = path.join(projectRoot, 'tests', targetName, 'main.rs');
+          const checkFileInRepo = (p: string): boolean => {
+            try {
+              const lst = fs.lstatSync(p);
+              if (lst.isSymbolicLink() || !lst.isFile()) return false;
+              return isContainedInRoot(fs.realpathSync.native(p), canonicalRoot);
+            } catch {
+              return false;
+            }
+          };
+          if (!checkFileInRepo(rsSingle) && !checkFileInRepo(rsDir)) return null;
+          targetCount++;
+          i++;
+          continue;
+        }
+        if (arg === '--lib' || arg === '--bins') {
+          targetCount++;
+          continue;
+        }
+        if (!arg.startsWith('-') && SAFE_RUST_OR_TEST_IDENT_RE.test(arg)) {
+          targetCount++;
+          continue;
+        }
+        return null; // Reject --manifest-path, --target-dir, --features, etc.
+      } else {
+        if (arg === '--exact' || arg === '--nocapture') continue;
+        if (!arg.startsWith('-') && SAFE_RUST_OR_TEST_IDENT_RE.test(arg)) {
+          if (baseTokens.includes('--')) targetCount++;
+          continue;
+        }
+        return null;
+      }
+    }
+    if (targetCount === 0) return null;
+    const cargoExe = resolveSystemExecutableOutsideRepo('cargo', projectRoot);
+    if (!cargoExe) return null;
+    return { exe: cargoExe, args: scopedTokens.slice(1) };
+  }
+
+  // 3. Pytest (`pytest` or `python[3] [-B] -m pytest`) -> exact base prefix + verified in-repo test file(s)
+  const isBasePytest =
+    (baseHead.length === 1 && baseHead[0] === 'pytest') ||
+    (/^(?:python|python3|py)(?:\.exe)?$/i.test(baseTokens[0]!) &&
+      ((baseTokens[1] === '-m' && baseTokens[2] === 'pytest' && baseTokens.length === 3) ||
+        (baseTokens[1] === '-B' &&
+          baseTokens[2] === '-m' &&
+          baseTokens[3] === 'pytest' &&
+          baseTokens.length === 4)));
+  if (
+    isBasePytest &&
+    scopedTokens.length > baseTokens.length &&
+    baseTokens.every((tok, idx) => scopedTokens[idx] === tok)
+  ) {
+    const appended = scopedTokens.slice(baseTokens.length);
+    let fileCount = 0;
+    for (let i = 0; i < appended.length; i++) {
+      const arg = appended[i]!;
+      if (arg === '-v' || arg === '-q' || arg === '-x') continue;
+      if (arg === '-k' && i + 1 < appended.length) {
+        if (!SAFE_TEST_NAME_PATTERN_RE.test(appended[i + 1]!)) return null;
+        i++;
+        continue;
+      }
+      if (arg.startsWith('-')) return null; // Reject -c, -o, --rootdir, --confcutdir, etc.
+      const filePart = arg.includes('::') ? arg.slice(0, arg.indexOf('::')) : arg;
+      const nodePart = arg.includes('::') ? arg.slice(arg.indexOf('::') + 2) : '';
+      if (nodePart && !/^[A-Za-z0-9_:.[\]-]+$/.test(nodePart)) return null;
+      if (!verifyInRepoNonSymlinkTestFile(projectRoot, canonicalRoot, filePart)) return null;
+      fileCount++;
+    }
+    if (fileCount === 0) return null;
+    const bare = rawExe.toLowerCase().replace(/\.exe$/, '');
+    const exe = resolveSystemExecutableOutsideRepo(bare, projectRoot);
+    if (!exe) return null;
+    return { exe, args: scopedTokens.slice(1) };
+  }
+
+  // 4. Go (`go test ./...`) -> `go test . | ./... | ./<in-repo-pkg>[/...] [-v] [-run <safeIdent>]`
+  if (
+    baseHead.length >= 2 &&
+    baseHead[0] === 'go' &&
+    baseHead[1] === 'test' &&
+    scopedHead[0] === 'go' &&
+    scopedHead[1] === 'test'
+  ) {
+    const appended = scopedTokens.slice(2);
+    let pkgCount = 0;
+    for (let i = 0; i < appended.length; i++) {
+      const arg = appended[i]!;
+      if (arg === '-v') continue;
+      if (arg === '-run' && i + 1 < appended.length) {
+        if (!SAFE_TEST_NAME_PATTERN_RE.test(appended[i + 1]!)) return null;
+        i++;
+        continue;
+      }
+      if (arg.startsWith('-')) return null; // Reject -exec, -toolexec, -modfile, etc.
+      if (arg === '.' || arg === './...') {
+        pkgCount++;
+        continue;
+      }
+      if (!arg.startsWith('./')) return null;
+      // Strip valid trailing `/...` wildcard BEFORE checking for `..` traversal!
+      const withoutWildcard = arg.endsWith('/...') ? arg.slice(0, -4) : arg;
+      const dirPart = withoutWildcard.replace(/^\.\//, '');
+      if (!dirPart || dirPart.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
+        return null;
+      }
+      // Verify every segment under projectRoot is non-symlink & stays strictly inside canonicalRoot
+      let curDir = path.resolve(projectRoot);
+      for (const seg of dirPart.split('/')) {
+        curDir = path.join(curDir, seg);
+        try {
+          const lst = fs.lstatSync(curDir);
+          if (lst.isSymbolicLink() || !lst.isDirectory()) return null;
+          if (!isContainedInRoot(fs.realpathSync.native(curDir), canonicalRoot)) return null;
+        } catch {
+          return null;
+        }
+      }
+      pkgCount++;
+    }
+    if (pkgCount === 0) return null;
+    const goExe = resolveSystemExecutableOutsideRepo('go', projectRoot);
+    if (!goExe) return null;
+    return { exe: goExe, args: scopedTokens.slice(1) };
+  }
+
+  return null;
+}
+
 export function isSafeTargetedRedTestCommand(projectRoot: string, command: string): boolean {
   return parseSafeTargetedRedCommand(projectRoot, command) !== null;
 }
@@ -1897,14 +2497,15 @@ export function verifyRedReceiptAtGreen(
     }
 
     const redBlockIds = new Set(snap.blocks.map((b) => b.id));
+    const protectedIds = new Set<string>([
+      ...(snap.importedIdentifiers ?? []),
+      ...extractReferencedIdentifiersFromBlocks(snap.blocks, snap.outsideSkeleton),
+      'assert',
+      'expect',
+      'test',
+      'it'
+    ]);
     if (snap.outsideSkeleton !== undefined) {
-      const protectedIds = new Set<string>([
-        ...(snap.importedIdentifiers ?? []),
-        'assert',
-        'expect',
-        'test',
-        'it'
-      ]);
       const nowOutsideSkeleton = computeOutsideSkeleton(currentContent, redBlockIds, {
         ignoreNewSafeImports: {
           origImports: new Set(snap.importStatements ?? []),
@@ -1916,6 +2517,25 @@ export function verifyRedReceiptAtGreen(
         droppedBlocks.push(
           `${snap.relPath} (outside-block structure, wrapper, decorator, or import altered)`
         );
+      }
+    }
+
+    // Guard against newly added test blocks poisoning shared imported/assertion state before/during RED tests
+    for (const nowBlock of currentBlocks) {
+      if (redBlockIds.has(nowBlock.id)) continue;
+      if (DISALLOWED_NEW_TEST_BLOCK_RE.test(nowBlock.normalizedBody)) {
+        fileTampered = true;
+        droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (disallowed state/assertion mutation in added test)`);
+        continue;
+      }
+      const propAssignRe = /\b([A-Za-z_$][\w$]*)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/g;
+      let pm: RegExpExecArray | null;
+      while ((pm = propAssignRe.exec(nowBlock.normalizedBody)) !== null) {
+        if (protectedIds.has(pm[1]!)) {
+          fileTampered = true;
+          droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates protected symbol "${pm[1]}")`);
+          break;
+        }
       }
     }
 

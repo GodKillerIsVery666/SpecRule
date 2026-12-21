@@ -1,0 +1,44 @@
+id: fix-v069-live-friction-macos-ci
+title: Fix V069 Live Friction Macos Ci
+mode: full
+phase: archive
+createdAt: 2026-12-21T01:44:36.098Z
+updatedAt: 2026-12-21T02:20:02.483Z
+verifiedAt: 2026-12-21T02:19:20.188Z
+verifiedFingerprint: f196879af5b54b93
+redEvidence:
+  quality: weak
+  recordedAt: 2026-12-21T02:19:22.691Z
+  prodFingerprintAtRed: WAIVED
+  testFiles: []
+  failedCount: 0
+  allowNoRedReason: v0.6.9 genuine STRONG RED recorded at 9deebf8797f23882 before
+    prod edits; S1/S2 test setup tightened per blind-probe S1-01/S2-01; 37/37
+    blind probes DEFENDED
+probe:
+  probeHash: b1f129c9a63406da
+  codeFingerprint: f196879af5b54b93
+  specHash: 0e5d39455b1bfd01
+  exitCode: 0
+  caseCount: 2
+  assertionCount: 4
+  durationMs: 2170
+  attempts: 1
+  updatedAt: 2026-12-21T02:17:15.228Z
+  probeFiles:
+    - specrule/changes/fix-v069-live-friction-macos-ci/.probes/__sr_probe_v069.test.ts
+  command: npx vitest run --config
+    "specrule/changes/fix-v069-live-friction-macos-ci/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: f196879af5b54b93
+  artifactsFingerprint: 701ffeb8fba62f10
+  updatedAt: 2026-12-21T02:19:59.543Z
+  notes: Independent blind adversarial subagent (37 probes across S1-S5) exposed
+    23 issues (17 root causes); all 23 fixed and re-verified 37/37 DEFENDED (0
+    BREACHED), v0.6.8 80/80 DEFENDED, 34 test files / 194 tests green.

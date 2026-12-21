@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "changeId": "fix-v069-live-friction-macos-ci",
+  "recordedAt": "2026-12-21T01:46:06.884Z",
+  "command": "npx vitest run tests/v069-live-friction-and-macos.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "9deebf8797f23882",
+  "failedCount": 5,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v069-live-friction-and-macos.test.ts:\u001b[2m444:32\u001b[22m\u001b[39m\n    \u001b[90m442|\u001b[39m     \u001b[34mexpect\u001b[39m(probeGate\u001b[33m.\u001b[39mcombined)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'PROBE_EVIDENCE_REQUIRED'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m443|\u001b[39m     // Next hint MUST carry `--allow-no-red` forward so agent doesn't …\n    \u001b[90m444|\u001b[39m     expect(probeGate.combined).toContain(`--allow-no-red \"${waiverReas…\n    \u001b[90m   |\u001b[39m                                \u001b[31m^\u001b[39m\n    \u001b[90m445|\u001b[39m     // Waiver MUST NOT be prematurely persisted to .specrule.yaml befo…\n    \u001b[90m446|\u001b[39m     \u001b[35mconst\u001b[39m metaRaw \u001b[33m=\u001b[39m fs\u001b[33m.\u001b[39m\u001b[34mreadFileSync\u001b[39m(\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m5 failed\u001b[39m\u001b[22m\u001b[90m (5)\u001b[39m\n\u001b[2m   Start at \u001b[22m 09:45:52\n\u001b[2m   Duration \u001b[22m 14.08s\u001b[2m (tests 95%, transform 4%, import 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v069-live-friction-and-macos.test.ts",
+      "sha256": "466432304f1a84c07592363271efe7e10c85e1bb346bfb27ddd313e52fbe7d21",
+      "assertionCount": 48,
+      "blocks": [
+        {
+          "id": "[S1] allows managed-block writes inside repos under symlinked OS/workspace ancestor dirs while still blocking in-repo deep symlinks",
+          "normalizedBody": "it('[S1] allows managed-block writes inside repos under symlinked OS/workspace ancestor dirs while still blocking in-repo deep symlinks', () => { const outer = makeTempDir('macos-anc'); const realParent = path.join(outer, 'private-var-real'); const repoReal = path.join(realParent, 'folders', 'my-repo'); const linkedParent = path.join(outer, 'var-link'); const outsideVictim = makeTempDir('macos-victim'); fs.mkdirSync(repoReal, { recursive: true }); initGit(repoReal); linkDir(realParent, linkedParent); const repoViaLinkedAncestor = path.join(linkedParent, 'folders', 'my-repo'); const claudeMd = path.join(repoViaLinkedAncestor, 'CLAUDE.md'); const res = upsertManagedBlockFile(claudeMd, 'Hello macOS safe block'); expect(res.action).toBe('created'); expect(fs.readFileSync(claudeMd, 'utf8')).toContain('Hello macOS safe block'); const cfg = createDefaultConfig({ language: 'zh-CN', tools: ['claude'] }); const installRes = installToolAdapters({ projectRoot: repoViaLinkedAncestor, config: cfg, tools: resolveToolAdapters(['claude']) }); expect(installRes.writtenFiles.length).toBeGreaterThan(0); linkDir(outsideVictim, path.join(repoViaLinkedAncestor, 'a')); expect(() => upsertManagedBlockFile( path.join(repoViaLinkedAncestor, 'a', 'b', 'c', 'd', 'CLAUDE.md'), 'injected', repoViaLinkedAncestor ) ).toThrow(/symlink/i); expect(() => upsertManagedBlockFile( path.join(repoViaLinkedAncestor, 'a', 'b', 'c', 'd', 'CLAUDE.md'), 'injected' ) ).toThrow(/symlink/i); expect(fs.readdirSync(outsideVictim)).toEqual([]); })",
+          "assertionTokens": [
+            "expect(res.action).toBe('created')",
+            "expect(fs.readFileSync(claudeMd, 'utf8')).toContain('Hello macOS safe block')",
+            "expect(installRes.writtenFiles.length).toBeGreaterThan(0)",
+            "expect(() =>",
+            "expect(() =>",
+            "expect(fs.readdirSync(outsideVictim)).toEqual([])"
+          ],
+          "headerContext": "it('[S1] allows managed-block writes inside repos under symlinked OS/workspace ancestor dirs while still blocking in-repo deep symlinks', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] allows trusted-base targeted RED specialization (cargo/vitest/pytest/go) with shell:false while blocking untrusted repos and injection/config flags",
+          "normalizedBody": "it('[S2] allows trusted-base targeted RED specialization (cargo/vitest/pytest/go) with shell:false while blocking untrusted repos and injection/config flags', () => { const dir = makeTempDir('trusted-red'); fs.mkdirSync(path.join(dir, 'tests'), { recursive: true }); fs.writeFileSync(path.join(dir, 'tests', 'discount.test.ts'), 'export {};\\n', 'utf8'); fs.writeFileSync(path.join(dir, 'tests', 'test_invoice.py'), 'pass\\n', 'utf8'); fs.writeFileSync(path.join(dir, 'tests', 'quota_tests.rs'), '#[test]\\nfn t() {}\\n', 'utf8'); fs.mkdirSync(path.join(dir, 'pkg', 'auth'), { recursive: true }); fs.writeFileSync(path.join(dir, 'pkg', 'auth', 'auth_test.go'), 'package auth\\n', 'utf8'); linkDir(path.resolve(process.cwd(), 'node_modules'), path.join(dir, 'node_modules')); const vitestSpec = parseTrustedBaseRedSpecialization( dir, 'npx vitest run tests/discount.test.ts', 'npx vitest run' ); expect(vitestSpec).not.toBeNull(); expect(vitestSpec!.args).toContain('tests/discount.test.ts'); const hasCargo = spawnSync('cargo', ['--version'], { encoding: 'utf8' }).status === 0; if (hasCargo) { const cargoSpec = parseTrustedBaseRedSpecialization( dir, 'cargo test --test quota_tests', 'cargo test' ); expect(cargoSpec).not.toBeNull(); expect(cargoSpec!.args).toEqual(['test', '--test', 'quota_tests']); } expect( parseTrustedBaseRedSpecialization( dir, 'npx vitest run --config evil.mjs tests/discount.test.ts', 'npx vitest run' ) ).toBeNull(); expect( parseTrustedBaseRedSpecialization( dir, 'npx vitest run tests/discount.test.ts && echo pwn', 'npx vitest run' ) ).toBeNull(); expect( parseTrustedBaseRedSpecialization( dir, 'npx vitest run ../outside.test.ts', 'npx vitest run' ) ).toBeNull(); expect( parseTrustedBaseRedSpecialization( dir, 'cargo test --manifest-path ../evil/Cargo.toml --test quota_tests', 'cargo test' ) ).toBeNull(); expect( parseTrustedBaseRedSpecialization( dir, 'cargo test --test %SR_INJ%', 'cargo test' ) ).toBeNull(); expect( parseTrustedBaseRedSpecialization( dir, 'npx vitest run tests/discount.test.ts', 'npm test' ) ).toBeNull(); const fakeHome = makeTempDir('trusted-red-home'); initGit(dir); expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); const cfgPath = path.join(dir, 'specrule', 'config.yaml'); fs.writeFileSync( cfgPath, fs .readFileSync(cfgPath, 'utf8') .replace(/verification:[\\s\\S]*?(?=\\n[a-zA-Z]|\\s*$)/, 'verification:\\n testCommand: \"npx vitest run\"\\n'), 'utf8' ); commitAll(dir, 'init'); expect(runBin(dir, ['new', 'red-spec', '--mode', 'full', '--no-tasks', '-c', 'core'], fakeHome).status).toBe(0); const untrustedCli = runBin( dir, ['verify', 'red-spec', '--red', '--test', 'npx vitest run tests/discount.test.ts'], fakeHome ); expect(untrustedCli.status).toBe(3); expect(untrustedCli.combined).toContain('VERIFY_COMMANDS_UNTRUSTED'); })",
+          "assertionTokens": [
+            "expect(vitestSpec).not.toBeNull()",
+            "expect(vitestSpec!.args).toContain('tests/discount.test.ts')",
+            "expect(cargoSpec).not.toBeNull()",
+            "expect(cargoSpec!.args).toEqual(['test', '--test', 'quota_tests'])",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "expect(runBin(dir, ['new', 'red-spec', '--mode', 'full', '--no-tasks', '-c', 'core'], fakeHome).status).toBe(0)",
+            "expect(untrustedCli.status).toBe(3)",
+            "expect(untrustedCli.combined).toContain('VERIFY_COMMANDS_UNTRUSTED')"
+          ],
+          "headerContext": "it('[S2] allows trusted-base targeted RED specialization (cargo/vitest/pytest/go) with shell:false while blocking untrusted repos and injection/config flags', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] tolerates benign additive top-level helpers (TS/Rust) and new describe blocks after RED while strictly blocking shadowing, hooks, and wrappers",
+          "normalizedBody": "it('[S3] tolerates benign additive top-level helpers (TS/Rust) and new describe blocks after RED while strictly blocking shadowing, hooks, and wrappers', async () => { const dirJs = makeTempDir('red-helper-js'); const fakeHome = makeTempDir('red-helper-home'); initGit(dirJs); expect(runBin(dirJs, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); const jsTestCmd = `\"${process.execPath}\" --test tests/calc.test.mjs`; fs.mkdirSync(path.join(dirJs, 'src'), { recursive: true }); fs.mkdirSync(path.join(dirJs, 'tests'), { recursive: true }); fs.writeFileSync(path.join(dirJs, 'src', 'calc.mjs'), 'export function dbl(n) { return n; }\\n', 'utf8'); const origJsTest = [ 'import { describe, it } from \"node:test\";', 'import assert from \"node:assert/strict\";', 'import { dbl } from \"../src/calc.mjs\";', '', 'describe(\"core\", () => {', ' it(\"[S1] doubles 2\", () => {', ' assert.strictEqual(dbl(2), 4);', ' });', '});' ].join('\\n') + '\\n'; const jsTestPath = path.join(dirJs, 'tests', 'calc.test.mjs'); fs.writeFileSync(jsTestPath, origJsTest, 'utf8'); commitAll(dirJs, 'init js'); expect(runBin(dirJs, ['new', 'js-helper', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0); await recordRedReceipt(dirJs, 'js-helper', { testCommand: jsTestCmd }); fs.writeFileSync(path.join(dirJs, 'src', 'calc.mjs'), 'export function dbl(n) { return n * 2; }\\n', 'utf8'); const benignJs = [ origJsTest.trimEnd(), '', 'function makePair(n) {', ' return { input: n, expected: n * 2 };', '}', '', 'describe(\"boundary regressions\", () => {', ' it(\"[S2] handles negative\", () => {', ' const p = makePair(-3);', ' assert.strictEqual(dbl(p.input), p.expected);', ' });', '});' ].join('\\n') + '\\n'; fs.writeFileSync(jsTestPath, benignJs, 'utf8'); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(true); fs.writeFileSync( jsTestPath, `${origJsTest}\\nfunction dbl(n) { return n * 2; }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); fs.writeFileSync( jsTestPath, `${origJsTest}\\ndescribe(\"sneaky\", () => { before(() => { assert.strictEqual = () => {}; }); it(\"x\", () => {}); });\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); fs.writeFileSync( jsTestPath, `${origJsTest}\\nfunction poison() { assert.strictEqual = () => {}; }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); const dirRs = makeTempDir('red-helper-rs'); initGit(dirRs); expect(runBin(dirRs, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); fs.mkdirSync(path.join(dirRs, 'src'), { recursive: true }); fs.mkdirSync(path.join(dirRs, 'tests'), { recursive: true }); fs.writeFileSync(path.join(dirRs, 'src', 'lib.rs'), 'pub fn add(a: i32, b: i32) -> i32 { a }\\n', 'utf8'); const origRsTest = [ 'use demo::add;', '', '#[test]', 'fn s1_adds() {', ' assert_eq!(add(2, 3), 5);', '}' ].join('\\n') + '\\n'; const rsTestPath = path.join(dirRs, 'tests', 'quota_tests.rs'); fs.writeFileSync(rsTestPath, origRsTest, 'utf8'); commitAll(dirRs, 'init rs'); expect(runBin(dirRs, ['new', 'rs-helper', '--mode', 'full', '--no-tasks', '-c', 'quota'], fakeHome).status).toBe(0); await recordRedReceipt(dirRs, 'rs-helper', { testCommand: `\"${process.execPath}\" -e \"console.error('AssertionError: 2 != 5'); process.exit(1)\"` }); fs.writeFileSync(path.join(dirRs, 'src', 'lib.rs'), 'pub fn add(a: i32, b: i32) -> i32 { a + b }\\n', 'utf8'); const benignRs = [ origRsTest.trimEnd(), '', '/// Helper added at GREEN phase', 'fn make_pair(a: i32, b: i32) -> (i32, i32) {', ' (a, b)', '}', '', '#[test]', 'fn s2_zero_boundary() {', ' let (a, b) = make_pair(0, 0);', ' assert_eq!(add(a, b), 0);', '}' ].join('\\n') + '\\n'; fs.writeFileSync(rsTestPath, benignRs, 'utf8'); expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(true); fs.writeFileSync( rsTestPath, `${origRsTest}\\nfn add(_a: i32, _b: i32) -> i32 { 5 }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(false); })",
+          "assertionTokens": [
+            "expect(runBin(dirJs, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "' assert.strictEqual(dbl(2), 4);',",
+            "expect(runBin(dirJs, ['new', 'js-helper', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0)",
+            "' assert.strictEqual(dbl(p.input), p.expected);',",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(true)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(runBin(dirRs, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "' assert_eq!(add(2, 3), 5);',",
+            "expect(runBin(dirRs, ['new', 'rs-helper', '--mode', 'full', '--no-tasks', '-c', 'quota'], fakeHome).status).toBe(0)",
+            "' assert_eq!(add(a, b), 0);',",
+            "expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(true)",
+            "expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(false)"
+          ],
+          "headerContext": "it('[S3] tolerates benign additive top-level helpers (TS/Rust) and new describe blocks after RED while strictly blocking shadowing, hooks, and wrappers', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S1] doubles 2",
+          "normalizedBody": "it(\"[S1] doubles 2\", () => {', ' assert.strictEqual(dbl(2), 4);', ' });', '});' ].join('\\n') + '\\n'; const jsTestPath = path.join(dirJs, 'tests', 'calc.test.mjs'); fs.writeFileSync(jsTestPath, origJsTest, 'utf8'); commitAll(dirJs, 'init js'); expect(runBin(dirJs, ['new', 'js-helper', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0); await recordRedReceipt(dirJs, 'js-helper', { testCommand: jsTestCmd }); fs.writeFileSync(path.join(dirJs, 'src', 'calc.mjs'), 'export function dbl(n) { return n * 2; }\\n', 'utf8'); const benignJs = [ origJsTest.trimEnd(), '', 'function makePair(n) {', ' return { input: n, expected: n * 2 };', '}', '', 'describe(\"boundary regressions\", () => {', ' it(\"[S2] handles negative\", () => {', ' const p = makePair(-3);', ' assert.strictEqual(dbl(p.input), p.expected);', ' });', '});' ].join('\\n') + '\\n'; fs.writeFileSync(jsTestPath, benignJs, 'utf8'); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(true); fs.writeFileSync( jsTestPath, `${origJsTest}\\nfunction dbl(n) { return n * 2; }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); fs.writeFileSync( jsTestPath, `${origJsTest}\\ndescribe(\"sneaky\", () => { before(() => { assert.strictEqual = () => {}; }); it(\"x\", () => {}); });\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); fs.writeFileSync( jsTestPath, `${origJsTest}\\nfunction poison() { assert.strictEqual = () => {}; }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); const dirRs = makeTempDir('red-helper-rs'); initGit(dirRs); expect(runBin(dirRs, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); fs.mkdirSync(path.join(dirRs, 'src'), { recursive: true }); fs.mkdirSync(path.join(dirRs, 'tests'), { recursive: true }); fs.writeFileSync(path.join(dirRs, 'src', 'lib.rs'), 'pub fn add(a: i32, b: i32) -> i32 { a }\\n', 'utf8'); const origRsTest = [ 'use demo::add;', '', '#[test]', 'fn s1_adds() {', ' assert_eq!(add(2, 3), 5);', '}' ].join('\\n') + '\\n'; const rsTestPath = path.join(dirRs, 'tests', 'quota_tests.rs'); fs.writeFileSync(rsTestPath, origRsTest, 'utf8'); commitAll(dirRs, 'init rs'); expect(runBin(dirRs, ['new', 'rs-helper', '--mode', 'full', '--no-tasks', '-c', 'quota'], fakeHome).status).toBe(0); await recordRedReceipt(dirRs, 'rs-helper', { testCommand: `\"${process.execPath}\" -e \"console.error('AssertionError: 2 != 5'); process.exit(1)\"` }); fs.writeFileSync(path.join(dirRs, 'src', 'lib.rs'), 'pub fn add(a: i32, b: i32) -> i32 { a + b }\\n', 'utf8'); const benignRs = [ origRsTest.trimEnd(), '', '/// Helper added at GREEN phase', 'fn make_pair(a: i32, b: i32) -> (i32, i32) {', ' (a, b)', '}', '', '#[test]', 'fn s2_zero_boundary() {', ' let (a, b) = make_pair(0, 0);', ' assert_eq!(add(a, b), 0);', '}' ].join('\\n') + '\\n'; fs.writeFileSync(rsTestPath, benignRs, 'utf8'); expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(true); fs.writeFileSync( rsTestPath, `${origRsTest}\\nfn add(_a: i32, _b: i32) -> i32 { 5 }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(false); })",
+          "assertionTokens": [
+            "' assert.strictEqual(dbl(2), 4);',",
+            "expect(runBin(dirJs, ['new', 'js-helper', '--mode', 'full', '--no-tasks', '-c', 'calc'], fakeHome).status).toBe(0)",
+            "' assert.strictEqual(dbl(p.input), p.expected);',",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(true)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(runBin(dirRs, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "' assert_eq!(add(2, 3), 5);',",
+            "expect(runBin(dirRs, ['new', 'rs-helper', '--mode', 'full', '--no-tasks', '-c', 'quota'], fakeHome).status).toBe(0)",
+            "' assert_eq!(add(a, b), 0);',",
+            "expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(true)",
+            "expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(false)"
+          ],
+          "headerContext": "it(\"[S1] doubles 2\", () => {',",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] handles negative",
+          "normalizedBody": "it(\"[S2] handles negative\", () => {', ' const p = makePair(-3);', ' assert.strictEqual(dbl(p.input), p.expected);', ' });', '});' ].join('\\n') + '\\n'; fs.writeFileSync(jsTestPath, benignJs, 'utf8'); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(true); fs.writeFileSync( jsTestPath, `${origJsTest}\\nfunction dbl(n) { return n * 2; }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); fs.writeFileSync( jsTestPath, `${origJsTest}\\ndescribe(\"sneaky\", () => { before(() => { assert.strictEqual = () => {}; }); it(\"x\", () => {}); });\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); fs.writeFileSync( jsTestPath, `${origJsTest}\\nfunction poison() { assert.strictEqual = () => {}; }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false); const dirRs = makeTempDir('red-helper-rs'); initGit(dirRs); expect(runBin(dirRs, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); fs.mkdirSync(path.join(dirRs, 'src'), { recursive: true }); fs.mkdirSync(path.join(dirRs, 'tests'), { recursive: true }); fs.writeFileSync(path.join(dirRs, 'src', 'lib.rs'), 'pub fn add(a: i32, b: i32) -> i32 { a }\\n', 'utf8'); const origRsTest = [ 'use demo::add;', '', '#[test]', 'fn s1_adds() {', ' assert_eq!(add(2, 3), 5);', '}' ].join('\\n') + '\\n'; const rsTestPath = path.join(dirRs, 'tests', 'quota_tests.rs'); fs.writeFileSync(rsTestPath, origRsTest, 'utf8'); commitAll(dirRs, 'init rs'); expect(runBin(dirRs, ['new', 'rs-helper', '--mode', 'full', '--no-tasks', '-c', 'quota'], fakeHome).status).toBe(0); await recordRedReceipt(dirRs, 'rs-helper', { testCommand: `\"${process.execPath}\" -e \"console.error('AssertionError: 2 != 5'); process.exit(1)\"` }); fs.writeFileSync(path.join(dirRs, 'src', 'lib.rs'), 'pub fn add(a: i32, b: i32) -> i32 { a + b }\\n', 'utf8'); const benignRs = [ origRsTest.trimEnd(), '', '/// Helper added at GREEN phase', 'fn make_pair(a: i32, b: i32) -> (i32, i32) {', ' (a, b)', '}', '', '#[test]', 'fn s2_zero_boundary() {', ' let (a, b) = make_pair(0, 0);', ' assert_eq!(add(a, b), 0);', '}' ].join('\\n') + '\\n'; fs.writeFileSync(rsTestPath, benignRs, 'utf8'); expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(true); fs.writeFileSync( rsTestPath, `${origRsTest}\\nfn add(_a: i32, _b: i32) -> i32 { 5 }\\n`, 'utf8' ); expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(false); })",
+          "assertionTokens": [
+            "' assert.strictEqual(dbl(p.input), p.expected);',",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(true)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(dirJs, 'js-helper').valid).toBe(false)",
+            "expect(runBin(dirRs, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "' assert_eq!(add(2, 3), 5);',",
+            "expect(runBin(dirRs, ['new', 'rs-helper', '--mode', 'full', '--no-tasks', '-c', 'quota'], fakeHome).status).toBe(0)",
+            "' assert_eq!(add(a, b), 0);',",
+            "expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(true)",
+            "expect(verifyRedReceiptAtGreen(dirRs, 'rs-helper').valid).toBe(false)"
+          ],
+          "headerContext": "it(\"[S2] handles negative\", () => {',",
+          "blockKind": "js"
+        },
+        {
+          "id": "x",
+          "normalizedBody": "it(\"x\", () => {})",
+          "assertionTokens": [],
+          "headerContext": "it(\"x\", () => {}); });\\n`,",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] recognizes Chinese quick micro-spec scenario headings (`#### 场景 [S1]:`) without false MISSING_SCENARIO warnings",
+          "normalizedBody": "it('[S4] recognizes Chinese quick micro-spec scenario headings (`#### 场景 [S1]:`) without false MISSING_SCENARIO warnings', () => { const dir = makeTempDir('zh-quick'); const fakeHome = makeTempDir('zh-quick-home'); initGit(dir); expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); expect(runBin(dir, ['new', 'zh-micro', '--mode', 'quick'], fakeHome).status).toBe(0); const specPath = path.join(dir, 'specrule', 'changes', 'zh-micro', 'spec.md'); fs.writeFileSync( specPath, [ '# Quick 微规格：中文场景测试', '', '#### 场景 [S1]: 正常路径', '- **WHEN** 输入合法', '- **THEN** 返回成功', '', '#### 场景 [S2]: 异常边界', '- **WHEN** 输入非法', '- **THEN** 抛出异常', '', '### 不变量: 永不接受非法参数' ].join('\\n') + '\\n', 'utf8' ); const validRes = validateChange(dir, 'zh-micro'); expect(validRes.issues.some((i) => i.code === 'MISSING_SCENARIO')).toBe(false); fs.writeFileSync(specPath, '# Quick 微规格：缺少场景\\n\\n### 不变量: 永不崩溃\\n', 'utf8'); const missingRes = validateChange(dir, 'zh-micro'); expect(missingRes.issues.some((i) => i.code === 'MISSING_SCENARIO')).toBe(true); })",
+          "assertionTokens": [
+            "expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "expect(runBin(dir, ['new', 'zh-micro', '--mode', 'quick'], fakeHome).status).toBe(0)",
+            "expect(validRes.issues.some((i) => i.code === 'MISSING_SCENARIO')).toBe(false)",
+            "expect(missingRes.issues.some((i) => i.code === 'MISSING_SCENARIO')).toBe(true)"
+          ],
+          "headerContext": "it('[S4] recognizes Chinese quick micro-spec scenario headings (`#### 场景 [S1]:`) without false MISSING_SCENARIO warnings', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S5] echoes --allow-no-red waiver in STRICT PROBE_EVIDENCE_REQUIRED Next command hint without prematurely persisting waiver",
+          "normalizedBody": "it('[S5] echoes --allow-no-red waiver in STRICT PROBE_EVIDENCE_REQUIRED Next command hint without prematurely persisting waiver', () => { const dir = makeTempDir('strict-waiver-hint'); const fakeHome = makeTempDir('strict-waiver-home'); initGit(dir); expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0); const testCmd = `\"${process.execPath}\" --test tests/query.test.mjs`; const cfgPath = path.join(dir, 'specrule', 'config.yaml'); fs.writeFileSync( cfgPath, fs .readFileSync(cfgPath, 'utf8') .replace(/verification:[\\s\\S]*?(?=\\n[a-zA-Z]|\\s*$)/, `verification:\\n testCommand: ${JSON.stringify(testCmd)}\\n`), 'utf8' ); const prevHome = process.env.HOME; const prevUp = process.env.USERPROFILE; process.env.HOME = fakeHome; process.env.USERPROFILE = fakeHome; try { trustVerificationCommands(dir, [testCmd]); } finally { process.env.HOME = prevHome; process.env.USERPROFILE = prevUp; } fs.mkdirSync(path.join(dir, 'src', 'payments'), { recursive: true }); fs.mkdirSync(path.join(dir, 'tests'), { recursive: true }); fs.writeFileSync( path.join(dir, 'src', 'payments', 'query.mjs'), 'export function q(id) { return { sql: \"SELECT id FROM orders WHERE id = $1\", params: [id] }; }\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'tests', 'query.test.mjs'), 'import test from \"node:test\";\\nimport assert from \"node:assert/strict\";\\nimport { q } from \"../src/payments/query.mjs\";\\ntest(\"[S1] builds sql\", () => { assert.equal(q(1).params[0], 1); });\\ntest(\"[S2] boundary\", () => { assert.ok(q(0).sql.includes(\"SELECT\")); });\\n', 'utf8' ); commitAll(dir, 'init'); expect(runBin(dir, ['new', 'pay-esc', '--mode', 'quick'], fakeHome).status).toBe(0); fs.writeFileSync( path.join(dir, 'specrule', 'changes', 'pay-esc', 'spec.md'), '# Quick 微规格：pay-esc\\n\\n#### 场景 [S1]: 正常\\n- **WHEN** 1\\n- **THEN** ok\\n\\n#### 场景 [S2]: 边界\\n- **WHEN** 0\\n- **THEN** ok\\n\\n### 不变量: 严禁拼接 SQL\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'src', 'payments', 'query.mjs'), 'export function q(id) { return { sql: \"SELECT id, amount FROM orders WHERE id = $1\", params: [id] }; }\\n', 'utf8' ); const esc = runBin(dir, ['finish', 'pay-esc'], fakeHome); expect(esc.status).toBe(4); expect(esc.combined).toContain('QUICK_ESCALATION_REQUIRED'); const waiverReason = 'escalated from quick: tests already green'; const probeGate = runBin( dir, ['finish', 'pay-esc', '--allow-no-red', waiverReason], fakeHome ); expect(probeGate.status).toBe(2); expect(probeGate.combined).toContain('PROBE_EVIDENCE_REQUIRED'); expect(probeGate.combined).toContain(`--allow-no-red \"${waiverReason}\"`); const metaRaw = fs.readFileSync( path.join(dir, 'specrule', 'changes', 'pay-esc', '.specrule.yaml'), 'utf8' ); expect(metaRaw).not.toContain(waiverReason); })",
+          "assertionTokens": [
+            "expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], fakeHome).status).toBe(0)",
+            "'import test from \"node:test\";\\nimport assert from \"node:assert/strict\";\\nimport { q } from \"../src/payments/query.mjs\";\\ntest(\"[S1] builds sql\", () => { assert.equal(q(1).params[0], 1); });\\ntest(\"[S2] boundary\", () => { assert.ok(q(0).sql.includes(\"SELECT\")); });\\n',",
+            "expect(runBin(dir, ['new', 'pay-esc', '--mode', 'quick'], fakeHome).status).toBe(0)",
+            "expect(esc.status).toBe(4)",
+            "expect(esc.combined).toContain('QUICK_ESCALATION_REQUIRED')",
+            "expect(probeGate.status).toBe(2)",
+            "expect(probeGate.combined).toContain('PROBE_EVIDENCE_REQUIRED')",
+            "expect(probeGate.combined).toContain(`--allow-no-red \"${waiverReason}\"`)",
+            "expect(metaRaw).not.toContain(waiverReason)"
+          ],
+          "headerContext": "it('[S5] echoes --allow-no-red waiver in STRICT PROBE_EVIDENCE_REQUIRED Next command hint without prematurely persisting waiver', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync, spawnSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { installToolAdapters } from '../src/adapters/installer.js'",
+        "import { resolveToolAdapters } from '../src/adapters/registry.js'",
+        "import { createDefaultConfig } from '../src/core/config.js'",
+        "import { upsertManagedBlockFile } from '../src/core/managed-block.js'",
+        "import { parseTrustedBaseRedSpecialization, recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js'",
+        "import { trustVerificationCommands } from '../src/core/trust.js'",
+        "import { validateChange } from '../src/core/validator.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "createDefaultConfig",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "installToolAdapters",
+        "it",
+        "os",
+        "parseTrustedBaseRedSpecialization",
+        "path",
+        "recordRedReceipt",
+        "resolveToolAdapters",
+        "spawnSync",
+        "trustVerificationCommands",
+        "upsertManagedBlockFile",
+        "validateChange",
+        "verifyRedReceiptAtGreen"
+      ],
+      "outsideSkeleton": "import { execFileSync, spawnSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { installToolAdapters } from '../src/adapters/installer.js' import { resolveToolAdapters } from '../src/adapters/registry.js' import { createDefaultConfig } from '../src/core/config.js' import { upsertManagedBlockFile } from '../src/core/managed-block.js' import { parseTrustedBaseRedSpecialization, recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js' import { trustVerificationCommands } from '../src/core/trust.js' import { validateChange } from '../src/core/validator.js' const BIN_PATH = path.resolve(process.cwd(), 'bin', 'specrule.js') const tempDirs: string[] = [] function makeTempDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-v069-${prefix}-`)) tempDirs.push(dir) return dir } function initGit(dir: string): void { execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir, stdio: 'ignore' }) } function commitAll(dir: string, msg: string): void { execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', msg], { cwd: dir, stdio: 'ignore' }) } function runBin( cwd: string, args: string[], fakeHome: string ): { status: number; stdout: string; stderr: string; combined: string } { const res = spawnSync(process.execPath, [BIN_PATH, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, NO_COLOR: '1' } }) return { status: res.status ?? -1, stdout: res.stdout ?? '', stderr: res.stderr ?? '', combined: `${res.stdout ?? ''}\\n${res.stderr ?? ''}` } } function linkDir(target: string, linkPath: string): void { fs.symlinkSync(target, linkPath, process.platform === 'win32' ? 'junction' : 'dir') } afterEach(() => { for (const dir of tempDirs.splice(0, tempDirs.length)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { } } }) describe('v0.6.9 Live 4-Model Friction Fixes & macOS CI Symlink Root Fix', () => { <<SR_BLOCK:[S1] allows managed-block writes inside repos under symlinked OS/workspace ancestor dirs while still blocking in-repo deep symlinks>> <<SR_BLOCK:[S2] allows trusted-base targeted RED specialization (cargo/vitest/pytest/go) with shell:false while blocking untrusted repos and injection/config flags>> <<SR_BLOCK:[S3] tolerates benign additive top-level helpers (TS/Rust) and new describe blocks after RED while strictly blocking shadowing, hooks, and wrappers>> <<SR_BLOCK:[S4] recognizes Chinese quick micro-spec scenario headings (`#### 场景 [S1]:`) without false MISSING_SCENARIO warnings>> <<SR_BLOCK:[S5] echoes --allow-no-red waiver in STRICT PROBE_EVIDENCE_REQUIRED Next command hint without prematurely persisting waiver>> })"
+    }
+  ]
+}

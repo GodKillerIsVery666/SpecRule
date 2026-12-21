@@ -603,7 +603,20 @@ export async function runFinishCommand(
 
       if (!probeReady) {
         const probeHint = probeFileHint(detectProjectProbeLang(projectRoot));
-        const nextCmd = `1) Dispatch 1 blind subagent on ${relBrief} to write 1 probe file (${probeHint}, <=4 cases, <=12 assertions, <=150 code lines) & run \`specrule probe ${changeId}\`  2) If PASS -> re-run \`specrule finish ${changeId}\`; if FAIL -> fix prod bug & re-run probe + \`specrule finish ${changeId}\` (or adjudicate spec-gap via \`specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: ..."\`).`;
+        const escapeShellDoubleQuoted = (raw: string): string =>
+          raw
+            .replace(/\\/g, '\\\\')
+            .replace(/"/g, '\\"')
+            .replace(/`/g, '\\`')
+            .replace(/\$/g, '\\$');
+        const wrapMdCode = (cmdText: string): string =>
+          cmdText.includes('`') ? `\`\` ${cmdText} \`\`` : `\`${cmdText}\``;
+        const finishRerunCmd =
+          waiverRequested && !redCheck.valid
+            ? `specrule finish ${changeId} --allow-no-red "${escapeShellDoubleQuoted(waiverRequested)}"`
+            : `specrule finish ${changeId}`;
+        const finishRerunMd = wrapMdCode(finishRerunCmd);
+        const nextCmd = `1) Dispatch 1 blind subagent on ${relBrief} to write 1 probe file (${probeHint}, <=4 cases, <=12 assertions, <=150 code lines) & run \`specrule probe ${changeId}\`  2) If PASS -> re-run ${finishRerunMd}; if FAIL -> fix prod bug & re-run probe + ${finishRerunMd} (or adjudicate spec-gap via \`specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: ..."\`).`;
         if (options.json) {
           console.log(
             JSON.stringify(

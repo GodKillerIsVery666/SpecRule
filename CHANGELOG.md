@@ -5,6 +5,19 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.9] - 2026-12-21
+
+### Fixed & Hardened (macOS Ancestor Symlink CI Fix, Trusted-Base Targeted RED Specialization, Zero-False-Positive Additive Helper/Describe RED Conservation, Bilingual Scenario Parsing & STRICT Waiver Hint Continuity)
+- **Bounded Symlink Containment for Managed Blocks (`src/core/managed-block.ts`, `src/adapters/installer.ts`)**:
+  - Added explicit `boundaryRoot` containment (`assertNotSymlinkTarget(filePath, boundaryRoot)`) across `installer.ts` (including `.git/info/exclude` boundary calculation and symlinked `.git` rejection), resolving macOS `/var -> /private/var` CI failures and symlinked workspace mounts while strictly rejecting out-of-boundary paths (`../outside`), deep in-repo symlinks, and decoy `.git` directories inside symlinked subtrees.
+- **Trusted-Base Shell-Free Targeted RED Specialization (`src/core/red-receipt.ts`, `src/commands/verify.ts`)**:
+  - Added `parseTrustedBaseRedSpecialization()` so repositories with an already-trusted `config.verification.testCommand` (`cargo test`, `npx vitest run`, `vitest run`, `pytest`, `python -m pytest`, `go test ./...`) can run single-file/single-target `verify --red --test <scoped>` without spurious `VERIFY_COMMANDS_UNTRUSTED` (exit 3), executing directly via `shell: false` (resolving in-repo `node_modules/vitest/vitest.mjs` with strict realpath containment to prevent external Vitest symlink RCE, supporting Go `./...` & `./pkg/...`, and requiring `.isFile()` on Cargo test targets).
+- **Zero-False-Positive Additive Helper & Suite Tolerance in TDD RED->GREEN Conservation (`src/core/red-receipt.ts`)**:
+  - Upgraded `computeOutsideSkeleton()` to tolerate pure non-shadowing top-level helper functions (TS/JS `function` including inline object return types, Rust `fn`, Go `func`, Python `def`) and strictly empty newly added `describe`/`context`/`suite` blocks (zero callback params/defaults, zero `.skip`/`.only`/`.todo`, zero hooks), while blocking callback default-arg side effects, imported-object property mutation (`calc.dbl = ...`), assertion aliasing (`const a = assert`), Python `globals()`/`setattr()` import-time default-arg execution, Go `func init()`, Rust `unsafe`, single-char/value-referenced identifier shadowing, and state-mutating added test blocks.
+- **Bilingual Chinese Scenario Headings & STRICT Waiver Continuity (`src/core/validator.ts`, `src/core/traceability.ts`, `src/commands/finish.ts`)**:
+  - Fixed non-ASCII `\b` regex bugs on Chinese `#### 场景 [S1]:` headings across `validator.ts` (`MISSING_SCENARIO` and `DUPLICATE_SCENARIO_ID`) and `traceability.ts` (`extractScenarioIdsFromMarkdown` and quick micro-spec parsing).
+  - Echoes shell-escaped `--allow-no-red "<reason>"` (with Markdown double-backtick framing when backticks are present) in `specrule finish` `PROBE_EVIDENCE_REQUIRED` `Next:` hints without prematurely persisting unverified waivers.
+
 ## [0.6.8] - 2026-12-20
 
 ### Security & Fixed (CLI Override & Unified Trust Gate, Unbypassable Multi-Language RED->GREEN Conservation, Adapter & Workspace Symlink Containment, Multi-Line SQL Risk Classification & Zero-Follow Fingerprinting)

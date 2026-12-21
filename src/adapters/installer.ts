@@ -46,6 +46,19 @@ export interface InstallAdaptersOptions {
 }
 
 export function resolveGitInfoExcludePath(projectRoot: string): string | null {
+  const directGit = path.join(projectRoot, '.git');
+  try {
+    const lst = fs.lstatSync(directGit);
+    if (lst.isSymbolicLink()) {
+      throw new SpecRuleError(
+        'ADAPTER_SYMLINK_ESCAPE',
+        'ADAPTER_SYMLINK_ESCAPE: Refusing to follow symlinked .git directory for info/exclude.'
+      );
+    }
+  } catch (err) {
+    if (err instanceof SpecRuleError) throw err;
+    // .git may live in a parent repo directory
+  }
   try {
     const out = execFileSync('git', ['rev-parse', '--git-path', 'info/exclude'], {
       cwd: projectRoot,
@@ -58,11 +71,21 @@ export function resolveGitInfoExcludePath(projectRoot: string): string | null {
   } catch {
     // Fall back to direct .git directory check
   }
-  const directGit = path.join(projectRoot, '.git');
   if (fs.existsSync(directGit) && fs.statSync(directGit).isDirectory()) {
     return path.join(directGit, 'info', 'exclude');
   }
   return null;
+}
+
+function resolveGitExcludeBoundaryRoot(projectRoot: string, excludePath: string): string {
+  const rootAbs = path.resolve(projectRoot);
+  const exclAbs = path.resolve(excludePath);
+  const rel = path.relative(rootAbs, exclAbs);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+    return rootAbs;
+  }
+  // Linked worktree / --separate-git-dir: boundary is the Git common dir containing `info/exclude`
+  return path.dirname(path.dirname(exclAbs));
 }
 
 export function resolveGitRepoPrefix(projectRoot: string): string {
@@ -850,7 +873,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           if (posixInstr === 'CLAUDE.md' && !isGitTrackedFile(projectRoot, 'CLAUDE.local.md')) {
             const absLocal = path.join(projectRoot, 'CLAUDE.local.md');
             assertSafeInstallPath(projectRoot, absLocal);
-            const res = upsertManagedBlockFile(absLocal, instructionBody);
+            const res = upsertManagedBlockFile(absLocal, instructionBody, projectRoot);
             if (res.action !== 'unchanged') {
               updatedInstructionFiles.push('CLAUDE.local.md');
             }
@@ -863,7 +886,7 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
         } else {
           const absInstr = path.join(projectRoot, tool.instructionFile.path);
           assertSafeInstallPath(projectRoot, absInstr);
-          const res = upsertManagedBlockFile(absInstr, instructionBody);
+          const res = upsertManagedBlockFile(absInstr, instructionBody, projectRoot);
           if (res.action !== 'unchanged') {
             updatedInstructionFiles.push(posixInstr);
           }
@@ -907,7 +930,8 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
       const prefixedEntries = localExcludeEntries.map((entry) =>
         repoPrefix ? `${repoPrefix}${entry}` : entry
       );
-      upsertManagedLocalExcludeBlock(excludePath, prefixedEntries);
+      const excludeBoundary = resolveGitExcludeBoundaryRoot(projectRoot, excludePath);
+      upsertManagedLocalExcludeBlock(excludePath, prefixedEntries, excludeBoundary);
     } else {
       warnings.push(
         'Skipped .git/info/exclude in --local mode because no Git repository was detected.'
@@ -917,12 +941,13 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     // Exiting --local mode: cleanly strip prior local exclude block & SpecRule-managed local Claude artifacts
     const excludePath = resolveGitInfoExcludePath(projectRoot);
     if (excludePath) {
-      removeManagedLocalExcludeBlock(excludePath);
+      const excludeBoundary = resolveGitExcludeBoundaryRoot(projectRoot, excludePath);
+      removeManagedLocalExcludeBlock(excludePath, excludeBoundary);
     }
     if (!isGitTrackedFile(projectRoot, 'CLAUDE.local.md')) {
       const absClaudeLocal = path.join(projectRoot, 'CLAUDE.local.md');
       if (hasSafeNoSymlinkPathInsideRoot(projectRoot, absClaudeLocal, false)) {
-        const claudeLocalClean = removeManagedBlockFile(absClaudeLocal);
+        const claudeLocalClean = removeManagedBlockFile(absClaudeLocal, projectRoot);
         if (claudeLocalClean.action === 'deleted-empty') {
           prunedPaths.push('CLAUDE.local.md');
         }
@@ -942,12 +967,12 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     const absGitignore = path.join(projectRoot, '.gitignore');
     if (gitignoreAdapters) {
       assertSafeInstallPath(projectRoot, absGitignore);
-      const gitignoreRes = upsertManagedGitignoreBlock(absGitignore, gitignoreEntries);
+      const gitignoreRes = upsertManagedGitignoreBlock(absGitignore, gitignoreEntries, projectRoot);
       if (gitignoreRes.action !== 'unchanged') {
         updatedInstructionFiles.push('.gitignore');
       }
     } else if (hasSafeNoSymlinkPathInsideRoot(projectRoot, absGitignore, false)) {
-      const giClean = removeManagedGitignoreBlock(absGitignore);
+      const giClean = removeManagedGitignoreBlock(absGitignore, projectRoot);
       if (giClean.action !== 'not-found') {
         updatedInstructionFiles.push('.gitignore');
       }
@@ -1222,7 +1247,7 @@ export function uninstallToolAdapters(
       const instrRel = toPosixPath(tool.instructionFile.path);
       if (!(localOnly && isGitTrackedFile(projectRoot, instrRel))) {
         const absInstr = path.join(projectRoot, tool.instructionFile.path);
-        const res = removeManagedBlockFile(absInstr);
+        const res = removeManagedBlockFile(absInstr, projectRoot);
         if (res.action !== 'not-found') {
           cleanedInstructionFiles.push(instrRel);
         }
@@ -1232,7 +1257,7 @@ export function uninstallToolAdapters(
 
   // Claude local instructions, hooks & settings cleanup
   if (!(localOnly && isGitTrackedFile(projectRoot, 'CLAUDE.local.md'))) {
-    const claudeLocalRes = removeManagedBlockFile(path.join(projectRoot, 'CLAUDE.local.md'));
+    const claudeLocalRes = removeManagedBlockFile(path.join(projectRoot, 'CLAUDE.local.md'), projectRoot);
     if (claudeLocalRes.action !== 'not-found') {
       cleanedInstructionFiles.push('CLAUDE.local.md');
     }
@@ -1285,19 +1310,20 @@ export function uninstallToolAdapters(
 
   // Remove managed adapter block from .gitignore (if present) and clean/narrow .git/info/exclude
   if (!(localOnly && isGitTrackedFile(projectRoot, '.gitignore'))) {
-    const giRes = removeManagedGitignoreBlock(path.join(projectRoot, '.gitignore'));
+    const giRes = removeManagedGitignoreBlock(path.join(projectRoot, '.gitignore'), projectRoot);
     if (giRes.action !== 'not-found') {
       cleanedInstructionFiles.push('.gitignore');
     }
   }
   const excludePath = resolveGitInfoExcludePath(projectRoot);
   if (excludePath) {
+    const excludeBoundary = resolveGitExcludeBoundaryRoot(projectRoot, excludePath);
     if (localOnly && !options.purgeSpecs && fs.existsSync(specRoot)) {
       // Keep only specrule/ excluded when preserving local workspace specs on uninstall
       const repoPrefix = resolveGitRepoPrefix(projectRoot);
-      upsertManagedLocalExcludeBlock(excludePath, [`${repoPrefix}specrule/`]);
+      upsertManagedLocalExcludeBlock(excludePath, [`${repoPrefix}specrule/`], excludeBoundary);
     } else {
-      const locRes = removeManagedLocalExcludeBlock(excludePath);
+      const locRes = removeManagedLocalExcludeBlock(excludePath, excludeBoundary);
       if (locRes.action !== 'not-found') {
         cleanedInstructionFiles.push('.git/info/exclude');
       }

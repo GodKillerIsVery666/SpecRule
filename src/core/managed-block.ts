@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { computeFencedLineMask } from './markdown-fence.js';
 
@@ -109,11 +110,157 @@ function assertSafeBlockBody(blockBody: string, startMarker: string, endMarker: 
   }
 }
 
-function assertNotSymlinkTarget(filePath: string): void {
-  let cur = path.resolve(filePath);
+function stripWinLongPrefix(p: string): string {
+  return process.platform === 'win32' && p.startsWith('\\\\?\\') ? p.slice(4) : p;
+}
+
+function normalizePathKey(p: string): string {
+  const cleaned = stripWinLongPrefix(path.resolve(p));
+  return process.platform === 'win32' ? cleaned.toLowerCase() : cleaned;
+}
+
+function isRealPathInside(rootReal: string, targetReal: string): boolean {
+  const normRoot = stripWinLongPrefix(path.resolve(rootReal));
+  const normTarget = stripWinLongPrefix(path.resolve(targetReal));
+  const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
+  const cmpTarget = process.platform === 'win32' ? normTarget.toLowerCase() : normTarget;
+  return cmpTarget === cmpRoot || cmpTarget.startsWith(cmpRoot + path.sep);
+}
+
+function assertNotSymlinkTarget(filePath: string, boundaryRoot?: string): void {
+  const targetAbs = path.resolve(filePath);
+
+  if (boundaryRoot) {
+    const rootAbs = path.resolve(boundaryRoot);
+    let rootReal = rootAbs;
+    try {
+      rootReal = fs.realpathSync.native(rootAbs);
+    } catch {
+      // Keep resolved boundaryRoot
+    }
+    const rootAbsKey = normalizePathKey(rootAbs);
+    const rootRealKey = normalizePathKey(rootReal);
+
+    // Find the prefix of targetAbs that matches boundaryRoot (either lexically OR via realpath alias
+    // such as a symlinked workspace mount `link-ws/repo/CLAUDE.md` with `boundaryRoot = real-ws/repo`).
+    let matchedPrefix: string | null = null;
+    const relFromAbs = path.relative(rootAbs, targetAbs);
+    if (
+      relFromAbs &&
+      relFromAbs !== '.' &&
+      !relFromAbs.startsWith('..') &&
+      !path.isAbsolute(relFromAbs)
+    ) {
+      matchedPrefix = rootAbs;
+    } else if (normalizePathKey(targetAbs) === rootAbsKey) {
+      throw new Error(`Refusing to modify boundary root itself as managed file: ${targetAbs}`);
+    } else {
+      // Walk up from targetAbs to see if an ancestor resolves to boundaryRoot's realpath
+      let probe = path.dirname(targetAbs);
+      const visited = new Set<string>();
+      while (!visited.has(probe)) {
+        visited.add(probe);
+        try {
+          const probeRealKey = normalizePathKey(fs.realpathSync.native(probe));
+          if (probeRealKey === rootRealKey) {
+            matchedPrefix = probe;
+            break;
+          }
+        } catch {
+          // Non-existent intermediate directory; keep walking up
+        }
+        const parent = path.dirname(probe);
+        if (parent === probe) break;
+        probe = parent;
+      }
+    }
+
+    if (!matchedPrefix) {
+      throw new Error(
+        `Refusing to modify managed file outside boundary root (${boundaryRoot}): ${targetAbs}`
+      );
+    }
+
+    // Walk strictly TOP-DOWN below matchedPrefix via lstatSync (zero symlinks allowed inside boundary!)
+    const relUnderRoot = path.relative(matchedPrefix, targetAbs);
+    if (
+      !relUnderRoot ||
+      relUnderRoot === '.' ||
+      relUnderRoot.startsWith('..') ||
+      path.isAbsolute(relUnderRoot)
+    ) {
+      throw new Error(
+        `Refusing to modify managed file outside boundary root (${boundaryRoot}): ${targetAbs}`
+      );
+    }
+    const segments = relUnderRoot.split(path.sep).filter(Boolean);
+    let cur = matchedPrefix;
+    let deepestExisting = matchedPrefix;
+    for (const seg of segments) {
+      cur = path.join(cur, seg);
+      let lst: fs.Stats;
+      try {
+        lst = fs.lstatSync(cur);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') break;
+        throw err;
+      }
+      if (lst.isSymbolicLink()) {
+        throw new Error(`Refusing to modify symlinked managed file or symlink parent: ${cur}`);
+      }
+      try {
+        const curReal = fs.realpathSync.native(cur);
+        if (!isRealPathInside(rootReal, curReal)) {
+          throw new Error(
+            `Refusing to modify managed file resolving outside boundary root (${boundaryRoot}): ${cur}`
+          );
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith('Refusing to modify')) throw err;
+        throw new Error(`Refusing to modify managed file with unresolvable path: ${cur}`);
+      }
+      deepestExisting = cur;
+    }
+
+    try {
+      const ancReal = fs.realpathSync.native(deepestExisting);
+      if (!isRealPathInside(rootReal, ancReal)) {
+        throw new Error(
+          `Refusing to modify managed file whose ancestor escapes boundary root (${boundaryRoot}): ${targetAbs}`
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('Refusing to modify')) throw err;
+      throw new Error(`Refusing to modify managed file with unresolvable ancestor: ${targetAbs}`);
+    }
+    return;
+  }
+
+  // Standalone mode (no explicit boundaryRoot): walk upward strictly until OS container roots
+  // (os.tmpdir(), os.homedir(), process.cwd(), or POSIX top-level `/var`, `/tmp`, `/etc`).
+  // Never break on `.git` to prevent decoy `.git` inside symlinked subtrees from bypassing checks.
+  const stopKeys = new Set<string>();
+  const addStop = (p?: string) => {
+    if (!p) return;
+    stopKeys.add(normalizePathKey(p));
+    try {
+      stopKeys.add(normalizePathKey(fs.realpathSync.native(p)));
+    } catch {
+      // Ignore unresolvable root
+    }
+  };
+  addStop(os.tmpdir());
+  addStop(os.homedir());
+  addStop(process.cwd());
+
+  let cur = targetAbs;
   const seen = new Set<string>();
   while (!seen.has(cur)) {
     seen.add(cur);
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    if (stopKeys.has(normalizePathKey(cur))) break;
+    if (process.platform !== 'win32' && parent === '/') break;
     try {
       const lst = fs.lstatSync(cur);
       if (lst.isSymbolicLink()) {
@@ -122,8 +269,6 @@ function assertNotSymlinkTarget(filePath: string): void {
     } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
     }
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
     cur = parent;
   }
 }
@@ -267,8 +412,12 @@ export function stripManagedBlock(existingContent: string): {
   return stripCustomManagedBlock(existingContent, BLOCK_START, BLOCK_END);
 }
 
-export function upsertManagedBlockFile(filePath: string, blockBody: string): UpsertBlockResult {
-  assertNotSymlinkTarget(filePath);
+export function upsertManagedBlockFile(
+  filePath: string,
+  blockBody: string,
+  boundaryRoot?: string
+): UpsertBlockResult {
+  assertNotSymlinkTarget(filePath, boundaryRoot);
   const exists = fs.existsSync(filePath);
   const existing = exists ? fs.readFileSync(filePath, 'utf8') : null;
   const next = applyManagedBlock(existing, blockBody);
@@ -285,8 +434,11 @@ export function upsertManagedBlockFile(filePath: string, blockBody: string): Ups
   };
 }
 
-export function removeManagedBlockFile(filePath: string): RemoveBlockResult {
-  assertNotSymlinkTarget(filePath);
+export function removeManagedBlockFile(
+  filePath: string,
+  boundaryRoot?: string
+): RemoveBlockResult {
+  assertNotSymlinkTarget(filePath, boundaryRoot);
   if (!fs.existsSync(filePath)) {
     return { action: 'not-found' };
   }
@@ -310,9 +462,10 @@ export function hasManagedBlock(content: string): boolean {
 
 export function upsertManagedGitignoreBlock(
   gitignorePath: string,
-  entries: string[]
+  entries: string[],
+  boundaryRoot?: string
 ): UpsertBlockResult {
-  assertNotSymlinkTarget(gitignorePath);
+  assertNotSymlinkTarget(gitignorePath, boundaryRoot);
   const unique = Array.from(new Set(entries.map((e) => e.trim()).filter(Boolean))).sort();
   const body = unique.join('\n');
   const exists = fs.existsSync(gitignorePath);
@@ -334,8 +487,11 @@ export function upsertManagedGitignoreBlock(
   };
 }
 
-export function removeManagedGitignoreBlock(gitignorePath: string): RemoveBlockResult {
-  assertNotSymlinkTarget(gitignorePath);
+export function removeManagedGitignoreBlock(
+  gitignorePath: string,
+  boundaryRoot?: string
+): RemoveBlockResult {
+  assertNotSymlinkTarget(gitignorePath, boundaryRoot);
   if (!fs.existsSync(gitignorePath)) return { action: 'not-found' };
   const existing = fs.readFileSync(gitignorePath, 'utf8');
   const { changed, content } = stripCustomManagedBlock(
@@ -354,9 +510,10 @@ export function removeManagedGitignoreBlock(gitignorePath: string): RemoveBlockR
 
 export function upsertManagedLocalExcludeBlock(
   excludePath: string,
-  entries: string[]
+  entries: string[],
+  boundaryRoot?: string
 ): UpsertBlockResult {
-  assertNotSymlinkTarget(excludePath);
+  assertNotSymlinkTarget(excludePath, boundaryRoot);
   const unique = Array.from(new Set(entries.map((e) => e.trim()).filter(Boolean))).sort();
   const body = unique.join('\n');
   const exists = fs.existsSync(excludePath);
@@ -378,8 +535,11 @@ export function upsertManagedLocalExcludeBlock(
   };
 }
 
-export function removeManagedLocalExcludeBlock(excludePath: string): RemoveBlockResult {
-  assertNotSymlinkTarget(excludePath);
+export function removeManagedLocalExcludeBlock(
+  excludePath: string,
+  boundaryRoot?: string
+): RemoveBlockResult {
+  assertNotSymlinkTarget(excludePath, boundaryRoot);
   if (!fs.existsSync(excludePath)) return { action: 'not-found' };
   const existing = fs.readFileSync(excludePath, 'utf8');
   const { changed, content } = stripCustomManagedBlock(

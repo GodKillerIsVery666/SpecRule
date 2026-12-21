@@ -21,6 +21,7 @@ import { renderArchivedFlowBanner, renderFlowBanner } from '../core/protocol.js'
 import {
   findRegisteredSliceWorktreeMatchForRed,
   parseSafeTargetedRedCommand,
+  parseTrustedBaseRedSpecialization,
   recordRedReceipt,
   verifyRedReceiptAtGreen
 } from '../core/red-receipt.js';
@@ -135,10 +136,20 @@ export async function runVerifyCommand(
     }
     const redRawCmd = (options.test ?? config.verification.testCommand ?? '').trim();
     const isCliRedOverride = Boolean(options.test?.trim());
-    const parsedSafeRed =
+    const configTestCmd = (config.verification.testCommand ?? '').trim();
+    let parsedSafeRed =
       isCliRedOverride && redRawCmd
         ? parseSafeTargetedRedCommand(projectRoot, redRawCmd)
         : null;
+    if (
+      !parsedSafeRed &&
+      isCliRedOverride &&
+      redRawCmd &&
+      configTestCmd &&
+      isCommandSetTrusted(projectRoot, [configTestCmd])
+    ) {
+      parsedSafeRed = parseTrustedBaseRedSpecialization(projectRoot, redRawCmd, configTestCmd);
+    }
     if (redRawCmd) {
       const alreadyTrusted = isCommandSetTrusted(projectRoot, [redRawCmd]);
       const safeScopedRed = Boolean(parsedSafeRed);

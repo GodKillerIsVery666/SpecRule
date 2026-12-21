@@ -507,7 +507,7 @@ export function findCrossChangeConflicts(
   return index.byChangeId.get(targetChangeId) ?? [];
 }
 
-const SCENARIO_HEADING_RE = /^####\s+(?:Scenario|场景)\b/i;
+const SCENARIO_HEADING_RE = /^####\s+(?:Scenario\b|场景(?=\s|\[|:|：|$))/i;
 const EXPLICIT_SCENARIO_ID_RE = /\[([A-Za-z][A-Za-z0-9_-]{0,15})(?::[a-z]+)?\]/;
 
 function collectDuplicateScenarioIssues(
@@ -647,7 +647,9 @@ export function validateChange(
       });
     }
     const scenarioHeadings =
-      maskMarkdownFencedCodeBlocks(microRaw).match(/^####\s+(?:Scenario|场景)\b.+$/gim) ?? [];
+      maskMarkdownFencedCodeBlocks(microRaw).match(
+        /^####\s+(?:Scenario\b|场景(?=\s|\[|:|：|$)).+$/gim
+      ) ?? [];
     if (scenarioHeadings.length === 0) {
       issues.push({
         severity: 'warning',

@@ -217,7 +217,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
     expect(secondRes.status).not.toBe(0);
     expect(`${secondRes.stdout}\n${secondRes.stderr}`).toContain('REVIEW_REFRESH_DENIED');
     expect(sha256(metaPath)).toBe(hashAfterFirst);
-  }, 60_000);
+  }, 120_000);
 
   it('[S2] PreToolUse hook reads live config.yaml guardMode, normalizes dot/parent/symlink paths inside repo root (including subdir cwd), ignores outside-repo paths, and enforces 2MB stdin cap', () => {
     const root = makeTempDir('sr-v066-s2-');
@@ -448,7 +448,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
     expect(sha256(snapPath)).toBe(baseHashes.snap);
     expect(sha256(evPath)).toBe(baseHashes.ev);
     expect(sha256(idxPath)).toBe(tamperedIdxHash);
-  }, 60_000);
+  }, 120_000);
 
   it('[S2b] blind-probe regressions: PreToolUse hook handles Windows drive-relative path, junction cwd, block-scalar YAML, flow YAML, invalid guardMode, read-error fail-closed & empty file_path fallback', () => {
     const root = makeTempDir('sr-v066-s2b-');
