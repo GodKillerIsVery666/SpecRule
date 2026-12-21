@@ -1,0 +1,22 @@
+id: fix-node20-22-tap-esm-red
+title: "修复 Node 20/22 TAP 报告器 # 前缀 ESM 缺导出 RED 识别"
+mode: quick
+phase: archive
+createdAt: 2026-12-21T11:54:50.719Z
+updatedAt: 2026-12-21T11:59:45.303Z
+baseSha: 78aa356d30fa2450f5701c41c7f373f91299c78f
+baseTree: 69803a5805bc167d14fb46296bda6cefee15a6ab
+verifiedAt: 2026-12-21T11:59:03.505Z
+verifiedFingerprint: 5416060bfe9e8a40
+review:
+  stage1: skipped
+  stage2: pass
+  tier: light
+  computedTier: light
+  reviewer: host
+  degraded: true
+  fingerprint: 5416060bfe9e8a40
+  artifactsFingerprint: fb1c83794d111d40
+  updatedAt: 2026-12-21T11:59:42.236Z
+  notes: "已验证 Node 20/22 TAP # 前缀 ESM 缺导出归为 weak RED，真实 TAP SyntaxError
+    与已导出符号伪造均严格拒为 invalid/RED_RECEIPT_INVALID。"

@@ -204,4 +204,55 @@ describe('v0.7.2 blind-audit adversarial regressions', () => {
     expect(shas).toContain(sha1);
     expect(shas).toContain(sha2);
   });
+
+  it('[S1][S2] handles Node 20/22 TAP `# ` diagnostic prefix on ESM missing-export RED while rejecting real TAP SyntaxError and spoofed TAP output', async () => {
+    const tapMissingOut = [
+      'TAP version 13',
+      "# file:///repo/tests/slug.test.mjs:3",
+      "# SyntaxError: The requested module '../src/slug.mjs' does not provide an export named 'toUniqueSlug'",
+      'not ok 1 - tests/slug.test.mjs'
+    ].join('\n');
+    expect(classifyRedOutput(tapMissingOut, 1).quality).toBe('weak');
+
+    const tapRealSyntax = [
+      'TAP version 13',
+      "# SyntaxError: Unexpected token '}'",
+      'not ok 1 - tests/bad.test.mjs'
+    ].join('\n');
+    expect(classifyRedOutput(tapRealSyntax, 1).quality).toBe('invalid');
+
+    const repo = makeTempGitRepo('sr-v072-tap-');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'tests'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'src', 'slug.mjs'), 'export function toSlug(s) { return s.toLowerCase(); }\n', 'utf8');
+    fs.writeFileSync(
+      path.join(repo, 'tests', 'slug.test.mjs'),
+      [
+        "import test from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        "import { toUniqueSlug } from '../src/slug.mjs';",
+        "test('[S1] tap missing export', () => {",
+        "  assert.equal(toUniqueSlug('A'), 'a');",
+        '});'
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    createChange(repo, { id: 'tap-red', mode: 'quick', lang: 'zh-CN' });
+    const receipt = await recordRedReceipt(repo, 'tap-red', {
+      testCommand: 'node --test --test-reporter=tap tests/slug.test.mjs'
+    });
+    expect(receipt.quality).toBe('weak');
+
+    // Spoofed TAP output on an already-exported symbol MUST still fail RED_RECEIPT_INVALID!
+    fs.writeFileSync(
+      path.join(repo, 'tests', 'tap-spoof.test.mjs'),
+      `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { toSlug } from '../src/slug.mjs';\ntest('[S2] spoof', () => {\n  assert.equal(toSlug('A'), 'a');\n  console.error("# SyntaxError: The requested module '../src/slug.mjs' does not provide an export named 'toSlug'");\n  process.exit(1);\n});\n`,
+      'utf8'
+    );
+    await expect(
+      recordRedReceipt(repo, 'tap-red', {
+        testCommand: 'node --test --test-reporter=tap tests/tap-spoof.test.mjs'
+      })
+    ).rejects.toThrow(/RED_RECEIPT_INVALID/);
+  });
 });

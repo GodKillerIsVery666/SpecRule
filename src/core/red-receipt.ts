@@ -1646,10 +1646,10 @@ export interface MissingEsmExportMatch {
 const ANSI_ESCAPE_RE = /\x1B\[[0-9;]*m/g;
 
 const NODE_ESM_MISSING_EXPORT_LINE_RE =
-  /^\s*(?:Uncaught\s+)?(?:Error:\s*)?SyntaxError:\s*The requested module\s+(['"])([^'"]+)\1\s+does not provide an export named\s+(['"])([A-Za-z_$][\w$]*)\3\.?\s*$/;
+  /^\s*(?:#\s+)?(?:Uncaught\s+)?(?:Error:\s*)?SyntaxError:\s*The requested module\s+(['"])([^'"]+)\1\s+does not provide an export named\s+(['"])([A-Za-z_$][\w$]*)\3\.?\s*$/;
 
 const BUN_ESM_MISSING_EXPORT_LINE_RE =
-  /^\s*(?:Uncaught\s+)?(?:Error:\s*)?SyntaxError:\s*Export named\s+(['"])([A-Za-z_$][\w$]*)\1\s+not found in module\s+(['"])([^'"]+)\3\.?\s*$/;
+  /^\s*(?:#\s+)?(?:Uncaught\s+)?(?:Error:\s*)?SyntaxError:\s*Export named\s+(['"])([A-Za-z_$][\w$]*)\1\s+not found in module\s+(['"])([^'"]+)\3\.?\s*$/;
 
 function extractEsmMissingExportFromLine(rawLine: string): MissingEsmExportMatch | null {
   const line = rawLine.replace(ANSI_ESCAPE_RE, '').trim();
