@@ -171,6 +171,8 @@ export function createProgram(): Command {
       runUninstallCommand(opts);
     });
 
+  const collectRepeatable = (value: string, prev: string[]): string[] => [...prev, value];
+
   program
     .command('new <change-id>')
     .description('Scaffold a new SpecRule change under specrule/changes/<change-id>/')
@@ -178,7 +180,12 @@ export function createProgram(): Command {
     .option('-m, --mode <mode>', 'Workflow mode (full | quick)')
     .option('-c, --capability <name>', 'Initial delta spec capability name (full mode)')
     .option('--no-tasks', 'Omit optional tasks.md scaffold in full mode (lean 2-doc flow)')
-    .option('--touch <globs>', 'Comma-separated write-set globs for parallel worktree conflict detection')
+    .option(
+      '--touch <globs>',
+      'Write-set glob(s) (comma-separated or repeatable) for parallel worktree conflict detection',
+      collectRepeatable,
+      []
+    )
     .option('-l, --lang <locale>', 'Template language override (zh-CN | en)')
     .action((changeId, opts) => {
       runNewCommand(changeId, {
@@ -223,7 +230,12 @@ export function createProgram(): Command {
     .command('worktree <action> [change-id]')
     .description('Manage isolated git worktrees & write-set slices (create | list | status | merge | remove)')
     .option('--slice <name>', 'Optional parallel subagent slice suffix (creates specrule/<id>-<slice>)')
-    .option('--touch <globs>', 'Comma-separated write-set globs to validate against active changes')
+    .option(
+      '--touch <globs>',
+      'Write-set glob(s) (comma-separated or repeatable) to validate against active changes',
+      collectRepeatable,
+      []
+    )
     .option('--clean', 'Remove worktree and merged branch automatically after a clean merge')
     .option('--force', 'Force-remove a dirty worktree (remove action only)')
     .option('--json', 'Output machine-readable JSON')
@@ -373,8 +385,9 @@ export function createProgram(): Command {
     });
 
   program
-    .command('sync <change-id>')
-    .description('Merge delta specs into specrule/specs/ without archiving the active change')
+    .command('sync [change-id]')
+    .description('Merge delta specs into specrule/specs/ without archiving, or sync configured read-only stores with --stores')
+    .option('--stores', 'Sync configured read-only shared spec stores (specrule/.stores & stores.lock)')
     .option('--dry-run', 'Preview delta merge without modifying living specs')
     .option('--force', 'Ignore delta merge errors')
     .option('--json', 'Output machine-readable JSON')

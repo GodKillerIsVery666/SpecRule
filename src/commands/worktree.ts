@@ -11,7 +11,7 @@ import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface WorktreeCommandOptions {
   slice?: string;
-  touch?: string;
+  touch?: string | string[];
   clean?: boolean;
   force?: boolean;
   json?: boolean;
@@ -35,12 +35,20 @@ export function runWorktreeCommand(
   }
 
   const act = action.trim().toLowerCase();
-  const touchGlobs = options.touch
+  const rawTouches = Array.isArray(options.touch)
     ? options.touch
-        .split(',')
+    : options.touch
+      ? [options.touch]
+      : [];
+  const flattenedTouches = Array.from(
+    new Set(
+      rawTouches
+        .flatMap((entry) => entry.split(','))
         .map((s) => s.trim())
         .filter(Boolean)
-    : undefined;
+    )
+  );
+  const touchGlobs = flattenedTouches.length > 0 ? flattenedTouches : undefined;
 
   try {
     if (act === 'list') {
@@ -113,16 +121,34 @@ export function runWorktreeCommand(
       console.log(
         ansi.bold(`\nWorktree Status: ${changeId}${st.slice ? ` (slice: ${st.slice})` : ''}`)
       );
-      console.log(`  Branch:   ${st.branch ?? '(none)'}`);
-      console.log(`  Path:     ${st.worktreePath ?? '(none)'}${st.exists ? '' : ' (missing)'}`);
-      console.log(`  Dirty:    ${st.dirty ? ansi.yellow('yes') : ansi.green('no')}`);
-      if (st.touchGlobs.length > 0) {
-        console.log(`  Touch:    ${st.touchGlobs.join(', ')}`);
-      }
-      if (st.outOfBoundsFiles.length > 0) {
-        console.warn(
-          ansi.yellow(`  ! Out-of-bounds files: ${st.outOfBoundsFiles.join(', ')}`)
-        );
+      if (st.slices && st.slices.length > 0) {
+        console.log(`  Slices:   ${st.slices.length} (${st.slices.map((s) => s.slice).join(', ')})`);
+        console.log(`  Dirty:    ${st.dirty ? ansi.yellow('yes') : ansi.green('no')}`);
+        for (const sl of st.slices) {
+          console.log(
+            `  - [${sl.slice ?? '?'}] ${ansi.cyan(sl.branch ?? '(none)')} ${sl.dirty ? ansi.yellow('(dirty)') : ansi.green('(clean)')} -> ${sl.worktreePath ?? '(none)'}${sl.exists ? '' : ' (missing)'}`
+          );
+          if (sl.touchGlobs.length > 0) {
+            console.log(`      Touch: ${sl.touchGlobs.join(', ')}`);
+          }
+          if (sl.outOfBoundsFiles.length > 0) {
+            console.warn(
+              ansi.yellow(`      ! Out-of-bounds files: ${sl.outOfBoundsFiles.join(', ')}`)
+            );
+          }
+        }
+      } else {
+        console.log(`  Branch:   ${st.branch ?? '(none)'}`);
+        console.log(`  Path:     ${st.worktreePath ?? '(none)'}${st.exists ? '' : ' (missing)'}`);
+        console.log(`  Dirty:    ${st.dirty ? ansi.yellow('yes') : ansi.green('no')}`);
+        if (st.touchGlobs.length > 0) {
+          console.log(`  Touch:    ${st.touchGlobs.join(', ')}`);
+        }
+        if (st.outOfBoundsFiles.length > 0) {
+          console.warn(
+            ansi.yellow(`  ! Out-of-bounds files: ${st.outOfBoundsFiles.join(', ')}`)
+          );
+        }
       }
       if (st.sliceConflicts.length > 0) {
         for (const sc of st.sliceConflicts) {

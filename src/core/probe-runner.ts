@@ -400,7 +400,46 @@ function countEffectiveCodeLines(normalized: string): number {
 const PY_STDLIB_OR_TEST =
   /^(?:pytest|unittest|os|sys|re|json|math|time|pathlib|typing|datetime|collections|itertools|functools|dataclasses|tempfile|subprocess|shutil|io|abc|enum|copy|random|hashlib|hmac|base64|uuid|decimal|fractions|asyncio|concurrent|threading|multiprocessing|logging|warnings|inspect|contextlib|tests?)(?:\.|$)/i;
 
-function probeReferencesProdCode(raw: string): boolean {
+function collectJavaProdTypeNames(projectRoot: string): string[] {
+  const srcDir = path.join(projectRoot, 'src');
+  if (!fs.existsSync(srcDir)) return [];
+  const names = new Set<string>();
+  const stack: Array<{ dir: string; depth: number }> = [{ dir: srcDir, depth: 0 }];
+  while (stack.length > 0) {
+    const { dir, depth } = stack.pop()!;
+    if (depth > 5) continue;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith('.') && entry.name !== 'test' && entry.name !== 'tests') {
+          stack.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+        }
+      } else if (entry.isFile() && /\.(?:java|kt)$/i.test(entry.name)) {
+        const stem = path.basename(entry.name, path.extname(entry.name));
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)) names.add(stem);
+        try {
+          const text = stripCommentsPreservingLiterals(
+            fs.readFileSync(path.join(dir, entry.name), 'utf8'),
+            'c-family'
+          );
+          for (const tm of text.matchAll(/\b(?:class|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
+            if (tm[1]) names.add(tm[1]);
+          }
+        } catch {
+          // Ignore unreadable Java source
+        }
+      }
+    }
+  }
+  return Array.from(names);
+}
+
+function probeReferencesProdCode(raw: string, projectRoot?: string, relPath?: string): boolean {
   // JS / TS imports or require targeting prod directories
   if (
     /(?:from\s+['"][^'"]*(?:\/src\/|\/lib\/|\/dist\/|\/app\/)|import\s+[a-zA-Z0-9_.]+\s+from|require\s*\(\s*['"][^'"]*(?:\/src\/|\/lib\/|\/dist\/))/i.test(
@@ -458,6 +497,21 @@ function probeReferencesProdCode(raw: string): boolean {
       return true;
     }
   }
+  // Default-package or same-package Java/Kotlin probes referencing declared `src/` production types directly
+  if (projectRoot && relPath && /\.(?:java|kt)$/i.test(relPath)) {
+    const prodTypes = collectJavaProdTypeNames(projectRoot);
+    if (prodTypes.length > 0) {
+      const cleaned = stripStringLiteralsForScan(stripCommentsPreservingLiterals(raw, 'c-family'));
+      const selfStem = path.basename(relPath, path.extname(relPath));
+      for (const typeName of prodTypes) {
+        if (typeName === selfStem) continue;
+        const re = new RegExp(`\\b${typeName}\\b`);
+        if (re.test(cleaned)) {
+          return true;
+        }
+      }
+    }
+  }
   return false;
 }
 
@@ -474,7 +528,7 @@ export function probeFileHint(lang: ProbeHintLang): string {
     case 'csharp':
       return '.probes/__sr_probe_adversarial.cs';
     case 'java':
-      return '.probes/__sr_probe_adversarial.java';
+      return '.probes/SrProbeAdversarialTest.java';
     case 'cpp':
       return '.probes/__sr_probe_adversarial.cpp';
     default:
@@ -485,13 +539,15 @@ export function probeFileHint(lang: ProbeHintLang): string {
 export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
   try {
     const cfg = loadConfig(projectRoot);
-    const tc = (cfg.verification.testCommand ?? '').toLowerCase();
-    if (/\b(?:pytest|unittest|python3?|py)\b/.test(tc)) return 'python';
-    if (/\bcargo\b/.test(tc)) return 'rust';
-    if (/\bgo\s+test\b/.test(tc)) return 'go';
-    if (/\bdotnet\b/.test(tc)) return 'csharp';
-    if (/\b(?:mvn|gradle|gradlew)\b/.test(tc)) return 'java';
-    if (/\bctest\b/.test(tc)) return 'cpp';
+    const cmds = `${cfg.verification.testCommand ?? ''} ${cfg.verification.probeCommand ?? ''}`.toLowerCase();
+    if (/\bcargo\b/.test(cmds)) return 'rust';
+    if (/\bgo\s+test\b/.test(cmds)) return 'go';
+    if (/\bdotnet\b/.test(cmds)) return 'csharp';
+    if (/\b(?:mvn|gradle|gradlew|javac)\b|\bjava\s+(?:-|[a-z0-9_./\\])/.test(cmds)) return 'java';
+    if (/\bctest\b/.test(cmds)) return 'cpp';
+    if (/(?:^|[;&|]\s*|\s)(?:pytest|python3?|py)(?:\.exe)?(?:\s|$)|\bunittest\b/.test(cmds)) {
+      return 'python';
+    }
   } catch {
     // Fallback to manifest probing
   }
@@ -520,17 +576,48 @@ export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
   }
   const srcDir = path.join(projectRoot, 'src');
   if (fs.existsSync(srcDir)) {
+    const counts: Record<ProbeHintLang, number> = {
+      java: 0,
+      rust: 0,
+      go: 0,
+      csharp: 0,
+      cpp: 0,
+      python: 0,
+      js: 0
+    };
     try {
-      const stack = [srcDir];
+      const stack: Array<{ dir: string; depth: number }> = [{ dir: srcDir, depth: 0 }];
       while (stack.length > 0) {
-        const cur = stack.pop()!;
-        for (const entry of fs.readdirSync(cur, { withFileTypes: true })) {
-          if (entry.isFile() && entry.name.endsWith('.py')) return 'python';
-          if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== '__pycache__') {
-            stack.push(path.join(cur, entry.name));
+        const { dir, depth } = stack.pop()!;
+        if (depth > 5) continue;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          if (entry.isDirectory()) {
+            if (!entry.name.startsWith('.') && entry.name !== '__pycache__' && entry.name !== 'node_modules') {
+              stack.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+            }
+            continue;
           }
+          if (!entry.isFile()) continue;
+          const lower = entry.name.toLowerCase();
+          if (/\.(?:java|kt)$/.test(lower)) counts.java++;
+          else if (lower.endsWith('.rs')) counts.rust++;
+          else if (lower.endsWith('.go')) counts.go++;
+          else if (lower.endsWith('.cs')) counts.csharp++;
+          else if (/\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/.test(lower)) counts.cpp++;
+          else if (lower.endsWith('.py')) counts.python++;
+          else if (/\.[cm]?[jt]sx?$/.test(lower)) counts.js++;
         }
       }
+      const priorityOrder: ProbeHintLang[] = ['java', 'rust', 'go', 'csharp', 'cpp', 'python', 'js'];
+      let bestLang: ProbeHintLang = 'js';
+      let bestCount = 0;
+      for (const lang of priorityOrder) {
+        if (counts[lang] > bestCount) {
+          bestCount = counts[lang];
+          bestLang = lang;
+        }
+      }
+      if (bestCount > 0) return bestLang;
     } catch {
       // Ignore unreadable src
     }
@@ -635,8 +722,12 @@ function staticAuditProbeFiles(
     if (specInfo.scenarioIds.size > 0) {
       for (const b of blocks) {
         const tagSource = `${b.id} ${b.headerContext ?? ''}`;
-        const rawBracketTokens = Array.from(tagSource.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map(
-          (m) => m[1]!.toUpperCase()
+        const rawBracketTokens = Array.from(
+          new Set(
+            Array.from(tagSource.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map((m) =>
+              m[1]!.toUpperCase()
+            )
+          )
         );
         const identWords = splitIdentifierWords(tagSource);
         const identWordsUpper = new Set(identWords.map((w) => w.toUpperCase()));
@@ -681,7 +772,7 @@ function staticAuditProbeFiles(
       );
     }
 
-    if (probeReferencesProdCode(raw)) {
+    if (probeReferencesProdCode(raw, projectRoot, rel)) {
       referencesProdCode = true;
     }
   }

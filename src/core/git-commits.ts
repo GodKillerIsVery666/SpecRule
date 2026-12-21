@@ -2,10 +2,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MergedCommitRecord } from '../types.js';
-import { toPosixPath } from './paths.js';
+import { SpecRuleError } from './errors.js';
+import { getChangeDir, isValidChangeId, toPosixPath } from './paths.js';
 
 const COMMIT_SHA_REGEX = /^[0-9a-f]{7,64}$/i;
 const IS_CASE_INSENSITIVE_OS = process.platform === 'win32' || process.platform === 'darwin';
+export const GIT_EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 export const MAX_MERGED_COMMITS = 50;
 export const MAX_MERGED_COMMIT_FILES = 200;
 
@@ -280,4 +282,360 @@ export function resolveValidMergedCommits(
   mergedCommits?: readonly MergedCommitRecord[]
 ): MergedCommitRecord[] {
   return inspectMergedCommits(cwd, mergedCommits).valid;
+}
+
+export function resolvePostMergeDirectDiffRange(
+  projectRoot: string,
+  validMergedCommits: readonly MergedCommitRecord[]
+): string[] | null {
+  if (validMergedCommits.length === 0) return null;
+  const headSha = resolveGitRevSha(projectRoot, 'HEAD');
+  if (!headSha) return null;
+  // Find the latest merged commit along HEAD ancestry (a mergeSha that is NOT a proper ancestor of any other mergeSha)
+  let latest: string | null = null;
+  for (const mc of validMergedCommits) {
+    const ms = normalizeCommitSha(mc.mergeSha);
+    if (ms === headSha) return null; // HEAD is already at a recorded merge commit -> zero post-merge direct commits
+    if (!latest) {
+      latest = ms;
+    } else if (checkGitAncestor(projectRoot, latest, ms) === 'ancestor') {
+      latest = ms;
+    }
+  }
+  if (!latest || latest === headSha) return null;
+  if (checkGitAncestor(projectRoot, latest, headSha) === 'ancestor') {
+    return [`${latest}..HEAD`];
+  }
+  return null;
+}
+
+export function getAnchorRefName(changeId: string): string {
+  if (!isValidChangeId(changeId)) {
+    throw new SpecRuleError('INVALID_CHANGE_ID', `Invalid change ID "${changeId}".`);
+  }
+  return `refs/specrule/anchors/${changeId}`;
+}
+
+function readGitObjectType(cwd: string, sha: string): string | null {
+  const res = spawnSync('git', ['cat-file', '-t', sha], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore']
+  });
+  return res.status === 0 ? (res.stdout ?? '').trim() : null;
+}
+
+function resolveGitRevSha(cwd: string, rev: string): string | null {
+  const res = spawnSync('git', ['rev-parse', '--verify', '--quiet', rev], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore']
+  });
+  if (res.status !== 0) return null;
+  const sha = (res.stdout ?? '').trim();
+  return isValidCommitSha(sha) ? normalizeCommitSha(sha) : null;
+}
+
+/**
+ * Captures the change's initial Git baseline (`baseSha`, `baseTree`) and writes an immutable
+ * local Git ref `refs/specrule/anchors/<changeId>` outside the working tree so subsequent
+ * mid-change commits or `.specrule.yaml` edits cannot silently whitewash governance audits.
+ */
+export function captureChangeBaselineAnchor(
+  projectRoot: string,
+  changeId: string
+): { baseSha?: string; baseTree?: string } {
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (!gitCtx.isGit) return {};
+  if (!gitCtx.hasHead) {
+    if (isValidChangeId(changeId)) {
+      // Materialize the canonical empty tree object in `.git/objects` so `update-ref` succeeds even on brand-new unborn repos
+      spawnSync('git', ['mktree'], { cwd: projectRoot, input: '', encoding: 'utf8', stdio: ['pipe', 'ignore', 'ignore'] });
+      const refName = getAnchorRefName(changeId);
+      spawnSync('git', ['update-ref', refName, GIT_EMPTY_TREE_SHA], {
+        cwd: projectRoot,
+        stdio: 'ignore'
+      });
+    }
+    return { baseSha: GIT_EMPTY_TREE_SHA, baseTree: GIT_EMPTY_TREE_SHA };
+  }
+  const headSha = resolveGitRevSha(projectRoot, 'HEAD');
+  const treeSha = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+  if (!headSha || !treeSha) return {};
+  if (isValidChangeId(changeId)) {
+    const refName = getAnchorRefName(changeId);
+    spawnSync('git', ['update-ref', refName, headSha], {
+      cwd: projectRoot,
+      stdio: 'ignore'
+    });
+  }
+  return { baseSha: headSha, baseTree: treeSha };
+}
+
+/**
+ * Removes `refs/specrule/anchors/<changeId>` using optimistic CAS (`update-ref -d <ref> <oldSha>`)
+ * when a change is archived or abandoned so concurrent operations cannot clobber refs.
+ */
+export function deleteChangeBaselineAnchor(projectRoot: string, changeId: string): void {
+  if (!isValidChangeId(changeId)) return;
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (!gitCtx.isGit) return;
+  const refName = getAnchorRefName(changeId);
+  const currentRefSha = resolveGitRevSha(projectRoot, refName);
+  if (!currentRefSha) return;
+  spawnSync('git', ['update-ref', '-d', refName, currentRefSha], {
+    cwd: projectRoot,
+    stdio: 'ignore'
+  });
+}
+
+function readBaseShaAtRedFromReceipt(projectRoot: string, changeId: string): string | null {
+  if (!isValidChangeId(changeId)) return null;
+  try {
+    const receiptPath = path.join(getChangeDir(projectRoot, changeId), '.red-receipt.json');
+    if (!fs.existsSync(receiptPath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(receiptPath, 'utf8')) as { baseShaAtRed?: unknown };
+    if (typeof parsed?.baseShaAtRed === 'string' && parsed.baseShaAtRed.trim()) {
+      return parsed.baseShaAtRed.trim();
+    }
+  } catch {
+    // Corrupt receipt handled separately by red-receipt verification
+  }
+  return null;
+}
+
+export interface ResolvedBaselineDiffRange {
+  /** Git diff revision args (e.g. `["<baseSha>..HEAD"]` or `["<baseTree>", "<headSha>"]`) or `null` when no committed delta exists. */
+  diffArgs: string[] | null;
+  anchorSha?: string;
+  anchorTree?: string;
+}
+
+/**
+ * Verifies change baseline anchor integrity and resolves the committed Git diff range since
+ * `specrule new`. Fails closed (`BASELINE_TAMPERED`) if `.specrule.yaml` drifted from
+ * `refs/specrule/anchors/<id>`, drifted from `.red-receipt.json`, or points to unreachable objects.
+ * Supports `git commit --amend` / `rebase` safely via `baseTree..HEAD` fallback.
+ */
+export function resolveVerifiedBaselineDiffRange(
+  projectRoot: string,
+  changeId: string | undefined,
+  meta: { baseSha?: string; baseTree?: string; hasMergedCommits?: boolean }
+): ResolvedBaselineDiffRange {
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (!gitCtx.isGit) {
+    return { diffArgs: null };
+  }
+
+  const refSha =
+    changeId && isValidChangeId(changeId)
+      ? resolveGitRevSha(projectRoot, getAnchorRefName(changeId))
+      : null;
+  const baseShaAtRed = changeId ? readBaseShaAtRedFromReceipt(projectRoot, changeId) : null;
+
+  const rawMetaBaseSha = typeof meta.baseSha === 'string' ? meta.baseSha.trim() : '';
+  const rawMetaBaseTree = typeof meta.baseTree === 'string' ? meta.baseTree.trim() : '';
+
+  if (rawMetaBaseSha && !isValidCommitSha(rawMetaBaseSha)) {
+    throw new SpecRuleError(
+      'BASELINE_TAMPERED',
+      `BASELINE_TAMPERED: Invalid baseSha "${rawMetaBaseSha}" in .specrule.yaml.`
+    );
+  }
+  if (rawMetaBaseTree && !isValidCommitSha(rawMetaBaseTree)) {
+    throw new SpecRuleError(
+      'BASELINE_TAMPERED',
+      `BASELINE_TAMPERED: Invalid baseTree "${rawMetaBaseTree}" in .specrule.yaml.`
+    );
+  }
+
+  const normMetaBaseSha = rawMetaBaseSha ? normalizeCommitSha(rawMetaBaseSha) : '';
+  const normMetaBaseTree = rawMetaBaseTree ? normalizeCommitSha(rawMetaBaseTree) : '';
+
+  if (refSha && !normMetaBaseSha) {
+    const curHead = gitCtx.hasHead ? resolveGitRevSha(projectRoot, 'HEAD') : null;
+    if (!(meta.hasMergedCommits && curHead && curHead === refSha)) {
+      throw new SpecRuleError(
+        'BASELINE_TAMPERED',
+        `BASELINE_TAMPERED: baseSha was removed from .specrule.yaml while Git anchor ref (${refSha.slice(0, 12)}) still exists.`
+      );
+    }
+  }
+  if (refSha && normMetaBaseSha && refSha !== normMetaBaseSha) {
+    throw new SpecRuleError(
+      'BASELINE_TAMPERED',
+      `BASELINE_TAMPERED: .specrule.yaml baseSha (${normMetaBaseSha.slice(0, 12)}) does not match Git anchor ref (${refSha.slice(0, 12)}).`
+    );
+  }
+  if (baseShaAtRed) {
+    if (!isValidCommitSha(baseShaAtRed)) {
+      throw new SpecRuleError(
+        'BASELINE_TAMPERED',
+        `BASELINE_TAMPERED: Invalid baseShaAtRed "${baseShaAtRed}" in .red-receipt.json.`
+      );
+    }
+    const normRedBase = normalizeCommitSha(baseShaAtRed);
+    if (!normMetaBaseSha || normRedBase !== normMetaBaseSha) {
+      throw new SpecRuleError(
+        'BASELINE_TAMPERED',
+        `BASELINE_TAMPERED: baseSha drifted since TDD RED receipt (${normRedBase.slice(0, 12)} -> ${normMetaBaseSha ? normMetaBaseSha.slice(0, 12) : 'missing'}).`
+      );
+    }
+  }
+
+  // Legacy/pre-v0.7.0 change with no baseline anchor recorded -> preserve backward compatibility
+  if (!refSha && !normMetaBaseSha && !normMetaBaseTree) {
+    return { diffArgs: null };
+  }
+
+  const anchorSha = refSha || normMetaBaseSha;
+  if (!gitCtx.hasHead) {
+    if (anchorSha === GIT_EMPTY_TREE_SHA || (!anchorSha && normMetaBaseTree === GIT_EMPTY_TREE_SHA)) {
+      return { diffArgs: null, anchorSha: GIT_EMPTY_TREE_SHA };
+    }
+    throw new SpecRuleError(
+      'BASELINE_TAMPERED',
+      `BASELINE_TAMPERED: Repository has no HEAD commit but change anchors non-empty baseline "${anchorSha || normMetaBaseTree}".`
+    );
+  }
+
+  const headSha = resolveGitRevSha(projectRoot, 'HEAD');
+  if (!headSha) {
+    throw new SpecRuleError('BASELINE_TAMPERED', 'BASELINE_TAMPERED: Failed to resolve HEAD commit.');
+  }
+
+  if (anchorSha === GIT_EMPTY_TREE_SHA) {
+    return { diffArgs: [GIT_EMPTY_TREE_SHA, headSha], anchorSha, anchorTree: GIT_EMPTY_TREE_SHA };
+  }
+
+  if (!anchorSha) {
+    // Only baseTree present
+    if (normMetaBaseTree && readGitObjectType(projectRoot, normMetaBaseTree) === 'tree') {
+      const headTree = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+      return {
+        diffArgs: headTree && headTree === normMetaBaseTree ? null : [normMetaBaseTree, headSha],
+        anchorSha: normMetaBaseTree,
+        anchorTree: normMetaBaseTree
+      };
+    }
+    throw new SpecRuleError(
+      'BASELINE_TAMPERED',
+      `BASELINE_TAMPERED: Baseline baseTree "${normMetaBaseTree}" is unreachable.`
+    );
+  }
+
+  if (anchorSha === headSha) {
+    const headTree = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+    if (normMetaBaseTree) {
+      if (!headTree || headTree !== normMetaBaseTree) {
+        throw new SpecRuleError(
+          'BASELINE_TAMPERED',
+          `BASELINE_TAMPERED: .specrule.yaml baseTree (${normMetaBaseTree.slice(0, 12)}) does not match anchor commit tree.`
+        );
+      }
+    }
+    return { diffArgs: null, anchorSha, ...(headTree ? { anchorTree: headTree } : {}) };
+  }
+
+  const ancestorStatus = checkGitAncestor(projectRoot, anchorSha, 'HEAD');
+  if (ancestorStatus === 'ancestor') {
+    const anchorTree = resolveGitRevSha(projectRoot, `${anchorSha}^{tree}`);
+    if (normMetaBaseTree) {
+      if (!anchorTree || anchorTree !== normMetaBaseTree) {
+        throw new SpecRuleError(
+          'BASELINE_TAMPERED',
+          `BASELINE_TAMPERED: .specrule.yaml baseTree (${normMetaBaseTree.slice(0, 12)}) does not match baseSha tree.`
+        );
+      }
+    }
+    return { diffArgs: [`${anchorSha}..HEAD`], anchorSha, ...(anchorTree ? { anchorTree } : {}) };
+  }
+
+  if (ancestorStatus === 'not-ancestor') {
+    // Amended or rebased commit: compare against exact anchored tree snapshot (`baseTree` or `anchorSha^{tree}`)
+    const resolvedAnchorTree = resolveGitRevSha(projectRoot, `${anchorSha}^{tree}`);
+    if (normMetaBaseTree && resolvedAnchorTree && normMetaBaseTree !== resolvedAnchorTree) {
+      throw new SpecRuleError(
+        'BASELINE_TAMPERED',
+        `BASELINE_TAMPERED: .specrule.yaml baseTree (${normMetaBaseTree.slice(0, 12)}) does not match anchor commit tree.`
+      );
+    }
+    const effectiveTree =
+      resolvedAnchorTree ??
+      (normMetaBaseTree && readGitObjectType(projectRoot, normMetaBaseTree) === 'tree'
+        ? normMetaBaseTree
+        : null);
+    if (!effectiveTree) {
+      throw new SpecRuleError(
+        'BASELINE_TAMPERED',
+        `BASELINE_TAMPERED: Baseline anchor "${anchorSha.slice(0, 12)}" is neither a HEAD ancestor nor has a reachable tree object.`
+      );
+    }
+    const headTree = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+    return {
+      diffArgs: headTree && headTree === effectiveTree ? null : [effectiveTree, headSha],
+      anchorSha,
+      anchorTree: effectiveTree
+    };
+  }
+
+  // `missing-object`: fabricated SHA or missing commit object -> always fail closed (never allow baseTree=HEAD^{tree} whitewash!)
+  throw new SpecRuleError(
+    'BASELINE_TAMPERED',
+    `BASELINE_TAMPERED: Baseline anchor object "${anchorSha.slice(0, 12)}" is missing or unreachable in Git history.`
+  );
+}
+
+export interface MergedCommitDirectGapRanges {
+  /** Direct commits landed on primary branch BEFORE the earliest worktree slice branched (`anchorSha..earliestBaseSha`). */
+  preMergeDiffArgs: string[] | null;
+  /** Direct commits landed on primary branch AFTER the latest worktree slice merged (`latestMergeSha..HEAD`). */
+  postMergeDiffArgs: string[] | null;
+  /** Gap ranges strictly BETWEEN consecutive slices (`prevMergeSha..nextBaseSha`) for high-risk content inspection. */
+  interleavedGapRanges: string[][];
+}
+
+export function resolveMergedCommitDirectGaps(
+  projectRoot: string,
+  baseline: ResolvedBaselineDiffRange,
+  validMergedCommits: readonly MergedCommitRecord[]
+): MergedCommitDirectGapRanges {
+  if (validMergedCommits.length === 0) {
+    return { preMergeDiffArgs: null, postMergeDiffArgs: null, interleavedGapRanges: [] };
+  }
+  const postMergeDiffArgs = resolvePostMergeDirectDiffRange(projectRoot, validMergedCommits);
+
+  // Order merged commits topologically along ancestry (earliest -> latest)
+  const ordered = [...validMergedCommits].sort((a, b) => {
+    const ma = normalizeCommitSha(a.mergeSha);
+    const mb = normalizeCommitSha(b.mergeSha);
+    if (ma === mb) return 0;
+    if (checkGitAncestor(projectRoot, ma, mb) === 'ancestor') return -1;
+    if (checkGitAncestor(projectRoot, mb, ma) === 'ancestor') return 1;
+    return 0;
+  });
+
+  let preMergeDiffArgs: string[] | null = null;
+  const earliestBase = normalizeCommitSha(ordered[0]!.baseSha);
+  const anchorSha = baseline.anchorSha;
+  if (anchorSha && anchorSha !== earliestBase) {
+    if (anchorSha === GIT_EMPTY_TREE_SHA) {
+      preMergeDiffArgs = [GIT_EMPTY_TREE_SHA, earliestBase];
+    } else if (checkGitAncestor(projectRoot, anchorSha, earliestBase) === 'ancestor') {
+      preMergeDiffArgs = [`${anchorSha}..${earliestBase}`];
+    } else if (baseline.anchorTree) {
+      preMergeDiffArgs = [baseline.anchorTree, earliestBase];
+    }
+  }
+
+  const interleavedGapRanges: string[][] = [];
+  for (let i = 0; i + 1 < ordered.length; i++) {
+    const prevMerge = normalizeCommitSha(ordered[i]!.mergeSha);
+    const nextBase = normalizeCommitSha(ordered[i + 1]!.baseSha);
+    if (prevMerge !== nextBase && checkGitAncestor(projectRoot, prevMerge, nextBase) === 'ancestor') {
+      interleavedGapRanges.push([`${prevMerge}..${nextBase}`]);
+    }
+  }
+
+  return { preMergeDiffArgs, postMergeDiffArgs, interleavedGapRanges };
 }

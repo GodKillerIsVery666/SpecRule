@@ -149,6 +149,7 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
         branch: typeof parsed.branch === 'string' ? parsed.branch : undefined,
         worktree: typeof parsed.worktree === 'string' ? parsed.worktree : undefined,
         baseSha: typeof parsed.baseSha === 'string' ? parsed.baseSha : undefined,
+        baseTree: typeof parsed.baseTree === 'string' ? parsed.baseTree : undefined,
         worktreeSlices: normalizeWorktreeSlices(parsed.worktreeSlices),
         mergedCommits: normalizeMergedCommits(parsed.mergedCommits),
         touchGlobs: Array.isArray(parsed.touchGlobs)

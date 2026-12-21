@@ -71,6 +71,7 @@ export interface WorktreeStatusResult {
   outOfBoundsFiles: string[];
   sliceConflicts: WriteSetSliceConflict[];
   crossChangeConflicts: ChangeTouchConflict[];
+  slices?: WorktreeStatusResult[];
 }
 
 export interface MergeWorktreeResult {
@@ -605,7 +606,7 @@ export function createChangeWorktree(
   } else {
     meta.worktree = worktreePath;
     meta.branch = branch;
-    if (baseSha) meta.baseSha = baseSha;
+    if (baseSha && !meta.baseSha) meta.baseSha = baseSha;
     if (effectiveTouchGlobs.length > 0) {
       meta.touchGlobs = effectiveTouchGlobs;
     }
@@ -731,6 +732,33 @@ export function getChangeWorktreeStatus(
     throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
   }
   const meta = readChangeMetadata(changeDir, changeId);
+  if (!slice && !meta.worktree && meta.worktreeSlices && Object.keys(meta.worktreeSlices).length > 0) {
+    const sliceNames = Object.keys(meta.worktreeSlices).sort();
+    const sliceStatuses = sliceNames.map((s) =>
+      getChangeWorktreeStatus(projectRoot, changeId, { slice: s })
+    );
+    const aggChanged = Array.from(new Set(sliceStatuses.flatMap((s) => s.changedFiles))).sort();
+    const aggTouch = Array.from(new Set(sliceStatuses.flatMap((s) => s.touchGlobs)));
+    const aggOob = Array.from(new Set(sliceStatuses.flatMap((s) => s.outOfBoundsFiles))).sort();
+    const tasksPath = path.join(changeDir, 'tasks.md');
+    const sliceConflicts = fs.existsSync(tasksPath)
+      ? findTaskSliceConflicts(parseTaskFileSlices(fs.readFileSync(tasksPath, 'utf8')))
+      : [];
+    const crossChangeConflicts = sliceStatuses.flatMap((s) => s.crossChangeConflicts);
+    return {
+      changeId,
+      worktreePath: null,
+      branch: null,
+      exists: sliceStatuses.some((s) => s.exists),
+      dirty: sliceStatuses.some((s) => s.dirty),
+      changedFiles: aggChanged,
+      touchGlobs: aggTouch,
+      outOfBoundsFiles: aggOob,
+      sliceConflicts,
+      crossChangeConflicts,
+      slices: sliceStatuses
+    };
+  }
   const sliceRec = slice ? meta.worktreeSlices?.[slice] : undefined;
   const worktreePath = slice ? (sliceRec?.worktree ?? null) : (meta.worktree ?? null);
   const branch = slice ? (sliceRec?.branch ?? null) : (meta.branch ?? null);
@@ -1039,7 +1067,6 @@ export function mergeChangeWorktree(
   if (options.clean && !slice) {
     delete reconciledMeta.worktree;
     delete reconciledMeta.branch;
-    delete reconciledMeta.baseSha;
   }
   reconciledMeta.updatedAt = now;
   writeFileAtomically(
@@ -1068,13 +1095,46 @@ export function removeChangeWorktree(
 
   const repoRoot = resolveGitTopLevel(projectRoot);
   const changeDir = getChangeDir(projectRoot, changeId);
-  if (!fs.existsSync(changeDir)) {
-    throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+  const hasActiveChange = fs.existsSync(changeDir);
+  let meta: ChangeMetadata | null = null;
+  let worktreePath: string | null = null;
+  let branch: string | null = null;
+
+  if (hasActiveChange) {
+    meta = readChangeMetadata(changeDir, changeId);
+    const sliceRec = slice ? meta.worktreeSlices?.[slice] : undefined;
+    worktreePath = slice ? (sliceRec?.worktree ?? null) : (meta.worktree ?? null);
+    branch = slice ? (sliceRec?.branch ?? null) : (meta.branch ?? null);
+  } else {
+    // Allow post-archive / post-abandon cleanup of orphaned worktrees matching `specrule/<id>` or `specrule/<id>-<slice>`
+    const expectedBranch = slice ? `specrule/${changeId}-${slice}` : `specrule/${changeId}`;
+    if (!isSafeBranchRef(expectedBranch)) {
+      throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+    }
+    const allWorktrees = listChangeWorktrees(projectRoot);
+    const matchedWt = allWorktrees.find((wt) => wt.branch === expectedBranch);
+    const hasLocalBr = localBranchExists(repoRoot, expectedBranch);
+    if (!matchedWt && !hasLocalBr) {
+      throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
+    }
+    worktreePath = matchedWt?.worktreePath ?? null;
+    branch = expectedBranch;
   }
-  const meta = readChangeMetadata(changeDir, changeId);
-  const sliceRec = slice ? meta.worktreeSlices?.[slice] : undefined;
-  const worktreePath = slice ? (sliceRec?.worktree ?? null) : (meta.worktree ?? null);
-  const branch = slice ? (sliceRec?.branch ?? null) : (meta.branch ?? null);
+
+  // For archived/abandoned changes, refuse to remove unmerged branches/worktrees without --force
+  // BEFORE deleting the worktree directory so unmerged commits are never silently orphaned.
+  if (!hasActiveChange && !options.force && branch && isSafeBranchRef(branch) && localBranchExists(repoRoot, branch)) {
+    const mergedCheck = spawnSync('git', ['merge-base', '--is-ancestor', branch, 'HEAD'], {
+      cwd: repoRoot,
+      stdio: 'ignore'
+    });
+    if (mergedCheck.status !== 0) {
+      throw new SpecRuleError(
+        'WORKTREE_ERROR',
+        `Refusing to remove unmerged worktree branch "${branch}" after archive without --force. Merge it first or pass --force.`
+      );
+    }
+  }
 
   let removed = false;
   if (worktreePath && fs.existsSync(worktreePath)) {
@@ -1113,41 +1173,48 @@ export function removeChangeWorktree(
       encoding: 'utf8'
     });
     branchDeleted = brRes.status === 0;
+    if (!branchDeleted && !hasActiveChange && !options.force) {
+      throw new SpecRuleError(
+        'WORKTREE_ERROR',
+        `Refusing to remove unmerged branch "${branch}" without --force: ${(brRes.stderr || brRes.stdout || '').trim()}`
+      );
+    }
   }
   const branchStillExists = Boolean(
     branch && isSafeBranchRef(branch) && localBranchExists(repoRoot, branch)
   );
 
-  if (slice) {
-    if (meta.worktreeSlices && meta.worktreeSlices[slice]) {
-      if (!branchStillExists) {
-        delete meta.worktreeSlices[slice];
-        if (Object.keys(meta.worktreeSlices).length === 0) {
-          delete meta.worktreeSlices;
+  if (hasActiveChange && meta) {
+    if (slice) {
+      if (meta.worktreeSlices && meta.worktreeSlices[slice]) {
+        if (!branchStillExists) {
+          delete meta.worktreeSlices[slice];
+          if (Object.keys(meta.worktreeSlices).length === 0) {
+            delete meta.worktreeSlices;
+          }
+        } else {
+          // Branch kept (unmerged without --force): retain branch record while clearing worktree path
+          meta.worktreeSlices[slice] = { ...meta.worktreeSlices[slice]!, worktree: '' };
         }
-      } else {
-        // Branch kept (unmerged without --force): retain branch record while clearing worktree path
-        meta.worktreeSlices[slice] = { ...meta.worktreeSlices[slice]!, worktree: '' };
+      }
+    } else {
+      delete meta.worktree;
+      if (!branchStillExists) {
+        delete meta.branch;
       }
     }
-  } else {
-    delete meta.worktree;
-    if (!branchStillExists) {
-      delete meta.branch;
-      delete meta.baseSha;
+    const prunedSlices = pruneDeadWorktreeSlices(repoRoot, meta.worktreeSlices);
+    if (prunedSlices) {
+      meta.worktreeSlices = prunedSlices;
+    } else {
+      delete meta.worktreeSlices;
     }
+    meta.updatedAt = new Date().toISOString();
+    writeFileAtomically(
+      path.join(changeDir, CHANGE_META_FILE),
+      YAML.stringify(meta, { indent: 2 })
+    );
   }
-  const prunedSlices = pruneDeadWorktreeSlices(repoRoot, meta.worktreeSlices);
-  if (prunedSlices) {
-    meta.worktreeSlices = prunedSlices;
-  } else {
-    delete meta.worktreeSlices;
-  }
-  meta.updatedAt = new Date().toISOString();
-  writeFileAtomically(
-    path.join(changeDir, CHANGE_META_FILE),
-    YAML.stringify(meta, { indent: 2 })
-  );
 
   return {
     changeId,

@@ -54,9 +54,40 @@ function findRegexLiteralEnd(code: string, slashIdx: number): number {
   return -1;
 }
 
+function tryMatchRustRawStringEnd(code: string, startIdx: number): number {
+  const ch = code[startIdx];
+  if (ch !== 'r' && !(ch === 'b' && code[startIdx + 1] === 'r')) return -1;
+  const prev = startIdx > 0 ? code[startIdx - 1]! : '';
+  if (/[A-Za-z0-9_$]/.test(prev)) return -1;
+  const rStart = ch === 'b' ? startIdx + 2 : startIdx + 1;
+  let hashes = 0;
+  while (rStart + hashes < code.length && code[rStart + hashes] === '#') hashes++;
+  if (code[rStart + hashes] !== '"') return -1;
+  const closing = '"' + '#'.repeat(hashes);
+  const closePos = code.indexOf(closing, rStart + hashes + 1);
+  return closePos === -1 ? code.length : closePos + closing.length;
+}
+
+function tryMatchTripleDoubleQuoteEnd(code: string, startIdx: number): number {
+  if (code.slice(startIdx, startIdx + 3) !== '"""') return -1;
+  if (startIdx > 0 && code[startIdx - 1] === '@') return -1; // C# verbatim string `@""""`
+  let j = startIdx + 3;
+  while (j < code.length) {
+    if (code[j] === '\\') {
+      j += 2;
+      continue;
+    }
+    if (code.slice(j, j + 3) === '"""') {
+      return j + 3;
+    }
+    j++;
+  }
+  return code.length;
+}
+
 /**
  * Zero-dependency lexical comment stripper that preserves string, template, char,
- * triple-quoted, and JS regex literals (e.g. `'https://example.com'` stays intact).
+ * triple-quoted, Rust raw string, and JS regex literals (e.g. `'https://example.com'` stays intact).
  */
 export function stripCommentsPreservingLiterals(
   code: string,
@@ -131,7 +162,45 @@ export function stripCommentsPreservingLiterals(
       continue;
     }
 
+    // Rust raw string literal `r"..."`, `r#"..."#`, `br#"..."#`
+    if (ch === 'r' || (ch === 'b' && next === 'r')) {
+      const rawEnd = tryMatchRustRawStringEnd(code, i);
+      if (rawEnd !== -1) {
+        out += code.slice(i, rawEnd);
+        i = rawEnd - 1;
+        prevNonWs = '"';
+        continue;
+      }
+    }
+
+    // Java/Kotlin triple-quoted text block `"""..."""`
+    if (ch === '"' && code.slice(i, i + 3) === '"""') {
+      const tbEnd = tryMatchTripleDoubleQuoteEnd(code, i);
+      if (tbEnd !== -1) {
+        out += code.slice(i, tbEnd);
+        i = tbEnd - 1;
+        prevNonWs = '"';
+        continue;
+      }
+    }
+
     // Double-quoted string literal (handles C# verbatim @"..." and standard escapes)
+    if (ch === 'r' || (ch === 'b' && next === 'r')) {
+      const rawEnd = tryMatchRustRawStringEnd(code, i);
+      if (rawEnd !== -1) {
+        i = rawEnd - 1;
+        prevNonWs = '"';
+        continue;
+      }
+    }
+    if (ch === '"' && code.slice(i, i + 3) === '"""') {
+      const tbEnd = tryMatchTripleDoubleQuoteEnd(code, i);
+      if (tbEnd !== -1) {
+        i = tbEnd - 1;
+        prevNonWs = '"';
+        continue;
+      }
+    }
     if (ch === '"') {
       const isVerbatim = i > 0 && code[i - 1] === '@';
       let j = i + 1;
@@ -250,6 +319,22 @@ export function findMatchingDelimiterEnd(
         i++;
       }
       continue;
+    }
+    if (ch === 'r' || (ch === 'b' && next === 'r')) {
+      const rawEnd = tryMatchRustRawStringEnd(code, i);
+      if (rawEnd !== -1) {
+        i = rawEnd - 1;
+        prevNonWs = '"';
+        continue;
+      }
+    }
+    if (ch === '"' && code.slice(i, i + 3) === '"""') {
+      const tbEnd = tryMatchTripleDoubleQuoteEnd(code, i);
+      if (tbEnd !== -1) {
+        i = tbEnd - 1;
+        prevNonWs = '"';
+        continue;
+      }
     }
     if (ch === '"') {
       const isVerbatim = i > 0 && code[i - 1] === '@';

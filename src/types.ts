@@ -151,6 +151,7 @@ export interface ChangeMetadata {
   branch?: string;
   worktree?: string;
   baseSha?: string;
+  baseTree?: string;
   worktreeSlices?: Record<string, WorktreeSliceRecord>;
   mergedCommits?: MergedCommitRecord[];
   touchGlobs?: string[];

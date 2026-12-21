@@ -54,6 +54,7 @@ export interface RedReceipt {
   quality: 'strong' | 'weak';
   classificationReason: string;
   prodFingerprintAtRed: string;
+  baseShaAtRed?: string;
   failedCount: number;
   outputTail: string;
   testFiles: RedTestFileSnapshot[];
@@ -176,11 +177,140 @@ function normalizeBlockBody(
   return stripped.replace(/\s+/g, ' ').trim();
 }
 
+function findSameLineSingleQuoteEndForStrip(code: string, startIdx: number): number {
+  for (let i = startIdx + 1; i < code.length; i++) {
+    const ch = code[i]!;
+    if (ch === '\n' || ch === '\r') return -1;
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (ch === "'") return i;
+  }
+  return -1;
+}
+
+/**
+ * Masks string literals (including Rust raw strings `r#"..."#`, Java/Python triple-quoted
+ * text blocks `"""..."""`/`'''...'''`, and single/double/template strings) while preserving
+ * line counts 1:1 (and exact byte/char offsets when `preserveLength=true`) so assertion
+ * strings or fake `main()` signatures inside literals can NEVER interfere with scans.
+ */
+function stripStringsForAssertionScan(
+  code: string,
+  style: 'c-family' | 'python' = 'c-family',
+  preserveLength = false
+): string {
+  const out: string[] = [];
+  const pushMasked = (start: number, end: number, replacement: string) => {
+    if (!preserveLength) {
+      out.push(replacement);
+      for (let k = start; k < end; k++) {
+        if (code[k] === '\n') out.push('\n');
+      }
+      return;
+    }
+    for (let k = start; k < end; k++) {
+      out.push(code[k] === '\n' ? '\n' : ' ');
+    }
+  };
+  let i = 0;
+  const n = code.length;
+  while (i < n) {
+    const ch = code[i]!;
+    // Rust raw strings: r"...", r#"..."#, br#"..."#
+    if (style === 'c-family' && (ch === 'r' || (ch === 'b' && code[i + 1] === 'r'))) {
+      const prev = i > 0 ? code[i - 1]! : '';
+      if (!/[A-Za-z0-9_$]/.test(prev)) {
+        const rStart = ch === 'b' ? i + 2 : i + 1;
+        let hashes = 0;
+        while (rStart + hashes < n && code[rStart + hashes] === '#') hashes++;
+        if (code[rStart + hashes] === '"') {
+          const closing = '"' + '#'.repeat(hashes);
+          const closePos = code.indexOf(closing, rStart + hashes + 1);
+          const end = closePos === -1 ? n : closePos + closing.length;
+          pushMasked(i, end, '""');
+          i = end;
+          continue;
+        }
+      }
+    }
+    // Java & Python triple-quoted text blocks (`"""..."""`, Python `'''...'''`)
+    if (
+      (ch === '"' && code.slice(i, i + 3) === '"""' && !(style === 'c-family' && i > 0 && code[i - 1] === '@')) ||
+      (style === 'python' && ch === "'" && code.slice(i, i + 3) === "'''")
+    ) {
+      const delim = ch.repeat(3);
+      let j = i + 3;
+      while (j < n) {
+        if (code[j] === '\\' && j + 1 < n) {
+          j += 2;
+          continue;
+        }
+        if (code.slice(j, j + 3) === delim) {
+          j += 3;
+          break;
+        }
+        j++;
+      }
+      pushMasked(i, j, ch + ch);
+      i = j;
+      continue;
+    }
+    // Standard single / double / JS template strings
+    if (ch === '"' || ch === "'" || (style === 'c-family' && ch === '`')) {
+      // Single-quoted strings in c-family: strip all same-line JS/TS/C single-quoted strings
+      // while safely preserving Rust lifetimes (`'a`, `'static`, `fn f<'a, 'b>(x: &'a str)`).
+      if (style === 'c-family' && ch === "'") {
+        const endQuote = findSameLineSingleQuoteEndForStrip(code, i);
+        if (endQuote === -1) {
+          out.push(ch);
+          i++;
+          continue;
+        }
+        const prevCh = i > 0 ? code[i - 1]! : '';
+        const afterEnd = code[endQuote + 1] ?? '';
+        const startsLikeLifetime = /[A-Za-z_]/.test(code[i + 1] ?? '') && /[&<,:+(\s\[]/.test(prevCh);
+        if (startsLikeLifetime && /[A-Za-z_]/.test(afterEnd)) {
+          // Two Rust lifetimes on one line (e.g. `'a, 'b`) -> leave untouched!
+          out.push(ch);
+          i++;
+          continue;
+        }
+        pushMasked(i, endQuote + 1, "''");
+        i = endQuote + 1;
+        continue;
+      }
+      let j = i + 1;
+      while (j < n) {
+        if (code[j] === '\\' && j + 1 < n) {
+          j += 2;
+          continue;
+        }
+        if (code[j] === ch) {
+          j++;
+          break;
+        }
+        if (code[j] === '\n' && ch !== '`') {
+          break;
+        }
+        j++;
+      }
+      pushMasked(i, j, ch + ch);
+      i = j;
+      continue;
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join('');
+}
+
 const MULTI_LANG_ASSERT_LINE_RE =
-  /(?:(?:^|:)\s*assert(?:\s+|\()|\bexpect\s*\(|\bself\.assert\w*\s*\(|\bassert(?:\.\w+)?\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/;
+  /(?:(?:^|:)\s*assert(?:\s+|\()|(?<!\.\s*)(?<![.\w$])expect\s*\(|\bself\.assert\w*\s*\(|(?<!\.\s*)(?<![.\w$])assert(?:\.\w+)?\s*\(|(?<!\.\s*)(?<![.\w$])(?:assertEquals|assertNotEquals|assertTrue|assertFalse|assertNull|assertNotNull|assertSame|assertNotSame|assertArrayEquals|assertIterableEquals|assertLinesMatch|assertThrows(?:[A-Z]\w*)?|assertDoesNotThrow|assertAll|assertTimeout(?:Preemptively)?|assertThat)\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/;
 
 const MULTI_LANG_ASSERT_COUNT_RE =
-  /(?:(?:^|:)\s*assert(?:\s+|\()|\bexpect\s*\(|\bself\.assert\w*\s*\(|\bassert(?:\.\w+)?\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/gm;
+  /(?:(?:^|:)\s*assert(?:\s+|\()|(?<!\.\s*)(?<![.\w$])expect\s*\(|\bself\.assert\w*\s*\(|(?<!\.\s*)(?<![.\w$])assert(?:\.\w+)?\s*\(|(?<!\.\s*)(?<![.\w$])(?:assertEquals|assertNotEquals|assertTrue|assertFalse|assertNull|assertNotNull|assertSame|assertNotSame|assertArrayEquals|assertIterableEquals|assertLinesMatch|assertThrows(?:[A-Z]\w*)?|assertDoesNotThrow|assertAll|assertTimeout(?:Preemptively)?|assertThat)\s*\(|\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\b(?:require|assert)\.\w+\s*\(|\bpytest\.raises\s*\(|\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\w+)?\s*\(|\b(?:Assert|Assertions)\.\w+\s*\()/gm;
 
 /**
  * Extracts normalized assertion statement tokens from a test block body (comment/whitespace stripped)
@@ -191,14 +321,17 @@ export function extractAssertionTokens(
   rawBlock: string,
   style: 'c-family' | 'python' = 'c-family'
 ): string[] {
-  const cleaned = stripCommentsPreservingLiterals(rawBlock.replace(/\r\n/g, '\n'), style)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const commentStripped = stripCommentsPreservingLiterals(rawBlock.replace(/\r\n/g, '\n'), style);
+  const stringMasked = stripStringsForAssertionScan(commentStripped, style);
+  const rawLines = commentStripped.split('\n');
+  const maskedLines = stringMasked.split('\n');
 
   const tokens: string[] = [];
-  for (const line of cleaned) {
-    if (MULTI_LANG_ASSERT_LINE_RE.test(line)) {
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = (rawLines[i] ?? '').trim();
+    const maskedLine = (maskedLines[i] ?? '').trim();
+    if (!line || !maskedLine) continue;
+    if (MULTI_LANG_ASSERT_LINE_RE.test(maskedLine)) {
       tokens.push(line.replace(/\s+/g, ' ').replace(/;$/, '').trim());
     }
   }
@@ -206,10 +339,16 @@ export function extractAssertionTokens(
 }
 
 export function countAssertionsInTestContent(content: string): number {
-  const style: 'c-family' | 'python' = /^\s*(?:def\s+test_|import\s+pytest|import\s+unittest|from\s+pytest)/m.test(content)
-    ? 'python'
-    : 'c-family';
-  const stripped = stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style);
+  const style: 'c-family' | 'python' =
+    /^\s*(?:def\s+(?:test_|\w+\s*\(\s*self\b)|class\s+\w+\s*\([^)]*unittest\.TestCase|import\s+pytest|import\s+unittest|from\s+pytest)|\bself\.assert\w*\s*\(/m.test(
+      content
+    )
+      ? 'python'
+      : 'c-family';
+  const stripped = stripStringsForAssertionScan(
+    stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style),
+    style
+  );
   const matches = stripped.match(MULTI_LANG_ASSERT_COUNT_RE);
   return matches ? matches.length : 0;
 }
@@ -573,7 +712,7 @@ function locateLiveTestBlockSpans(content: string): ExtractedBlockSpan[] {
   // 3. C-family braced tests (comment-masked!)
   if (spans.length === 0) {
     const cFamilyRe =
-      /(?:func\s+(Test[a-zA-Z0-9_]+)\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]\s*(?:async\s+)?fn\s+([a-zA-Z0-9_]+)\s*\(|\b(?:TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(\s*([a-zA-Z0-9_]+\s*,\s*[a-zA-Z0-9_]+)\s*\)|\b(?:TEST_CASE|SCENARIO)\s*\(\s*"([^"]+)"|\bvoid\s+(test_[a-zA-Z0-9_]+)\s*\(|\bSTART_TEST\s*\(\s*([a-zA-Z0-9_]+)\s*\)|(?:\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)\s*(?:(?:\[[^\]]+\]|@\w+(?:\([^)]*\))?)\s*)*(?:(?:public|private|protected|internal|static|async|override|virtual|final|suspend)\s+)*(?:[\w<>[\],.?]+\s+)+([a-zA-Z0-9_]+)\s*\()/gm;
+      /(?:func\s+(Test[a-zA-Z0-9_]+)\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]\s*(?:async\s+)?fn\s+([a-zA-Z0-9_]+)\s*\(|\b(?:TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(\s*([a-zA-Z0-9_]+\s*,\s*[a-zA-Z0-9_]+)\s*\)|\b(?:TEST_CASE|SCENARIO)\s*\(\s*"([^"]+)"|(?:(?:public|private|protected|internal|static|final|synchronized)\s+)*\bvoid\s+(test_[a-zA-Z0-9_]+)\s*\(|\bSTART_TEST\s*\(\s*([a-zA-Z0-9_]+)\s*\)|(?:\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)\s*(?:(?:\[[^\]]+\]|@\w+(?:\([^)]*\))?)\s*)*(?:(?:public|private|protected|internal|static|async|override|virtual|final|suspend)\s+)*(?:[\w<>[\],.?]+\s+)+([a-zA-Z0-9_]+)\s*\()/gm;
     let m: RegExpExecArray | null;
     while ((m = cFamilyRe.exec(masked)) !== null) {
       const id = (
@@ -624,7 +763,7 @@ const DISALLOWED_HELPER_BODY_RE =
   /\b(?:eval|exec|Function|global|globals|locals|vars|nonlocal|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe|before|beforeEach|beforeAll|after|afterEach|afterAll|skip|only|todo)\b|\b(?:process\.exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.|t\.Skip(?:Now|f)?|pytest\.skip|unittest\.skip)\b|(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\]|::[A-Za-z_]\w*)\s*=(?!=)|=\s*(?:assert|expect|test|it|describe)\b/;
 
 const DISALLOWED_NEW_TEST_BLOCK_RE =
-  /\b(?:eval|exec|Function|globals|locals|vars|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe)\b|\b(?:process\.exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.)\b|\b(?:assert|expect|test|it|describe)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)|=\s*(?:assert|expect|test|it|describe)\b/;
+  /\b(?:eval|exec|Function|globals|locals|vars|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe|ProcessBuilder)\b|\b(?:process\s*\.\s*exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|System\s*\.\s*exit|Runtime\s*\.\s*getRuntime|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.)\b|(?<![.\w$])exit\s*\(|\b(?:assert|expect|test|it|describe)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)|=\s*(?:assert|expect|test|it|describe)\b/;
 
 function extractReferencedIdentifiersFromBlocks(
   blocks: readonly TestBlockSnapshot[],
@@ -905,6 +1044,51 @@ function stripEmptyBenignDescribeSuites(rebuilt: string): string {
  * - ANY wrapper (`if (false)`, `describe.skip`), decorator (`@unittest.skip`), hook (`before`),
  *   multiline import swap, helper shadowing, or top-level statement tampering breaks skeleton equality!
  */
+const DISALLOWED_JAVA_NEW_TEST_RE =
+  /\b(?:System\s*\.\s*exit|Runtime\s*\.\s*getRuntime|ProcessBuilder|return\b|if\s*\(\s*false\s*\)|skip)\b|(?<![.\w$])exit\s*\(/;
+
+/**
+ * In pure Java test files using `void test_*()` methods invoked from `main(String[] args)`,
+ * tolerates ONLY strictly trailing `test_<newId>();` (or `ClassName.test_<newId>();`) calls
+ * at the very end of `main(...)` referencing newly added benign `test_*` methods.
+ * Scans on a 1:1 length-preserving string-masked view so fake `main()` signatures inside
+ * string literals are NEVER altered, and supports both `String[] args` and `String args[]`.
+ */
+function stripTrailingBenignJavaMainCalls(
+  rebuilt: string,
+  newBenignJavaTestIds: Set<string>
+): string {
+  if (newBenignJavaTestIds.size === 0) return rebuilt;
+  const scanView = stripStringsForAssertionScan(rebuilt, 'c-family', true);
+  const mainRe =
+    /\b(?:public\s+)?static\s+void\s+main\s*\(\s*String\s*(?:(?:\[\s*\]|\.\.\.)\s*[A-Za-z_]\w*|[A-Za-z_]\w*\s*\[\s*\])\s*\)\s*(?:throws\s+[A-Za-z0-9_.,\s]+)?\{/g;
+  let result = rebuilt;
+  const matches: Array<{ openBrace: number; closeBrace: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = mainRe.exec(scanView)) !== null) {
+    const openBrace = m.index + m[0].length - 1;
+    const endIdx = findMatchingBraceEnd(scanView, openBrace);
+    if (endIdx === -1) continue;
+    matches.push({ openBrace, closeBrace: endIdx - 1 });
+  }
+  // Apply from end to start so offsets remain valid
+  for (let k = matches.length - 1; k >= 0; k--) {
+    const { openBrace, closeBrace } = matches[k]!;
+    let body = result.slice(openBrace + 1, closeBrace);
+    // Repeatedly strip ONLY strictly trailing simple calls `test_foo();` / `Cls.test_foo();`
+    while (true) {
+      const tailMatch = body.match(/((?:^|[\n;{}])\s*)(?:[A-Za-z_]\w*\.)?(test_[A-Za-z0-9_]+)\s*\(\s*\)\s*;\s*$/);
+      if (!tailMatch) break;
+      const calledId = tailMatch[2]!;
+      if (!newBenignJavaTestIds.has(calledId)) break;
+      const cutLen = tailMatch[0].length - tailMatch[1]!.length;
+      body = body.slice(0, body.length - cutLen);
+    }
+    result = result.slice(0, openBrace + 1) + body + result.slice(closeBrace);
+  }
+  return result;
+}
+
 function computeOutsideSkeleton(
   content: string,
   redBlockIds: Set<string>,
@@ -912,6 +1096,7 @@ function computeOutsideSkeleton(
     ignoreNewSafeImports?: {
       origImports: Set<string>;
       protectedIds: Set<string>;
+      newBenignJavaTestIds?: Set<string>;
     };
   } = {}
 ): string {
@@ -942,6 +1127,15 @@ function computeOutsideSkeleton(
     rebuilt = stripBenignAdditiveHelpers(rebuilt, style, options.ignoreNewSafeImports.protectedIds);
     if (style === 'c-family') {
       rebuilt = stripEmptyBenignDescribeSuites(rebuilt);
+      if (
+        options.ignoreNewSafeImports.newBenignJavaTestIds &&
+        options.ignoreNewSafeImports.newBenignJavaTestIds.size > 0
+      ) {
+        rebuilt = stripTrailingBenignJavaMainCalls(
+          rebuilt,
+          options.ignoreNewSafeImports.newBenignJavaTestIds
+        );
+      }
     }
   }
 
@@ -953,12 +1147,13 @@ function computeOutsideSkeleton(
     if (options.ignoreNewSafeImports && IMPORT_LINE_RE.test(line)) {
       const noSemi = line.replace(/;$/, '');
       if (!options.ignoreNewSafeImports.origImports.has(noSemi)) {
+        const isDangerousJvmImport = /\bjava\.lang\.(?:System|Runtime|ProcessBuilder)\b/.test(noSemi);
         const meta = extractImportMetadata(line);
         const collides = meta.importedIdentifiers.some((id) =>
           options.ignoreNewSafeImports!.protectedIds.has(id)
         );
-        if (!collides) {
-          continue; // Allow benign additive new imports that do not shadow RED bindings
+        if (!isDangerousJvmImport && !collides) {
+          continue; // Allow benign additive new imports that do not shadow RED bindings or import JVM exit hooks
         }
       }
     }
@@ -2373,6 +2568,7 @@ export async function recordRedReceipt(
     .slice(-15)
     .join('\n');
 
+  const meta = readChangeMetadata(changeDir, changeId);
   const receipt: RedReceipt = {
     version: 1,
     changeId,
@@ -2382,6 +2578,7 @@ export async function recordRedReceipt(
     quality: classification.quality,
     classificationReason: classification.reason,
     prodFingerprintAtRed,
+    ...(meta.baseSha ? { baseShaAtRed: meta.baseSha } : {}),
     failedCount: classification.failedCount,
     outputTail: tail || '(no output)',
     testFiles
@@ -2392,7 +2589,6 @@ export async function recordRedReceipt(
     `${JSON.stringify(receipt, null, 2)}\n`
   );
 
-  const meta = readChangeMetadata(changeDir, changeId);
   const summary: RedEvidenceSummary = {
     quality: receipt.quality,
     recordedAt: now,
@@ -2497,6 +2693,22 @@ export function verifyRedReceiptAtGreen(
     }
 
     const redBlockIds = new Set(snap.blocks.map((b) => b.id));
+    const newBenignJavaTestIds = new Set<string>();
+    for (const nowBlock of currentBlocks) {
+      if (
+        !redBlockIds.has(nowBlock.id) &&
+        nowBlock.blockKind === 'c-family' &&
+        /^test_[A-Za-z0-9_]+$/.test(nowBlock.id)
+      ) {
+        const blockCodeOnly = stripStringsForAssertionScan(nowBlock.normalizedBody, 'c-family');
+        if (
+          !DISALLOWED_NEW_TEST_BLOCK_RE.test(blockCodeOnly) &&
+          !DISALLOWED_JAVA_NEW_TEST_RE.test(blockCodeOnly)
+        ) {
+          newBenignJavaTestIds.add(nowBlock.id);
+        }
+      }
+    }
     const protectedIds = new Set<string>([
       ...(snap.importedIdentifiers ?? []),
       ...extractReferencedIdentifiersFromBlocks(snap.blocks, snap.outsideSkeleton),
@@ -2509,7 +2721,8 @@ export function verifyRedReceiptAtGreen(
       const nowOutsideSkeleton = computeOutsideSkeleton(currentContent, redBlockIds, {
         ignoreNewSafeImports: {
           origImports: new Set(snap.importStatements ?? []),
-          protectedIds
+          protectedIds,
+          newBenignJavaTestIds
         }
       });
       if (nowOutsideSkeleton !== snap.outsideSkeleton) {
@@ -2520,20 +2733,52 @@ export function verifyRedReceiptAtGreen(
       }
     }
 
-    // Guard against newly added test blocks poisoning shared imported/assertion state before/during RED tests
+    // Guard against newly added test blocks poisoning shared imported/assertion/static-field state
+    const outerProtectedIds = new Set<string>([
+      ...(snap.importedIdentifiers ?? []),
+      ...extractReferencedIdentifiersFromBlocks([], snap.outsideSkeleton)
+    ]);
     for (const nowBlock of currentBlocks) {
       if (redBlockIds.has(nowBlock.id)) continue;
-      if (DISALLOWED_NEW_TEST_BLOCK_RE.test(nowBlock.normalizedBody)) {
+      const blockStyle: 'c-family' | 'python' = nowBlock.blockKind === 'python' ? 'python' : 'c-family';
+      const blockCodeOnly = stripStringsForAssertionScan(nowBlock.normalizedBody, blockStyle);
+      if (DISALLOWED_NEW_TEST_BLOCK_RE.test(blockCodeOnly)) {
         fileTampered = true;
         droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (disallowed state/assertion mutation in added test)`);
         continue;
       }
-      const propAssignRe = /\b([A-Za-z_$][\w$]*)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/g;
+      const propAssignRe =
+        /\b([A-Za-z_$][\w$]*)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)/g;
       let pm: RegExpExecArray | null;
-      while ((pm = propAssignRe.exec(nowBlock.normalizedBody)) !== null) {
+      let mutatedProtected = false;
+      while ((pm = propAssignRe.exec(blockCodeOnly)) !== null) {
         if (protectedIds.has(pm[1]!)) {
           fileTampered = true;
+          mutatedProtected = true;
           droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates protected symbol "${pm[1]}")`);
+          break;
+        }
+      }
+      if (mutatedProtected) continue;
+      // Bare assignment / compound assignment / increment against outer-scope static/module fields
+      const bareAssignRe =
+        /(?:^|[;{}()\n]\s*)([A-Za-z_$][\w$]*)\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)/g;
+      let bm: RegExpExecArray | null;
+      while ((bm = bareAssignRe.exec(blockCodeOnly)) !== null) {
+        if (outerProtectedIds.has(bm[1]!)) {
+          fileTampered = true;
+          mutatedProtected = true;
+          droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${bm[1]}")`);
+          break;
+        }
+      }
+      if (mutatedProtected) continue;
+      const prefixIncRe = /(?:\+\+|--)\s*([A-Za-z_$][\w$]*)/g;
+      let im: RegExpExecArray | null;
+      while ((im = prefixIncRe.exec(blockCodeOnly)) !== null) {
+        if (outerProtectedIds.has(im[1]!)) {
+          fileTampered = true;
+          droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${im[1]}")`);
           break;
         }
       }
@@ -2641,3 +2886,5 @@ export function verifyRedReceiptAtGreen(
     receipt
   };
 }
+
+export const verifyRedReceiptConservation = verifyRedReceiptAtGreen;

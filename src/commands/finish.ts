@@ -375,6 +375,9 @@ export async function runFinishCommand(
       changeId
     });
     const guardrailCheck = checkForbidGuardrails(projectRoot, plan.productionFiles, {
+      changeId,
+      baseSha: metaForAudit.baseSha,
+      baseTree: metaForAudit.baseTree,
       mergedCommits: metaForAudit.mergedCommits
     });
     const uncoveredSpecWarnings = findUncoveredSpecWarnings(

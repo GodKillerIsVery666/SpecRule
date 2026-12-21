@@ -5,6 +5,23 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-21
+
+### Security & Fixed (Dual-Anchor Committed Diff Governance, Multi-Language Lexical Assertion & Java `main()` Conservation, Pure-Java Probe Detection, Worktree Lifecycle Polish & `sync --stores`)
+- **Dual-Anchor Baseline Governance & Anti-Whitewash Protection (`src/core/git-commits.ts`, `src/core/change-manager.ts`, `src/core/review-planner.ts`, `src/core/spec-index.ts`, `src/core/validator.ts`, `src/commands/verify.ts`, `src/commands/finish.ts`)**:
+  - `specrule new` records `baseSha`, `baseTree`, and an out-of-tree Git ref `refs/specrule/anchors/<id>` (including canonical empty-tree anchoring on unborn repos via `git mktree`), cleaned up via optimistic CAS `update-ref -d` on `archive`/`abandon`.
+  - Closes the mid-change `git commit` governance blind spot: `computeReviewPlan`, `checkForbidGuardrails`, and `.review-brief.md` audit `baseSha..HEAD` (with `baseTree..HEAD` fallback on `git commit --amend`/`rebase`), unconditionally scan `baseSha..HEAD` for `specrule-forbid` guardrails & `FORBID_RULE_TAMPER` against baseline living specs (defeating decoy/interleaved worktree bypasses and committed forbid-rule deletion), fix Monorepo `relPrefix` double-slash paths, and fail closed with `BASELINE_TAMPERED` whenever `.specrule.yaml`, `refs/specrule/anchors/<id>`, or `.red-receipt.json` (`baseShaAtRed`) drift or point to unreachable Git objects.
+- **Multi-Language Lexical String Stripping, Assertion Counting & Safe Java `main()` Conservation (`src/core/lexer.ts`, `src/core/red-receipt.ts`)**:
+  - Upgraded `lexer.ts` (`stripCommentsPreservingLiterals` & `findMatchingDelimiterEnd`) and `red-receipt.ts` (`stripStringsForAssertionScan`) to parse Rust raw strings (`r#"..."#`, `br#"..."#`), Rust lifetimes, Java/Python triple-quoted text blocks (`"""..."""`, `'''...'''`), and JS/TS single-quoted strings in lockstep so fake assertions inside literals never inflate counts and comment/brace desyncs cannot occur.
+  - Eliminated Rust `.expect(...)` / spaced `. expect(...)` false-positive assertion overcounting and added standard static-imported Java/JUnit assertion recognition (`assertEquals`, `assertThrows*`, `assertTrue`, `assertThat`, etc.) plus Java/C# visibility modifiers on `void test_*()` blocks.
+  - Added length-preserving, string-masked Java `main(String[] args)` / `main(String args[])` trailing-call conservation allowing strictly trailing calls to newly added benign `test_*` methods while blocking deletions, reordering, `if (false)`/`return`/`System.exit` (including spaced `System . exit`, `import static java.lang.System.*`, and JUnit `@Test`), and outer static-field/compound mutations.
+- **Pure-Java Probe Detection, Default-Package Prod Check & `PROBE_TAG_UNSPECIFIED` Deduplication (`src/core/probe-runner.ts`)**:
+  - Updated `detectProjectProbeLang()` to detect pure `javac`/`java` repos without `pom.xml`/`build.gradle` via command inspection (with command-boundary Python matching so paths like `src/py/` never misdetect as Python) and bounded multi-language `src/` file tallying; aligned `probeFileHint('java')` to `.probes/SrProbeAdversarialTest.java`; supported default-package/same-package Java probes referencing `src/` production types; deduplicated repeated `[Tag]` entries in `PROBE_TAG_UNSPECIFIED`.
+- **Worktree Lifecycle Polish & `specrule sync --stores` (`src/cli.ts`, `src/commands/worktree.ts`, `src/commands/new.ts`, `src/commands/sync.ts`, `src/core/worktree-manager.ts`)**:
+  - Made `--touch` repeatable on both `specrule worktree` and `specrule new` (accumulating and deduplicating repeated & comma-separated globs).
+  - Updated `worktree status <id>` (without `--slice`) to aggregate and display all active slices (`slices` array in JSON) and updated `worktree remove <id>` to clean up archived/abandoned change worktrees safely while refusing dirty worktrees or unmerged branches without `--force`.
+  - Added `specrule sync --stores` delegating to `syncSpecStores` + `syncExternalStoresIntoSpecIndex` in parity with `specrule update`.
+
 ## [0.6.9] - 2026-12-21
 
 ### Fixed & Hardened (macOS Ancestor Symlink CI Fix, Trusted-Base Targeted RED Specialization, Zero-False-Positive Additive Helper/Describe RED Conservation, Bilingual Scenario Parsing & STRICT Waiver Hint Continuity)

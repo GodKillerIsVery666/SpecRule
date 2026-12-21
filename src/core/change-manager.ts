@@ -32,7 +32,11 @@ import {
   computeArtifactsFingerprint,
   computeWorkspaceFingerprint
 } from './fingerprint.js';
-import { resolveGitProjectContext } from './git-commits.js';
+import {
+  captureChangeBaselineAnchor,
+  deleteChangeBaselineAnchor,
+  resolveGitProjectContext
+} from './git-commits.js';
 import {
   CHANGE_META_FILE,
   getArchiveDir,
@@ -281,6 +285,7 @@ export function createChange(
 
   const title = options.title?.trim() || formatTitleFromId(changeId);
   const now = new Date().toISOString();
+  const baselineAnchor = captureChangeBaselineAnchor(projectRoot, changeId);
 
   fs.mkdirSync(changeDir, { recursive: true });
   const createdFiles: string[] = [];
@@ -292,6 +297,8 @@ export function createChange(
     phase: mode === 'quick' ? 'execute' : 'propose',
     createdAt: now,
     updatedAt: now,
+    ...(baselineAnchor.baseSha ? { baseSha: baselineAnchor.baseSha } : {}),
+    ...(baselineAnchor.baseTree ? { baseTree: baselineAnchor.baseTree } : {}),
     ...(normalizedTouchGlobs.length > 0 ? { touchGlobs: normalizedTouchGlobs } : {})
   };
   const metaPath = path.join(changeDir, CHANGE_META_FILE);
@@ -398,6 +405,7 @@ export function abandonChange(
     `${JSON.stringify({ changeId, abandonedAt, reason: cleanReason }, null, 2)}\n`
   );
   fs.renameSync(changeDir, targetDir);
+  deleteChangeBaselineAnchor(projectRoot, changeId);
 
   return {
     changeId,
@@ -1539,6 +1547,9 @@ export function refreshReviewAfterImportantFix(
     );
   }
   const guardrailCheck = checkForbidGuardrails(projectRoot, plan.productionFiles, {
+    changeId,
+    baseSha: meta.baseSha,
+    baseTree: meta.baseTree,
     mergedCommits: meta.mergedCommits
   });
   if (!guardrailCheck.ok) {
@@ -2129,7 +2140,12 @@ export function archiveChange(
     const guardrailCheck = checkForbidGuardrails(
       projectRoot,
       planForContracts.productionFiles,
-      { mergedCommits: metaForGuardrails.mergedCommits }
+      {
+        changeId,
+        baseSha: metaForGuardrails.baseSha,
+        baseTree: metaForGuardrails.baseTree,
+        mergedCommits: metaForGuardrails.mergedCommits
+      }
     );
     if (!guardrailCheck.ok) {
       const primaryCode = guardrailCheck.violations[0]?.code ?? 'GUARDRAIL_VIOLATION';
@@ -2252,6 +2268,7 @@ export function archiveChange(
 
       fs.mkdirSync(archiveRoot, { recursive: true });
       fs.renameSync(changeDir, targetArchiveDir);
+      deleteChangeBaselineAnchor(projectRoot, changeId);
     } catch (err) {
       // Automatically roll back living spec updates if rename/move fails (e.g. Windows EBUSY)
       rollbackSpecWrites(snapshots);

@@ -44,7 +44,8 @@ export type SpecRuleErrorCode =
   | 'GUARDRAIL_VIOLATION'
   | 'FORBID_INVALID_RULE'
   | 'FORBID_RULE_TAMPER'
-  | 'ARCHIVE_SKIP_SPECS_BLOCKED';
+  | 'ARCHIVE_SKIP_SPECS_BLOCKED'
+  | 'BASELINE_TAMPERED';
 
 export class SpecRuleError extends Error {
   readonly code: SpecRuleErrorCode;

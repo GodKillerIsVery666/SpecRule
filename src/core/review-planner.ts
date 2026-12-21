@@ -13,7 +13,9 @@ import { SpecRuleError } from './errors.js';
 import {
   inspectMergedCommits,
   resolveGitProjectContext,
+  resolveMergedCommitDirectGaps,
   resolveValidMergedCommits,
+  resolveVerifiedBaselineDiffRange,
   toProjectRelPath
 } from './git-commits.js';
 import { getChangeDir, toPosixPath } from './paths.js';
@@ -464,7 +466,9 @@ function readAddedDiffLinesByFile(
   projectRoot: string,
   hasHead: boolean,
   validMergedCommits: readonly MergedCommitRecord[],
-  relPrefix = ''
+  relPrefix = '',
+  baselineDiffArgs: string[] | null = null,
+  extraDirectDiffRanges: string[][] = []
 ): Map<string, string> {
   const addedByFile = new Map<string, string>();
   const argSets: string[][] = hasHead
@@ -473,8 +477,15 @@ function readAddedDiffLinesByFile(
         ['-c', 'core.quotepath=false', 'diff', '-U0'],
         ['-c', 'core.quotepath=false', 'diff', '--cached', '-U0']
       ];
-  for (const mc of validMergedCommits) {
-    argSets.push(['-c', 'core.quotepath=false', 'diff', '-U0', `${mc.baseSha}..${mc.mergeSha}`]);
+  if (validMergedCommits.length > 0) {
+    for (const mc of validMergedCommits) {
+      argSets.push(['-c', 'core.quotepath=false', 'diff', '-U0', `${mc.baseSha}..${mc.mergeSha}`]);
+    }
+    for (const rng of extraDirectDiffRanges) {
+      argSets.push(['-c', 'core.quotepath=false', 'diff', '-U0', ...rng]);
+    }
+  } else if (baselineDiffArgs) {
+    argSets.push(['-c', 'core.quotepath=false', 'diff', '-U0', ...baselineDiffArgs]);
   }
   for (const args of argSets) {
     try {
@@ -524,7 +535,12 @@ function parseNumstatZIntoMap(
 
 function inspectWorkspaceChanges(
   projectRoot: string,
-  mergedCommits?: readonly MergedCommitRecord[]
+  options: {
+    changeId?: string;
+    baseSha?: string;
+    baseTree?: string;
+    mergedCommits?: readonly MergedCommitRecord[];
+  } = {}
 ): WorkspaceDiffSnapshot {
   const trackedChangedLines = new Map<string, number>();
   const untrackedFiles: string[] = [];
@@ -541,8 +557,19 @@ function inspectWorkspaceChanges(
   }
   const hasHead = gitCtx.hasHead;
 
-  const mergedInfo = inspectMergedCommits(projectRoot, mergedCommits);
+  const hasMergedCommits = Boolean(options.mergedCommits && options.mergedCommits.length > 0);
+  const baseline = resolveVerifiedBaselineDiffRange(projectRoot, options.changeId, {
+    baseSha: options.baseSha,
+    baseTree: options.baseTree,
+    hasMergedCommits
+  });
+  const mergedInfo = inspectMergedCommits(projectRoot, options.mergedCommits);
   const validMergedCommits = mergedInfo.valid;
+  const directGaps = resolveMergedCommitDirectGaps(projectRoot, baseline, validMergedCommits);
+  const directBoundaryRanges: string[][] = [
+    ...(directGaps.preMergeDiffArgs ? [directGaps.preMergeDiffArgs] : []),
+    ...(directGaps.postMergeDiffArgs ? [directGaps.postMergeDiffArgs] : [])
+  ];
 
   // 1. Tracked modifications (unstaged + staged against HEAD, or unstaged if unborn HEAD)
   //    plus exact recorded worktree merge commit pairs (`baseSha..mergeSha`).
@@ -577,9 +604,60 @@ function inspectWorkspaceChanges(
     // Ignore git diff failure
   }
 
-  for (const mc of validMergedCommits) {
+  if (validMergedCommits.length > 0) {
+    for (const mc of validMergedCommits) {
+      try {
+        const mergedNumstat = execFileSync(
+          'git',
+          [
+            '-c',
+            'core.quotepath=false',
+            'diff',
+            '--numstat',
+            '--no-renames',
+            '-z',
+            `${mc.baseSha}..${mc.mergeSha}`
+          ],
+          {
+            cwd: projectRoot,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+            maxBuffer: 10 * 1024 * 1024
+          }
+        );
+        parseNumstatZIntoMap(mergedNumstat, trackedChangedLines, gitCtx.relPrefix);
+      } catch {
+        // Isolated per-commit catch so one failed diff never drops subsequent merged commits
+      }
+    }
+    for (const rng of directBoundaryRanges) {
+      try {
+        const directNumstat = execFileSync(
+          'git',
+          [
+            '-c',
+            'core.quotepath=false',
+            'diff',
+            '--numstat',
+            '--no-renames',
+            '-z',
+            ...rng
+          ],
+          {
+            cwd: projectRoot,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+            maxBuffer: 10 * 1024 * 1024
+          }
+        );
+        parseNumstatZIntoMap(directNumstat, trackedChangedLines, gitCtx.relPrefix);
+      } catch {
+        // Ignore
+      }
+    }
+  } else if (baseline.diffArgs) {
     try {
-      const mergedNumstat = execFileSync(
+      const baseNumstat = execFileSync(
         'git',
         [
           '-c',
@@ -588,7 +666,7 @@ function inspectWorkspaceChanges(
           '--numstat',
           '--no-renames',
           '-z',
-          `${mc.baseSha}..${mc.mergeSha}`
+          ...baseline.diffArgs
         ],
         {
           cwd: projectRoot,
@@ -597,9 +675,9 @@ function inspectWorkspaceChanges(
           maxBuffer: 10 * 1024 * 1024
         }
       );
-      parseNumstatZIntoMap(mergedNumstat, trackedChangedLines, gitCtx.relPrefix);
+      parseNumstatZIntoMap(baseNumstat, trackedChangedLines, gitCtx.relPrefix);
     } catch {
-      // Isolated per-commit catch so one failed diff never drops subsequent merged commits
+      // Handled via verified baseline check above
     }
   }
 
@@ -644,8 +722,41 @@ function inspectWorkspaceChanges(
     projectRoot,
     hasHead,
     validMergedCommits,
-    gitCtx.relPrefix
+    gitCtx.relPrefix,
+    baseline.diffArgs,
+    directBoundaryRanges
   );
+  // Inspect interleaved direct commits strictly between consecutive slices ONLY for hard strict
+  // content hazards (eval/child_process/crypto/interpolated SQL) so benign unrelated teammate
+  // commits stay isolated while interleaved decoy attacks injecting hazardous patterns cannot hide!
+  for (const gapRng of directGaps.interleavedGapRanges) {
+    try {
+      const gapRaw = execFileSync(
+        'git',
+        ['-c', 'core.quotepath=false', 'diff', '-U0', ...gapRng],
+        {
+          cwd: projectRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          maxBuffer: 10 * 1024 * 1024
+        }
+      );
+      const gapAdded = new Map<string, string>();
+      parseAddedLinesFromUnifiedDiff(gapRaw, gapAdded, gitCtx.relPrefix);
+      for (const [gapFile, gapText] of gapAdded.entries()) {
+        if (!isProductionSourcePath(gapFile)) continue;
+        const sqlRisk = hasLinearSqlRisk(gapText, gapFile);
+        if (STRICT_CONTENT_REGEX.test(gapText) || sqlRisk.hasInterpolatedDml) {
+          const prevText = addedTextByFile.get(gapFile);
+          addedTextByFile.set(gapFile, prevText ? `${prevText}\n${gapText}` : gapText);
+          const lineCount = gapText.split('\n').filter(Boolean).length || 1;
+          trackedChangedLines.set(gapFile, (trackedChangedLines.get(gapFile) ?? 0) + lineCount);
+        }
+      }
+    } catch {
+      // Ignore unreachable gap range
+    }
+  }
   for (const rel of untrackedFiles) {
     if (!isProductionSourcePath(rel)) continue;
     const abs = untrackedAbsPathByRel.get(rel) ?? path.join(projectRoot, ...rel.split('/'));
@@ -695,7 +806,12 @@ function computeReviewPlanWithPaths(
 
   const config = loadConfig(projectRoot);
   const meta = readChangeMetadata(changeDir, changeId);
-  const snapshot = inspectWorkspaceChanges(projectRoot, meta.mergedCommits);
+  const snapshot = inspectWorkspaceChanges(projectRoot, {
+    changeId,
+    baseSha: meta.baseSha,
+    baseTree: meta.baseTree,
+    mergedCommits: meta.mergedCommits
+  });
   const scenarioCount = countChangeScenarios(changeDir);
 
   const allChangedSet = new Set<string>([
@@ -919,7 +1035,12 @@ interface ProductionFileDiff {
 
 function collectGitDiffSummary(
   projectRoot: string,
-  mergedCommits?: readonly MergedCommitRecord[]
+  options: {
+    changeId?: string;
+    baseSha?: string;
+    baseTree?: string;
+    mergedCommits?: readonly MergedCommitRecord[];
+  } = {}
 ): {
   statLines: string[];
   prodDiffs: ProductionFileDiff[];
@@ -931,7 +1052,18 @@ function collectGitDiffSummary(
   if (!gitCtx.isGit) return { statLines, prodDiffs };
   const hasHead = gitCtx.hasHead;
 
-  const validMergedCommits = resolveValidMergedCommits(projectRoot, mergedCommits);
+  const hasMergedCommits = Boolean(options.mergedCommits && options.mergedCommits.length > 0);
+  const baseline = resolveVerifiedBaselineDiffRange(projectRoot, options.changeId, {
+    baseSha: options.baseSha,
+    baseTree: options.baseTree,
+    hasMergedCommits
+  });
+  const validMergedCommits = resolveValidMergedCommits(projectRoot, options.mergedCommits);
+  const directGaps = resolveMergedCommitDirectGaps(projectRoot, baseline, validMergedCommits);
+  const directBoundaryRanges: string[][] = [
+    ...(directGaps.preMergeDiffArgs ? [directGaps.preMergeDiffArgs] : []),
+    ...(directGaps.postMergeDiffArgs ? [directGaps.postMergeDiffArgs] : [])
+  ];
 
   // Build zero-truncation Tracked Diff Stat strictly from `git diff --numstat --no-renames --no-ext-diff --no-textconv -z`
   // so ultra-deep Monorepo `specrule/` paths are ALWAYS filtered cleanly without ever excluding user `docs/spec.md`.
@@ -1005,8 +1137,56 @@ function collectGitDiffSummary(
       );
       pushNumstatZLines(cachedStat, '[staged]');
     }
-    for (const mc of validMergedCommits) {
-      const mergedStat = execFileSync(
+    if (validMergedCommits.length > 0) {
+      for (const mc of validMergedCommits) {
+        const mergedStat = execFileSync(
+          'git',
+          [
+            '-c',
+            'core.quotepath=false',
+            'diff',
+            '--numstat',
+            '--no-renames',
+            '--no-ext-diff',
+            '--no-textconv',
+            '-z',
+            `${mc.baseSha}..${mc.mergeSha}`
+          ],
+          {
+            cwd: projectRoot,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+            maxBuffer: 5 * 1024 * 1024
+          }
+        );
+        const tag = mc.slice ? `[merged:${mc.slice}]` : '[merged]';
+        pushNumstatZLines(mergedStat, tag);
+      }
+      for (const rng of directBoundaryRanges) {
+        const postStat = execFileSync(
+          'git',
+          [
+            '-c',
+            'core.quotepath=false',
+            'diff',
+            '--numstat',
+            '--no-renames',
+            '--no-ext-diff',
+            '--no-textconv',
+            '-z',
+            ...rng
+          ],
+          {
+            cwd: projectRoot,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+            maxBuffer: 5 * 1024 * 1024
+          }
+        );
+        pushNumstatZLines(postStat, '[committed]');
+      }
+    } else if (baseline.diffArgs) {
+      const baseStat = execFileSync(
         'git',
         [
           '-c',
@@ -1017,7 +1197,7 @@ function collectGitDiffSummary(
           '--no-ext-diff',
           '--no-textconv',
           '-z',
-          `${mc.baseSha}..${mc.mergeSha}`
+          ...baseline.diffArgs
         ],
         {
           cwd: projectRoot,
@@ -1026,8 +1206,7 @@ function collectGitDiffSummary(
           maxBuffer: 5 * 1024 * 1024
         }
       );
-      const tag = mc.slice ? `[merged:${mc.slice}]` : '[merged]';
-      pushNumstatZLines(mergedStat, tag);
+      pushNumstatZLines(baseStat, '[committed]');
     }
   } catch {
     // Ignore git diff stat error
@@ -1040,8 +1219,15 @@ function collectGitDiffSummary(
           ['-c', 'core.quotepath=false', 'diff', '-U3'],
           ['-c', 'core.quotepath=false', 'diff', '--cached', '-U3']
         ];
-    for (const mc of validMergedCommits) {
-      diffArgSets.push(['-c', 'core.quotepath=false', 'diff', '-U3', `${mc.baseSha}..${mc.mergeSha}`]);
+    if (validMergedCommits.length > 0) {
+      for (const mc of validMergedCommits) {
+        diffArgSets.push(['-c', 'core.quotepath=false', 'diff', '-U3', `${mc.baseSha}..${mc.mergeSha}`]);
+      }
+      for (const rng of directBoundaryRanges) {
+        diffArgSets.push(['-c', 'core.quotepath=false', 'diff', '-U3', ...rng]);
+      }
+    } else if (baseline.diffArgs) {
+      diffArgSets.push(['-c', 'core.quotepath=false', 'diff', '-U3', ...baseline.diffArgs]);
     }
 
     const diffMap = new Map<string, string[]>();
@@ -1183,7 +1369,12 @@ export function buildReviewBrief(
   const { plan, untrackedAbsPathByRel } = computeReviewPlanWithPaths(projectRoot, changeId);
   const changeDir = getChangeDir(projectRoot, changeId);
   const meta = readChangeMetadata(changeDir, changeId);
-  const { statLines, prodDiffs } = collectGitDiffSummary(projectRoot, meta.mergedCommits);
+  const { statLines, prodDiffs } = collectGitDiffSummary(projectRoot, {
+    changeId,
+    baseSha: meta.baseSha,
+    baseTree: meta.baseTree,
+    mergedCommits: meta.mergedCommits
+  });
   const deltaOutline = collectDeltaSpecOutline(changeDir);
   const truncatedFilesSet = new Set<string>();
 

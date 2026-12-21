@@ -1,0 +1,40 @@
+id: fix-v070-anchor-java-worktree
+title: v0.7.0 锚点防绕过、多语言断言与纯 Java 探针、Worktree 生命周期及 sync --stores 修复
+mode: full
+phase: archive
+createdAt: 2026-12-21T03:18:07.818Z
+updatedAt: 2026-12-21T04:29:22.518Z
+verifiedAt: 2026-12-21T04:29:16.013Z
+verifiedFingerprint: 0b446579cb6210ac
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-21T03:26:43.467Z
+  prodFingerprintAtRed: 3ed6d6b910cf4c7b
+  testFiles:
+    - tests/v070-anchor-java-worktree.test.ts
+  failedCount: 6
+probe:
+  probeHash: b85ae54e8541ed4a
+  codeFingerprint: 0b446579cb6210ac
+  specHash: 066c64c712028704
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 16485
+  attempts: 2
+  updatedAt: 2026-12-21T04:26:07.353Z
+  probeFiles:
+    - specrule/changes/fix-v070-anchor-java-worktree/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/fix-v070-anchor-java-worktree/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 0b446579cb6210ac
+  artifactsFingerprint: ee966ea6982e95a5
+  updatedAt: 2026-12-21T04:29:20.384Z
+  notes: Verified STRICT change (18 prod file(s), probe 4 cases / 11 assertions PASS).

@@ -14,7 +14,7 @@ export interface NewCommandOptions {
   mode?: string;
   capability?: string;
   noTasks?: boolean;
-  touch?: string;
+  touch?: string | string[];
   lang?: string;
   cwd?: string;
 }
@@ -36,12 +36,20 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
       : config.defaultMode;
 
   try {
-    const touchGlobs = options.touch
+    const rawTouches = Array.isArray(options.touch)
       ? options.touch
-          .split(',')
+      : options.touch
+        ? [options.touch]
+        : [];
+    const flattenedTouches = Array.from(
+      new Set(
+        rawTouches
+          .flatMap((entry) => entry.split(','))
           .map((s) => s.trim())
           .filter(Boolean)
-      : undefined;
+      )
+    );
+    const touchGlobs = flattenedTouches.length > 0 ? flattenedTouches : undefined;
     const result = createChange(projectRoot, {
       id: changeId,
       title: options.title,

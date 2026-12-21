@@ -5,9 +5,11 @@ import type { MergedCommitRecord, ResolvedLanguage, SpecRuleConfig } from '../ty
 import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import {
+  GIT_EMPTY_TREE_SHA,
   parseGitDiffNameStatusZ,
   resolveGitProjectContext,
   resolveValidMergedCommits,
+  resolveVerifiedBaselineDiffRange,
   toProjectRelPath
 } from './git-commits.js';
 import {
@@ -34,7 +36,7 @@ import {
   maskMarkdownFencedCodeBlocks
 } from './markdown-fence.js';
 import { parseDeltaSpec, normalizeRequirementKey } from './spec-parser.js';
-import { listDeltaSpecCapabilities } from './validator.js';
+import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
 
 export const SPEC_INDEX_FILE = 'spec-index.json';
 
@@ -469,10 +471,10 @@ function collectLivingRequirementKeys(projectRoot: string, capability: string): 
   const gitCtx = resolveGitProjectContext(projectRoot);
   if (gitCtx.isGit && gitCtx.hasHead) {
     const relFromProj = `specrule/specs/${capability}/spec.md`;
-    const gitPath = gitCtx.relPrefix ? `${gitCtx.relPrefix}/${relFromProj}` : relFromProj;
+    const gitPath = gitCtx.relPrefix ? `${gitCtx.relPrefix}${relFromProj}` : relFromProj;
     try {
       const headMd = execFileSync('git', ['show', `HEAD:${gitPath}`], {
-        cwd: projectRoot,
+        cwd: gitCtx.repoRoot,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore']
       });
@@ -1624,11 +1626,22 @@ interface AddedDiffHunk {
 function collectAddedProdDiffHunks(
   projectRoot: string,
   prodFiles: string[],
-  mergedCommits?: readonly MergedCommitRecord[]
+  options: {
+    changeId?: string;
+    baseSha?: string;
+    baseTree?: string;
+    mergedCommits?: readonly MergedCommitRecord[];
+  } = {}
 ): AddedDiffHunk[] {
   const hunks: AddedDiffHunk[] = [];
   const gitCtx = resolveGitProjectContext(projectRoot);
   const coveredFiles = new Set<string>();
+  const hasMergedCommits = Boolean(options.mergedCommits && options.mergedCommits.length > 0);
+  const baseline = resolveVerifiedBaselineDiffRange(projectRoot, options.changeId, {
+    baseSha: options.baseSha,
+    baseTree: options.baseTree,
+    hasMergedCommits
+  });
 
   const parseUnifiedZeroDiff = (rawDiff: string) => {
     let currentFile: string | null = null;
@@ -1686,7 +1699,18 @@ function collectAddedProdDiffHunks(
           ['-c', 'core.quotepath=false', 'diff', '-U0', '--no-ext-diff', '--no-textconv'],
           ['-c', 'core.quotepath=false', 'diff', '--cached', '-U0', '--no-ext-diff', '--no-textconv']
         ];
-    for (const mc of resolveValidMergedCommits(projectRoot, mergedCommits)) {
+    if (baseline.diffArgs) {
+      diffArgSets.push([
+        '-c',
+        'core.quotepath=false',
+        'diff',
+        '-U0',
+        '--no-ext-diff',
+        '--no-textconv',
+        ...baseline.diffArgs
+      ]);
+    }
+    for (const mc of resolveValidMergedCommits(projectRoot, options.mergedCommits)) {
       diffArgSets.push([
         '-c',
         'core.quotepath=false',
@@ -1736,11 +1760,48 @@ function collectAddedProdDiffHunks(
  * rule tampering (`FORBID_RULE_TAMPER`), and production diff hits (`GUARDRAIL_VIOLATION`)
  * while never false-triggering on comments, test files, or repos with zero forbid rules.
  */
+function hydrateBaselineOptionsFromMeta(
+  projectRoot: string,
+  options: {
+    changeId?: string;
+    baseSha?: string;
+    baseTree?: string;
+    mergedCommits?: readonly MergedCommitRecord[];
+  }
+): {
+  changeId?: string;
+  baseSha?: string;
+  baseTree?: string;
+  mergedCommits?: readonly MergedCommitRecord[];
+} {
+  if (!options.changeId) return options;
+  if (options.baseSha !== undefined || options.baseTree !== undefined) return options;
+  const changeDir = getChangeDir(projectRoot, options.changeId);
+  if (!fs.existsSync(changeDir)) return options;
+  try {
+    const meta = readChangeMetadata(changeDir, options.changeId);
+    return {
+      ...options,
+      baseSha: meta.baseSha,
+      baseTree: meta.baseTree,
+      mergedCommits: options.mergedCommits ?? meta.mergedCommits
+    };
+  } catch {
+    return options;
+  }
+}
+
 export function checkForbidGuardrails(
   projectRoot: string,
   changedProdFiles: string[],
-  options: { mergedCommits?: readonly MergedCommitRecord[] } = {}
+  rawOptions: {
+    changeId?: string;
+    baseSha?: string;
+    baseTree?: string;
+    mergedCommits?: readonly MergedCommitRecord[];
+  } = {}
 ): ForbidGuardrailResult {
+  const options = hydrateBaselineOptionsFromMeta(projectRoot, rawOptions);
   const config = loadConfig(projectRoot);
   const violations: ForbidGuardrailViolation[] = [];
   const compiledRules: ParsedForbidRule[] = [];
@@ -1764,91 +1825,125 @@ export function checkForbidGuardrails(
     }
   }
 
-  // 2. Collect baseline rules from living specs (`git show HEAD:specrule/specs/...` + tamper detection)
+  // 2. Collect baseline rules from living specs at BOTH change anchor (`baseSha`/`baseTree`) and `HEAD`
+  //    so mid-change commits deleting `specrule-forbid` rules CANNOT whitewash FORBID_RULE_TAMPER!
   const gitCtx = resolveGitProjectContext(projectRoot);
   const livingDir = getLivingSpecsDir(projectRoot);
   const checkedLivingCaps = new Set<string>();
+  const hasMergedCommits = Boolean(options.mergedCommits && options.mergedCommits.length > 0);
+  const baselineForRules = resolveVerifiedBaselineDiffRange(projectRoot, options.changeId, {
+    baseSha: options.baseSha,
+    baseTree: options.baseTree,
+    hasMergedCommits
+  });
 
   const normalizeRuleKey = (r: ParsedForbidRule) => `/${r.pattern}/${r.flags}`;
 
   if (gitCtx.isGit && gitCtx.hasHead) {
-    const livingRel = gitCtx.relPrefix ? `${gitCtx.relPrefix}/specrule/specs` : 'specrule/specs';
-    try {
-      const headFilesRaw = execFileSync(
-        'git',
-        ['ls-tree', '-r', '--name-only', 'HEAD', '--', livingRel],
-        { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
-      );
-      for (const gitPath of headFilesRaw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
-        if (!gitPath.endsWith('/spec.md')) continue;
-        const projRel = toProjectRelPath(gitPath, gitCtx.relPrefix);
-        if (!projRel) continue;
-        const capMatch = projRel.match(/^specrule\/specs\/([^/]+)\/spec\.md$/);
-        if (!capMatch) continue;
-        const cap = capMatch[1]!;
-        checkedLivingCaps.add(cap);
+    const livingRel = gitCtx.relPrefix ? `${gitCtx.relPrefix}specrule/specs` : 'specrule/specs';
+    const revsToCheck: string[] = [];
+    const anchorRev =
+      baselineForRules.anchorSha && baselineForRules.anchorSha !== GIT_EMPTY_TREE_SHA
+        ? baselineForRules.anchorSha
+        : baselineForRules.anchorTree && baselineForRules.anchorTree !== GIT_EMPTY_TREE_SHA
+          ? baselineForRules.anchorTree
+          : null;
+    if (anchorRev) revsToCheck.push(anchorRev);
+    revsToCheck.push('HEAD');
 
-        let headMd = '';
-        try {
-          headMd = execFileSync('git', ['show', `HEAD:${gitPath}`], {
-            cwd: projectRoot,
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'ignore']
-          });
-        } catch {
-          continue;
-        }
-        const headRules = extractForbidRulesFromMarkdown(`spec:${cap}`, headMd);
-        const workingAbs = path.join(projectRoot, ...projRel.split('/'));
-        const workingMd = fs.existsSync(workingAbs) ? fs.readFileSync(workingAbs, 'utf8') : '';
-        const workingRules = extractForbidRulesFromMarkdown(`spec:${cap}`, workingMd);
-        const workingRuleKeys = new Set(workingRules.map(normalizeRuleKey));
-        const seenCapRuleKeys = new Set<string>();
+    const seenCapRuleGlobal = new Map<string, Set<string>>();
+    const seenTamperViolations = new Set<string>();
 
-        for (const hr of headRules) {
-          seenCapRuleKeys.add(normalizeRuleKey(hr));
-          if (!workingRuleKeys.has(normalizeRuleKey(hr))) {
-            violations.push({
-              code: 'FORBID_RULE_TAMPER',
-              source: hr.source,
-              rule: hr.rawDirective,
-              reason: 'Baseline specrule-forbid guardrail was deleted or altered in working tree',
-              file: projRel,
-              message: `FORBID_RULE_TAMPER (${projRel}): Baseline guardrail ${hr.rawDirective} was deleted or modified.`
+    for (const rev of revsToCheck) {
+      try {
+        const revFilesRaw = execFileSync(
+          'git',
+          ['ls-tree', '-r', '--name-only', rev, '--', livingRel],
+          { cwd: gitCtx.repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+        );
+        for (const gitPath of revFilesRaw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+          if (!gitPath.endsWith('/spec.md')) continue;
+          const projRel = toProjectRelPath(gitPath, gitCtx.relPrefix);
+          if (!projRel) continue;
+          const capMatch = projRel.match(/^specrule\/specs\/([^/]+)\/spec\.md$/);
+          if (!capMatch) continue;
+          const cap = capMatch[1]!;
+          checkedLivingCaps.add(cap);
+
+          let revMd = '';
+          try {
+            revMd = execFileSync('git', ['show', `${rev}:${gitPath}`], {
+              cwd: gitCtx.repoRoot,
+              encoding: 'utf8',
+              stdio: ['ignore', 'pipe', 'ignore']
             });
+          } catch {
+            continue;
           }
-          if (hr.regex) {
-            compiledRules.push(hr);
-          } else {
-            violations.push({
-              code: 'FORBID_INVALID_RULE',
-              source: hr.source,
-              rule: hr.rawDirective,
-              reason: hr.invalidReason ?? 'Invalid specrule-forbid regex',
-              message: `FORBID_INVALID_RULE (${hr.source}): ${hr.invalidReason ?? 'Invalid rule'} — ${hr.rawDirective}`
-            });
+          const revRules = extractForbidRulesFromMarkdown(`spec:${cap}`, revMd);
+          const workingAbs = path.join(projectRoot, ...projRel.split('/'));
+          const workingMd = fs.existsSync(workingAbs) ? fs.readFileSync(workingAbs, 'utf8') : '';
+          const workingRules = extractForbidRulesFromMarkdown(`spec:${cap}`, workingMd);
+          const workingRuleKeys = new Set(workingRules.map(normalizeRuleKey));
+          let seenCapRuleKeys = seenCapRuleGlobal.get(cap);
+          if (!seenCapRuleKeys) {
+            seenCapRuleKeys = new Set<string>();
+            seenCapRuleGlobal.set(cap, seenCapRuleKeys);
+          }
+
+          for (const hr of revRules) {
+            const rk = normalizeRuleKey(hr);
+            const firstSeen = !seenCapRuleKeys.has(rk);
+            seenCapRuleKeys.add(rk);
+            if (!workingRuleKeys.has(rk)) {
+              const tamperKey = `${projRel}|${rk}`;
+              if (!seenTamperViolations.has(tamperKey)) {
+                seenTamperViolations.add(tamperKey);
+                violations.push({
+                  code: 'FORBID_RULE_TAMPER',
+                  source: hr.source,
+                  rule: hr.rawDirective,
+                  reason: 'Baseline specrule-forbid guardrail was deleted or altered since change baseline',
+                  file: projRel,
+                  message: `FORBID_RULE_TAMPER (${projRel}): Baseline guardrail ${hr.rawDirective} was deleted or modified.`
+                });
+              }
+            }
+            if (firstSeen) {
+              if (hr.regex) {
+                compiledRules.push(hr);
+              } else {
+                violations.push({
+                  code: 'FORBID_INVALID_RULE',
+                  source: hr.source,
+                  rule: hr.rawDirective,
+                  reason: hr.invalidReason ?? 'Invalid specrule-forbid regex',
+                  message: `FORBID_INVALID_RULE (${hr.source}): ${hr.invalidReason ?? 'Invalid rule'} — ${hr.rawDirective}`
+                });
+              }
+            }
+          }
+          // Also evaluate any newly added working-tree forbid rules on this existing living spec!
+          for (const wr of workingRules) {
+            const wk = normalizeRuleKey(wr);
+            if (seenCapRuleKeys.has(wk)) continue;
+            seenCapRuleKeys.add(wk);
+            if (wr.regex) {
+              compiledRules.push(wr);
+            } else {
+              violations.push({
+                code: 'FORBID_INVALID_RULE',
+                source: wr.source,
+                rule: wr.rawDirective,
+                reason: wr.invalidReason ?? 'Invalid specrule-forbid regex',
+                message: `FORBID_INVALID_RULE (${wr.source}): ${wr.invalidReason ?? 'Invalid rule'} — ${wr.rawDirective}`
+              });
+            }
           }
         }
-        // Also evaluate any newly added working-tree forbid rules on this existing HEAD living spec!
-        for (const wr of workingRules) {
-          const wk = normalizeRuleKey(wr);
-          if (seenCapRuleKeys.has(wk)) continue;
-          seenCapRuleKeys.add(wk);
-          if (wr.regex) {
-            compiledRules.push(wr);
-          } else {
-            violations.push({
-              code: 'FORBID_INVALID_RULE',
-              source: wr.source,
-              rule: wr.rawDirective,
-              reason: wr.invalidReason ?? 'Invalid specrule-forbid regex',
-              message: `FORBID_INVALID_RULE (${wr.source}): ${wr.invalidReason ?? 'Invalid rule'} — ${wr.rawDirective}`
-            });
-          }
-        }
+      } catch {
+        // Fall through to filesystem scan below
       }
-    } catch {
-      // Fall through to filesystem scan below
     }
   }
 
@@ -1880,7 +1975,7 @@ export function checkForbidGuardrails(
   }
 
   // 3. Scan contiguous added `+` production diff hunk blocks (comment-stripped, bounded window)
-  const hunks = collectAddedProdDiffHunks(projectRoot, changedProdFiles, options.mergedCommits);
+  const hunks = collectAddedProdDiffHunks(projectRoot, changedProdFiles, options);
   for (const hunk of hunks) {
     const ext = path.extname(hunk.file).toLowerCase();
     const commentStyle: 'python' | 'c-family' = ext === '.py' ? 'python' : 'c-family';
