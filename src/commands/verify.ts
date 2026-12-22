@@ -379,6 +379,16 @@ export async function runVerifyCommand(
       process.exitCode = 1;
       return;
     }
+    try {
+      refreshReviewAfterImportantFix(projectRoot, changeId, '', { dryRun: true });
+    } catch (err) {
+      const code = isSpecRuleError(err) ? err.code : 'REVIEW_REFRESH_DENIED';
+      const msg = err instanceof Error ? err.message : String(err);
+      if (options.json) console.log(JSON.stringify({ error: { code, message: msg } }, null, 2));
+      else console.error(ansi.red(`✖ ${msg}`));
+      process.exitCode = 1;
+      return;
+    }
   }
 
   // Hard Override Lock (runs BEFORE Trust Gate): forbid empty/blank overrides or replacing configured repo commands via CLI

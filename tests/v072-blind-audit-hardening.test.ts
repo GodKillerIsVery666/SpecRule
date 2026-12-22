@@ -11,6 +11,7 @@ import {
   recordRedReceipt
 } from '../src/core/red-receipt.js';
 import { createChangeWorktree, removeChangeWorktree } from '../src/core/worktree-manager.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tmpDirs: string[] = [];
 
@@ -24,12 +25,9 @@ function makeTempGitRepo(prefix: string): string {
     'version: 1\nlanguage: zh-CN\nworkflow:\n  defaultMode: full\n',
     'utf8'
   );
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
   fs.writeFileSync(path.join(dir, 'README.md'), '# temp repo\n', 'utf8');
-  execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, 'init');
   return dir;
 }
 

@@ -1834,7 +1834,8 @@ export function checkForbidGuardrails(
   const baselineForRules = resolveVerifiedBaselineDiffRange(projectRoot, options.changeId, {
     baseSha: options.baseSha,
     baseTree: options.baseTree,
-    hasMergedCommits
+    hasMergedCommits,
+    gitCtx
   });
 
   const normalizeRuleKey = (r: ParsedForbidRule) => `/${r.pattern}/${r.flags}`;
@@ -1848,7 +1849,7 @@ export function checkForbidGuardrails(
         : baselineForRules.anchorTree && baselineForRules.anchorTree !== GIT_EMPTY_TREE_SHA
           ? baselineForRules.anchorTree
           : null;
-    if (anchorRev) revsToCheck.push(anchorRev);
+    if (anchorRev && anchorRev !== gitCtx.headSha) revsToCheck.push(anchorRev);
     revsToCheck.push('HEAD');
 
     const seenCapRuleGlobal = new Map<string, Set<string>>();

@@ -8,6 +8,7 @@ import { parseTrustedBaseRedSpecialization } from '../src/core/red-receipt.js';
 import { computeReviewPlan } from '../src/core/review-planner.js';
 import { computeDiffToTestAudit } from '../src/core/traceability.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 const BIN_PATH = path.resolve('bin', 'specrule.js');
@@ -19,15 +20,11 @@ function makeTempDir(prefix: string): string {
 }
 
 function initGit(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true });
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
 }
 
 function commitAll(dir: string, msg: string): void {
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', msg, '--no-verify'], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, msg);
 }
 
 function runBin(cwd: string, args: string[], fakeHome?: string) {

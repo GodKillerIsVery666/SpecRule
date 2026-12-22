@@ -42,7 +42,13 @@ export function refreshReviewAfterImportantFix(
   projectRoot: string,
   changeId: string,
   newCodeFingerprint: string,
-  verifyContext?: { timestamp?: string; tasksSnapshot?: string | null; evidenceEntry?: string }
+  verifyContext?: {
+    timestamp?: string;
+    tasksSnapshot?: string | null;
+    evidenceEntry?: string;
+    /** When true, run all read-only Gates 1-5 and return without mutating any files (fail-fast pre-flight). */
+    dryRun?: boolean;
+  }
 ): RefreshReviewResult {
   const changeDir = getChangeDir(projectRoot, changeId);
   if (!fs.existsSync(changeDir)) {
@@ -415,6 +421,18 @@ export function refreshReviewAfterImportantFix(
       'REVIEW_REFRESH_DENIED',
       `REVIEW_REFRESH_DENIED: Post-review edit changed ${changedProdLines} production lines (limit <= ${MAX_POST_REVIEW_REFRESH_LINES}). Re-run full review.`
     );
+  }
+
+  if (verifyContext?.dryRun) {
+    return {
+      changeId,
+      changedProdFiles,
+      changedProdLines,
+      refreshCount: usedCount,
+      fingerprint: newCodeFingerprint,
+      artifactsFingerprint: currentArtifactsFp,
+      evidencePath: path.join(changeDir, 'evidence.md')
+    };
   }
 
   // Gate 6: All checks passed -> atomically commit verification + refreshed review + v2 snapshot

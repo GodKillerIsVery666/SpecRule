@@ -25,6 +25,7 @@ import {
 } from '../src/core/spec-index.js';
 import { readChangeMetadata, validateChange } from '../src/core/validator.js';
 import { verifyChange } from '../src/core/verifier.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tmpDirs: string[] = [];
 const cliBin = path.join(getPackageRoot(), 'bin', 'specrule.js');
@@ -33,9 +34,7 @@ function createTempRepo(initGit = true): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v040-'));
   tmpDirs.push(dir);
   if (initGit) {
-    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' });
+    fastInitGit(dir);
   }
   saveConfig(
     dir,
@@ -61,8 +60,7 @@ function createTempRepo(initGit = true): string {
     'utf8'
   );
   if (initGit) {
-    execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
-    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+    fastCommitAll(dir, 'init');
   }
   return dir;
 }

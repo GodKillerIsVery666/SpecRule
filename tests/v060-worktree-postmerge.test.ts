@@ -1,13 +1,14 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { getPackageRoot } from '../src/core/paths.js';
 import { buildReviewBrief, computeReviewPlan } from '../src/core/review-planner.js';
 import { updateSpecIndex } from '../src/core/spec-index.js';
 import { computeDiffToTestAudit } from '../src/core/traceability.js';
 import { readChangeMetadata } from '../src/core/validator.js';
+import { copyCachedSpecRuleInit, fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tmpDirs: string[] = [];
 const pkgRoot = getPackageRoot();
@@ -16,20 +17,20 @@ const cliBin = path.join(pkgRoot, 'bin', 'specrule.js');
 function runBin(
   args: string[],
   cwd: string
-): { status: number; stdout: string; stderr: string; combined: string } {
-  const res = spawnSync(process.execPath, [cliBin, ...args], {
+): Promise<{ status: number; stdout: string; stderr: string; combined: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [cliBin, ...args], {
     cwd,
-    encoding: 'utf8',
     env: { ...process.env, NO_COLOR: '1' }
   });
-  const stdout = res.stdout ?? '';
-  const stderr = res.stderr ?? '';
-  return {
-    status: res.status ?? 1,
-    stdout,
-    stderr,
-    combined: `${stdout}\n${stderr}`
-  };
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => { stdout += String(chunk); });
+    child.stderr?.on('data', (chunk) => { stderr += String(chunk); });
+    child.on('close', (code) => {
+      resolve({ status: code ?? 1, stdout, stderr, combined: `${stdout}\n${stderr}` });
+    });
+  });
 }
 
 function writeFiles(root: string, files: Record<string, string>): void {
@@ -44,18 +45,13 @@ function initGitRepo(files: Record<string, string> = { 'README.md': '# demo\n' }
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-postmerge-'));
   tmpDirs.push(parent);
   const repo = path.join(parent, 'repo');
-  fs.mkdirSync(repo, { recursive: true });
-  execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repo, stdio: 'ignore' });
-  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: repo, stdio: 'ignore' });
+  fastInitGit(repo);
   writeFiles(repo, files);
-  execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' });
+  fastCommitAll(repo, 'init');
   return repo;
 }
 
-afterEach(() => {
+afterAll(() => {
   for (const dir of tmpDirs.splice(0)) {
     try {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -65,18 +61,18 @@ afterEach(() => {
   }
 });
 
-describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () => {
-  it('[M1] retains STRICT review tier and production diff after merging high-risk src/auth/ worktree with --clean', () => {
+describe.concurrent('v0.6.0 post-merge worktree review baseline & stale slice pruning', () => {
+  it('[M1] retains STRICT review tier and production diff after merging high-risk src/auth/ worktree with --clean', async () => {
     const repo = initGitRepo({ 'src/app.ts': 'export const app = 1;\n' });
-    expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0);
+    copyCachedSpecRuleInit(repo, ['init', '--yes', '--tools', 'claude'], { withGit: false });
     execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' });
 
     expect(
-      runBin(['new', 'auth-wt', '--mode', 'full', '--no-tasks', '-c', 'auth', '--touch', 'src/auth/**,tests/**'], repo)
+      (await runBin(['new', 'auth-wt', '--mode', 'full', '--no-tasks', '-c', 'auth', '--touch', 'src/auth/**,tests/**'], repo))
         .status
     ).toBe(0);
-    const created = JSON.parse(runBin(['worktree', 'create', 'auth-wt', '--json'], repo).stdout) as {
+    const created = JSON.parse((await runBin(['worktree', 'create', 'auth-wt', '--json'], repo)).stdout) as {
       worktreePath: string;
     };
 
@@ -98,7 +94,7 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
       stdio: 'ignore'
     });
 
-    const mergeRes = runBin(['worktree', 'merge', 'auth-wt', '--clean', '--json'], repo);
+    const mergeRes = await runBin(['worktree', 'merge', 'auth-wt', '--clean', '--json'], repo);
     expect(mergeRes.status).toBe(0);
 
     // Primary branch working tree has zero uncommitted src/ diffs now
@@ -112,20 +108,20 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
     expect(brief.text).toContain('src/auth/jwt.ts');
   });
 
-  it('[M2] aggregates multiple merged slices accurately while isolating unrelated main-branch commits and binding spec-index + diff-to-test', () => {
+  it('[M2] aggregates multiple merged slices accurately while isolating unrelated main-branch commits and binding spec-index + diff-to-test', async () => {
     const repo = initGitRepo({ 'src/core.ts': 'export const v = 1;\n' });
-    expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0);
+    copyCachedSpecRuleInit(repo, ['init', '--yes', '--tools', 'claude'], { withGit: false });
     execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' });
 
-    expect(runBin(['new', 'multi-slice', '--mode', 'full', '--no-tasks', '-c', 'modules'], repo).status).toBe(0);
+    expect((await runBin(['new', 'multi-slice', '--mode', 'full', '--no-tasks', '-c', 'modules'], repo)).status).toBe(0);
 
     // Slice A
     const sa = JSON.parse(
-      runBin(
+      (await runBin(
         ['worktree', 'create', 'multi-slice', '--slice', 'a', '--touch', 'src/mod-a/**,tests/a.test.ts', '--json'],
         repo
-      ).stdout
+      )).stdout
     ) as { worktreePath: string };
     writeFiles(sa.worktreePath, {
       'src/mod-a/a.ts': 'export function calcA(x: number): number { if (x < 0) throw new Error("neg"); return x + 1; }\n',
@@ -133,7 +129,7 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
     });
     execFileSync('git', ['add', '-A'], { cwd: sa.worktreePath, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'feat(a): add mod-a'], { cwd: sa.worktreePath, stdio: 'ignore' });
-    expect(runBin(['worktree', 'merge', 'multi-slice', '--slice', 'a', '--clean'], repo).status).toBe(0);
+    expect((await runBin(['worktree', 'merge', 'multi-slice', '--slice', 'a', '--clean'], repo)).status).toBe(0);
 
     // Unrelated high-risk commit directly on main between slices (MUST NOT bleed into multi-slice!)
     writeFiles(repo, {
@@ -144,10 +140,10 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
 
     // Slice B
     const sb = JSON.parse(
-      runBin(
+      (await runBin(
         ['worktree', 'create', 'multi-slice', '--slice', 'b', '--touch', 'src/mod-b/**,tests/b.test.ts', '--json'],
         repo
-      ).stdout
+      )).stdout
     ) as { worktreePath: string };
     writeFiles(sb.worktreePath, {
       'src/mod-b/b.ts': 'export function calcB(x: number): number { return x * 2; }\n',
@@ -155,7 +151,7 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
     });
     execFileSync('git', ['add', '-A'], { cwd: sb.worktreePath, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'feat(b): add mod-b'], { cwd: sb.worktreePath, stdio: 'ignore' });
-    expect(runBin(['worktree', 'merge', 'multi-slice', '--slice', 'b', '--clean'], repo).status).toBe(0);
+    expect((await runBin(['worktree', 'merge', 'multi-slice', '--slice', 'b', '--clean'], repo)).status).toBe(0);
 
     // Verify review plan captures BOTH slices and EXCLUDES unrelated src/auth/unrelated.ts
     const plan = computeReviewPlan(repo, 'multi-slice');
@@ -189,15 +185,15 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
     expect(idx.capabilities['modules']?.contractTests?.map((c) => c.file)).toContain('tests/b.test.ts');
   });
 
-  it('[M3] prunes stale worktreeSlices entries on sequential multi-slice merges even when slice2 branch contains old .specrule.yaml', () => {
+  it('[M3] prunes stale worktreeSlices entries on sequential multi-slice merges even when slice2 branch contains old .specrule.yaml', async () => {
     const repo = initGitRepo({ 'README.md': '# demo\n' });
-    expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0);
+    copyCachedSpecRuleInit(repo, ['init', '--yes', '--tools', 'claude'], { withGit: false });
     execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' });
 
-    expect(runBin(['new', 'seq-slices', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0);
+    expect((await runBin(['new', 'seq-slices', '--mode', 'full', '--no-tasks', '-c', 'core'], repo)).status).toBe(0);
     const s1 = JSON.parse(
-      runBin(['worktree', 'create', 'seq-slices', '--slice', 's1', '--touch', 'src/s1/**', '--json'], repo).stdout
+      (await runBin(['worktree', 'create', 'seq-slices', '--slice', 's1', '--touch', 'src/s1/**', '--json'], repo)).stdout
     ) as { worktreePath: string };
 
     // Commit .specrule.yaml (with worktreeSlices.s1) onto main BEFORE creating slice s2 — exact sense-w-specrule repro!
@@ -205,31 +201,31 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
     execFileSync('git', ['commit', '-m', 'track slice s1 state'], { cwd: repo, stdio: 'ignore' });
 
     const s2 = JSON.parse(
-      runBin(['worktree', 'create', 'seq-slices', '--slice', 's2', '--touch', 'src/s2/**', '--json'], repo).stdout
+      (await runBin(['worktree', 'create', 'seq-slices', '--slice', 's2', '--touch', 'src/s2/**', '--json'], repo)).stdout
     ) as { worktreePath: string };
 
     writeFiles(s1.worktreePath, { 'src/s1/one.ts': 'export const one = 1;\n' });
     execFileSync('git', ['add', '-A'], { cwd: s1.worktreePath, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'feat s1'], { cwd: s1.worktreePath, stdio: 'ignore' });
-    expect(runBin(['worktree', 'merge', 'seq-slices', '--slice', 's1', '--clean'], repo).status).toBe(0);
+    expect((await runBin(['worktree', 'merge', 'seq-slices', '--slice', 's1', '--clean'], repo)).status).toBe(0);
 
     writeFiles(s2.worktreePath, { 'src/s2/two.ts': 'export const two = 2;\n' });
     execFileSync('git', ['add', '-A'], { cwd: s2.worktreePath, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'feat s2'], { cwd: s2.worktreePath, stdio: 'ignore' });
-    expect(runBin(['worktree', 'merge', 'seq-slices', '--slice', 's2', '--clean'], repo).status).toBe(0);
+    expect((await runBin(['worktree', 'merge', 'seq-slices', '--slice', 's2', '--clean'], repo)).status).toBe(0);
 
     const meta = readChangeMetadata(path.join(repo, 'specrule', 'changes', 'seq-slices'), 'seq-slices');
     expect(meta.worktreeSlices).toBeUndefined();
     expect(meta.mergedCommits?.length).toBe(2);
   });
 
-  it('[M4] safely ignores malformed or nonexistent mergedCommits SHAs and documents anti-overhead worktree guidance in skill', () => {
+  it('[M4] safely ignores malformed or nonexistent mergedCommits SHAs and documents anti-overhead worktree guidance in skill', async () => {
     const repo = initGitRepo({ 'src/ok.ts': 'export const ok = 1;\n' });
-    expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0);
+    copyCachedSpecRuleInit(repo, ['init', '--yes', '--tools', 'claude'], { withGit: false });
     execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' });
 
-    expect(runBin(['new', 'bad-meta', '--mode', 'full', '--no-tasks', '-c', 'core'], repo).status).toBe(0);
+    expect((await runBin(['new', 'bad-meta', '--mode', 'full', '--no-tasks', '-c', 'core'], repo)).status).toBe(0);
     const metaPath = path.join(repo, 'specrule', 'changes', 'bad-meta', '.specrule.yaml');
     fs.appendFileSync(
       metaPath,
@@ -256,20 +252,20 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
     expect(skillText).toMatch(/single-agent|small|overhead/i);
   });
 
-  it('[M1] ignores rolled-back mergedCommits after git reset and preserves STRICT tier via shallow-clone files snapshot fallback', () => {
+  it('[M1] ignores rolled-back mergedCommits after git reset and preserves STRICT tier via shallow-clone files snapshot fallback', async () => {
     const repo = initGitRepo({ 'src/app.ts': 'export const app = 1;\n' });
-    expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0);
+    copyCachedSpecRuleInit(repo, ['init', '--yes', '--tools', 'claude'], { withGit: false });
     execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' });
 
-    expect(runBin(['new', 'reset-test', '--mode', 'full', '--no-tasks', '-c', 'auth'], repo).status).toBe(0);
-    const wt = JSON.parse(runBin(['worktree', 'create', 'reset-test', '--json'], repo).stdout) as {
+    expect((await runBin(['new', 'reset-test', '--mode', 'full', '--no-tasks', '-c', 'auth'], repo)).status).toBe(0);
+    const wt = JSON.parse((await runBin(['worktree', 'create', 'reset-test', '--json'], repo)).stdout) as {
       worktreePath: string;
     };
     writeFiles(wt.worktreePath, { 'src/auth/login.ts': 'export const ok = true;\n' });
     execFileSync('git', ['add', '-A'], { cwd: wt.worktreePath, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'feat auth'], { cwd: wt.worktreePath, stdio: 'ignore' });
-    expect(runBin(['worktree', 'merge', 'reset-test', '--clean'], repo).status).toBe(0);
+    expect((await runBin(['worktree', 'merge', 'reset-test', '--clean'], repo)).status).toBe(0);
 
     // Before reset: STRICT detected & files snapshot recorded
     const metaAfterMerge = readChangeMetadata(
@@ -307,7 +303,7 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
     expect(shallowPlan.productionFiles).toContain('src/auth/shallow.ts');
   });
 
-  it('[M2] detects renamed test file shrinkage after worktree merge without false bypass', () => {
+  it('[M2] detects renamed test file shrinkage after worktree merge without false bypass', async () => {
     const repo = initGitRepo({
       'src/calc.ts': 'export const c = 1;\n',
       'tests/orig.test.ts': [
@@ -317,12 +313,12 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
         'it("t3", () => { expect(3).toBe(3); });'
       ].join('\n') + '\n'
     });
-    expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0);
+    copyCachedSpecRuleInit(repo, ['init', '--yes', '--tools', 'claude'], { withGit: false });
     execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'init specrule'], { cwd: repo, stdio: 'ignore' });
 
-    expect(runBin(['new', 'rename-shrink', '--mode', 'full', '--no-tasks', '-c', 'calc'], repo).status).toBe(0);
-    const wt = JSON.parse(runBin(['worktree', 'create', 'rename-shrink', '--json'], repo).stdout) as {
+    expect((await runBin(['new', 'rename-shrink', '--mode', 'full', '--no-tasks', '-c', 'calc'], repo)).status).toBe(0);
+    const wt = JSON.parse((await runBin(['worktree', 'create', 'rename-shrink', '--json'], repo)).stdout) as {
       worktreePath: string;
     };
     execFileSync('git', ['mv', 'tests/orig.test.ts', 'tests/renamed.test.ts'], {
@@ -334,7 +330,7 @@ describe('v0.6.0 post-merge worktree review baseline & stale slice pruning', () 
     });
     execFileSync('git', ['add', '-A'], { cwd: wt.worktreePath, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'rename and shrink test'], { cwd: wt.worktreePath, stdio: 'ignore' });
-    expect(runBin(['worktree', 'merge', 'rename-shrink', '--clean'], repo).status).toBe(0);
+    expect((await runBin(['worktree', 'merge', 'rename-shrink', '--clean'], repo)).status).toBe(0);
 
     const meta = readChangeMetadata(
       path.join(repo, 'specrule', 'changes', 'rename-shrink'),

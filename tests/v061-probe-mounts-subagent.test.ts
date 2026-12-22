@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createProgram } from '../src/cli.js';
 import { getPackageRoot } from '../src/core/paths.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
+import { copyCachedSpecRuleInit, fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tmpDirs: string[] = [];
 const pkgRoot = getPackageRoot();
@@ -42,19 +43,14 @@ function initGitRepo(files: Record<string, string> = { 'README.md': '# demo\n' }
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v061-'));
   tmpDirs.push(parent);
   const repo = path.join(parent, 'repo');
-  fs.mkdirSync(repo, { recursive: true });
-  execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repo, stdio: 'ignore' });
-  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: repo, stdio: 'ignore' });
+  fastInitGit(repo);
   writeFiles(repo, files);
-  execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' });
+  fastCommitAll(repo, 'init');
   return repo;
 }
 
 function setupBasicChange(repo: string, changeId: string): void {
-  expect(runBin(['init', '--yes', '--tools', 'claude'], repo).status).toBe(0);
+  copyCachedSpecRuleInit(repo, ['init', '--yes', '--tools', 'claude'], { withGit: false });
   expect(runBin(['new', changeId, '--mode', 'full', '--no-tasks', '-c', 'auth'], repo).status).toBe(0);
   writeFiles(repo, {
     [`specrule/changes/${changeId}/specs/auth/spec.md`]: [

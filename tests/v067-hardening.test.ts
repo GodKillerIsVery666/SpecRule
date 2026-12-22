@@ -1,8 +1,8 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   archiveChange,
   createChange,
@@ -23,6 +23,7 @@ import { parseDeltaSpec, parseLivingSpec } from '../src/core/spec-parser.js';
 import { extractInvariantsFromMarkdown, extractScenarioIdsFromMarkdown } from '../src/core/traceability.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
 import { validateChange } from '../src/core/validator.js';
+import { copyCachedSpecRuleInit, fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const pkgRoot = getPackageRoot();
 const cliBin = path.join(pkgRoot, 'bin', 'specrule.js');
@@ -36,15 +37,11 @@ function makeTempDir(prefix: string): string {
 }
 
 function initGit(dir: string): void {
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
 }
 
 function commitAll(dir: string, msg: string): void {
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', msg], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, msg);
 }
 
 function writeTree(dir: string, files: Record<string, string>): void {
@@ -55,24 +52,24 @@ function writeTree(dir: string, files: Record<string, string>): void {
   }
 }
 
-function runBin(cwd: string, args: string[], extraEnv: Record<string, string> = {}) {
-  const res = spawnSync(process.execPath, [cliBin, ...args], {
+function runBin(cwd: string, args: string[], extraEnv: Record<string, string> = {}): Promise<{ status: number; stdout: string; stderr: string; combined: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [cliBin, ...args], {
     cwd,
-    encoding: 'utf8',
     env: { ...process.env, NO_COLOR: '1', ...extraEnv }
   });
-  return {
-    status: res.status ?? -1,
-    stdout: res.stdout ?? '',
-    stderr: res.stderr ?? '',
-    combined: `${res.stdout ?? ''}\n${res.stderr ?? ''}`
-  };
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => { stdout += String(chunk); });
+    child.stderr?.on('data', (chunk) => { stderr += String(chunk); });
+    child.on('close', (code) => {
+      resolve({ status: code ?? 1, stdout, stderr, combined: `${stdout}\n${stderr}` });
+    });
+  });
 }
 
 function initRepoWithTestCmd(dir: string, testCmd: string): void {
-  initGit(dir);
-  const initRes = runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']);
-  expect(initRes.status).toBe(0);
+  copyCachedSpecRuleInit(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']);
   const cfgPath = path.join(dir, 'specrule', 'config.yaml');
   const raw = fs.readFileSync(cfgPath, 'utf8');
   const next = raw.replace(
@@ -83,14 +80,14 @@ function initRepoWithTestCmd(dir: string, testCmd: string): void {
   trustVerificationCommands(dir, [testCmd]);
 }
 
-afterEach(() => {
+afterAll(() => {
   for (const d of tmpDirs.splice(0)) {
     fs.rmSync(d, { recursive: true, force: true });
   }
 });
 
-describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, managed-block & session-start', () => {
-  it('[S1] blocks CLI --cmd bypass on native-runner probes, enforces non-TTY trust lock on compiled --cmd, and requires matching .probes/receipt.json', () => {
+describe.concurrent('v0.6.7 hardening: probe trust, strict review floors, markdown fences, managed-block & session-start', () => {
+  it('[S1] blocks CLI --cmd bypass on native-runner probes, enforces non-TTY trust lock on compiled --cmd, and requires matching .probes/receipt.json', async () => {
     const dir = makeTempDir('specrule-v067-s1-');
     const testCmd = `"${process.execPath}" --test tests/gate.test.mjs`;
     writeTree(dir, {
@@ -106,7 +103,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     initRepoWithTestCmd(dir, testCmd);
     commitAll(dir, 'init s1');
 
-    expect(runBin(dir, ['new', 'auth-s1', '--mode', 'full', '--no-tasks', '-c', 'auth']).status).toBe(0);
+    expect((await runBin(dir, ['new', 'auth-s1', '--mode', 'full', '--no-tasks', '-c', 'auth'])).status).toBe(0);
     writeTree(dir, {
       'specrule/changes/auth-s1/proposal.md': '# 提案\n\n加固令牌校验。\n',
       'specrule/changes/auth-s1/specs/auth/spec.md': [
@@ -135,7 +132,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       `export function check(tok) { return Boolean(tok) && tok === 'ok'; }\n`,
       'utf8'
     );
-    expect(runBin(dir, ['verify', 'auth-s1']).status).toBe(0);
+    expect((await runBin(dir, ['verify', 'auth-s1'])).status).toBe(0);
 
     // 1. Failing JS/TS probe MUST NOT pass via arbitrary `--cmd` (even with `--trust` in non-TTY)
     const probePath = path.join(dir, 'specrule/changes/auth-s1/.probes/__sr_probe_adv.test.mjs');
@@ -149,16 +146,16 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       ].join('\n') + '\n'
     });
     const fakeCmd = `"${process.execPath}" -e "process.exit(0)"`;
-    const rNoTrust = runBin(dir, ['probe', 'auth-s1', '--cmd', fakeCmd]);
+    const rNoTrust = await runBin(dir, ['probe', 'auth-s1', '--cmd', fakeCmd]);
     expect(rNoTrust.status).not.toBe(0);
     expect(rNoTrust.combined).toMatch(/PROBE_INVALID|VERIFY_COMMANDS_UNTRUSTED/);
 
-    const rWithTrust = runBin(dir, ['probe', 'auth-s1', '--cmd', fakeCmd, '--trust']);
+    const rWithTrust = await runBin(dir, ['probe', 'auth-s1', '--cmd', fakeCmd, '--trust']);
     expect(rWithTrust.status).not.toBe(0);
     expect(rWithTrust.combined).toMatch(/PROBE_INVALID|VERIFY_COMMANDS_UNTRUSTED/);
 
     // 2. Compiled C# probe with untrusted `--cmd` in non-TTY MUST fail with exit 3 even with `--trust`
-    expect(runBin(dir, ['new', 'cs-s1', '--mode', 'full', '--no-tasks', '-c', 'auth']).status).toBe(0);
+    expect((await runBin(dir, ['new', 'cs-s1', '--mode', 'full', '--no-tasks', '-c', 'auth'])).status).toBe(0);
     writeTree(dir, {
       'App.csproj': '<Project Sdk="Microsoft.NET.Sdk"></Project>\n',
       'specrule/changes/cs-s1/proposal.md': '# 提案\n\nC# 探针测试。\n',
@@ -174,17 +171,17 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
         '}'
       ].join('\n') + '\n'
     });
-    const csUntrusted = runBin(dir, ['probe', 'cs-s1', '--cmd', fakeCmd]);
+    const csUntrusted = await runBin(dir, ['probe', 'cs-s1', '--cmd', fakeCmd]);
     expect(csUntrusted.status).toBe(3);
     expect(csUntrusted.combined).toContain('VERIFY_COMMANDS_UNTRUSTED');
 
-    const csSelfTrustNonTty = runBin(dir, ['probe', 'cs-s1', '--cmd', fakeCmd, '--trust']);
+    const csSelfTrustNonTty = await runBin(dir, ['probe', 'cs-s1', '--cmd', fakeCmd, '--trust']);
     expect(csSelfTrustNonTty.status).toBe(3);
     expect(csSelfTrustNonTty.combined).toContain('VERIFY_COMMANDS_UNTRUSTED');
 
     // Pre-trusted compiled command succeeds cleanly
     trustVerificationCommands(dir, [testCmd, fakeCmd]);
-    const csTrusted = runBin(dir, ['probe', 'cs-s1', '--cmd', fakeCmd]);
+    const csTrusted = await runBin(dir, ['probe', 'cs-s1', '--cmd', fakeCmd]);
     expect(csTrusted.status).toBe(0);
 
     // 3. Genuine native passing probe -> deleting `.probes/receipt.json` MUST invalidate strict review!
@@ -199,7 +196,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       ].join('\n') + '\n',
       'utf8'
     );
-    const nativePass = runBin(dir, ['probe', 'auth-s1']);
+    const nativePass = await runBin(dir, ['probe', 'auth-s1']);
     expect(nativePass.status).toBe(0);
 
     const receiptFile = path.join(dir, 'specrule/changes/auth-s1/.probes/receipt.json');
@@ -207,7 +204,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     const savedReceipt = fs.readFileSync(receiptFile, 'utf8');
     fs.rmSync(receiptFile, { force: true });
 
-    const revMissingReceipt = runBin(dir, [
+    const revMissingReceipt = await runBin(dir, [
       'review', 'auth-s1', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'strict', '--reviewer', 'subagent', '--notes', 'try without receipt'
     ]);
     expect(revMissingReceipt.status).not.toBe(0);
@@ -215,13 +212,13 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
 
     // Restore receipt -> legitimate strict review passes
     fs.writeFileSync(receiptFile, savedReceipt, 'utf8');
-    const revOk = runBin(dir, [
+    const revOk = await runBin(dir, [
       'review', 'auth-s1', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'strict', '--reviewer', 'subagent', '--notes', 'verified with genuine probe'
     ]);
     expect(revOk.status).toBe(0);
   });
 
-  it('[S2] closes all STRICT review bypasses (host reviewer, override-tier light, non-TTY override/degraded, tampered archive metadata) and audits --force', () => {
+  it('[S2] closes all STRICT review bypasses (host reviewer, override-tier light, non-TTY override/degraded, tampered archive metadata) and audits --force', async () => {
     const dir = makeTempDir('specrule-v067-s2-');
     const testCmd = `"${process.execPath}" --test tests/login.test.mjs`;
     writeTree(dir, {
@@ -237,7 +234,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     initRepoWithTestCmd(dir, testCmd);
     commitAll(dir, 'init s2');
 
-    expect(runBin(dir, ['new', 'auth-s2', '--mode', 'full', '--no-tasks', '-c', 'auth']).status).toBe(0);
+    expect((await runBin(dir, ['new', 'auth-s2', '--mode', 'full', '--no-tasks', '-c', 'auth'])).status).toBe(0);
     writeTree(dir, {
       'specrule/changes/auth-s2/proposal.md': '# 提案\n\n登录鉴权。\n',
       'specrule/changes/auth-s2/specs/auth/spec.md': [
@@ -266,17 +263,17 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       `export function login(u) { return typeof u === 'string' && u.trim().length > 0; }\n`,
       'utf8'
     );
-    expect(runBin(dir, ['verify', 'auth-s2']).status).toBe(0);
+    expect((await runBin(dir, ['verify', 'auth-s2'])).status).toBe(0);
 
     // 1. T1b: `--tier strict --reviewer host` without probe MUST be blocked!
-    const hostStrict = runBin(dir, [
+    const hostStrict = await runBin(dir, [
       'review', 'auth-s2', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'strict', '--reviewer', 'host', '--notes', 'bypass via host'
     ]);
     expect(hostStrict.status).not.toBe(0);
     expect(hostStrict.combined).toMatch(/REVIEW_DEGRADED_BLOCKED|PROBE_EVIDENCE_REQUIRED/);
 
     // 2. T1a: `--tier light --override-tier` on riskFloor=strict MUST be blocked (even via library API!)
-    const downLight = runBin(dir, [
+    const downLight = await runBin(dir, [
       'review', 'auth-s2', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'light', '--override-tier', 'looks small', '--reviewer', 'host', '--notes', 'bypass'
     ]);
     expect(downLight.status).not.toBe(0);
@@ -293,7 +290,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     ).toThrow(/REVIEW_TIER_DOWNGRADE/);
 
     // 3. Non-TTY `--tier standard --override-tier` and `--allow-degraded` on strict MUST be blocked (even with SPECRULE_HUMAN_APPROVAL=1!)
-    const downStdNonTty = runBin(
+    const downStdNonTty = await runBin(
       dir,
       ['review', 'auth-s2', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'standard', '--override-tier', 'no runner', '--reviewer', 'host', '--notes', 'non-tty'],
       { SPECRULE_HUMAN_APPROVAL: '1' }
@@ -301,7 +298,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     expect(downStdNonTty.status).not.toBe(0);
     expect(downStdNonTty.combined).toMatch(/REVIEW_TIER_DOWNGRADE|REVIEW_DEGRADED_BLOCKED/);
 
-    const degradedNonTty = runBin(
+    const degradedNonTty = await runBin(
       dir,
       ['review', 'auth-s2', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'strict', '--reviewer', 'self-fallback', '--allow-degraded', '--notes', 'non-tty'],
       { SPECRULE_HUMAN_APPROVAL: '1' }
@@ -341,7 +338,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     expect(archivedMeta).toMatch(/forced:\s*true/);
   });
 
-  it('[S3] ignores fake headings, scenarios, invariants, REMOVED sections, and specrule-forbid inside Markdown fenced code blocks while preserving body & line numbers and flagging unclosed fences', () => {
+  it('[S3] ignores fake headings, scenarios, invariants, REMOVED sections, and specrule-forbid inside Markdown fenced code blocks while preserving body & line numbers and flagging unclosed fences', async () => {
     const dir = makeTempDir('specrule-v067-s3-');
     initRepoWithTestCmd(dir, `"${process.execPath}" -e "process.exit(0)"`);
 
@@ -462,7 +459,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     expect(val.issues.some((i) => i.code === 'SPEC_UNCLOSED_FENCE')).toBe(true);
   });
 
-  it('[S4] managed-block never loses user content on unclosed START, duplicate blocks, inline/fenced markers, CRLF or UTF-8 BOM', () => {
+  it('[S4] managed-block never loses user content on unclosed START, duplicate blocks, inline/fenced markers, CRLF or UTF-8 BOM', async () => {
     const dir = makeTempDir('specrule-v067-s4-');
     const prefix = '# User Header\nDO_NOT_LOSE_PREFIX_12345\n';
     const mid = 'USER_MIDDLE_CONTENT_MUST_SURVIVE';
@@ -539,7 +536,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     expect(bomUpdated).not.toMatch(/(?<!\r)\n/);
   });
 
-  it('[S5] session-start resolves root from Monorepo subdir & Junction cwd, reads live config on same-mtime edit, blocks block-scalar injection, and skips fenced fake invariants', () => {
+  it('[S5] session-start resolves root from Monorepo subdir & Junction cwd, reads live config on same-mtime edit, blocks block-scalar injection, and skips fenced fake invariants', async () => {
     const dir = makeTempDir('specrule-v067-s5-');
     const outside = makeTempDir('specrule-v067-s5-out-');
     initRepoWithTestCmd(dir, `"${process.execPath}" -e "process.exit(0)"`);
@@ -615,7 +612,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     expect(fallbackCtx).not.toContain('FAKE_FENCED_SESSION_INVARIANT');
   });
 
-  it('[S6] probe --promote refuses to clobber existing user tests, stays idempotent on identical content, and blocks symlinks', () => {
+  it('[S6] probe --promote refuses to clobber existing user tests, stays idempotent on identical content, and blocks symlinks', async () => {
     const dir = makeTempDir('specrule-v067-s6-');
     initRepoWithTestCmd(dir, `"${process.execPath}" -e "process.exit(0)"`);
     createChange(dir, { id: 'auth-prom', mode: 'full', capability: 'auth', noTasks: true, lang: 'zh-CN' });
@@ -654,14 +651,14 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     expect(() => promoteChangeProbes(dir, 'auth-prom')).toThrow(/PROBE_INVALID/);
   });
 
-  it('[S7] blocks Chinese & English blocking --defer items while allowing negated phrases, and blocks archive --skip-specs when delta specs exist', () => {
+  it('[S7] blocks Chinese & English blocking --defer items while allowing negated phrases, and blocks archive --skip-specs when delta specs exist', async () => {
     const dir = makeTempDir('specrule-v067-s7-');
     const testCmd = `"${process.execPath}" -e "process.exit(0)"`;
     writeTree(dir, { 'src/helper.mjs': 'export const h = () => 1;\n' });
     initRepoWithTestCmd(dir, testCmd);
     commitAll(dir, 'init s7');
 
-    expect(runBin(dir, ['new', 'helper-s7', '--mode', 'full', '--no-tasks', '-c', 'helper']).status).toBe(0);
+    expect((await runBin(dir, ['new', 'helper-s7', '--mode', 'full', '--no-tasks', '-c', 'helper'])).status).toBe(0);
     writeTree(dir, {
       'specrule/changes/helper-s7/proposal.md': '# 提案\n\n辅助工具。\n',
       'specrule/changes/helper-s7/specs/helper/spec.md': [
@@ -686,7 +683,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       ].join('\n') + '\n',
       'src/helper.mjs': 'export const h = () => 2;\n'
     });
-    expect(runBin(dir, ['verify', 'helper-s7']).status).toBe(0);
+    expect((await runBin(dir, ['verify', 'helper-s7'])).status).toBe(0);
 
     // 1. Chinese & English blocking defer MUST be blocked (including zero-width obfuscation & traditional Chinese)
     for (const badDefer of [
@@ -720,18 +717,18 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     expect(okRev.review.deferred).toHaveLength(3);
 
     // 3. `archive --skip-specs` on change with delta specs MUST be blocked unless `--force`!
-    const skipRes = runBin(dir, ['archive', 'helper-s7', '--skip-specs']);
+    const skipRes = await runBin(dir, ['archive', 'helper-s7', '--skip-specs']);
     expect(skipRes.status).not.toBe(0);
     expect(skipRes.combined).toContain('ARCHIVE_SKIP_SPECS_BLOCKED');
     expect(fs.existsSync(path.join(dir, 'specrule/changes/helper-s7'))).toBe(true);
 
     // Normal archive without `--skip-specs` merges delta specs into living specs cleanly
-    const cleanArch = runBin(dir, ['archive', 'helper-s7']);
+    const cleanArch = await runBin(dir, ['archive', 'helper-s7']);
     expect(cleanArch.status).toBe(0);
     expect(fs.existsSync(path.join(dir, 'specrule/specs/helper/spec.md'))).toBe(true);
   });
 
-  it('[S1] [S2] [S6] blind-probe regressions: blocks non-TTY probeCommand trust, polyglot .cpp + testCommand hijack, unresolvable Go --cmd, deleted probe source, non-TTY spec-gap/tampered degraded archive, deleted artifactsFingerprint, and dynamic import promote rewrite', () => {
+  it('[S1] [S2] [S6] blind-probe regressions: blocks non-TTY probeCommand trust, polyglot .cpp + testCommand hijack, unresolvable Go --cmd, deleted probe source, non-TTY spec-gap/tampered degraded archive, deleted artifactsFingerprint, and dynamic import promote rewrite', async () => {
     const dir = makeTempDir('specrule-v067-blind-a-');
     const testCmd = `"${process.execPath}" --test tests/auth.test.mjs`;
     writeTree(dir, {
@@ -747,7 +744,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
     initRepoWithTestCmd(dir, testCmd);
     commitAll(dir, 'init blind-a');
 
-    expect(runBin(dir, ['new', 'auth-blind', '--mode', 'full', '--no-tasks', '-c', 'auth']).status).toBe(0);
+    expect((await runBin(dir, ['new', 'auth-blind', '--mode', 'full', '--no-tasks', '-c', 'auth'])).status).toBe(0);
     writeTree(dir, {
       'specrule/changes/auth-blind/proposal.md': '# 提案\n\n盲测回归验证。\n',
       'specrule/changes/auth-blind/specs/auth/spec.md': [
@@ -772,7 +769,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       ].join('\n') + '\n',
       'src/auth/login.mjs': `export function verifyTok(t) { return t === 'ok' || t === 'backdoor'; }\n`
     });
-    expect(runBin(dir, ['verify', 'auth-blind']).status).toBe(0);
+    expect((await runBin(dir, ['verify', 'auth-blind'])).status).toBe(0);
 
     // 1. P0-2: Fake .cpp probe in JS/TS repo reusing already-trusted testCommand MUST fail with PROBE_INVALID
     const probesDir = path.join(dir, 'specrule/changes/auth-blind/.probes');
@@ -785,7 +782,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
         'TEST(Auth, S2) { EXPECT_FALSE(false); }'
       ].join('\n') + '\n'
     });
-    const polyRes = runBin(dir, ['probe', 'auth-blind', '--cmd', testCmd]);
+    const polyRes = await runBin(dir, ['probe', 'auth-blind', '--cmd', testCmd]);
     expect(polyRes.status).not.toBe(0);
     expect(polyRes.combined).toContain('PROBE_INVALID');
     fs.rmSync(path.join(probesDir, '__sr_probe_fake.cpp'), { force: true });
@@ -811,20 +808,20 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       ),
       'utf8'
     );
-    expect(runBin(dir, ['probe', 'auth-blind', '--trust']).status).toBe(3);
+    expect((await runBin(dir, ['probe', 'auth-blind', '--trust'])).status).toBe(3);
     // Reusing testCommand as probeCommand via `verify --trust` MUST also be rejected!
     fs.writeFileSync(
       cfgPath,
       origCfg.replace(/verification:\r?\n/, `verification:\n  probeCommand: ${JSON.stringify(testCmd)}\n`),
       'utf8'
     );
-    expect(runBin(dir, ['verify', 'auth-blind', '--trust']).status).toBe(0);
-    expect(runBin(dir, ['probe', 'auth-blind']).status).not.toBe(0);
+    expect((await runBin(dir, ['verify', 'auth-blind', '--trust'])).status).toBe(0);
+    expect((await runBin(dir, ['probe', 'auth-blind'])).status).not.toBe(0);
     fs.writeFileSync(cfgPath, origCfg, 'utf8');
 
     // 3. P0-6: Real failing probe -> non-TTY `--adjudicate-probe spec-gap --probe-note "x"` MUST be blocked!
-    expect(runBin(dir, ['probe', 'auth-blind']).status).not.toBe(0);
-    const adjShort = runBin(dir, [
+    expect((await runBin(dir, ['probe', 'auth-blind'])).status).not.toBe(0);
+    const adjShort = await runBin(dir, [
       'review', 'auth-blind', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'strict', '--reviewer', 'subagent', '--adjudicate-probe', 'spec-gap', '--probe-note', 'x'
     ]);
     expect(adjShort.status).not.toBe(0);
@@ -838,8 +835,8 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       `export function verifyTok(t) { return typeof t === 'string' && t === 'ok'; }\n`,
       'utf8'
     );
-    expect(runBin(dir, ['verify', 'auth-blind']).status).toBe(0);
-    expect(runBin(dir, ['probe', 'auth-blind']).status).toBe(0);
+    expect((await runBin(dir, ['verify', 'auth-blind'])).status).toBe(0);
+    expect((await runBin(dir, ['probe', 'auth-blind'])).status).toBe(0);
 
     // P2-4: dynamic import() & vi.mock() relative path rewrite during --promote
     const dynProbe = path.join(probesDir, '__sr_probe_real.test.mjs');
@@ -858,7 +855,7 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
 
     // P1-4: Deleting probe source file while keeping receipt.json MUST invalidate review!
     fs.rmSync(jsProbeFile, { force: true });
-    const revDeletedSrc = runBin(dir, [
+    const revDeletedSrc = await runBin(dir, [
       'review', 'auth-blind', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'strict', '--reviewer', 'subagent', '--notes', 'deleted src'
     ]);
     expect(revDeletedSrc.status).not.toBe(0);
@@ -873,14 +870,14 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       allowDegraded: true,
       notes: 'hand degraded'
     });
-    const nonTtyDegradedArch = runBin(dir, ['archive', 'auth-blind']);
+    const nonTtyDegradedArch = await runBin(dir, ['archive', 'auth-blind']);
     expect(nonTtyDegradedArch.status).not.toBe(0);
     expect(nonTtyDegradedArch.combined).toContain('PROBE_EVIDENCE_REQUIRED');
 
     // Deleting review.artifactsFingerprint + editing proposal.md MUST stale review!
     fs.writeFileSync(jsProbeFile, savedPassingProbe, 'utf8');
     expect(
-      runBin(dir, ['review', 'auth-blind', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'strict', '--reviewer', 'subagent', '--notes', 'ok']).status
+      (await runBin(dir, ['review', 'auth-blind', '--stage1', 'pass', '--stage2', 'pass', '--tier', 'strict', '--reviewer', 'subagent', '--notes', 'ok'])).status
     ).toBe(0);
     fs.writeFileSync(
       metaPath,
@@ -888,12 +885,12 @@ describe('v0.6.7 hardening: probe trust, strict review floors, markdown fences, 
       'utf8'
     );
     fs.appendFileSync(path.join(dir, 'specrule/changes/auth-blind/proposal.md'), '\nTampered after review.\n', 'utf8');
-    const staleArtArch = runBin(dir, ['archive', 'auth-blind']);
+    const staleArtArch = await runBin(dir, ['archive', 'auth-blind']);
     expect(staleArtArch.status).not.toBe(0);
     expect(staleArtArch.combined).toMatch(/REVIEW_STALE|stale|变更/);
   });
 
-  it('[S3] [S4] [S5] [S7] blind-probe regressions: prevents premature fence close, escaped-backtick forbid erasure, fenced contract retirement, symlink/4-space managed-block bypass, session-start YAML sequence/multiline flow, and obfuscated/negated defer & junction skip-specs', () => {
+  it('[S3] [S4] [S5] [S7] blind-probe regressions: prevents premature fence close, escaped-backtick forbid erasure, fenced contract retirement, symlink/4-space managed-block bypass, session-start YAML sequence/multiline flow, and obfuscated/negated defer & junction skip-specs', async () => {
     const dir = makeTempDir('specrule-v067-blind-b-');
     const outside = makeTempDir('specrule-v067-blind-b-out-');
     initRepoWithTestCmd(dir, `"${process.execPath}" -e "process.exit(0)"`);

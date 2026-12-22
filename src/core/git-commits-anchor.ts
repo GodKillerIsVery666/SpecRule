@@ -7,6 +7,7 @@ import { SpecRuleError } from './errors.js';
 import {
   checkGitAncestor,
   GIT_EMPTY_TREE_SHA,
+  type GitProjectContext,
   isValidCommitSha,
   normalizeCommitSha,
   resolveGitProjectContext,
@@ -57,8 +58,8 @@ export function captureChangeBaselineAnchor(
     }
     return { baseSha: GIT_EMPTY_TREE_SHA, baseTree: GIT_EMPTY_TREE_SHA };
   }
-  const headSha = resolveGitRevSha(projectRoot, 'HEAD');
-  const treeSha = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+  const headSha = gitCtx.headSha || resolveGitRevSha(projectRoot, 'HEAD');
+  const treeSha = gitCtx.headTree || resolveGitRevSha(projectRoot, 'HEAD^{tree}');
   if (!headSha || !treeSha) return {};
   if (isValidChangeId(changeId)) {
     const refName = getAnchorRefName(changeId);
@@ -168,9 +169,9 @@ export interface ResolvedBaselineDiffRange {
 export function resolveVerifiedBaselineDiffRange(
   projectRoot: string,
   changeId: string | undefined,
-  meta: { baseSha?: string; baseTree?: string; hasMergedCommits?: boolean }
+  meta: { baseSha?: string; baseTree?: string; hasMergedCommits?: boolean; gitCtx?: GitProjectContext }
 ): ResolvedBaselineDiffRange {
-  const gitCtx = resolveGitProjectContext(projectRoot);
+  const gitCtx = meta.gitCtx ?? resolveGitProjectContext(projectRoot);
   if (!gitCtx.isGit) {
     return { diffArgs: null };
   }
@@ -201,7 +202,7 @@ export function resolveVerifiedBaselineDiffRange(
   const normMetaBaseTree = rawMetaBaseTree ? normalizeCommitSha(rawMetaBaseTree) : '';
 
   if (refSha && !normMetaBaseSha) {
-    const curHead = gitCtx.hasHead ? resolveGitRevSha(projectRoot, 'HEAD') : null;
+    const curHead = gitCtx.hasHead ? (gitCtx.headSha || resolveGitRevSha(projectRoot, 'HEAD')) : null;
     if (!(meta.hasMergedCommits && curHead && curHead === refSha)) {
       throw new SpecRuleError(
         'BASELINE_TAMPERED',
@@ -247,7 +248,7 @@ export function resolveVerifiedBaselineDiffRange(
     );
   }
 
-  const headSha = resolveGitRevSha(projectRoot, 'HEAD');
+  const headSha = gitCtx.headSha || resolveGitRevSha(projectRoot, 'HEAD');
   if (!headSha) {
     throw new SpecRuleError('BASELINE_TAMPERED', 'BASELINE_TAMPERED: Failed to resolve HEAD commit.');
   }
@@ -258,7 +259,7 @@ export function resolveVerifiedBaselineDiffRange(
 
   if (!anchorSha) {
     // Only baseTree present without local anchor ref or baseSha: reject HEAD^{tree} whitewash!
-    const headTree = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+    const headTree = gitCtx.headTree || resolveGitRevSha(projectRoot, 'HEAD^{tree}');
     if (headTree && normMetaBaseTree === headTree) {
       throw new SpecRuleError(
         'BASELINE_TAMPERED',
@@ -279,7 +280,7 @@ export function resolveVerifiedBaselineDiffRange(
   }
 
   if (anchorSha === headSha) {
-    const headTree = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+    const headTree = gitCtx.headTree || resolveGitRevSha(projectRoot, 'HEAD^{tree}');
     if (normMetaBaseTree) {
       if (!headTree || headTree !== normMetaBaseTree) {
         throw new SpecRuleError(
@@ -324,7 +325,7 @@ export function resolveVerifiedBaselineDiffRange(
         `BASELINE_TAMPERED: Baseline anchor "${anchorSha.slice(0, 12)}" is neither a HEAD ancestor nor has a reachable tree object.`
       );
     }
-    const headTree = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+    const headTree = gitCtx.headTree || resolveGitRevSha(projectRoot, 'HEAD^{tree}');
     return {
       diffArgs: headTree && headTree === effectiveTree ? null : [effectiveTree, headSha],
       anchorSha,
@@ -335,7 +336,7 @@ export function resolveVerifiedBaselineDiffRange(
   // `missing-object`: handle genuine cross-machine checkouts (NO local anchor ref) safely without
   // EVER allowing `baseTree === HEAD^{tree}` whitewashing or bypassing local anchor tamper detection!
   if (!refSha) {
-    const headTree = resolveGitRevSha(projectRoot, 'HEAD^{tree}');
+    const headTree = gitCtx.headTree || resolveGitRevSha(projectRoot, 'HEAD^{tree}');
     if (normMetaBaseTree) {
       if (headTree && normMetaBaseTree === headTree) {
         throw new SpecRuleError(

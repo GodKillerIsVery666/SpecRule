@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { updateSpecIndex, getSpecIndexPath } from '../src/core/spec-index.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
+import { copyCachedSpecRuleInit, fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 const binPath = path.resolve(process.cwd(), 'bin', 'specrule.js');
@@ -18,15 +19,11 @@ function makeTempDir(prefix: string): string {
 }
 
 function initGit(dir: string): void {
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
 }
 
 function commitAll(dir: string, msg: string): void {
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', msg], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, msg);
 }
 
 function runBin(cwd: string, args: string[]) {
@@ -78,7 +75,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
     const origLiving = `# pricing\n\n## Requirements\n\n### Requirement: Calc\n\`src/pricing/calc.py\` SHALL multiply.\n\n#### Scenario [S1]: basic\n- **GIVEN** 3 and 4\n- **WHEN** calc\n- **THEN** returns 12\n\n### Invariant: 金额计算绝不为负\n`;
     fs.writeFileSync(livingSpecPath, origLiving, 'utf8');
 
-    expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']).status).toBe(0);
+    copyCachedSpecRuleInit(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], { withGit: false });
     const cfgPath = path.join(dir, 'specrule', 'config.yaml');
     fs.writeFileSync(
       cfgPath,
@@ -223,7 +220,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
     const root = makeTempDir('sr-v066-s2-');
     const outside = makeTempDir('sr-v066-s2-out-');
     initGit(root);
-    expect(runBin(root, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']).status).toBe(0);
+    copyCachedSpecRuleInit(root, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], { withGit: false });
 
     // Flip config.yaml guardMode -> block WITHOUT refreshing protocol.json (and keep mtime <= protocol.json!)
     const cfgPath = path.join(root, 'specrule', 'config.yaml');
@@ -334,7 +331,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
     const ciPath = path.join(dir, '.github', 'workflows', 'ci.yml');
     fs.writeFileSync(ciPath, 'name: ci\non: push\n', 'utf8');
 
-    expect(runBin(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']).status).toBe(0);
+    copyCachedSpecRuleInit(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], { withGit: false });
     const cfgPath = path.join(dir, 'specrule', 'config.yaml');
     fs.writeFileSync(
       cfgPath,
@@ -454,7 +451,7 @@ describe('v0.6.6 hardening — --refresh-review full-gate zero-side-effect & Pre
     const root = makeTempDir('sr-v066-s2b-');
     const outside = makeTempDir('sr-v066-s2b-out-');
     initGit(root);
-    expect(runBin(root, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']).status).toBe(0);
+    copyCachedSpecRuleInit(root, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes'], { withGit: false });
     const cfgPath = path.join(root, 'specrule', 'config.yaml');
     const protoPath = path.join(root, 'specrule', 'protocol.json');
 

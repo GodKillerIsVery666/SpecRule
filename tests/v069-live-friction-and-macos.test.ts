@@ -14,6 +14,7 @@ import {
 } from '../src/core/red-receipt.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
 import { validateChange } from '../src/core/validator.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const BIN_PATH = path.resolve(process.cwd(), 'bin', 'specrule.js');
 const tempDirs: string[] = [];
@@ -25,15 +26,11 @@ function makeTempDir(prefix: string): string {
 }
 
 function initGit(dir: string): void {
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
 }
 
 function commitAll(dir: string, msg: string): void {
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', msg], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, msg);
 }
 
 function runBin(

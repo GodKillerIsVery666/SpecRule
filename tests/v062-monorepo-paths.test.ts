@@ -24,6 +24,7 @@ import {
   mergeChangeWorktree,
   pruneDeadWorktreeSlices
 } from '../src/core/worktree-manager.js';
+import { fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 
@@ -67,9 +68,7 @@ function setupMonorepoFixture(): MonorepoFixture {
   fs.mkdirSync(pkgRoot, { recursive: true });
   fs.mkdirSync(otherRoot, { recursive: true });
 
-  git(repoRoot, ['init', '-b', 'main']);
-  git(repoRoot, ['config', 'user.email', 'test@specrule.dev']);
-  git(repoRoot, ['config', 'user.name', 'SpecRule Test']);
+  fastInitGit(repoRoot);
 
   writeFile(
     path.join(repoRoot, 'package.json'),

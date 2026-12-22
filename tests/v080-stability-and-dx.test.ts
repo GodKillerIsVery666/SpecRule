@@ -18,6 +18,7 @@ import {
 import { computeDiffToTestAudit } from '../src/core/traceability.js';
 import { resolveMetaWorktreePath } from '../src/core/worktree-manager/ownership.js';
 import { runToolsCommand } from '../src/commands/tools.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 const repoRoot = path.resolve(process.cwd());
@@ -26,9 +27,7 @@ function makeGitRepo(prefix: string): string {
   const raw = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const dir = fs.realpathSync.native(raw);
   tempDirs.push(dir);
-  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
-  execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir });
-  execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir });
+  fastInitGit(dir);
   fs.mkdirSync(path.join(dir, 'specrule', 'changes'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'specrule', 'specs'), { recursive: true });
   saveConfig(dir, {
@@ -37,8 +36,7 @@ function makeGitRepo(prefix: string): string {
     verification: { testCommand: 'node --test' }
   });
   fs.writeFileSync(path.join(dir, 'README.md'), '# init\n', 'utf8');
-  execFileSync('git', ['add', '-A'], { cwd: dir });
-  execFileSync('git', ['commit', '-qm', 'init'], { cwd: dir });
+  fastCommitAll(dir, 'init');
   return dir;
 }
 

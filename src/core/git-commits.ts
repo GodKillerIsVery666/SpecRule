@@ -27,6 +27,10 @@ export const MAX_MERGED_COMMIT_FILES = 200;
 export interface GitProjectContext {
   isGit: boolean;
   hasHead: boolean;
+  /** Resolved HEAD commit SHA when `hasHead` is true (avoids redundant `git rev-parse HEAD` spawns). */
+  headSha?: string;
+  /** Resolved HEAD^{tree} SHA when `hasHead` is true (avoids redundant `git rev-parse HEAD^{tree}` spawns). */
+  headTree?: string;
   /** Canonical absolute path to the Git working tree top-level (or resolved projectRoot if non-git). */
   repoRoot: string;
   /**
@@ -54,16 +58,25 @@ export interface GitStatusEntry {
 
 export function resolveGitProjectContext(projectRoot: string): GitProjectContext {
   const fallbackRoot = path.resolve(projectRoot);
+  // Single git spawn resolves worktree membership, top-level, prefix, HEAD commit SHA, and HEAD^{tree} together.
+  // On unborn repos (no commits yet), git still prints the first 3 lines before failing on HEAD^{commit}.
   const res = spawnSync(
     'git',
-    ['rev-parse', '--is-inside-work-tree', '--show-toplevel', '--show-prefix'],
+    [
+      'rev-parse',
+      '--is-inside-work-tree',
+      '--show-toplevel',
+      '--show-prefix',
+      'HEAD^{commit}',
+      'HEAD^{tree}'
+    ],
     {
       cwd: projectRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     }
   );
-  if (res.status !== 0 || !res.stdout) {
+  if (!res.stdout) {
     return { isGit: false, hasHead: false, repoRoot: fallbackRoot, relPrefix: '' };
   }
   const lines = res.stdout.split(/\r?\n/);
@@ -84,14 +97,16 @@ export function resolveGitProjectContext(projectRoot: string): GitProjectContext
   const cleanedPrefix = toPosixPath(rawPrefix).replace(/^\/+/, '').replace(/\/+$/, '');
   const relPrefix = cleanedPrefix ? `${cleanedPrefix}/` : '';
 
-  const headRes = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], {
-    cwd: projectRoot,
-    stdio: 'ignore'
-  });
+  const candidateHead = (lines[3] ?? '').trim().toLowerCase();
+  const candidateTree = (lines[4] ?? '').trim().toLowerCase();
+  const hasHead = res.status === 0 && COMMIT_SHA_REGEX.test(candidateHead);
+  const headTree = hasHead && COMMIT_SHA_REGEX.test(candidateTree) ? candidateTree : undefined;
 
   return {
     isGit: true,
-    hasHead: headRes.status === 0,
+    hasHead,
+    ...(hasHead ? { headSha: candidateHead } : {}),
+    ...(headTree ? { headTree } : {}),
     repoRoot,
     relPrefix
   };

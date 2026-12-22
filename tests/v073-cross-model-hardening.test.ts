@@ -22,6 +22,7 @@ import {
   mergeChangeWorktree,
   removeChangeWorktree
 } from '../src/core/worktree-manager.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tmpDirs: string[] = [];
 
@@ -32,15 +33,11 @@ function makeTempDir(prefix: string): string {
 }
 
 function initGitRepo(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true });
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
 }
 
 function commitAll(dir: string, msg: string): void {
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', msg], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, msg);
 }
 
 function initSpecRuleRepo(

@@ -1,8 +1,8 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { TOOL_ADAPTERS } from '../src/adapters/registry.js';
 import {
   detectProjectVerificationCommands,
@@ -15,6 +15,7 @@ import {
 import { getPackageRoot } from '../src/core/paths.js';
 import { renderFlowBanner } from '../src/core/protocol.js';
 import type { ChangeSummary } from '../src/types.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tmpDirs: string[] = [];
 const cliBin = path.join(getPackageRoot(), 'bin', 'specrule.js');
@@ -59,35 +60,27 @@ function runBin(
   args: string[],
   cwd: string,
   envOverrides: Record<string, string> = {}
-): { status: number; stdout: string; stderr: string; combined: string } {
-  const res = spawnSync(process.execPath, [cliBin, ...args], {
-    cwd,
-    encoding: 'utf8',
-    env: buildCleanEnv(envOverrides)
+): Promise<{ status: number; stdout: string; stderr: string; combined: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [cliBin, ...args], { cwd, env: buildCleanEnv(envOverrides) });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (c) => { stdout += String(c); });
+    child.stderr?.on('data', (c) => { stderr += String(c); });
+    child.on('close', (code) => resolve({ status: code ?? 1, stdout, stderr, combined: `${stdout}\n${stderr}` }));
   });
-  const stdout = res.stdout ?? '';
-  const stderr = res.stderr ?? '';
-  return {
-    status: res.status ?? 1,
-    stdout,
-    stderr,
-    combined: `${stdout}\n${stderr}`
-  };
 }
 
 function initGitRepo(files: Record<string, string> = { 'README.md': '# demo\n' }): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-'));
   tmpDirs.push(dir);
-  execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = path.join(dir, ...rel.split('/'));
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, content, 'utf8');
   }
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, 'init');
   return dir;
 }
 
@@ -98,14 +91,14 @@ function gitStatusPorcelain(dir: string): string {
   }).trim();
 }
 
-afterEach(() => {
+afterAll(() => {
   for (const dir of tmpDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => {
-  it('[H1] aborts init, update, and uninstall cleanly on malformed specrule/config.yaml without overwriting or deleting tracked files', () => {
+describe.concurrent('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => {
+  it('[H1] aborts init, update, and uninstall cleanly on malformed specrule/config.yaml without overwriting or deleting tracked files', async () => {
     const brokenYaml = 'version: 1\ntools: [unclosed\n';
     const teamClaude = '# Team Claude Rules\n';
     const dir = initGitRepo({
@@ -114,36 +107,36 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
       'specrule/config.yaml': brokenYaml
     });
 
-    const rInit = runBin(['init', '--yes', '--tools', 'claude'], dir);
+    const rInit = await runBin(['init', '--yes', '--tools', 'claude'], dir);
     expect(rInit.status).not.toBe(0);
     expect(rInit.combined).toMatch(/YAML|config\.yaml/i);
     expect(fs.readFileSync(path.join(dir, 'specrule', 'config.yaml'), 'utf8')).toBe(brokenYaml);
 
-    const rUpdate = runBin(['update'], dir);
+    const rUpdate = await runBin(['update'], dir);
     expect(rUpdate.status).not.toBe(0);
     expect(rUpdate.combined).toMatch(/YAML|config\.yaml/i);
     expect(fs.readFileSync(path.join(dir, 'specrule', 'config.yaml'), 'utf8')).toBe(brokenYaml);
 
-    const rUninstall = runBin(['uninstall'], dir);
+    const rUninstall = await runBin(['uninstall'], dir);
     expect(rUninstall.status).not.toBe(0);
     expect(rUninstall.combined).toMatch(/YAML|config\.yaml/i);
     expect(fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8')).toBe(teamClaude);
     expect(gitStatusPorcelain(dir)).toBe('');
   });
 
-  it('[H2] rejects --local when specrule/config.yaml is Git-tracked and protects tracked skills, commands, and hooks on local install and uninstall', () => {
+  it('[H2] rejects --local when specrule/config.yaml is Git-tracked and protects tracked skills, commands, and hooks on local install and uninstall', async () => {
     // Part A: Git-tracked specrule/config.yaml must abort --local without modifying it
     const trackedCfg = 'version: 1\nlanguage: zh-CN\ndefaultMode: full\ntools:\n  - claude\n';
     const teamRepo = initGitRepo({
       'README.md': '# team\n',
       'specrule/config.yaml': trackedCfg
     });
-    const rLocalInit = runBin(['init', '--yes', '--local', '--tools', 'claude'], teamRepo);
+    const rLocalInit = await runBin(['init', '--yes', '--local', '--tools', 'claude'], teamRepo);
     expect(rLocalInit.status).not.toBe(0);
     expect(fs.readFileSync(path.join(teamRepo, 'specrule', 'config.yaml'), 'utf8')).toBe(trackedCfg);
     expect(gitStatusPorcelain(teamRepo)).toBe('');
 
-    const rLocalUpdate = runBin(['update', '--local'], teamRepo);
+    const rLocalUpdate = await runBin(['update', '--local'], teamRepo);
     expect(rLocalUpdate.status).not.toBe(0);
     expect(fs.readFileSync(path.join(teamRepo, 'specrule', 'config.yaml'), 'utf8')).toBe(trackedCfg);
     expect(gitStatusPorcelain(teamRepo)).toBe('');
@@ -159,14 +152,14 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
       '.claude/commands/sr/propose.md': teamCmd
     });
 
-    const initRes = runBin(['init', '--yes', '--local', '--tools', 'claude'], repo2);
+    const initRes = await runBin(['init', '--yes', '--local', '--tools', 'claude'], repo2);
     expect(initRes.status).toBe(0);
     expect(fs.readFileSync(path.join(repo2, '.claude', 'skills', 'specrule-using', 'SKILL.md'), 'utf8')).toBe(teamSkill);
     expect(fs.readFileSync(path.join(repo2, '.claude', 'hooks', 'specrule-session-start.mjs'), 'utf8')).toBe(teamHook);
     expect(fs.readFileSync(path.join(repo2, '.claude', 'commands', 'sr', 'propose.md'), 'utf8')).toBe(teamCmd);
     expect(gitStatusPorcelain(repo2)).toBe('');
 
-    const uninstallRes = runBin(['uninstall'], repo2);
+    const uninstallRes = await runBin(['uninstall'], repo2);
     expect(uninstallRes.status).toBe(0);
     expect(fs.readFileSync(path.join(repo2, '.claude', 'skills', 'specrule-using', 'SKILL.md'), 'utf8')).toBe(teamSkill);
     expect(fs.readFileSync(path.join(repo2, '.claude', 'hooks', 'specrule-session-start.mjs'), 'utf8')).toBe(teamHook);
@@ -174,11 +167,11 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(gitStatusPorcelain(repo2)).toBe('');
   });
 
-  it('[H3] prunes orphaned .agents/skills/specrule-* when switching to a dedicated-skills tool while keeping user skills and zero doctor drift', () => {
+  it('[H3] prunes orphaned .agents/skills/specrule-* when switching to a dedicated-skills tool while keeping user skills and zero doctor drift', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-h3-'));
     tmpDirs.push(dir);
 
-    expect(runBin(['init', '--yes', '--tools', 'flagship'], dir).status).toBe(0);
+    expect((await runBin(['init', '--yes', '--tools', 'flagship'], dir)).status).toBe(0);
     expect(fs.existsSync(path.join(dir, '.agents', 'skills', 'specrule-using', 'SKILL.md'))).toBe(true);
 
     // Add a user-owned skill under .agents/skills
@@ -187,11 +180,11 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     fs.writeFileSync(customSkillPath, '# My Custom Skill\n', 'utf8');
 
     // Switch to claude-only (dedicated skillsDir = .claude/skills)
-    expect(runBin(['update', '--tools', 'claude'], dir).status).toBe(0);
+    expect((await runBin(['update', '--tools', 'claude'], dir)).status).toBe(0);
     expect(fs.existsSync(path.join(dir, '.agents', 'skills', 'specrule-using'))).toBe(false);
     expect(fs.readFileSync(customSkillPath, 'utf8')).toBe('# My Custom Skill\n');
 
-    const docRes = runBin(['doctor', '--json'], dir);
+    const docRes = await runBin(['doctor', '--json'], dir);
     expect(docRes.status).toBe(0);
     const report = JSON.parse(docRes.stdout) as {
       healthy: boolean;
@@ -202,42 +195,42 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(report.checks.filter((c) => c.name !== 'Git repository').every((c) => c.status === 'ok')).toBe(true);
   });
 
-  it('[H4] supports --no-local and --no-gitignore-adapters on update to cleanly exit stealth/gitignore modes and remove managed blocks', () => {
+  it('[H4] supports --no-local and --no-gitignore-adapters on update to cleanly exit stealth/gitignore modes and remove managed blocks', async () => {
     const dir = initGitRepo({
       'README.md': '# app\n',
       'CLAUDE.md': '# Team Claude\n',
       '.gitignore': 'node_modules/\n'
     });
 
-    expect(runBin(['init', '--yes', '--local', '--tools', 'claude'], dir).status).toBe(0);
+    expect((await runBin(['init', '--yes', '--local', '--tools', 'claude'], dir)).status).toBe(0);
     const excludePath = path.join(dir, '.git', 'info', 'exclude');
     expect(fs.readFileSync(excludePath, 'utf8')).toContain('# SPECRULE:LOCAL:START');
     expect(fs.existsSync(path.join(dir, 'CLAUDE.local.md'))).toBe(true);
 
     // Exit --local via --no-local
-    const exitLocal = runBin(['update', '--no-local'], dir);
+    const exitLocal = await runBin(['update', '--no-local'], dir);
     expect(exitLocal.status).toBe(0);
     expect(loadConfig(dir).workflow.localOnly).toBe(false);
     expect(fs.readFileSync(excludePath, 'utf8')).not.toContain('# SPECRULE:LOCAL:START');
     expect(fs.existsSync(path.join(dir, 'CLAUDE.local.md'))).toBe(false);
 
     // Toggle --gitignore-adapters on then off via --no-gitignore-adapters
-    expect(runBin(['update', '--gitignore-adapters'], dir).status).toBe(0);
+    expect((await runBin(['update', '--gitignore-adapters'], dir)).status).toBe(0);
     expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain('# SPECRULE:ADAPTERS:START');
-    expect(runBin(['update', '--no-gitignore-adapters'], dir).status).toBe(0);
+    expect((await runBin(['update', '--no-gitignore-adapters'], dir)).status).toBe(0);
     expect(loadConfig(dir).workflow.gitignoreAdapters).toBe(false);
     expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8')).not.toContain('# SPECRULE:ADAPTERS:START');
     expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain('node_modules/');
   });
 
-  it('[H5] prefixes .git/info/exclude entries with git --show-prefix in a monorepo subdirectory so git status stays 100% clean', () => {
+  it('[H5] prefixes .git/info/exclude entries with git --show-prefix in a monorepo subdirectory so git status stays 100% clean', async () => {
     const root = initGitRepo({
       'README.md': '# monorepo\n',
       'packages/web/package.json': JSON.stringify({ name: 'web' }, null, 2) + '\n'
     });
     const subDir = path.join(root, 'packages', 'web');
 
-    const res = runBin(['init', '--yes', '--local', '--tools', 'claude'], subDir);
+    const res = await runBin(['init', '--yes', '--local', '--tools', 'claude'], subDir);
     expect(res.status).toBe(0);
 
     const excludeContent = fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8');
@@ -246,13 +239,13 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(gitStatusPorcelain(root)).toBe('');
   });
 
-  it('[H6] detects ONLY gemini (not antigravity) when workspace contains .gemini or GEMINI.md', () => {
+  it('[H6] detects ONLY gemini (not antigravity) when workspace contains .gemini or GEMINI.md', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-h6-'));
     tmpDirs.push(dir);
     fs.mkdirSync(path.join(dir, '.gemini'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'GEMINI.md'), '# Gemini Rules\n', 'utf8');
 
-    const res = runBin(['init', '--yes'], dir);
+    const res = await runBin(['init', '--yes'], dir);
     expect(res.status).toBe(0);
     const cfg = loadConfig(dir);
     expect(cfg.tools).toEqual(['gemini']);
@@ -260,7 +253,7 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(fs.existsSync(path.join(dir, 'AGENTS.md'))).toBe(false);
   });
 
-  it('[H7] warns and skips non-object .claude/settings.json (null or array) without crashing or losing user data', () => {
+  it('[H7] warns and skips non-object .claude/settings.json (null or array) without crashing or losing user data', async () => {
     for (const payload of ['null\n', '[]\n']) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-h7-'));
       tmpDirs.push(dir);
@@ -268,27 +261,27 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
       const settingsPath = path.join(dir, '.claude', 'settings.json');
       fs.writeFileSync(settingsPath, payload, 'utf8');
 
-      const res = runBin(['init', '--yes', '--tools', 'claude'], dir);
+      const res = await runBin(['init', '--yes', '--tools', 'claude'], dir);
       expect(res.status).toBe(0);
       expect(res.combined).toMatch(/settings\.json/i);
       expect(fs.readFileSync(settingsPath, 'utf8')).toBe(payload);
     }
   });
 
-  it('[H8] aborts when explicit --tools resolves to zero valid tools, preserves config.tools, and reports 24 tools in CLI help', () => {
+  it('[H8] aborts when explicit --tools resolves to zero valid tools, preserves config.tools, and reports 24 tools in CLI help', async () => {
     const freshDir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-h8-'));
     tmpDirs.push(freshDir);
 
-    const badInit = runBin(['init', '--yes', '--tools', 'nonexistent-agent'], freshDir);
+    const badInit = await runBin(['init', '--yes', '--tools', 'nonexistent-agent'], freshDir);
     expect(badInit.status).not.toBe(0);
     expect(fs.existsSync(path.join(freshDir, 'specrule', 'config.yaml'))).toBe(false);
 
-    expect(runBin(['init', '--yes', '--tools', 'claude'], freshDir).status).toBe(0);
-    const badUpdate = runBin(['update', '--tools', 'nonexistent-agent'], freshDir);
+    expect((await runBin(['init', '--yes', '--tools', 'claude'], freshDir)).status).toBe(0);
+    const badUpdate = await runBin(['update', '--tools', 'nonexistent-agent'], freshDir);
     expect(badUpdate.status).not.toBe(0);
     expect(loadConfig(freshDir).tools).toEqual(['claude']);
 
-    const helpRes = runBin(['--help'], freshDir);
+    const helpRes = await runBin(['--help'], freshDir);
     expect(helpRes.status).toBe(0);
     expect(helpRes.stdout).toContain('24');
     expect(helpRes.stdout).not.toContain('all 22');
@@ -300,13 +293,13 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     }
   });
 
-  it('[H9] shows untrusted commands in finish (exit 3 on store error), honors requireTdd: false, and propagates timeout exit codes 124/125', () => {
+  it('[H9] shows untrusted commands in finish (exit 3 on store error), honors requireTdd: false, and propagates timeout exit codes 124/125', async () => {
     const dir = initGitRepo({
       'README.md': '# finish-h9\n',
       'package.json': JSON.stringify({ name: 'h9', scripts: { test: 'node -e "process.exit(0)"' } }) + '\n'
     });
-    expect(runBin(['init', '--yes', '--tools', 'claude'], dir).status).toBe(0);
-    expect(runBin(['new', 'h9-chg', '--mode', 'full', '--no-tasks', '-c', 'core'], dir).status).toBe(0);
+    expect((await runBin(['init', '--yes', '--tools', 'claude'], dir)).status).toBe(0);
+    expect((await runBin(['new', 'h9-chg', '--mode', 'full', '--no-tasks', '-c', 'core'], dir)).status).toBe(0);
 
     // Fill clean spec + passing [S1]/[S2] test
     const specPath = path.join(dir, 'specrule', 'changes', 'h9-chg', 'specs', 'core', 'spec.md');
@@ -340,14 +333,14 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     );
 
     // 1. Untrusted non-TTY finish prints exact command(s) and exits 3
-    const untrusted = runBin(['finish', 'h9-chg'], dir);
+    const untrusted = await runBin(['finish', 'h9-chg'], dir);
     expect(untrusted.status).toBe(3);
     expect(untrusted.combined).toContain('npm test');
 
     // 2. Unwritable trust store (--trust with HOME/USERPROFILE pointing to a file) exits 3 cleanly instead of uncaught crash
     const blockingFile = path.join(dir, 'not-a-dir');
     fs.writeFileSync(blockingFile, 'block', 'utf8');
-    const badStore = runBin(['finish', 'h9-chg', '--trust'], dir, {
+    const badStore = await runBin(['finish', 'h9-chg', '--trust'], dir, {
       HOME: blockingFile,
       USERPROFILE: blockingFile
     });
@@ -364,7 +357,7 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
         .replace(/testCommand:\s*[^\n]+/, `testCommand: ${JSON.stringify(idleHangCmd)}`),
       'utf8'
     );
-    const hangIdle = runBin(['finish', 'h9-chg', '--trust'], dir);
+    const hangIdle = await runBin(['finish', 'h9-chg', '--trust'], dir);
     expect(hangIdle.status).toBe(124);
 
     // 4. Hard maxTimeoutMs returns exit 125
@@ -377,7 +370,7 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
         .replace(/testCommand:\s*[^\n]+/, `testCommand: ${JSON.stringify(maxHangCmd)}`),
       'utf8'
     );
-    const hangMax = runBin(['finish', 'h9-chg', '--trust'], dir);
+    const hangMax = await runBin(['finish', 'h9-chg', '--trust'], dir);
     expect(hangMax.status).toBe(125);
 
     // 5. requireTdd: false allows finish to archive cleanly without RED receipt
@@ -386,17 +379,17 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
       origCfg.replace('requireTdd: true', 'requireTdd: false'),
       'utf8'
     );
-    const noTdd = runBin(['finish', 'h9-chg', '--trust'], dir);
+    const noTdd = await runBin(['finish', 'h9-chg', '--trust'], dir);
     expect(noTdd.status).toBe(0);
   });
 
-  it('[H10] does not persist --allow-no-red when a non-RED gate fails and omits [RED waived] when RED is valid', () => {
+  it('[H10] does not persist --allow-no-red when a non-RED gate fails and omits [RED waived] when RED is valid', async () => {
     const dir = initGitRepo({
       'README.md': '# finish-h10\n',
       'package.json': JSON.stringify({ name: 'h10', scripts: { test: 'node -e "process.exit(0)"' } }) + '\n'
     });
-    expect(runBin(['init', '--yes', '--tools', 'claude'], dir).status).toBe(0);
-    expect(runBin(['new', 'h10-chg', '--mode', 'full', '-c', 'core'], dir).status).toBe(0);
+    expect((await runBin(['init', '--yes', '--tools', 'claude'], dir)).status).toBe(0);
+    expect((await runBin(['new', 'h10-chg', '--mode', 'full', '-c', 'core'], dir)).status).toBe(0);
 
     const chgDir = path.join(dir, 'specrule', 'changes', 'h10-chg');
     fs.writeFileSync(
@@ -430,19 +423,19 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     );
 
     // 1. Fails on TASKS_INCOMPLETE even when --allow-no-red is passed; must NOT persist waiver
-    const failedRun = runBin(['finish', 'h10-chg', '--trust', '--allow-no-red', 'legacy'], dir);
+    const failedRun = await runBin(['finish', 'h10-chg', '--trust', '--allow-no-red', 'legacy'], dir);
     expect(failedRun.status).toBe(1);
     expect(failedRun.combined).toContain('TASKS_INCOMPLETE');
     expect(fs.readFileSync(path.join(chgDir, '.specrule.yaml'), 'utf8')).not.toContain('allowNoRedReason');
 
     // 2. Check off tasks.md and run finish WITHOUT --allow-no-red -> MUST still hit RED_RECEIPT_REQUIRED!
     fs.writeFileSync(path.join(chgDir, 'tasks.md'), '# Tasks\n- [x] finish implementation\n', 'utf8');
-    const secondRun = runBin(['finish', 'h10-chg', '--trust'], dir);
+    const secondRun = await runBin(['finish', 'h10-chg', '--trust'], dir);
     expect(secondRun.status).toBe(2);
     expect(secondRun.combined).toContain('RED_RECEIPT_REQUIRED');
   });
 
-  it('[H11] detects bun run <script> for Bun repositories instead of built-in bun test or bun build', () => {
+  it('[H11] detects bun run <script> for Bun repositories instead of built-in bun test or bun build', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-h11-'));
     tmpDirs.push(dir);
     fs.writeFileSync(path.join(dir, 'bun.lock'), '', 'utf8');
@@ -461,7 +454,7 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(detected.buildCommand).toBe('bun run build');
   });
 
-  it('[H12] drops non-array riskGlobs and quickForbiddenPaths from config.yaml instead of leaking strings', () => {
+  it('[H12] drops non-array riskGlobs and quickForbiddenPaths from config.yaml instead of leaking strings', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-h12-'));
     tmpDirs.push(dir);
     fs.mkdirSync(path.join(dir, 'specrule'), { recursive: true });
@@ -485,7 +478,7 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(cfg.workflow.quickForbiddenPaths).toBeUndefined();
   });
 
-  it('[H13] hashes quick-mode top-level spec.md inside computeArtifactsFingerprint', () => {
+  it('[H13] hashes quick-mode top-level spec.md inside computeArtifactsFingerprint', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-h13-'));
     tmpDirs.push(dir);
     const chgDir = path.join(dir, 'specrule', 'changes', 'quick-fp');
@@ -501,7 +494,7 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(fp2).not.toBe(fp1);
   });
 
-  it('[H14] invalidates disk fingerprint cache on same-millisecond same-size edits and preserves space-prefixed filenames', () => {
+  it('[H14] invalidates disk fingerprint cache on same-millisecond same-size edits and preserves space-prefixed filenames', async () => {
     const dir = initGitRepo({
       'src/data.txt': 'aaaa',
       ' leading-space.txt': 'v1'
@@ -519,7 +512,7 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(fp3).not.toBe(fp2);
   });
 
-  it('[H15] detects STALE_CHANGE beyond the 10-change display cap in hooks/session-start.mjs', () => {
+  it('[H15] detects STALE_CHANGE beyond the 10-change display cap in hooks/session-start.mjs', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v058-h15-'));
     tmpDirs.push(dir);
     fs.mkdirSync(path.join(dir, 'specrule', 'changes'), { recursive: true });
@@ -553,7 +546,7 @@ describe('v0.5.8: Adapter Fail-Closed, Local Stealth & Engine Hardening', () => 
     expect(res.stdout).toContain('chg-12(');
   });
 
-  it('[H16] renders Chinese explore-phase Flow Banner guidance without falling through to archive', () => {
+  it('[H16] renders Chinese explore-phase Flow Banner guidance without falling through to archive', async () => {
     const exploreSummary: ChangeSummary = {
       id: 'demo-explore',
       title: 'Demo Explore',

@@ -21,6 +21,7 @@ import { scanScenarioTraceability } from '../src/core/traceability.js';
 import { isVerificationTrusted, trustVerificationCommands } from '../src/core/trust.js';
 import { withFileLock } from '../src/core/atomic-fs.js';
 import YAML from 'yaml';
+import { fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 const cliBin = path.join(getPackageRoot(), 'bin', 'specrule.js');
@@ -54,10 +55,7 @@ function setupRepo(name = 'repo'): { parent: string; repoRoot: string } {
   const parent = createTempDir('specrule-v064-');
   const repoRoot = path.join(parent, name);
   fs.mkdirSync(repoRoot, { recursive: true });
-  git(repoRoot, ['init', '-b', 'main']);
-  git(repoRoot, ['config', 'user.email', 'test@specrule.dev']);
-  git(repoRoot, ['config', 'user.name', 'SpecRule Test']);
-  git(repoRoot, ['config', 'core.autocrlf', 'false']);
+  fastInitGit(repoRoot);
   fs.mkdirSync(path.join(repoRoot, 'specrule', 'specs'), { recursive: true });
   fs.mkdirSync(path.join(repoRoot, 'specrule', 'changes'), { recursive: true });
   saveConfig(

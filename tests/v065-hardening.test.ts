@@ -18,6 +18,7 @@ import { scanScenarioTraceability } from '../src/core/traceability.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
 import { readChangeMetadata, validateChange } from '../src/core/validator.js';
 import { listChangeWorktrees as listWorktrees } from '../src/core/worktree-manager.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 const binPath = path.resolve(process.cwd(), 'bin', 'specrule.js');
@@ -29,18 +30,14 @@ function makeTempDir(prefix: string): string {
 }
 
 function initGitRepo(dir: string, quotepath = false): void {
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
   if (quotepath) {
-    execFileSync('git', ['config', 'core.quotepath', 'true'], { cwd: dir, stdio: 'ignore' });
+    fs.appendFileSync(path.join(dir, '.git', 'config'), '\n[core]\n\tquotepath = true\n', 'utf8');
   }
 }
 
 function commitAll(dir: string, msg: string): void {
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', msg], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, msg);
 }
 
 function writeSpecRuleConfig(dir: string, testCommand = 'node -e "process.exit(0)"'): void {

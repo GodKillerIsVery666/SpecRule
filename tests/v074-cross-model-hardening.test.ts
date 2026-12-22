@@ -24,6 +24,7 @@ import {
 } from '../src/core/red-receipt.js';
 import { getChangeDir } from '../src/core/paths.js';
 import { readChangeMetadata } from '../src/core/validator.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 const repoRoot = path.resolve(process.cwd());
@@ -33,9 +34,7 @@ function makeTempRepo(prefix: string): string {
   const rawDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const dir = fs.realpathSync.native(rawDir);
   tempDirs.push(dir);
-  execFileSync('git', ['init', '-q'], { cwd: dir });
-  execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir });
-  execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir });
+  fastInitGit(dir);
   fs.mkdirSync(path.join(dir, 'specrule', 'changes'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'specrule', 'specs'), { recursive: true });
   saveConfig(dir, {
@@ -52,8 +51,7 @@ function makeTempRepo(prefix: string): string {
     }
   });
   fs.writeFileSync(path.join(dir, 'README.md'), '# test repo\n', 'utf8');
-  execFileSync('git', ['add', '-A'], { cwd: dir });
-  execFileSync('git', ['commit', '-qm', 'init'], { cwd: dir });
+  fastCommitAll(dir, 'init');
   return dir;
 }
 

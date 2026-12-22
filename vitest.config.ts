@@ -8,21 +8,21 @@ import { BaseSequencer, type TestSpecification } from 'vitest/node';
  * without tail stalls.
  */
 const HEAVY_SUITE_RANK: Record<string, number> = {
-  'v067-hardening.test.ts': 1,
-  'v066-hardening.test.ts': 2,
-  'v060-worktree-stores.test.ts': 3,
-  'v060-worktree-postmerge.test.ts': 4,
-  'v062-monorepo-paths.test.ts': 5,
-  'v040-features.test.ts': 6,
-  'v058-hardening.test.ts': 7,
-  'v061-probe-mounts-subagent.test.ts': 8,
-  'v056-local-mode.test.ts': 9,
-  'v073-cross-model-hardening.test.ts': 10,
-  'v071-cross-model-hardening.test.ts': 11,
-  'v052-features.test.ts': 12,
-  'v068-hardening.test.ts': 13,
-  'v072-cross-model-hardening.test.ts': 14,
-  'v065-hardening.test.ts': 15
+  'v062-monorepo-paths.test.ts': 1,
+  'v073-cross-model-hardening.test.ts': 2,
+  'v040-features.test.ts': 3,
+  'v066-hardening.test.ts': 4,
+  'v061-probe-mounts-subagent.test.ts': 5,
+  'v067-hardening.test.ts': 6,
+  'v060-worktree-stores.test.ts': 7,
+  'v068-hardening.test.ts': 8,
+  'v072-cross-model-hardening.test.ts': 9,
+  'v065-hardening.test.ts': 10,
+  'v052-features.test.ts': 11,
+  'v071-cross-model-hardening.test.ts': 12,
+  'v060-worktree-postmerge.test.ts': 13,
+  'v058-hardening.test.ts': 14,
+  'v056-local-mode.test.ts': 15
 };
 
 class HeavyFirstSequencer extends BaseSequencer {

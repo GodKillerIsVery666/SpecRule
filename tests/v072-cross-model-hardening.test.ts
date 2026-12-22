@@ -18,21 +18,16 @@ import {
 } from '../src/core/red-receipt.js';
 import { createChangeWorktree, removeChangeWorktree } from '../src/core/worktree-manager.js';
 import { runInitCommand } from '../src/commands/init.js';
+import { copyCachedSpecRuleInit, fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tmpDirs: string[] = [];
 
 function makeTempGitRepo(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   tmpDirs.push(dir);
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' });
+  copyCachedSpecRuleInit(dir, ['init', '--yes', '--tools', 'claude-code', '--lang', 'zh-CN']);
   fs.writeFileSync(path.join(dir, 'README.md'), '# temp repo\n', 'utf8');
-  execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
-  runInitCommand({ cwd: dir, yes: true, tools: 'claude-code', lang: 'zh-CN' });
-  execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'specrule init'], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, 'specrule init');
   return dir;
 }
 

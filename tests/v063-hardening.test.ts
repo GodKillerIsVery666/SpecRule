@@ -24,6 +24,7 @@ import {
 } from '../src/core/spec-index.js';
 import { countTestCases, countTestCasesLegacyV1 } from '../src/core/traceability.js';
 import { createChangeWorktree } from '../src/core/worktree-manager.js';
+import { fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 
@@ -60,9 +61,7 @@ function setupSimpleRepo(repoName = 'repo'): { parent: string; repoRoot: string 
   const parent = createTempDir('specrule-v063-');
   const repoRoot = path.join(parent, repoName);
   fs.mkdirSync(repoRoot, { recursive: true });
-  git(repoRoot, ['init', '-b', 'main']);
-  git(repoRoot, ['config', 'user.email', 'test@specrule.dev']);
-  git(repoRoot, ['config', 'user.name', 'SpecRule Test']);
+  fastInitGit(repoRoot);
   fs.mkdirSync(path.join(repoRoot, 'specrule', 'specs'), { recursive: true });
   fs.mkdirSync(path.join(repoRoot, 'specrule', 'changes'), { recursive: true });
   saveConfig(repoRoot, createDefaultConfig({ tools: ['universal'], language: 'zh-CN' }));

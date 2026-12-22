@@ -14,6 +14,7 @@ import { computeReviewPlan } from '../src/core/review-planner.js';
 import { checkForbidGuardrails } from '../src/core/spec-index.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
 import { readChangeMetadata } from '../src/core/validator.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 
@@ -24,15 +25,11 @@ function makeTempDir(prefix: string): string {
 }
 
 function initGitRepo(dir: string): void {
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
 }
 
 function commitAll(dir: string, message: string): void {
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', message], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, message);
 }
 
 function runSpecRuleBin(cwd: string, args: string[]): { status: number; stdout: string; stderr: string } {

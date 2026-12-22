@@ -503,6 +503,10 @@ export function isProductionSourcePath(relPosixPath: string): boolean {
 export function isTestSourcePath(relPosixPath: string): boolean {
   const clean = relPosixPath.replace(/\\/g, '/').replace(/^\.\//, '');
   if (!clean || /(?:^|\/)specrule\//i.test(clean)) return false;
+  if (/(?:^|\/)(?:obj|target|__pycache__|\.pytest_cache|node_modules)\//i.test(clean)) return false;
+  if (/(?:^|\/)bin\/(?:Debug|Release)\//i.test(clean)) return false;
+  if (/\.(?:csproj|fsproj|vbproj|sln|props|targets|dll|exe|pdb|so|dylib|a|lib|o|class|jar|war|pyc|pyo|dgspec)$/i.test(clean)) return false;
+  if (/(?:^|\/)(?:CMakeLists\.txt|Makefile|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|Cargo\.(?:toml|lock))$/i.test(clean)) return false;
   return (
     /(?:^|\/)(?:tests?|__tests__|[^/]+\.Tests|[^/]+Tests)\//i.test(clean) ||
     /\.(?:test|spec)\.[a-z0-9]+$/i.test(clean) ||
@@ -636,6 +640,8 @@ interface WorkspaceDiffSnapshot {
   untrackedFiles: string[];
   untrackedAbsPathByRel: Map<string, string>;
   addedTextByFile: Map<string, string>;
+  gitCtx?: ReturnType<typeof resolveGitProjectContext>;
+  baseline?: ReturnType<typeof resolveVerifiedBaselineDiffRange>;
 }
 
 function parseNumstatZIntoMap(
@@ -689,7 +695,8 @@ function inspectWorkspaceChanges(
   const baseline = resolveVerifiedBaselineDiffRange(projectRoot, options.changeId, {
     baseSha: options.baseSha,
     baseTree: options.baseTree,
-    hasMergedCommits
+    hasMergedCommits,
+    gitCtx
   });
   const mergedInfo = inspectMergedCommits(projectRoot, options.mergedCommits);
   const validMergedCommits = mergedInfo.valid;
@@ -846,14 +853,11 @@ function inspectWorkspaceChanges(
     // Ignore
   }
 
-  const addedTextByFile = readAddedDiffLinesByFile(
-    projectRoot,
-    hasHead,
-    validMergedCommits,
-    gitCtx.relPrefix,
-    baseline.diffArgs,
-    directBoundaryRanges
-  );
+  const skipTrackedDiff =
+    trackedChangedLines.size === 0 && validMergedCommits.length === 0 && !baseline.diffArgs && directBoundaryRanges.length === 0;
+  const addedTextByFile = skipTrackedDiff
+    ? new Map<string, string>()
+    : readAddedDiffLinesByFile(projectRoot, hasHead, validMergedCommits, gitCtx.relPrefix, baseline.diffArgs, directBoundaryRanges);
   // Inspect interleaved direct commits strictly between consecutive slices ONLY for hard strict
   // content hazards (eval/child_process/crypto/interpolated SQL) so benign unrelated teammate
   // commits stay isolated while interleaved decoy attacks injecting hazardous patterns cannot hide!
@@ -902,7 +906,9 @@ function inspectWorkspaceChanges(
     trackedChangedLines,
     untrackedFiles: untrackedFiles.sort(),
     untrackedAbsPathByRel,
-    addedTextByFile
+    addedTextByFile,
+    gitCtx,
+    baseline
   };
 }
 
@@ -926,7 +932,7 @@ function countChangeScenarios(changeDir: string): number {
 function computeReviewPlanWithPaths(
   projectRoot: string,
   changeId: string
-): { plan: ReviewPlan; untrackedAbsPathByRel: Map<string, string> } {
+): { plan: ReviewPlan; untrackedAbsPathByRel: Map<string, string>; gitCtx?: ReturnType<typeof resolveGitProjectContext>; baseline?: ReturnType<typeof resolveVerifiedBaselineDiffRange>; hasTrackedDiff: boolean } {
   const changeDir = getChangeDir(projectRoot, changeId);
   if (!fs.existsSync(changeDir)) {
     throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
@@ -1186,7 +1192,7 @@ function computeReviewPlanWithPaths(
     failureClassChecklist,
     noTestRerunDirective
   };
-  return { plan, untrackedAbsPathByRel: snapshot.untrackedAbsPathByRel };
+  return { plan, untrackedAbsPathByRel: snapshot.untrackedAbsPathByRel, gitCtx: snapshot.gitCtx, baseline: snapshot.baseline, hasTrackedDiff: snapshot.trackedChangedLines.size > 0 };
 }
 
 export function computeReviewPlan(projectRoot: string, changeId: string): ReviewPlan {
@@ -1205,6 +1211,9 @@ function collectGitDiffSummary(
     baseSha?: string;
     baseTree?: string;
     mergedCommits?: readonly MergedCommitRecord[];
+    gitCtx?: ReturnType<typeof resolveGitProjectContext>;
+    baseline?: ReturnType<typeof resolveVerifiedBaselineDiffRange>;
+    hasTrackedDiff?: boolean;
   } = {}
 ): {
   statLines: string[];
@@ -1213,15 +1222,13 @@ function collectGitDiffSummary(
   const statLines: string[] = [];
   const prodDiffs: ProductionFileDiff[] = [];
 
-  const gitCtx = resolveGitProjectContext(projectRoot);
-  if (!gitCtx.isGit) return { statLines, prodDiffs };
+  const gitCtx = options.gitCtx ?? resolveGitProjectContext(projectRoot);
+  if (!gitCtx.isGit || options.hasTrackedDiff === false) return { statLines, prodDiffs };
   const hasHead = gitCtx.hasHead;
 
   const hasMergedCommits = Boolean(options.mergedCommits && options.mergedCommits.length > 0);
-  const baseline = resolveVerifiedBaselineDiffRange(projectRoot, options.changeId, {
-    baseSha: options.baseSha,
-    baseTree: options.baseTree,
-    hasMergedCommits
+  const baseline = options.baseline ?? resolveVerifiedBaselineDiffRange(projectRoot, options.changeId, {
+    baseSha: options.baseSha, baseTree: options.baseTree, hasMergedCommits, gitCtx
   });
   const validMergedCommits = resolveValidMergedCommits(projectRoot, options.mergedCommits);
   const directGaps = resolveMergedCommitDirectGaps(projectRoot, baseline, validMergedCommits);
@@ -1531,14 +1538,11 @@ export function buildReviewBrief(
     ? undefined
     : extraContextOrOptions.pythonHasPytestOverride;
   const limit = Math.max(20, maxLines);
-  const { plan, untrackedAbsPathByRel } = computeReviewPlanWithPaths(projectRoot, changeId);
+  const { plan, untrackedAbsPathByRel, gitCtx, baseline, hasTrackedDiff } = computeReviewPlanWithPaths(projectRoot, changeId);
   const changeDir = getChangeDir(projectRoot, changeId);
   const meta = readChangeMetadata(changeDir, changeId);
   const { statLines, prodDiffs } = collectGitDiffSummary(projectRoot, {
-    changeId,
-    baseSha: meta.baseSha,
-    baseTree: meta.baseTree,
-    mergedCommits: meta.mergedCommits
+    changeId, baseSha: meta.baseSha, baseTree: meta.baseTree, mergedCommits: meta.mergedCommits, gitCtx, baseline, hasTrackedDiff
   });
   const deltaOutline = collectDeltaSpecOutline(changeDir);
   const truncatedFilesSet = new Set<string>();

@@ -2,29 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
 import { getPackageRoot } from './core/paths.js';
-import { runAbandonCommand } from './commands/abandon.js';
-import { runArchiveCommand } from './commands/archive.js';
-import { runContextCommand } from './commands/context.js';
-import { runDiffCommand } from './commands/diff.js';
-import { runDoctorCommand } from './commands/doctor.js';
-import { runFinishCommand } from './commands/finish.js';
-import { runInitCommand } from './commands/init.js';
-import { runListCommand } from './commands/list.js';
-import { runMigrateCommand } from './commands/migrate.js';
-import { runModeCommand } from './commands/mode.js';
-import { runNewCommand } from './commands/new.js';
-import { runPhaseCommand } from './commands/phase.js';
-import { runProbeCommand } from './commands/probe.js';
-import { runReviewCommand } from './commands/review.js';
-import { runStatusCommand } from './commands/status.js';
-import { runSyncCommand } from './commands/sync.js';
-import { runToolsCommand } from './commands/tools.js';
-import { runUninstallCommand } from './commands/uninstall.js';
-import { runUpdateCommand } from './commands/update.js';
-import { runValidateCommand } from './commands/validate.js';
-import { runVerifyCommand } from './commands/verify.js';
-import { runViewCommand } from './commands/view.js';
-import { runWorktreeCommand } from './commands/worktree.js';
 
 function getPackageVersion(): string {
   try {
@@ -132,6 +109,7 @@ export function createProgram(): Command {
     )
     .option('-y, --yes', 'Skip interactive prompts and use defaults / flags')
     .action(async (opts) => {
+      const { runInitCommand } = await import('./commands/init.js');
       await runInitCommand(opts);
     });
 
@@ -157,7 +135,8 @@ export function createProgram(): Command {
       '--no-local',
       'Disable personal local stealth mode and clean up the managed .git/info/exclude block'
     )
-    .action((opts) => {
+    .action(async (opts) => {
+      const { runUpdateCommand } = await import('./commands/update.js');
       runUpdateCommand(opts);
     });
 
@@ -167,7 +146,8 @@ export function createProgram(): Command {
     .option('--purge-specs', 'Also delete the specrule/ workspace directory')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((opts) => {
+    .action(async (opts) => {
+      const { runUninstallCommand } = await import('./commands/uninstall.js');
       runUninstallCommand(opts);
     });
 
@@ -187,7 +167,8 @@ export function createProgram(): Command {
       []
     )
     .option('-l, --lang <locale>', 'Template language override (zh-CN | en)')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runNewCommand } = await import('./commands/new.js');
       runNewCommand(changeId, {
         ...opts,
         noTasks: opts.tasks === false
@@ -201,7 +182,8 @@ export function createProgram(): Command {
     .option('--specs', 'Show living specs only')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((opts) => {
+    .action(async (opts) => {
+      const { runListCommand } = await import('./commands/list.js');
       runListCommand(opts);
     });
 
@@ -211,7 +193,8 @@ export function createProgram(): Command {
     .option('--banner', 'Output concise 3-line Chat-UI flow banner for agent prompting')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runStatusCommand } = await import('./commands/status.js');
       runStatusCommand(changeId, opts);
     });
 
@@ -222,7 +205,8 @@ export function createProgram(): Command {
     .option('--refresh-stores', 'Refresh configured read-only external spec stores before querying')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((paths, opts) => {
+    .action(async (paths, opts) => {
+      const { runContextCommand } = await import('./commands/context.js');
       runContextCommand(Array.isArray(paths) ? (paths as string[]) : [], opts);
     });
 
@@ -241,7 +225,8 @@ export function createProgram(): Command {
     .option('--force', 'Force-remove a dirty worktree (remove action only)')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((action, changeId, opts) => {
+    .action(async (action, changeId, opts) => {
+      const { runWorktreeCommand } = await import('./commands/worktree.js');
       runWorktreeCommand(action, changeId, opts);
     });
 
@@ -251,7 +236,8 @@ export function createProgram(): Command {
     .option('--brief', 'Render concise single-screen phase card (default format)')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runPhaseCommand } = await import('./commands/phase.js');
       runPhaseCommand(changeId, opts);
     });
 
@@ -262,7 +248,8 @@ export function createProgram(): Command {
     .option('--strict', 'Treat missing design/delta specs and placeholders as errors')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runValidateCommand } = await import('./commands/validate.js');
       runValidateCommand(changeId, opts);
     });
 
@@ -286,6 +273,7 @@ export function createProgram(): Command {
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action(async (changeId, opts) => {
+      const { runVerifyCommand } = await import('./commands/verify.js');
       await runVerifyCommand(changeId, opts);
     });
 
@@ -302,6 +290,7 @@ export function createProgram(): Command {
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action(async (changeId, opts) => {
+      const { runFinishCommand } = await import('./commands/finish.js');
       await runFinishCommand(changeId, opts);
     });
 
@@ -312,7 +301,8 @@ export function createProgram(): Command {
     .option('--force', 'Force-remove dirty or unmerged worktrees/slices after recording branch SHAs in abandoned.json')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runAbandonCommand } = await import('./commands/abandon.js');
       runAbandonCommand(changeId, opts);
     });
 
@@ -326,6 +316,7 @@ export function createProgram(): Command {
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action(async (changeId, opts) => {
+      const { runProbeCommand } = await import('./commands/probe.js');
       await runProbeCommand(changeId, opts);
     });
 
@@ -356,7 +347,8 @@ export function createProgram(): Command {
     )
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runReviewCommand } = await import('./commands/review.js');
       runReviewCommand(changeId, {
         ...opts,
         // Commander sets opts.stage1 = false when --no-stage1 is passed without --stage1
@@ -373,7 +365,8 @@ export function createProgram(): Command {
     .option('-c, --capability <name>', 'Initial delta spec capability name when upgrading to full')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, targetMode, opts) => {
+    .action(async (changeId, targetMode, opts) => {
+      const { runModeCommand } = await import('./commands/mode.js');
       runModeCommand(changeId, targetMode, opts);
     });
 
@@ -382,7 +375,8 @@ export function createProgram(): Command {
     .description('Preview colored unified diff of Delta Specs merged against living specs')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runDiffCommand } = await import('./commands/diff.js');
       runDiffCommand(changeId, opts);
     });
 
@@ -394,7 +388,8 @@ export function createProgram(): Command {
     .option('--force', 'Ignore delta merge errors')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runSyncCommand } = await import('./commands/sync.js');
       runSyncCommand(changeId, opts);
     });
 
@@ -405,7 +400,8 @@ export function createProgram(): Command {
     .option('--skip-specs', 'Archive change without merging delta specs into living specs')
     .option('--force', 'Bypass validation and incomplete task gates')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((changeId, opts) => {
+    .action(async (changeId, opts) => {
+      const { runArchiveCommand } = await import('./commands/archive.js');
       runArchiveCommand(changeId, opts);
     });
 
@@ -415,7 +411,8 @@ export function createProgram(): Command {
     .option('--html [file]', 'Export an offline single-file HTML dashboard (default specrule/.view.html)')
     .option('--json', 'Output machine-readable JSON snapshot')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((opts) => {
+    .action(async (opts) => {
+      const { runViewCommand } = await import('./commands/view.js');
       runViewCommand(opts);
     });
 
@@ -424,7 +421,8 @@ export function createProgram(): Command {
     .description('Diagnose SpecRule workspace health, adapter sync state, and spec validity')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((opts) => {
+    .action(async (opts) => {
+      const { runDoctorCommand } = await import('./commands/doctor.js');
       runDoctorCommand(opts);
     });
 
@@ -433,7 +431,8 @@ export function createProgram(): Command {
     .description('List all 24 supported AI coding tools by tier and detection status')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((opts) => {
+    .action(async (opts) => {
+      const { runToolsCommand } = await import('./commands/tools.js');
       runToolsCommand(opts);
     });
 
@@ -442,7 +441,8 @@ export function createProgram(): Command {
     .description('Import an existing openspec/ repository cleanly into specrule/')
     .option('--dry-run', 'Preview migration counts without writing files')
     .option('-l, --lang <locale>', 'CLI output language override')
-    .action((opts) => {
+    .action(async (opts) => {
+      const { runMigrateCommand } = await import('./commands/migrate.js');
       runMigrateCommand(opts);
     });
 

@@ -5,8 +5,13 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createChange } from '../src/core/change-manager.js';
 import { loadConfig, saveConfig } from '../src/core/config.js';
-import { getAllLanguageDrivers } from '../src/core/red-receipt.js';
+import {
+  extractExplicitTestFilesFromCommand,
+  getAllLanguageDrivers
+} from '../src/core/red-receipt.js';
+import { isTestSourcePath } from '../src/core/review-planner.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tempDirs: string[] = [];
 const cliBin = path.resolve(process.cwd(), 'bin', 'specrule.js');
@@ -14,9 +19,7 @@ const cliBin = path.resolve(process.cwd(), 'bin', 'specrule.js');
 function mkRepo(prefix: string): string {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   tempDirs.push(dir);
-  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'live@specrule.dev'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'SpecRule Live'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
   fs.mkdirSync(path.join(dir, 'specrule', 'changes'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'specrule', 'specs'), { recursive: true });
   return dir;
@@ -69,6 +72,25 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
     // Honest runtime capability telemetry (never silently fakes live execution when SDK is absent)
     expect(typeof dotnetSdk.available).toBe('boolean');
     expect(typeof ctestTool.available).toBe('boolean');
+
+    // Compiled project manifests & build outputs under tests/ must never be mistaken for test source files
+    expect(isTestSourcePath('tests/QuotaTests/QuotaTests.csproj')).toBe(false);
+    expect(isTestSourcePath('tests/QuotaTests/obj/Debug/net8.0/QuotaTests.AssemblyInfo.cs')).toBe(false);
+    expect(isTestSourcePath('tests/QuotaTests/bin/Debug/net8.0/QuotaTests.dll')).toBe(false);
+    expect(isTestSourcePath('tests/CMakeLists.txt')).toBe(false);
+    expect(isTestSourcePath('tests/pom.xml')).toBe(false);
+    expect(isTestSourcePath('tests/build.gradle.kts')).toBe(false);
+    expect(isTestSourcePath('tests/QuotaTests/QuotaGuardTests.cs')).toBe(true);
+    expect(isTestSourcePath('tests/QuotaTests/UnitTest1.cs')).toBe(true);
+    const probeDir = mkRepo('sr-v090-csproj-excl-');
+    fs.mkdirSync(path.join(probeDir, 'tests', 'QuotaTests'), { recursive: true });
+    fs.writeFileSync(path.join(probeDir, 'tests', 'QuotaTests', 'QuotaTests.csproj'), '<Project />', 'utf8');
+    expect(
+      extractExplicitTestFilesFromCommand(
+        probeDir,
+        'dotnet test tests/QuotaTests/QuotaTests.csproj --no-restore --filter FullyQualifiedName~QuotaGuardTests'
+      )
+    ).toEqual([]);
   });
 
   it.skipIf(!ctestTool.available)(
@@ -113,18 +135,18 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
       // Build once (skip cleanly if host has cmake/ctest but no C compiler toolchain)
       const cfgRes = spawnSync('cmake', ['-S', '.', '-B', 'build'], { cwd: dir, encoding: 'utf8' });
       if (cfgRes.status !== 0) return;
-      const bldRes = spawnSync('cmake', ['--build', 'build'], { cwd: dir, encoding: 'utf8' });
+      const bldRes = spawnSync('cmake', ['--build', 'build', '--config', 'Debug'], { cwd: dir, encoding: 'utf8' });
       if (bldRes.status !== 0) return;
 
-      const baseCmd = 'ctest --test-dir build --output-on-failure';
+      fs.writeFileSync(path.join(dir, '.gitignore'), 'build/\n', 'utf8');
+      const baseCmd = 'ctest --test-dir build -C Debug --output-on-failure';
       saveConfig(dir, {
         ...loadConfig(dir),
         language: 'en',
         verification: { testCommand: baseCmd }
       });
       trustVerificationCommands(dir, [baseCmd]);
-      execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init ctest repo'], { cwd: dir, stdio: 'ignore' });
+      fastCommitAll(dir, 'init ctest repo');
 
       createChange(dir, { id: 'live-ctest', mode: 'full', capability: 'quota', noTasks: true });
       fs.writeFileSync(
@@ -165,7 +187,7 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
         'int consume_quota(int rem, int amt) { return amt > rem ? -1 : rem - amt; }\n',
         'utf8'
       );
-      const bldGreen = spawnSync('cmake', ['--build', 'build'], { cwd: dir, encoding: 'utf8' });
+      const bldGreen = spawnSync('cmake', ['--build', 'build', '--config', 'Debug'], { cwd: dir, encoding: 'utf8' });
       expect(bldGreen.status).toBe(0);
 
       const greenRes = spawnSync(process.execPath, [cliBin, 'verify', 'live-ctest'], {
@@ -187,15 +209,28 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
       });
       if (newRes.status !== 0) return;
 
-      // Write failing [S1] test & stub prod class inside project
+      // Write stub prod class under src/ linked into xunit project, and clean .gitignore for bin/obj
       fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.gitignore'), 'bin/\nobj/\n', 'utf8');
       fs.writeFileSync(
-        path.join(dir, 'tests', 'QuotaTests', 'QuotaGuard.cs'),
+        path.join(dir, 'src', 'QuotaGuard.cs'),
         'namespace QuotaTests;\npublic static class QuotaGuard { public static int Consume(int rem, int amt) => rem - amt; }\n',
         'utf8'
       );
+      const csprojPath = path.join(dir, 'tests', 'QuotaTests', 'QuotaTests.csproj');
+      const csprojRaw = fs.readFileSync(csprojPath, 'utf8');
       fs.writeFileSync(
-        path.join(dir, 'tests', 'QuotaTests', 'UnitTest1.cs'),
+        csprojPath,
+        csprojRaw.replace(
+          '</Project>',
+          '  <ItemGroup><Compile Include="../../src/QuotaGuard.cs" /></ItemGroup>\n</Project>'
+        ),
+        'utf8'
+      );
+      const defaultUnitTest = path.join(dir, 'tests', 'QuotaTests', 'UnitTest1.cs');
+      if (fs.existsSync(defaultUnitTest)) fs.rmSync(defaultUnitTest, { force: true });
+      fs.writeFileSync(
+        path.join(dir, 'tests', 'QuotaTests', 'QuotaGuardTests.cs'),
         [
           'using Xunit;',
           'namespace QuotaTests;',
@@ -225,8 +260,7 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
         verification: { testCommand: baseCmd }
       });
       trustVerificationCommands(dir, [baseCmd]);
-      execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-      execFileSync('git', ['commit', '-m', 'init dotnet repo'], { cwd: dir, stdio: 'ignore' });
+      fastCommitAll(dir, 'init dotnet repo');
 
       createChange(dir, { id: 'live-dotnet', mode: 'full', capability: 'quota', noTasks: true });
       fs.writeFileSync(
@@ -259,7 +293,7 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
       expect(redRes.status, `RED stderr: ${redRes.stderr}\nstdout: ${redRes.stdout}`).toBe(0);
 
       fs.writeFileSync(
-        path.join(dir, 'tests', 'QuotaTests', 'QuotaGuard.cs'),
+        path.join(dir, 'src', 'QuotaGuard.cs'),
         'namespace QuotaTests;\npublic static class QuotaGuard { public static int Consume(int rem, int amt) => amt > rem ? -1 : rem - amt; }\n',
         'utf8'
       );

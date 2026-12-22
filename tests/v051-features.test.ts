@@ -17,6 +17,7 @@ import { recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-recei
 import { computeReviewPlan } from '../src/core/review-planner.js';
 import { validateChange } from '../src/core/validator.js';
 import { verifyChange } from '../src/core/verifier.js';
+import { fastCommitAll, fastInitGit } from './helpers/fast-git.js';
 
 const tmpDirs: string[] = [];
 const cliBin = path.join(getPackageRoot(), 'bin', 'specrule.js');
@@ -24,9 +25,7 @@ const cliBin = path.join(getPackageRoot(), 'bin', 'specrule.js');
 function createTempRepo(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specrule-v051-'));
   tmpDirs.push(dir);
-  execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' });
+  fastInitGit(dir);
   saveConfig(
     dir,
     createDefaultConfig({
@@ -46,8 +45,7 @@ function createTempRepo(): string {
     `import { describe, it, expect } from 'vitest';\ndescribe('smoke', () => { it('works', () => { expect(1).toBe(1); }); });\n`,
     'utf8'
   );
-  execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+  fastCommitAll(dir, 'init');
   return dir;
 }
 
