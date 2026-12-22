@@ -77,11 +77,18 @@ function isValidatedRegisteredLinkedWorktree(
 function isLexicallyInsideDir(targetPath: string, baseDir: string): boolean {
   const norm = (p: string) =>
     process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p;
-  const t = norm(path.resolve(targetPath));
+  const resolvedTarget = path.resolve(targetPath);
+  const parentCanonTarget = path.join(
+    canonicalPathSafe(path.dirname(resolvedTarget)),
+    path.basename(resolvedTarget)
+  );
+  const targetCandidates = [norm(resolvedTarget), norm(parentCanonTarget)];
   for (const bRaw of [path.resolve(baseDir), canonicalPathSafe(baseDir)]) {
     const b = norm(bRaw);
-    if (t === b) return true;
-    if (b.endsWith(path.sep) ? t.startsWith(b) : t.startsWith(b + path.sep)) return true;
+    for (const t of targetCandidates) {
+      if (t === b) return true;
+      if (b.endsWith(path.sep) ? t.startsWith(b) : t.startsWith(b + path.sep)) return true;
+    }
   }
   return false;
 }
