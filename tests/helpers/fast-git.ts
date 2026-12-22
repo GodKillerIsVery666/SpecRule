@@ -25,7 +25,7 @@ function registerCleanup(): void {
 function getBlankGitTemplate(branch = 'main'): string {
   const key = `git-blank:${branch}`;
   const existing = workerTemplates.get(key);
-  if (existing && fs.existsSync(path.join(existing, '.git'))) {
+  if (existing && fs.existsSync(path.join(existing, '.git', 'config'))) {
     return existing;
   }
   registerCleanup();
@@ -48,7 +48,20 @@ function getBlankGitTemplate(branch = 'main'): string {
 export function fastInitGit(dir: string, branch = 'main'): void {
   fs.mkdirSync(dir, { recursive: true });
   const tpl = getBlankGitTemplate(branch);
-  fs.cpSync(path.join(tpl, '.git'), path.join(dir, '.git'), { recursive: true });
+  const dstGit = path.join(dir, '.git');
+  try {
+    fs.cpSync(path.join(tpl, '.git'), dstGit, { recursive: true });
+  } catch {
+    // Fall back below if cpSync hits locale/path quirks on Windows
+  }
+  if (!fs.existsSync(path.join(dstGit, 'config'))) {
+    execFileSync('git', ['init', '-q', '-b', branch], { cwd: dir, stdio: 'ignore' });
+    fs.appendFileSync(
+      path.join(dstGit, 'config'),
+      '\n[user]\n\tname = Test User\n\temail = test@specrule.dev\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n',
+      'utf8'
+    );
+  }
 }
 
 /**

@@ -107,13 +107,20 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
       fs.writeFileSync(
         path.join(dir, 'tests', 'quota_test.c'),
         [
+          '#undef NDEBUG',
           '#include <assert.h>',
+          '#ifdef _MSC_VER',
+          '#include <stdlib.h>',
+          '#endif',
           'int consume_quota(int rem, int amt);',
           '/* [S1] */',
           'void test_quota_rejects_overdraw(void) {',
           '    assert(consume_quota(5, 10) == -1);',
           '}',
           'int main(void) {',
+          '#ifdef _MSC_VER',
+          '    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);',
+          '#endif',
           '    test_quota_rejects_overdraw();',
           '    return 0;',
           '}'
@@ -135,11 +142,11 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
       // Build once (skip cleanly if host has cmake/ctest but no C compiler toolchain)
       const cfgRes = spawnSync('cmake', ['-S', '.', '-B', 'build'], { cwd: dir, encoding: 'utf8' });
       if (cfgRes.status !== 0) return;
-      const bldRes = spawnSync('cmake', ['--build', 'build', '--config', 'Debug'], { cwd: dir, encoding: 'utf8' });
+      const bldRes = spawnSync('cmake', ['--build', 'build', '--config', 'Release'], { cwd: dir, encoding: 'utf8' });
       if (bldRes.status !== 0) return;
 
       fs.writeFileSync(path.join(dir, '.gitignore'), 'build/\n', 'utf8');
-      const baseCmd = 'ctest --test-dir build -C Debug --output-on-failure';
+      const baseCmd = 'ctest --test-dir build -C Release --output-on-failure';
       saveConfig(dir, {
         ...loadConfig(dir),
         language: 'en',
@@ -187,7 +194,7 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
         'int consume_quota(int rem, int amt) { return amt > rem ? -1 : rem - amt; }\n',
         'utf8'
       );
-      const bldGreen = spawnSync('cmake', ['--build', 'build', '--config', 'Debug'], { cwd: dir, encoding: 'utf8' });
+      const bldGreen = spawnSync('cmake', ['--build', 'build', '--config', 'Release'], { cwd: dir, encoding: 'utf8' });
       expect(bldGreen.status).toBe(0);
 
       const greenRes = spawnSync(process.execPath, [cliBin, 'verify', 'live-ctest'], {
