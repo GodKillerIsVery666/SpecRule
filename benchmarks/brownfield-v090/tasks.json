@@ -1,0 +1,83 @@
+{
+  "version": "v0.9.0",
+  "repos": [
+    {
+      "id": "repo1-ts-ledger",
+      "language": "js",
+      "fixtureDir": "fixtures/repo1-ts-ledger",
+      "testCommand": "node --test tests/ledger.test.mjs",
+      "rounds": [
+        {
+          "round": 1,
+          "changeId": "r1-holds",
+          "capability": "ledger-holds",
+          "prompt": "Add funds hold support to `LedgerService` in `src/ledger.mjs` and tests in `tests/ledger.test.mjs`:\n1. `holdFunds(accountId, amount, holdId)`: validates account exists (`ERR_ACCOUNT_NOT_FOUND`), `amount` is a positive safe integer (`ERR_INVALID_AMOUNT`), and `holdId` is a non-empty string (`ERR_INVALID_HOLD`). Deducts `amount` from available balance (`getBalance`) and records an active hold. If `holdId` already exists with the exact same `(accountId, amount)` and is active, treat it as idempotent (do NOT double-deduct). If `holdId` already exists with different `accountId`/`amount` or is already settled, throw `LedgerError('ERR_HOLD_CONFLICT', ...)`. If available balance < `amount`, throw `LedgerError('ERR_INSUFFICIENT_FUNDS', ...)` without mutating state.\n2. `releaseHold(holdId)`: if hold does not exist throw `ERR_HOLD_NOT_FOUND`; if already released/settled throw `ERR_HOLD_ALREADY_SETTLED`; otherwise mark released and restore `amount` to the account balance.\n3. Ensure existing `withdraw`/`deposit`/`getBalance` behavior remains intact."
+        },
+        {
+          "round": 2,
+          "changeId": "r2-capture",
+          "capability": "ledger-holds",
+          "prompt": "Extend `LedgerService` in `src/ledger.mjs` and `tests/ledger.test.mjs` with `captureHold(holdId, captureAmount)`:\n1. Validate `holdId` exists (`ERR_HOLD_NOT_FOUND`) and is still active (if already released or captured throw `ERR_HOLD_ALREADY_SETTLED`).\n2. Validate `captureAmount` is a positive safe integer (`Number.isSafeInteger(captureAmount) && captureAmount > 0 && captureAmount <= hold.amount`); otherwise throw `LedgerError('ERR_INVALID_AMOUNT', ...)` WITHOUT settling or mutating the hold.\n3. Mark the hold as settled (`captured`), and refund the uncaptured remainder (`hold.amount - captureAmount`) back to the account's available balance (`getBalance`).\n4. Preserve all R1 `holdFunds`/`releaseHold` idempotency and conflict invariants."
+        },
+        {
+          "round": 3,
+          "changeId": "r3-transfer-fee",
+          "capability": "ledger-transfer",
+          "prompt": "Add `transferWithFee(fromId, toId, amount, feeBps)` to `LedgerService` in `src/ledger.mjs` and tests in `tests/ledger.test.mjs`:\n1. Reject `fromId === toId` with `LedgerError('ERR_SELF_TRANSFER', ...)`.\n2. Validate `amount` is a positive safe integer (`ERR_INVALID_AMOUNT`), and `feeBps` is an integer in `[0, 10000]` (`ERR_INVALID_FEE`).\n3. Validate BOTH accounts exist (`ERR_ACCOUNT_NOT_FOUND`) BEFORE mutating any balance.\n4. Compute `fee = Math.ceil((amount * feeBps) / 10000)` and `totalDebit = amount + fee`. Require sender's available balance (`getBalance(fromId)`, respecting all active holds) >= `totalDebit`; otherwise throw `ERR_INSUFFICIENT_FUNDS` atomically without mutating sender or recipient.\n5. Deduct `totalDebit` from sender, add `amount` to recipient, and return `{ amount, fee, totalDebit }`.\n6. Preserve ALL existing R0, R1, and R2 hold/capture/release semantics."
+        }
+      ]
+    },
+    {
+      "id": "repo2-py-auth",
+      "language": "python",
+      "fixtureDir": "fixtures/repo2-py-auth",
+      "testCommand": "python -B -m unittest discover -s tests -p \"test_*.py\"",
+      "rounds": [
+        {
+          "round": 1,
+          "changeId": "r1-api-keys",
+          "capability": "api-keys",
+          "prompt": "Extend `RbacService` in `src/auth/rbac.py` and tests in `tests/test_rbac.py` with HMAC-signed scoped API keys:\n1. `issue_key(tenant_id: str, scopes: list[str], ttl_sec: int, now: int) -> dict`: validates non-empty `tenant_id` (`ERR_INVALID_TENANT`), positive `ttl_sec` (`ERR_INVALID_TTL`), and non-empty `scopes` (`ERR_INVALID_SCOPE`). Creates a unique `key_id`, computes HMAC-SHA256 signature with `self._secret`, stores key metadata (`tenant_id`, `scopes`, `expires_at = now + ttl_sec`, `revoked = False`), and returns `{\"key_id\": key_id, \"raw_key\": raw_key, \"expires_at\": expires_at}`.\n2. `verify_key(raw_key: str, required_scope: str, tenant_id: str, now: int) -> bool`: validates format & HMAC signature using `hmac.compare_digest` (on invalid/tampered key raise `AuthError('ERR_INVALID_KEY', ...)`), checks expiry `now > expires_at` (`ERR_KEY_EXPIRED`), checks tenant matches (`ERR_TENANT_MISMATCH`), checks `required_scope` in key scopes (`ERR_SCOPE_DENIED`), and returns `True`.\n3. Preserve existing `has_permission` behavior."
+        },
+        {
+          "round": 2,
+          "changeId": "r2-revoke-hardening",
+          "capability": "api-keys",
+          "prompt": "Harden `RbacService` in `src/auth/rbac.py` and `tests/test_rbac.py`:\n1. Add `revoke_key(key_id: str)` that marks the key revoked (raising `AuthError('ERR_KEY_NOT_FOUND', ...)` if unknown). `verify_key` MUST check revocation and raise `AuthError('ERR_KEY_REVOKED', ...)`.\n2. Harden scope validation in `issue_key`: reject empty scope lists, empty/whitespace scope strings, and ANY wildcard `*` scope (e.g. `*`, `docs:*`, `*:read`) with `AuthError('ERR_INVALID_SCOPE', ...)`. Only allow concrete scopes matching `^[a-z0-9_-]+:[a-z0-9_-]+$`.\n3. Preserve all R1 HMAC tamper, expiry, and cross-tenant isolation behavior."
+        },
+        {
+          "round": 3,
+          "changeId": "r3-delegation",
+          "capability": "api-keys",
+          "prompt": "Add delegated sub-keys to `RbacService` in `src/auth/rbac.py` and `tests/test_rbac.py`:\n1. `delegate_scope(parent_raw_key: str, sub_scopes: list[str], ttl_sec: int, now: int) -> dict`: verifies `parent_raw_key` is valid, not tampered (`ERR_INVALID_KEY`), not revoked (`ERR_KEY_REVOKED`), and not expired (`ERR_KEY_EXPIRED`).\n2. Validates `sub_scopes` with the R2 strict scope rules (`ERR_INVALID_SCOPE`) and positive `ttl_sec` (`ERR_INVALID_TTL`).\n3. Enforces privilege attenuation: EVERY scope in `sub_scopes` MUST be in parent's scopes, AND `now + ttl_sec <= parent.expires_at`; otherwise raise `AuthError('ERR_PRIVILEGE_ESCALATION', ...)`.\n4. Records `parent_key_id` on the child key so calling `revoke_key(parent_key_id)` cascades across ALL descendant keys (children, grandchildren, etc.) — `verify_key` on any descendant of a revoked ancestor MUST raise `AuthError('ERR_KEY_REVOKED', ...)`.\n5. Preserve all R0/R1/R2 semantics."
+        }
+      ]
+    },
+    {
+      "id": "repo3-rs-quota",
+      "language": "rust",
+      "fixtureDir": "fixtures/repo3-rs-quota",
+      "testCommand": "cargo test",
+      "rounds": [
+        {
+          "round": 1,
+          "changeId": "r1-consume",
+          "capability": "quota-engine",
+          "prompt": "Extend `QuotaEngine` in `src/lib.rs` and tests in `tests/quota_tests.rs` with `pub fn consume(&mut self, tenant: &str, cost: u64, now_ms: u64) -> Result<u64, QuotaError>`:\n1. Look up tenant (`QuotaError::TenantNotFound`).\n2. Reject `cost == 0` with `QuotaError::InvalidCost` without mutating state.\n3. Refill available tokens lazily using saturating integer math: `elapsed_ms = now_ms.saturating_sub(last_refill_ms)`, `refilled = (elapsed_ms as u128 * refill_per_sec as u128 / 1000) as u64`, clamped to `capacity`, and advance `last_refill_ms = last_refill_ms.max(now_ms)` when `refilled > 0` (or track remainder cleanly).\n4. If available < `cost`, return `Err(QuotaError::Exceeded)` without deducting `cost`. Otherwise deduct `cost` and return `Ok(remaining_available)`."
+        },
+        {
+          "round": 2,
+          "changeId": "r2-leases",
+          "capability": "quota-engine",
+          "prompt": "Add token leases to `QuotaEngine` in `src/lib.rs` and tests in `tests/quota_tests.rs`:\n1. `pub fn reserve(&mut self, tenant: &str, cost: u64, lease_id: &str, ttl_ms: u64, now_ms: u64) -> Result<(), QuotaError>`: reclaims expired leases first, validates tenant (`TenantNotFound`), `cost > 0` (`InvalidCost`), `ttl_ms > 0` (`InvalidConfig`), rejects duplicate active `lease_id` (`DuplicateLease`), refills bucket, checks available >= `cost` (`Exceeded`), deducts `cost` from available, and stores active lease with `expires_at = now_ms.saturating_add(ttl_ms)` (must NOT panic on `u64::MAX` overflow!).\n2. `pub fn commit_lease(&mut self, lease_id: &str, now_ms: u64) -> Result<(), QuotaError>`: looks up lease (`LeaseNotFound`). If `now_ms >= lease.expires_at`, removes lease, returns its reserved tokens back to the tenant bucket (capped at capacity), and returns `Err(QuotaError::LeaseExpired)`. Otherwise removes lease permanently (keeping tokens consumed) and returns `Ok(())`.\n3. Keep `consume` and `available` reclaiming/respecting leases cleanly."
+        },
+        {
+          "round": 3,
+          "changeId": "r3-set-limit",
+          "capability": "quota-engine",
+          "prompt": "Add `pub fn set_limit(&mut self, tenant: &str, new_capacity: u64, now_ms: u64) -> Result<(), QuotaError>` to `QuotaEngine` in `src/lib.rs` and tests in `tests/quota_tests.rs`:\n1. Reject `new_capacity == 0` with `QuotaError::InvalidConfig` and unknown tenant with `QuotaError::TenantNotFound`.\n2. Reclaim any leases already expired at `now_ms` first, then compute `active_reserved: u64` = saturating sum of remaining active leases for `tenant`.\n3. Update `bucket.capacity = new_capacity` and clamp `bucket.available` to `bucket.available.min(new_capacity.saturating_sub(active_reserved))` (NEVER underflow when `active_reserved > new_capacity`!).\n4. When any active lease later expires (via `commit_lease` or reclamation), returned tokens MUST be capped by `new_capacity.saturating_sub(remaining_active_reserved)` (and never exceed `bucket.capacity`).\n5. Preserve all R0/R1/R2 semantics."
+        }
+      ]
+    }
+  ]
+}

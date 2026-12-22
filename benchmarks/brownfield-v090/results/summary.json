@@ -1,0 +1,130 @@
+{
+  "generatedAt": "2026-12-22T08:23:44.473Z",
+  "models": [
+    "opendesign/deepseek-v4.1-flash[1m]"
+  ],
+  "repos": [
+    "repo1-ts-ledger",
+    "repo2-py-auth",
+    "repo3-rs-quota"
+  ],
+  "totalRecords": 27,
+  "byArm": {
+    "bare": {
+      "totalRounds": 9,
+      "oraclePassedRounds": 9,
+      "oraclePassRatePct": 100,
+      "r3CumulativePass": "3/3",
+      "ownPassedRounds": 9,
+      "metrics": {
+        "reworkRoundsTotal": 0,
+        "reworkRoundsAvg": 0,
+        "gateInterceptsTotal": 0,
+        "gateRunsTotal": 0,
+        "gateInterceptRatePct": 0,
+        "falseGreenCount": 0,
+        "priorRoundRegressions": 0,
+        "redConservationViolations": 0,
+        "manualInterventions": 1,
+        "totalInputTokens": 170081,
+        "totalOutputTokens": 58414,
+        "totalCacheReadTokens": 1372032,
+        "totalCostUsd": 2.9968,
+        "avgWallSec": 77.2,
+        "totalWallSec": 694.9
+      },
+      "trackedLeaks": 0,
+      "failures": [
+        {
+          "repo": "repo3-rs-quota",
+          "round": 3,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": null,
+          "oracleFailed": []
+        }
+      ]
+    },
+    "openspec-lite": {
+      "totalRounds": 9,
+      "oraclePassedRounds": 9,
+      "oraclePassRatePct": 100,
+      "r3CumulativePass": "3/3",
+      "ownPassedRounds": 9,
+      "metrics": {
+        "reworkRoundsTotal": 0,
+        "reworkRoundsAvg": 0,
+        "gateInterceptsTotal": 0,
+        "gateRunsTotal": 0,
+        "gateInterceptRatePct": 0,
+        "falseGreenCount": 0,
+        "priorRoundRegressions": 0,
+        "redConservationViolations": 0,
+        "manualInterventions": 0,
+        "totalInputTokens": 201959,
+        "totalOutputTokens": 91756,
+        "totalCacheReadTokens": 1902336,
+        "totalCostUsd": 4.2549,
+        "avgWallSec": 76,
+        "totalWallSec": 684.4
+      },
+      "trackedLeaks": 0,
+      "failures": []
+    },
+    "specrule": {
+      "totalRounds": 9,
+      "oraclePassedRounds": 9,
+      "oraclePassRatePct": 100,
+      "r3CumulativePass": "3/3",
+      "ownPassedRounds": 9,
+      "metrics": {
+        "reworkRoundsTotal": 6,
+        "reworkRoundsAvg": 0.67,
+        "gateInterceptsTotal": 6,
+        "gateRunsTotal": 21,
+        "gateInterceptRatePct": 28.6,
+        "falseGreenCount": 0,
+        "priorRoundRegressions": 0,
+        "redConservationViolations": 0,
+        "manualInterventions": 3,
+        "totalInputTokens": 180942,
+        "totalOutputTokens": 58120,
+        "totalCacheReadTokens": 3180800,
+        "totalCostUsd": 3.9481,
+        "avgWallSec": 135.4,
+        "totalWallSec": 1218.3
+      },
+      "trackedLeaks": 0,
+      "failures": [
+        {
+          "repo": "repo2-py-auth",
+          "round": 2,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": false,
+          "oracleFailed": []
+        },
+        {
+          "repo": "repo2-py-auth",
+          "round": 3,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": false,
+          "oracleFailed": []
+        },
+        {
+          "repo": "repo3-rs-quota",
+          "round": 2,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": false,
+          "oracleFailed": []
+        }
+      ]
+    }
+  }
+}

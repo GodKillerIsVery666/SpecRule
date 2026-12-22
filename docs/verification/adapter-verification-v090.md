@@ -44,7 +44,7 @@ This document records sanitized, reproducible real-device verification evidence 
 | **Python** | `pytest`, `unittest` (`supported`) | `native` (`pytest` / stdlib `unittest`) | **Live verified** (local + 3-OS CI + 12-arm cross-model) |
 | **Rust** | `cargo test` (`supported`) | `native` (zero-config temp mount) | **Live verified** (local + 3-OS CI + 12-arm cross-model) |
 | **Go** | `go test` (`supported`) | `native` (package-dir temp copy) | **Unit & stub verified** (`go` not installed on local Win host; tested via stub/parser unit suites) |
-| **C# / .NET** | `dotnet test --filter` (`supported`) | `manual-cmd` | **Unit & stub verified locally** (`.NET Runtime` only on local host; live SDK test runs automatically when `.NET SDK` is present in CI via `tests/v090-compiled-live-red.test.ts`) |
-| **C / C++** | `ctest -R` (`supported`) | `manual-cmd` | **Unit & stub verified locally** (`cmake`/`ctest` live test runs automatically when toolchain is present in CI via `tests/v090-compiled-live-red.test.ts`) |
+| **C# / .NET** | `dotnet test --filter` (`supported`) | `manual-cmd` | **Live 3-OS CI verified** (`Run 51008605508`: Ubuntu 20/22, Windows 20/22, macOS 20 via `tests/v090-compiled-live-red.test.ts`); `not-installed` on local Win host (explicit `skipIf`) |
+| **C / C++** | `ctest -R` (`supported`) | `manual-cmd` | **Live 3-OS CI verified** (`Run 51008605508`: Ubuntu 20/22, Windows 20/22, macOS 20 via `tests/v090-compiled-live-red.test.ts`); `not-installed` on local Win host (explicit `skipIf`) |
 | **Java** | `mvn test -Dtest=`, `gradle test --tests` (`supported`) | `manual-cmd` | **Unit & stub verified** (blind-audited for goal/task/flag smuggling & `Outer$InnerTest`; `mvn`/`gradle` not installed locally; note Windows `.cmd`/`.bat` requires `--trust` for `shell: false` safety) |
 | **Kotlin** | `gradle test --tests`, `mvn test -Dtest=` (`supported`) | `manual-cmd` | **Unit & stub verified** (`.kts` workspace attribution verified via stub suites) |

@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Starting with **`v0.8.0`**, SpecRule follows a stabilized milestone cadence: the active `0.8.x` line receives security and regression patches while core architecture stays frozen.
+Starting with **`v0.8.0`**, SpecRule follows a stabilized milestone cadence: the active `0.9.x` line receives security and regression patches while core architecture stays frozen.
 
 | Version | Supported |
 | :--- | :---: |
-| `0.8.x` | Yes |
-| `< 0.8.0` | No |
+| `0.9.x` | Yes |
+| `< 0.9.0` | No |
 
 ## Reporting a Vulnerability
 
