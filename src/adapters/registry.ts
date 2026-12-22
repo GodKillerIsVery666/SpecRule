@@ -123,7 +123,7 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     name: 'Gemini CLI',
     nameZh: 'Gemini CLI',
     tier: 'mainstream',
-    maturity: 'community',
+    maturity: 'verified',
     description: 'Google Gemini CLI (.gemini/skills + GEMINI.md)',
     descriptionZh: 'Google Gemini CLI（.gemini/skills 与 GEMINI.md）',
     detectPaths: ['.gemini', 'GEMINI.md'],

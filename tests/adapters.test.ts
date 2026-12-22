@@ -26,9 +26,13 @@ describe('adapters registry, installer & uninstaller', () => {
   it('registers all 24 AI coding tools with honest maturity badges, presets, and aliases', () => {
     expect(TOOL_ADAPTERS).toHaveLength(24);
     const verifiedIds = TOOL_ADAPTERS.filter((t) => t.maturity === 'verified').map((t) => t.id);
-    expect(verifiedIds).toEqual(['claude', 'codex', 'antigravity', 'universal']);
+    expect(verifiedIds).toEqual(['claude', 'codex', 'antigravity', 'gemini', 'universal']);
     const communityCount = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').length;
-    expect(communityCount).toBe(20);
+    expect(communityCount).toBe(19);
+    // Unverified clients MUST remain community until real-device evidence is archived
+    for (const unverifiedId of ['cursor', 'trae', 'windsurf', 'dsh']) {
+      expect(TOOL_ADAPTERS.find((t) => t.id === unverifiedId)?.maturity).toBe('community');
+    }
 
     const flagship = resolveToolSelection(['flagship']);
     expect(flagship.tools.map((t) => t.id)).toEqual([

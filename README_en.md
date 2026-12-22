@@ -70,20 +70,21 @@ See complete worked examples in [`examples/add-jwt-refresh-en/`](./examples/add-
 
 ---
 
-## Supported AI Coding Tools (4 Verified Core + 20 Experimental Community Adapters)
+## Supported AI Coding Tools (5 Verified Core + 19 Experimental Community Adapters)
 
 SpecRule synchronizes tool-specific skills, subagent `references/` templates, `/sr:*` slash commands, cross-platform hooks, native plugins, and safe `<!-- SPECRULE:START/END -->` managed instruction blocks. By default, `specrule init` auto-detects your active agent environment and generates `.agents/skills/` **on demand** only when needed (`skillsDir === null` or `--symlink`).
 
-> **Honest verification status**: **4 core adapters (Claude Code, OpenAI Codex CLI, Antigravity, Universal) are end-to-end `verified`**; the other **20 adapters are `experimental` / unverified protocol-aligned `community` adapters** (`experimental: true` in `specrule tools --json`) — PRs and real-device reports are welcome.
+> **Honest verification status**: **5 core adapters (Claude Code, OpenAI Codex CLI, Antigravity, Gemini CLI, Universal) are end-to-end `verified`** (see [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)); the other **19 adapters are `experimental` / unverified protocol-aligned `community` adapters** (`experimental: true` in `specrule tools --json`) — PRs and real-device reports are welcome.
 
-### Tier 1 — Flagship Core & Open Standard (4 `verified` adapters)
+### Tier 1 — Flagship Core & Open Standard (5 `verified` adapters)
 - **Claude Code** (`claude`): `.claude/skills/`, `/sr:*` slash commands (`.claude/commands/sr/`), cross-platform `SessionStart` + `PreToolUse` hooks (`.claude/hooks/` + safe `.claude/settings.json` merge), `CLAUDE.md`, plus native `.claude-plugin/plugin.json` & `marketplace.json`
 - **OpenAI Codex CLI** (`codex`): `.agents/skills/` + `AGENTS.md`
 - **Antigravity** (`antigravity`): `.agents/skills/` + native `.agents/plugins/specrule/` (`plugin.json`, `hooks.json`, `rules/AGENTS.md`) + `AGENTS.md`
+- **Gemini CLI** (`gemini`): `.gemini/skills/` (live verified with `gemini 0.65.0` discovering 10/10 `[Enabled]` skills) + `GEMINI.md`
 - **Universal** (`universal`): open cross-tool standard (`.agents/skills/` + `AGENTS.md`)
 
-### Tier 2 — Global Mainstream (10 `community / experimental` adapters)
-- **OpenCode** (`opencode`), **Devin** (`devin`, tuned for `<16 KiB` `AGENTS.md` budget), **GitHub Copilot** (`copilot`), **Cursor** (`cursor`, `.cursor/rules/specrule.mdc` + `.cursor/commands/`), **Windsurf** (`windsurf`, rules + workflows), **Gemini CLI** (`gemini`), **Cline** (`cline`), **Roo Code** (`roo`), **Amp** (`amp`), **Pi Coding Agent** (`pi`, `.pi/skills` + `AGENTS.md`)
+### Tier 2 — Global Mainstream (9 `community / experimental` adapters)
+- **OpenCode** (`opencode`), **Devin** (`devin`, tuned for `<16 KiB` `AGENTS.md` budget), **GitHub Copilot** (`copilot`), **Cursor** (`cursor`, `.cursor/rules/specrule.mdc` + `.cursor/commands/`), **Windsurf** (`windsurf`, rules + workflows), **Cline** (`cline`), **Roo Code** (`roo`), **Amp** (`amp`), **Pi Coding Agent** (`pi`, `.pi/skills` + `AGENTS.md`)
 
 ### Tier 3 — DSH, ZCode & Chinese AI Coding Agents (10 `community / experimental` adapters)
 - **DeepSeek Harness (DSH)** (`dsh`, `.dsh/skills` + `AGENTS.md`), **ZCode / Z.ai** (`zcode`, `.zcode/skills` + `AGENTS.md`), **Trae** (`trae`, skills + commands + rules), **Qoder** (`qoder`, skills + commands + rules), **CodeBuddy** (`codebuddy`), **Qwen Code** (`qwen`), **Kimi Code CLI** (`kimi`), **Tongyi Lingma** (`lingma`), **Baidu Comate** (`comate`), **iFlow CLI** (`iflow`)

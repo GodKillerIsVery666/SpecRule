@@ -28,7 +28,11 @@ describe('documentation & release metadata consistency guard', () => {
     const cliSrc = fs.readFileSync(path.join(repoRoot, 'src', 'cli.ts'), 'utf8');
     const commandCount = (cliSrc.match(/\.command\(/g) ?? []).length;
 
+    const verifiedCount = TOOL_ADAPTERS.filter((t) => t.maturity === 'verified').length;
+    const communityCount = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').length;
+
     expect(archMd).toContain(`${TOOL_ADAPTERS.length}-tool adapter registry`);
+    expect(archMd).toContain(`${verifiedCount} verified core + ${communityCount} experimental community`);
     expect(archMd).toContain(`${commandCount} CLI subcommands`);
     expect(archMd).toContain('check-file-size.mjs');
   });
