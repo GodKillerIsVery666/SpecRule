@@ -6,7 +6,13 @@ import { listActiveChangeIds, listArchivedChangeIds } from '../change-manager.js
 import { CHANGE_META_FILE, getArchiveDir, getChangeDir, getChangesDir } from '../paths.js';
 import { parseGitWorktreeListPorcelain } from '../red-receipt.js';
 import { readChangeMetadata } from '../validator.js';
-import { isSamePathOs, localBranchExists, resolveGitDir, resolveGitTopLevel } from './git-ops.js';
+import {
+  getExpectedWorktreeSiblingBase,
+  isSamePathOs,
+  localBranchExists,
+  resolveGitDir,
+  resolveGitTopLevel
+} from './git-ops.js';
 import { isSafeBranchRef } from './globs-slices.js';
 import { listChangeWorktrees } from './lifecycle.js';
 
@@ -28,9 +34,109 @@ export function isPathInsideDir(targetPath: string, baseDir: string): boolean {
   return cmpB.endsWith(path.sep) ? cmpT.startsWith(cmpB) : cmpT.startsWith(cmpB + path.sep);
 }
 
+function listRegisteredLinkedWorktreePaths(repoRoot: string): string[] {
+  const zRes = spawnSync('git', ['worktree', 'list', '--porcelain', '-z'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore']
+  });
+  let entries =
+    zRes.status === 0 && zRes.stdout ? parseGitWorktreeListPorcelain(zRes.stdout, true) : null;
+  if (!entries) {
+    const legacyRes = spawnSync('git', ['worktree', 'list', '--porcelain'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    if (legacyRes.status !== 0 || !legacyRes.stdout) return [];
+    entries = parseGitWorktreeListPorcelain(legacyRes.stdout, false);
+  }
+  return entries
+    .map((entry) => entry.worktree)
+    .filter((wtPath) => !isSamePathOs(wtPath, repoRoot));
+}
+
+function isValidatedRegisteredLinkedWorktree(
+  repoRoot: string,
+  candidatePath: string,
+  mustStayInsideDir?: string
+): boolean {
+  try {
+    const st = fs.lstatSync(candidatePath);
+    if (!st.isDirectory() || st.isSymbolicLink()) return false;
+  } catch {
+    return false;
+  }
+  if (mustStayInsideDir && !isPathInsideDir(candidatePath, mustStayInsideDir)) {
+    return false;
+  }
+  const registered = listRegisteredLinkedWorktreePaths(repoRoot);
+  return registered.some((wt) => isSamePathOs(wt, candidatePath));
+}
+
+function isLexicallyInsideDir(targetPath: string, baseDir: string): boolean {
+  const norm = (p: string) =>
+    process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p;
+  const t = norm(path.resolve(targetPath));
+  for (const bRaw of [path.resolve(baseDir), canonicalPathSafe(baseDir)]) {
+    const b = norm(bRaw);
+    if (t === b) return true;
+    if (b.endsWith(path.sep) ? t.startsWith(b) : t.startsWith(b + path.sep)) return true;
+  }
+  return false;
+}
+
 export function resolveMetaWorktreePath(repoRoot: string, rawPath?: string | null): string | null {
   const trimmed = (rawPath ?? '').trim();
   if (!trimmed || trimmed === '.' || trimmed === './') return null;
+
+  // Reject Windows drive-relative paths like `D:foo\bar` without triggering CWD resolution on another drive
+  if (/^[A-Za-z]:(?![\\/])/.test(trimmed)) return null;
+
+  const isUncAbs = /^\\\\/.test(trimmed) || /^\/\//.test(trimmed);
+  const isWinAbs = /^[A-Za-z]:[\\/]/.test(trimmed);
+  const isPosixAbs = trimmed.startsWith('/') && !trimmed.startsWith('//');
+  const isForeignOsAbs =
+    (process.platform === 'win32' && isPosixAbs) ||
+    (process.platform !== 'win32' && isWinAbs);
+  const isAnyAbs = isUncAbs || isWinAbs || isPosixAbs || path.isAbsolute(trimmed);
+
+  if (isAnyAbs) {
+    const localBase = getExpectedWorktreeSiblingBase(repoRoot);
+    const tryLocalSiblingByBasename = (): string | null => {
+      const cleanPosix = trimmed.replace(/\\/g, '/').replace(/\/+$/, '');
+      const base = cleanPosix.split('/').pop() ?? '';
+      if (!base || base === '.' || base === '..' || !/^[A-Za-z0-9._-]+$/.test(base)) {
+        return null;
+      }
+      const candidate = path.join(localBase, base);
+      return isValidatedRegisteredLinkedWorktree(repoRoot, candidate, localBase) ? candidate : null;
+    };
+
+    // Never probe remote UNC shares or foreign-OS absolute roots on the local filesystem
+    if (isUncAbs || isForeignOsAbs) {
+      return tryLocalSiblingByBasename();
+    }
+
+    const resolved = path.resolve(trimmed);
+    // Same-OS local paths lexically inside repo or sibling worktree root are returned verbatim
+    // so downstream cleanup guards explicitly catch and throw on local symlink hijacking.
+    if (
+      isLexicallyInsideDir(resolved, localBase) ||
+      isLexicallyInsideDir(resolved, repoRoot) ||
+      isPathInsideDir(resolved, localBase) ||
+      isPathInsideDir(resolved, repoRoot)
+    ) {
+      return resolved;
+    }
+    // External absolute path outside repo / sibling root: accept ONLY if it is a non-symlink
+    // registered linked worktree owned by this repository; otherwise try safe local sibling fallback.
+    if (isValidatedRegisteredLinkedWorktree(repoRoot, resolved)) {
+      return resolved;
+    }
+    return tryLocalSiblingByBasename();
+  }
+
   return path.resolve(repoRoot, trimmed);
 }
 

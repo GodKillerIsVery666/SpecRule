@@ -217,55 +217,152 @@ export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
   } catch {
     // Ignore unreadable root
   }
-  const srcDir = path.join(projectRoot, 'src');
-  if (fs.existsSync(srcDir)) {
-    const counts: Record<ProbeHintLang, number> = {
-      java: 0,
-      rust: 0,
-      go: 0,
-      csharp: 0,
-      cpp: 0,
-      python: 0,
-      js: 0
-    };
+  const counts: Record<ProbeHintLang, number> = {
+    java: 0,
+    rust: 0,
+    go: 0,
+    csharp: 0,
+    cpp: 0,
+    python: 0,
+    js: 0
+  };
+  const LANG_SCAN_SKIP_DIRS = new Set([
+    '.git',
+    'node_modules',
+    'specrule',
+    'dist',
+    'build',
+    'out',
+    'target',
+    'coverage',
+    '.venv',
+    'venv',
+    '__pycache__',
+    '.agents',
+    '.claude',
+    '.cursor',
+    '.github',
+    'tests',
+    'test',
+    '__tests__',
+    'docs',
+    'scripts',
+    'bin'
+  ]);
+  const tallyFileName = (fileName: string) => {
+    const lower = fileName.toLowerCase();
+    if (
+      /(?:\.(?:test|spec)\.[a-z0-9]+$|^test_.*\.py$|_test\.(?:py|go|rs|c|cc|cpp|cxx)$|(?:tests?|spec)\.cs$|(?:tests?|it)\.java$|tests?\.(?:c|cc|cpp|cxx)$|\.config\.[cm]?[jt]s$)/i.test(
+        lower
+      )
+    ) {
+      return;
+    }
+    if (/\.(?:java|kt)$/.test(lower)) counts.java++;
+    else if (lower.endsWith('.rs')) counts.rust++;
+    else if (lower.endsWith('.go')) counts.go++;
+    else if (lower.endsWith('.cs')) counts.csharp++;
+    else if (/\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/.test(lower)) counts.cpp++;
+    else if (lower.endsWith('.py')) counts.python++;
+    else if (/\.[cm]?[jt]sx?$/.test(lower)) counts.js++;
+  };
+  let realProjectRoot: string;
+  try {
+    realProjectRoot = fs.realpathSync.native(projectRoot);
+  } catch {
+    realProjectRoot = path.resolve(projectRoot);
+  }
+  const cmpRoot =
+    process.platform === 'win32' || process.platform === 'darwin'
+      ? realProjectRoot.toLowerCase()
+      : realProjectRoot;
+  const isInsideRealProjectRoot = (candidate: string): boolean => {
     try {
-      const stack: Array<{ dir: string; depth: number }> = [{ dir: srcDir, depth: 0 }];
+      const real = fs.realpathSync.native(candidate);
+      const cmp = process.platform === 'win32' || process.platform === 'darwin' ? real.toLowerCase() : real;
+      if (cmp === cmpRoot) return true;
+      return cmpRoot.endsWith(path.sep) ? cmp.startsWith(cmpRoot) : cmp.startsWith(cmpRoot + path.sep);
+    } catch {
+      return false;
+    }
+  };
+  const hasSymlinkSegmentFromRoot = (targetDir: string): boolean => {
+    const rel = path.relative(projectRoot, targetDir);
+    if (!rel || rel === '.') return false;
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return true;
+    let cur = projectRoot;
+    for (const seg of rel.split(path.sep)) {
+      if (!seg || seg === '.') continue;
+      cur = path.join(cur, seg);
+      try {
+        const st = fs.lstatSync(cur);
+        if (st.isSymbolicLink() || !st.isDirectory()) return true;
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  };
+  const scanDirTree = (startDir: string, maxDepth: number) => {
+    if (!fs.existsSync(startDir)) return;
+    if (hasSymlinkSegmentFromRoot(startDir) || !isInsideRealProjectRoot(startDir)) return;
+    try {
+      const stack: Array<{ dir: string; depth: number }> = [{ dir: startDir, depth: 0 }];
       while (stack.length > 0) {
         const { dir, depth } = stack.pop()!;
-        if (depth > 5) continue;
+        if (depth > maxDepth) continue;
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          if (entry.isSymbolicLink()) continue;
           if (entry.isDirectory()) {
-            if (!entry.name.startsWith('.') && entry.name !== '__pycache__' && entry.name !== 'node_modules') {
-              stack.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+            if (entry.name.startsWith('.') || LANG_SCAN_SKIP_DIRS.has(entry.name.toLowerCase())) {
+              continue;
             }
+            const nextDir = path.join(dir, entry.name);
+            if (!isInsideRealProjectRoot(nextDir)) continue;
+            stack.push({ dir: nextDir, depth: depth + 1 });
             continue;
           }
           if (!entry.isFile()) continue;
-          const lower = entry.name.toLowerCase();
-          if (/\.(?:java|kt)$/.test(lower)) counts.java++;
-          else if (lower.endsWith('.rs')) counts.rust++;
-          else if (lower.endsWith('.go')) counts.go++;
-          else if (lower.endsWith('.cs')) counts.csharp++;
-          else if (/\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/.test(lower)) counts.cpp++;
-          else if (lower.endsWith('.py')) counts.python++;
-          else if (/\.[cm]?[jt]sx?$/.test(lower)) counts.js++;
+          tallyFileName(entry.name);
         }
       }
-      const priorityOrder: ProbeHintLang[] = ['java', 'rust', 'go', 'csharp', 'cpp', 'python', 'js'];
-      let bestLang: ProbeHintLang = 'js';
-      let bestCount = 0;
-      for (const lang of priorityOrder) {
-        if (counts[lang] > bestCount) {
-          bestCount = counts[lang];
-          bestLang = lang;
-        }
-      }
-      if (bestCount > 0) return bestLang;
     } catch {
-      // Ignore unreadable src
+      // Ignore unreadable directory
     }
+  };
+
+  // Scan prioritized source roots (src/, Go cmd/pkg/internal/, Unity Assets/Scripts/, lib/, app/, packages/)
+  const preferredRoots = [
+    path.join(projectRoot, 'src'),
+    path.join(projectRoot, 'cmd'),
+    path.join(projectRoot, 'pkg'),
+    path.join(projectRoot, 'internal'),
+    path.join(projectRoot, 'Assets', 'Scripts'),
+    path.join(projectRoot, 'lib'),
+    path.join(projectRoot, 'app'),
+    path.join(projectRoot, 'packages')
+  ];
+  for (const r of preferredRoots) {
+    scanDirTree(r, 5);
   }
-  return 'js';
+  const pickBestLang = (): ProbeHintLang | null => {
+    const priorityOrder: ProbeHintLang[] = ['java', 'rust', 'go', 'csharp', 'cpp', 'python', 'js'];
+    let bestLang: ProbeHintLang | null = null;
+    let bestCount = 0;
+    for (const lang of priorityOrder) {
+      if (counts[lang] > bestCount) {
+        bestCount = counts[lang];
+        bestLang = lang;
+      }
+    }
+    return bestCount > 0 ? bestLang : null;
+  };
+  const preferredHit = pickBestLang();
+  if (preferredHit) return preferredHit;
+
+  // Fallback: scan repository root & non-excluded top-level packages (depth <= 4)
+  scanDirTree(projectRoot, 4);
+  return pickBestLang() ?? 'js';
 }
 
 export function splitIdentifierWords(text: string): string[] {

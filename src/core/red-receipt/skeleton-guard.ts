@@ -6,6 +6,10 @@ import {
 import { stripStringsForAssertionScan } from './assertion-scan.js';
 import { locateLiveTestBlockSpans } from './block-extract.js';
 import {
+  DISALLOWED_HELPER_BODY_RE,
+  stripBenignAdditiveHelpers
+} from './helper-strip.js';
+import {
   collapseMultilineImports,
   detectTestFileCommentStyle,
   extractImportMetadata,
@@ -14,30 +18,7 @@ import {
 } from './import-lexer.js';
 import type { TestBlockSnapshot } from './types.js';
 
-const RESERVED_TEST_HELPER_NAMES = new Set([
-  'assert',
-  'expect',
-  'test',
-  'it',
-  'describe',
-  'context',
-  'suite',
-  'before',
-  'beforeEach',
-  'beforeAll',
-  'after',
-  'afterEach',
-  'afterAll',
-  'setUp',
-  'tearDown',
-  'setUpClass',
-  'tearDownClass',
-  'init',
-  'main'
-]);
-
-export const DISALLOWED_HELPER_BODY_RE =
-  /\b(?:eval|exec|Function|global|globals|locals|vars|nonlocal|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe|before|beforeEach|beforeAll|after|afterEach|afterAll|skip|only|todo)\b|\b(?:process\.exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.|t\.Skip(?:Now|f)?|pytest\.skip|unittest\.skip)\b|(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\]|::[A-Za-z_]\w*)\s*=(?!=)|=\s*(?:assert|expect|test|it|describe)\b/;
+export { DISALLOWED_HELPER_BODY_RE };
 
 export const DISALLOWED_NEW_TEST_BLOCK_RE =
   /\b(?:eval|exec|Function|globals|locals|vars|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe|ProcessBuilder)\b|\b(?:process\s*\.\s*exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|System\s*\.\s*exit|Runtime\s*\.\s*getRuntime|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.)\b|(?<![.\w$])exit\s*\(|\b(?:assert|expect|test|it|describe)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)|=\s*(?:assert|expect|test|it|describe)\b/;
@@ -62,192 +43,6 @@ export function extractReferencedIdentifiersFromBlocks(
     }
   }
   return ids;
-}
-
-function isHelperBodySafe(body: string, protectedIds: Set<string>): boolean {
-  if (body.includes('<<SR_BLOCK:')) return false;
-  if (DISALLOWED_HELPER_BODY_RE.test(body)) return false;
-  // Reject any reassignment of a protected/imported/RED-referenced identifier inside helper body
-  const assignRe = /(?:^|[^\w.$])([A-Za-z_$][\w$]*)\s*=(?!=)/g;
-  let m: RegExpExecArray | null;
-  while ((m = assignRe.exec(body)) !== null) {
-    if (protectedIds.has(m[1]!)) return false;
-  }
-  return true;
-}
-
-/**
- * Advances past optional return-type annotations (e.g., TS `: { id: number; ok: boolean }`,
- * Rust `-> Result<T, E> where ...`, Go `(int, error)`) after a helper's parameter `)` to locate
- * the true function body `{`.
- */
-function findHelperBodyOpenBrace(text: string, afterCloseParenIdx: number): number {
-  let i = afterCloseParenIdx;
-  const n = text.length;
-  let seenColonOrArrow = false;
-  let angleDepth = 0;
-  let parenDepth = 0;
-  let bracketDepth = 0;
-  while (i < n) {
-    const ch = text[i]!;
-    if (ch === ';') return -1;
-    if (ch === ':' && text[i + 1] !== ':') {
-      seenColonOrArrow = true;
-      i++;
-      continue;
-    }
-    if (ch === '-' && text[i + 1] === '>') {
-      seenColonOrArrow = true;
-      i += 2;
-      continue;
-    }
-    if (ch === '<') {
-      angleDepth++;
-      i++;
-      continue;
-    }
-    if (ch === '>') {
-      if (angleDepth > 0) angleDepth--;
-      i++;
-      continue;
-    }
-    if (ch === '(') {
-      parenDepth++;
-      i++;
-      continue;
-    }
-    if (ch === ')') {
-      if (parenDepth > 0) parenDepth--;
-      i++;
-      continue;
-    }
-    if (ch === '[') {
-      bracketDepth++;
-      i++;
-      continue;
-    }
-    if (ch === ']') {
-      if (bracketDepth > 0) bracketDepth--;
-      i++;
-      continue;
-    }
-    if (ch === '{' && angleDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
-      if (seenColonOrArrow) {
-        // Could be TS inline object return type `: { a: number; b: string } { ... }`
-        const closeTypeBrace = findMatchingBraceEnd(text, i);
-        if (closeTypeBrace !== -1) {
-          let look = closeTypeBrace;
-          while (look < n && /\s/.test(text[look]!)) look++;
-          // If followed by `{` or `|` / `&` / `[` (union/array return type), this `{...}` was a type!
-          if (
-            text[look] === '{' ||
-            text[look] === '|' ||
-            text[look] === '&' ||
-            text[look] === '['
-          ) {
-            i = closeTypeBrace;
-            continue;
-          }
-        }
-      }
-      return i;
-    }
-    i++;
-  }
-  return -1;
-}
-
-/**
- * Strips strictly benign newly added top-level helper functions (`function`, Rust `fn`, Go `func`,
- * Python `def`) from `rebuilt` when comparing GREEN outside-block skeleton against RED, ONLY if
- * the helper does not shadow any protected/RED-referenced symbol, wraps zero RED blocks, and has
- * zero monkey-patching/hook/global side effects.
- */
-function stripBenignAdditiveHelpers(
-  rebuilt: string,
-  style: 'c-family' | 'python',
-  protectedIds: Set<string>
-): string {
-  if (style === 'python') {
-    const lines = rebuilt.split('\n');
-    const out: string[] = [];
-    for (let i = 0; i < lines.length; i++) {
-      const cur = lines[i]!;
-      const m = cur.match(/^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/);
-      if (m) {
-        const indentLen = m[1]!.length;
-        const fnName = m[2]!;
-        let endLine = i;
-        for (let j = i + 1; j < lines.length; j++) {
-          const nxt = lines[j]!;
-          if (nxt.trim() === '') continue;
-          const nxtIndent = nxt.match(/^(\s*)/)?.[1]?.length ?? 0;
-          if (nxtIndent <= indentLen) break;
-          endLine = j;
-        }
-        const blockText = lines.slice(i, endLine + 1).join('\n');
-        // Extract full parameter list `( ... )` and reject any function call `(` inside default args
-        // (prevents import-time execution like `def f(_=globals().__setitem__(...)):`!).
-        const openP = blockText.indexOf('(');
-        const closeP = openP !== -1 ? findMatchingParenEnd(blockText, openP) : -1;
-        const paramInner = openP !== -1 && closeP !== -1 ? blockText.slice(openP + 1, closeP - 1) : '(';
-        const hasCallInDefaultArgs = paramInner.includes('(');
-        // Never strip decorated functions (e.g. @pytest.fixture) or anything colliding with protectedIds
-        const prevNonEmpty = out.length > 0 ? out[out.length - 1]!.trim() : '';
-        const hasDecoratorAbove = prevNonEmpty.startsWith('@');
-        if (
-          !hasCallInDefaultArgs &&
-          !hasDecoratorAbove &&
-          !fnName.startsWith('test_') &&
-          !protectedIds.has(fnName) &&
-          !RESERVED_TEST_HELPER_NAMES.has(fnName) &&
-          isHelperBodySafe(blockText, protectedIds)
-        ) {
-          i = endLine;
-          continue;
-        }
-      }
-      out.push(cur);
-    }
-    return out.join('\n');
-  }
-
-  // c-family: JS/TS `function foo(...) { ... }`, Rust `fn foo(...) -> ... { ... }`, Go `func foo(...) ... { ... }`
-  const helperHeaderRe =
-    /(?:^|\n)[ \t]*(?:(?:export[ \t]+)?(?:async[ \t]+)?function[ \t]+([A-Za-z_$][\w$]*)[ \t]*(?:<[^>{;]*>)?[ \t]*\(|(?:pub(?:\([^)]*\))?[ \t]+)?(?:async[ \t]+)?fn[ \t]+([A-Za-z_]\w*)(?:<[^>{;]*>)?[ \t]*\(|func[ \t]+([A-Za-z_]\w*)[ \t]*\()/gm;
-  const rangesToStrip: Array<[number, number]> = [];
-  let m: RegExpExecArray | null;
-  while ((m = helperHeaderRe.exec(rebuilt)) !== null) {
-    const fnName = (m[1] ?? m[2] ?? m[3] ?? '').trim();
-    if (!fnName || protectedIds.has(fnName) || RESERVED_TEST_HELPER_NAMES.has(fnName)) continue;
-    const matchStart = m[0]!.startsWith('\n') ? m.index + 1 : m.index;
-    const openParen = rebuilt.indexOf('(', matchStart);
-    if (openParen === -1) continue;
-    const closeParen = findMatchingParenEnd(rebuilt, openParen);
-    if (closeParen === -1) continue;
-    const openBrace = findHelperBodyOpenBrace(rebuilt, closeParen);
-    if (openBrace === -1) continue;
-    const between = rebuilt.slice(closeParen, openBrace);
-    if (between.includes('<<SR_BLOCK:')) continue;
-    const endIdx = findMatchingBraceEnd(rebuilt, openBrace);
-    if (endIdx === -1) continue;
-    const fullHelper = rebuilt.slice(matchStart, endIdx);
-    if (!isHelperBodySafe(fullHelper, protectedIds)) continue;
-    rangesToStrip.push([matchStart, endIdx]);
-    helperHeaderRe.lastIndex = endIdx;
-  }
-
-  if (rangesToStrip.length === 0) return rebuilt;
-  let out = '';
-  let cursor = 0;
-  for (const [s, e] of rangesToStrip) {
-    if (s >= cursor) {
-      out += rebuilt.slice(cursor, s) + '\n';
-      cursor = e;
-    }
-  }
-  out += rebuilt.slice(cursor);
-  return out;
 }
 
 const STRICT_BENIGN_SUITE_HEADER_RE =
@@ -416,7 +211,7 @@ export function computeOutsideSkeleton(
     }
   }
 
-  const logicalLines = collapseMultilineImports(rebuilt);
+  const logicalLines = collapseMultilineImports(rebuilt, style);
   const kept: string[] = [];
   for (const rawLine of logicalLines) {
     const line = rawLine.trim().replace(/\s+/g, ' ');
@@ -494,9 +289,15 @@ export function hasTopLevelShadowingOrRebinding(
     if (pyDecl?.[1] && guarded.has(pyDecl[1])) {
       return `top-level redefinition of "${pyDecl[1]}"`;
     }
-    const bareAssign = line.match(/^([A-Za-z_$][\w$]*)\s*=(?!=)/);
+    const bareAssign = line.match(
+      /^([A-Za-z_$][\w$]*)\s*(?:(?:\*\*|\/\/|<<|>>|>>>|\|\||&&|\?\?|[+\-*/%&|^@:])?=(?![=>])|\+\+|--)/
+    );
     if (bareAssign?.[1] && guarded.has(bareAssign[1])) {
       return `top-level reassignment of "${bareAssign[1]}"`;
+    }
+    const walrusMatch = line.match(/(?:^|[^\w.$])([A-Za-z_$][\w$]*)\s*:=/);
+    if (walrusMatch?.[1] && guarded.has(walrusMatch[1])) {
+      return `top-level walrus rebinding of "${walrusMatch[1]}"`;
     }
     const propMock = line.match(/^(?:assert|expect)\.[A-Za-z_$][\w$]*\s*=(?!=)/);
     if (propMock) {

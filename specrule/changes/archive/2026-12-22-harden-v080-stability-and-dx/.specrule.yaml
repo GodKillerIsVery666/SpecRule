@@ -1,0 +1,42 @@
+id: harden-v080-stability-and-dx
+title: v0.8.0 Phase 3 跨机协作、非 src 探测、PEP 420、Rust 跨行断言、Helper 低误报与适配器诚实分层
+mode: full
+phase: archive
+createdAt: 2026-12-22T02:37:17.812Z
+updatedAt: 2026-12-22T03:25:13.713Z
+baseSha: dc48286aa75f1f2bab0f40319664e5eb568229d9
+baseTree: 299ab284e5270e0b006dfcf681749441723f9f73
+verifiedAt: 2026-12-22T03:24:52.378Z
+verifiedFingerprint: 19c05b5af48e47a7
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-22T02:39:44.392Z
+  prodFingerprintAtRed: 765a474beae7c9ab
+  testFiles:
+    - tests/v080-stability-and-dx.test.ts
+  failedCount: 5
+probe:
+  probeHash: ec7b5098ed3c639a
+  codeFingerprint: 19c05b5af48e47a7
+  specHash: 3be576a423131655
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 10
+  durationMs: 23164
+  attempts: 1
+  updatedAt: 2026-12-22T03:14:41.644Z
+  probeFiles:
+    - specrule/changes/harden-v080-stability-and-dx/.probes/__sr_probe_v080_dx.test.ts
+  command: npx vitest run --config
+    "specrule/changes/harden-v080-stability-and-dx/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 19c05b5af48e47a7
+  artifactsFingerprint: 36e8124c6801dfa8
+  updatedAt: 2026-12-22T03:25:09.568Z
+  notes: 独立盲测审查员73aeb633探针ec7b5098ed3c639a检出5个P0+6个P1+3个P2，已拆分helper-strip.ts与git-commits-anchor.ts并全部修复沉淀回归测试，探针4/4(10/10)翻转PASS，全仓47/47(265/265)与lint:size<=744全绿

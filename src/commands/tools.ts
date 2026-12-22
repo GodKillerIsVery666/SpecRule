@@ -25,6 +25,7 @@ export function runToolsCommand(options: ToolsCommandOptions): void {
   if (options.json) {
     const data = TOOL_ADAPTERS.map((tool) => ({
       ...tool,
+      experimental: tool.maturity !== 'verified',
       detected: detected.has(tool.id),
       configured: configured.has(tool.id)
     }));
@@ -47,7 +48,11 @@ export function runToolsCommand(options: ToolsCommandOptions): void {
       const maturityTag =
         tool.maturity === 'verified'
           ? ansi.green(t(lang, 'verifiedTag'))
-          : ansi.dim(t(lang, 'communityTag'));
+          : ansi.dim(
+              lang === 'zh-CN'
+                ? `${t(lang, 'communityTag')}·实验性/未真机实测`
+                : `${t(lang, 'communityTag')}/experimental (unverified)`
+            );
       const tags: string[] = [maturityTag];
       if (configured.has(tool.id)) tags.push(ansi.cyan(t(lang, 'configuredTag')));
       if (detected.has(tool.id)) tags.push(ansi.yellow(t(lang, 'detectedTag')));

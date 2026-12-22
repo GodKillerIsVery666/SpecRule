@@ -276,11 +276,11 @@ export function stripCommentsAndStringBodies(code: string, lang: CountLang): str
       continue;
     }
 
-    // Standard double-quoted string "..."
+    // Standard double-quoted string "..." (Rust natively allows multiline standard strings)
     if (ch === '"') {
       out += '"';
       let j = i + 1;
-      while (j < len && src[j] !== '\n') {
+      while (j < len && (lang === 'rust' || src[j] !== '\n')) {
         if (src[j] === '\\') { j += 2; continue; }
         if (src[j] === '"') break;
         j++;

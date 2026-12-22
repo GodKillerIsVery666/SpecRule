@@ -284,15 +284,35 @@ export function stripJsTemplateLiteralBodies(code: string): string {
 }
 
 /**
- * Collapses multiline `import ... from '...'`, `export { ... } from '...'`, and Python
- * `from ... import (...)` statements into single normalized logical lines before import parsing.
+ * Collapses multiline JS/TS `import ... from '...'`, `export { ... } from '...'`, and Python
+ * `from ... import (...)` / trailing-backslash statements into single normalized logical lines
+ * before import parsing. Never merges separate Python `import X` + `from Y import Z` lines.
  */
-export function collapseMultilineImports(stripped: string): string[] {
+export function collapseMultilineImports(
+  stripped: string,
+  style: 'c-family' | 'python' = 'c-family'
+): string[] {
   const rawLines = stripped.split('\n');
   const logical: string[] = [];
   for (let i = 0; i < rawLines.length; i++) {
     let cur = rawLines[i]!.trim();
     if (!cur) continue;
+    if (style === 'python') {
+      if (/^from\s+[\w.]+\s+import\s*\(/.test(cur) && !cur.includes(')')) {
+        while (i + 1 < rawLines.length && !cur.includes(')')) {
+          cur = `${cur} ${rawLines[i + 1]!.trim()}`;
+          i++;
+        }
+      } else if (/^(?:import|from)\s+/.test(cur) && cur.endsWith('\\')) {
+        while (cur.endsWith('\\') && i + 1 < rawLines.length) {
+          cur = `${cur.slice(0, -1).trim()} ${rawLines[i + 1]!.trim()}`;
+          i++;
+        }
+      }
+      logical.push(cur.replace(/\s+/g, ' '));
+      continue;
+    }
+
     // Multiline JS/TS `import ...` or `export { ... } from ...` spanning braces/newlines until `from`
     const isJsImportStart = /^import(?:\s|$)/.test(cur) && !/\bfrom\s+['"]/.test(cur) && !cur.endsWith(';');
     const isJsReexportStart = /^export\s*(?:type\s+)?\{/.test(cur) && !/\bfrom\s+['"]/.test(cur) && !cur.endsWith(';');
@@ -305,13 +325,14 @@ export function collapseMultilineImports(stripped: string): string[] {
           continue;
         }
         // Stop merging if next line clearly begins another unrelated statement
+        // (strictly require JS `from '...'` / `from` line ending, never Python `from pkg import ...`)
         const canContinue =
           openBraces > 0 ||
           nextLine.startsWith('{') ||
           nextLine.startsWith('}') ||
           nextLine.startsWith('*') ||
           nextLine.startsWith(',') ||
-          /^from\b/.test(nextLine) ||
+          /^from(?:\s*$|\s+['"])/.test(nextLine) ||
           /^type\b/.test(nextLine) ||
           (cur === 'import' && /^[A-Za-z_$]/.test(nextLine));
         if (!canContinue) {
@@ -343,7 +364,7 @@ export function extractImportMetadata(content: string): {
   const importStatements: string[] = [];
   const idSet = new Set<string>();
 
-  for (const line of collapseMultilineImports(stripped)) {
+  for (const line of collapseMultilineImports(stripped, style)) {
     if (!line || !IMPORT_LINE_RE.test(line)) continue;
     importStatements.push(line.replace(/;$/, ''));
 

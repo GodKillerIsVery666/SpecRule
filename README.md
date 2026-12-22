@@ -68,22 +68,23 @@ specrule/
 
 ---
 
-## 全覆盖 24 个主流与国产 AI 编程工具（诚实成熟度分级）
+## 4 个真机实测主力工具 + 20 个实验性社区适配器（诚实成熟度分级）
 
-SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）与幂等托管块（`<!-- SPECRULE:START/END -->`，绝不覆盖用户原有规则）提供 24 个工具适配：默认按当前运行时环境变量与仓库已有目录**按需生成**（仅对共享技能目录或开启 `--symlink` 的工具同步 `.agents/skills/`），避免多余厂商目录。
+SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）与幂等托管块（`<!-- SPECRULE:START/END -->`，绝不覆盖用户原有规则）提供按需工具适配：默认按当前运行时环境变量与仓库已有目录**按需生成**（仅对共享技能目录或开启 `--symlink` 的工具同步 `.agents/skills/`），避免多余厂商目录。
 
-> **诚实说明**：24 个适配器中，**4 个核心主力（Claude Code / OpenAI Codex CLI / Antigravity / Universal）已完成真机端到端实测（`verified`）**；其余 **20 个国际与国产工具属于按官方规范实现的社区适配（`community`）**，欢迎实战反馈与 PR 补充。
+> **诚实成熟度说明**：当前共 **4 个核心主力（Claude Code / OpenAI Codex CLI / Antigravity / Universal）已完成真机端到端实测（`verified`）**；其余 **20 个国际与国产工具属于实验性社区适配（`community / experimental`，未真机端到端实测，`specrule tools --json` 中标注 `experimental: true`）**，欢迎实战反馈与 PR 升格。
 
-### 第一梯队 — 优先旗舰支持（御三家，已实测 `verified`）
+### 第一梯队 — 核心主力与通用标准（4 个真机实测 `verified`）
 - **Claude Code**（`claude`）：`.claude/skills/`（含子 Agent 模板 `references/`）、`/sr:*` 斜杠命令（`.claude/commands/sr/`）、跨平台 `SessionStart` + `PreToolUse` 钩子（`.claude/hooks/` + 自动无损合并 `.claude/settings.json`）、`CLAUDE.md`，并内置原生 `.claude-plugin/plugin.json` 与 `marketplace.json`
 - **OpenAI Codex CLI**（`codex`）：原生 `.agents/skills/` + `AGENTS.md`
 - **Antigravity**（`antigravity`）：`.agents/skills/` + 原生 `.agents/plugins/specrule/`（`plugin.json`、精确 schema `hooks.json`、`rules/AGENTS.md`）+ `AGENTS.md`
+- **通用开放标准**（`universal`）：跨工具开放规范（`.agents/skills/` + `AGENTS.md`）
 
-### 第二梯队 — 国际主流工具
+### 第二梯队 — 国际主流工具（10 个实验性社区适配 `community / experimental`）
 - **OpenCode**（`opencode`）、**Devin**（`devin`，精简控制满足 16 KiB `AGENTS.md` 上下文限制）、**GitHub Copilot**（`copilot`）、**Cursor**（`cursor`，原生 `.cursor/rules/specrule.mdc` + `.cursor/commands/`）、**Windsurf**（`windsurf`，规则 + workflows）、**Gemini CLI**（`gemini`）、**Cline**（`cline`）、**Roo Code**（`roo`）、**Amp**（`amp`）、**Pi Coding Agent**（`pi`，`.pi/skills` + `AGENTS.md`）
 
-### 第三梯队 — ZCode、DSH 与国产智能体（社区适配 `community`）
-- **DeepSeek Harness / DSH**（`dsh`，`.dsh/skills` + `AGENTS.md`）、**ZCode / 智谱 Z.ai**（`zcode`，`.zcode/skills` + `AGENTS.md`）、**Trae / 字节跳动**（`trae`，技能 + 命令 + 规则）、**Qoder / 阿里**（`qoder`，技能 + 命令 + 规则）、**CodeBuddy / 腾讯**（`codebuddy`）、**Qwen Code / 通义千问**（`qwen`）、**Kimi Code CLI / 月之暗面**（`kimi`）、**通义灵码**（`lingma`）、**百度文心快码 Comate**（`comate`）、**心流 iFlow CLI**（`iflow`），以及 **通用开放标准**（`universal`，已实测 `verified`）
+### 第三梯队 — ZCode、DSH 与国产智能体（10 个实验性社区适配 `community / experimental`）
+- **DeepSeek Harness / DSH**（`dsh`，`.dsh/skills` + `AGENTS.md`）、**ZCode / 智谱 Z.ai**（`zcode`，`.zcode/skills` + `AGENTS.md`）、**Trae / 字节跳动**（`trae`，技能 + 命令 + 规则）、**Qoder / 阿里**（`qoder`，技能 + 命令 + 规则）、**CodeBuddy / 腾讯**（`codebuddy`）、**Qwen Code / 通义千问**（`qwen`）、**Kimi Code CLI / 月之暗面**（`kimi`）、**通义灵码**（`lingma`）、**百度文心快码 Comate**（`comate`）、**心流 iFlow CLI**（`iflow`）
 
 ---
 
