@@ -1529,7 +1529,7 @@ const DISALLOWED_TAIL_CONSTRUCT_RE =
  * extension of the recorded RED block — defeating early return, if(false)/if False,
  * try/catch/except swallowing, tautology swaps, and JS function/var hoisting.
  */
-function isStrictAppendOnlyBlockConserved(
+export function isStrictAppendOnlyBlockConserved(
   origBlock: TestBlockSnapshot,
   nowBlock: TestBlockSnapshot
 ): boolean {
@@ -3956,8 +3956,9 @@ export function verifyRedReceiptAtGreen(
         droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (disallowed state/assertion mutation in added test)`);
         continue;
       }
+      // Multi-hop property/subscript assignment (`OBJ.box.val = 1`, `NESTED[0][1] = 2`, `SHARED[0] //= 2`)
       const propAssignRe =
-        /\b([A-Za-z_$][\w$]*)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)/g;
+        /\b([A-Za-z_$][\w$]*)(?:\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\]))+\s*(?:(?:\*\*|\/\/|<<|>>|[+\-*/%&|^@])?=(?!=)|\+\+|--)/g;
       let pm: RegExpExecArray | null;
       let mutatedProtected = false;
       while ((pm = propAssignRe.exec(blockCodeOnly)) !== null) {
@@ -3969,26 +3970,197 @@ export function verifyRedReceiptAtGreen(
         }
       }
       if (mutatedProtected) continue;
-      // Bare assignment / compound assignment / increment against outer-scope static/module fields
-      const bareAssignRe =
-        /(?:^|[;{}()\n]\s*)([A-Za-z_$][\w$]*)\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)/g;
-      let bm: RegExpExecArray | null;
-      while ((bm = bareAssignRe.exec(blockCodeOnly)) !== null) {
-        if (outerProtectedIds.has(bm[1]!)) {
-          fileTampered = true;
-          mutatedProtected = true;
-          droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${bm[1]}")`);
-          break;
+      if (blockStyle === 'python') {
+        // Use `normalizedLines` (preserving statement newlines!) and fold explicit `\` continuations.
+        const pyCode = (
+          nowBlock.normalizedLines
+            ? stripStringsForAssertionScan(nowBlock.normalizedLines.join('\n'), 'python')
+            : blockCodeOnly
+        ).replace(/\\\r?\n/g, ' ');
+
+        // 0. Block in-place mutable container methods (`SHARED.clear()`, `CONFIG.update(...)`, `OBJ.box.append(...)`)
+        //    and `del SHARED[0]` / `del OBJ.attr` on any protected outer symbol
+        const pyContainerMutRe =
+          /\b([A-Za-z_][\w$]*)(?:\s*(?:\.[A-Za-z_][\w$]*|\[[^\]]*\]))*\s*\.\s*(?:append|extend|insert|pop|remove|clear|sort|reverse|update|setdefault|popitem|add|discard|difference_update|intersection_update|symmetric_difference_update)\s*\(/g;
+        let cm: RegExpExecArray | null;
+        while ((cm = pyContainerMutRe.exec(pyCode)) !== null) {
+          if (protectedIds.has(cm[1]!)) {
+            fileTampered = true;
+            mutatedProtected = true;
+            droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates protected container "${cm[1]}")`);
+            break;
+          }
         }
-      }
-      if (mutatedProtected) continue;
-      const prefixIncRe = /(?:\+\+|--)\s*([A-Za-z_$][\w$]*)/g;
-      let im: RegExpExecArray | null;
-      while ((im = prefixIncRe.exec(blockCodeOnly)) !== null) {
-        if (outerProtectedIds.has(im[1]!)) {
-          fileTampered = true;
-          droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${im[1]}")`);
-          break;
+        if (mutatedProtected) continue;
+
+        const pyDelPropRe = /\bdel\s+(?:[(*\s]*)([A-Za-z_][\w$]*)(?:\s*(?:\.[A-Za-z_][\w$]*|\[[^\]]*\]))+/g;
+        let dm: RegExpExecArray | null;
+        while ((dm = pyDelPropRe.exec(pyCode)) !== null) {
+          if (protectedIds.has(dm[1]!)) {
+            fileTampered = true;
+            mutatedProtected = true;
+            droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates protected symbol "${dm[1]}")`);
+            break;
+          }
+        }
+        if (mutatedProtected) continue;
+
+        // In Python, bare assignments inside a `def` test block create strictly local bindings
+        // UNLESS the symbol is explicitly declared `global` or `nonlocal` in that block.
+        const declaredOuter = new Set<string>();
+        for (const gm of pyCode.matchAll(
+          /(?:^|[;:\n])[ \t]*(?:global|nonlocal)[ \t]+([A-Za-z_][\w]*(?:[ \t]*,[ \t]*[A-Za-z_][\w]*)*)/g
+        )) {
+          for (const sym of gm[1]!.split(',')) {
+            const trimmed = sym.trim();
+            if (trimmed && outerProtectedIds.has(trimmed)) declaredOuter.add(trimmed);
+          }
+        }
+        if (declaredOuter.size > 0) {
+          // 1. Walrus `sym := ...` at any nesting depth
+          for (const wm of pyCode.matchAll(/\b([A-Za-z_][\w]*)\s*:=/g)) {
+            if (declaredOuter.has(wm[1]!)) {
+              fileTampered = true;
+              mutatedProtected = true;
+              droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${wm[1]}")`);
+              break;
+            }
+          }
+          // Helper: extract bare target identifiers from a Python assignment/unpacking target expression
+          // (handles `(SECRET, y)`, `[SECRET, y]`, `*SECRET, y`, ignoring dotted `.attr` and subscript `[idx]`).
+          const findDeclaredTargetInLhs = (lhsExpr: string): string | null => {
+            const cleaned = lhsExpr.replace(/\.[A-Za-z_][\w]*/g, ' ').replace(/\[[^\]]*\]/g, (m) => {
+              // Keep list-unpacking `[a, b]` while dropping subscript `arr[i]`
+              return /^\[/.test(m) ? m : ' ';
+            });
+            // Strip subscript `ident[...]` ONLY when preceded by an identifier (preserves `[SECRET, y]`)
+            let noSubscripts = '';
+            let i = 0;
+            while (i < lhsExpr.length) {
+              const ch = lhsExpr[i]!;
+              if (ch === '[' && i > 0 && /[\w)\]]/.test(lhsExpr[i - 1]!)) {
+                let d = 1;
+                i++;
+                while (i < lhsExpr.length && d > 0) {
+                  if (lhsExpr[i] === '[') d++;
+                  else if (lhsExpr[i] === ']') d--;
+                  i++;
+                }
+                continue;
+              }
+              noSubscripts += ch;
+              i++;
+            }
+            const bareOnly = noSubscripts.replace(/\.[A-Za-z_][\w]*/g, ' ');
+            void cleaned;
+            for (const tm of bareOnly.matchAll(/\b([A-Za-z_][\w]*)\b/g)) {
+              if (declaredOuter.has(tm[1]!)) return tm[1]!;
+            }
+            return null;
+          };
+
+          // 2. Statement-level split at depth 0, PRESERVING full statement text (including `()`/`[]` for unpacking!)
+          if (!mutatedProtected) {
+            const checkPythonStmt = (stmt: string): string | null => {
+              const s = stmt.trim();
+              if (!s) return null;
+
+              // Find ALL depth-0 assignment operators (`=`, `+=`, `//=`, `**=`, `<<=`, `>>=`, `@=`, etc., not `==`/`!=`/`<=`/`>=`/`:=`)
+              // Handles chained assignments (`_ = SECRET = "x"`) AND tuple/list/starred unpacking (`(SECRET, _) = ...`, `[SECRET, y] = ...`, `*SECRET, y = ...`)
+              let d = 0;
+              let segStart = 0;
+              for (let k = 0; k < s.length; k++) {
+                const c = s[k]!;
+                if (c === '(' || c === '[' || c === '{') { d++; continue; }
+                if (c === ')' || c === ']' || c === '}') { if (d > 0) d--; continue; }
+                if (d === 0 && c === '=') {
+                  const prev = k > 0 ? s[k - 1]! : '';
+                  const next = k + 1 < s.length ? s[k + 1]! : '';
+                  if (next === '=' || prev === '!' || prev === '<' || prev === '>' || prev === ':') {
+                    // Check `<<=` / `>>=` compound assignment where prev === '<' or '>' and s[k-2] === prev
+                    const isShiftAssign =
+                      (prev === '<' || prev === '>') && k >= 2 && s[k - 2] === prev && next !== '=';
+                    if (!isShiftAssign) continue;
+                  }
+                  const lhs = s.slice(segStart, k).replace(/(?:\*\*|\/\/|<<|>>|[+\-*/%&|^@])\s*$/, '').trim();
+                  const hit = findDeclaredTargetInLhs(lhs);
+                  if (hit) return hit;
+                  segStart = k + 1;
+                }
+              }
+
+              const delM = s.match(/^del\s+(.+)$/);
+              if (delM) {
+                const hit = findDeclaredTargetInLhs(delM[1]!);
+                if (hit) return hit;
+              }
+              const forM = s.match(/^(?:async\s+)?for\s+([\s\S]+?)\s+in\b/);
+              if (forM) {
+                const hit = findDeclaredTargetInLhs(forM[1]!);
+                if (hit) return hit;
+              }
+              for (const asM of s.matchAll(/\bas\s+([A-Za-z_(*[][\w\s,*()[\]]*)/g)) {
+                const hit = findDeclaredTargetInLhs(asM[1]!);
+                if (hit) return hit;
+              }
+              return null;
+            };
+
+            let depth = 0;
+            let stmtBuf = '';
+            for (let ci = 0; ci <= pyCode.length; ci++) {
+              const ch = ci < pyCode.length ? pyCode[ci]! : '\n';
+              if (ch === '(' || ch === '[' || ch === '{') {
+                depth++;
+                stmtBuf += ch;
+                continue;
+              }
+              if (ch === ')' || ch === ']' || ch === '}') {
+                if (depth > 0) depth--;
+                stmtBuf += ch;
+                continue;
+              }
+              if (depth === 0) {
+                const isColonSplit = ch === ':' && pyCode[ci + 1] !== '=';
+                if (ch === '\n' || ch === ';' || isColonSplit) {
+                  const hit = checkPythonStmt(stmtBuf);
+                  if (hit) {
+                    fileTampered = true;
+                    mutatedProtected = true;
+                    droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${hit}")`);
+                    break;
+                  }
+                  stmtBuf = '';
+                  continue;
+                }
+              }
+              stmtBuf += ch;
+            }
+          }
+        }
+        if (mutatedProtected) continue;
+      } else {
+        // Bare assignment / compound assignment / increment against outer-scope static/module fields
+        const bareAssignRe =
+          /(?:^|[;{}()\n]\s*)([A-Za-z_$][\w$]*)\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)/g;
+        let bm: RegExpExecArray | null;
+        while ((bm = bareAssignRe.exec(blockCodeOnly)) !== null) {
+          if (outerProtectedIds.has(bm[1]!)) {
+            fileTampered = true;
+            mutatedProtected = true;
+            droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${bm[1]}")`);
+            break;
+          }
+        }
+        if (mutatedProtected) continue;
+        const prefixIncRe = /(?:\+\+|--)\s*([A-Za-z_$][\w$]*)/g;
+        let im: RegExpExecArray | null;
+        while ((im = prefixIncRe.exec(blockCodeOnly)) !== null) {
+          if (outerProtectedIds.has(im[1]!)) {
+            fileTampered = true;
+            droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${im[1]}")`);
+            break;
+          }
         }
       }
     }

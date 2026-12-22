@@ -24,6 +24,7 @@ import {
   verifyProbeReceiptConsistency
 } from './probe-runner.js';
 import { stripHtmlCommentsOutsideCode } from './markdown-fence.js';
+import { stripCommentsAndStrings } from './lexer.js';
 import { loadConfig } from './config.js';
 import { mergeDeltaSpec } from './delta-merger.js';
 import { computeLineDiff } from './diff.js';
@@ -63,7 +64,14 @@ import {
   checkLivingContractIntegrity,
   updateSpecIndex
 } from './spec-index.js';
-import { countAssertionsInTestContent, verifyRedReceiptAtGreen } from './red-receipt.js';
+import {
+  countAssertionsInTestContent,
+  extractAssertionTokens,
+  extractTestBlocks,
+  isStrictAppendOnlyBlockConserved,
+  type TestBlockSnapshot,
+  verifyRedReceiptAtGreen
+} from './red-receipt.js';
 import { countTestCases, scanScenarioTraceability } from './traceability.js';
 import {
   parseEvidenceStatus,
@@ -1330,10 +1338,36 @@ interface ReviewedWorkspaceSnapshot {
   specIndexHash: string;
   redReceiptPresent: boolean;
   redReceiptSha256: string | null;
+  allowNoRedReasonAtReview?: string;
   prodFiles: Record<string, string>;
-  testFiles: Record<string, { testCount: number; assertionCount: number; lineCount: number }>;
+  testFiles: Record<
+    string,
+    {
+      testCount: number;
+      assertionCount: number;
+      lineCount: number;
+      skipCount?: number;
+      blocks?: TestBlockSnapshot[];
+    }
+  >;
   sensitiveFiles: Record<string, string>;
   oversizedFiles: Record<string, { sha256: string; size: number; kind: 'prod' | 'test' | 'sensitive' }>;
+}
+
+const TEST_SKIP_MARKER_RE =
+  /\b(?:it|test|describe|suite|context)\s*\.\s*(?:skip|only|todo|skipIf|runIf)\b|\b(?:xit|xtest|xdescribe|fit|ftest|fdescribe)\s*\(|\{\s*(?:skip|only|todo)\s*:\s*(?!false\b|0\b|null\b|undefined\b)|@(?:unittest\.skip(?:If|Unless)?|pytest\.mark\.(?:skip|skipif|xfail)|Disabled|Ignore)\b|^[ \t]*@(?:skip|skipIf|skipUnless|xfail)\b|\b(?:self\.skipTest|pytest\.(?:skip|xfail)|t\.Skip(?:Now|f)?)\s*\(|#\[\s*ignore\b|\[(?:Fact|Theory)\s*\([^\]]*\bSkip\s*=/gm;
+
+function countTestSkipMarkers(content: string, relPath: string): number {
+  const lower = relPath.toLowerCase();
+  const style = lower.endsWith('.py') ? 'python' : 'c-family';
+  // Strip comments AND string literal contents so string literals like `"it.skip"` never false-positive!
+  const stripped = stripCommentsAndStrings(
+    content.replace(/\r\n/g, '\n'),
+    style,
+    lower.endsWith('.rs')
+  );
+  const matches = stripped.match(TEST_SKIP_MARKER_RE);
+  return matches ? matches.length : 0;
 }
 
 function hashFileOrMissing(absPath: string, missingTag: string): string {
@@ -1411,7 +1445,16 @@ function collectWorkspaceSnapshot(
   changeId?: string
 ): ReviewedWorkspaceSnapshot {
   const prodFiles: Record<string, string> = {};
-  const testFiles: Record<string, { testCount: number; assertionCount: number; lineCount: number }> = {};
+  const testFiles: Record<
+    string,
+    {
+      testCount: number;
+      assertionCount: number;
+      lineCount: number;
+      skipCount?: number;
+      blocks?: TestBlockSnapshot[];
+    }
+  > = {};
   const sensitiveFiles: Record<string, string> = {};
   const oversizedFiles: Record<string, { sha256: string; size: number; kind: 'prod' | 'test' | 'sensitive' }> = {};
 
@@ -1452,7 +1495,9 @@ function collectWorkspaceSnapshot(
               testFiles[rel] = {
                 testCount: countTestCases(content, rel),
                 assertionCount: countAssertionsInTestContent(content),
-                lineCount: content.split(/\r?\n/).length
+                lineCount: content.split(/\r?\n/).length,
+                skipCount: countTestSkipMarkers(content, rel),
+                blocks: extractTestBlocks(content)
               };
             }
           } else if (isProd) {
@@ -1473,6 +1518,15 @@ function collectWorkspaceSnapshot(
   walk(projectRoot);
   const changeDir = changeId ? getChangeDir(projectRoot, changeId) : null;
   const redInfo = changeDir ? readRedReceiptIntegrity(changeDir) : { present: false, sha256: null };
+  let allowNoRedReasonAtReview = '';
+  if (changeDir && changeId && fs.existsSync(path.join(changeDir, CHANGE_META_FILE))) {
+    try {
+      allowNoRedReasonAtReview =
+        readChangeMetadata(changeDir, changeId).redEvidence?.allowNoRedReason?.trim() ?? '';
+    } catch {
+      allowNoRedReasonAtReview = '';
+    }
+  }
   const srRoot = getSpecRuleRoot(projectRoot);
   return {
     version: 2,
@@ -1484,6 +1538,7 @@ function collectWorkspaceSnapshot(
     specIndexHash: hashFileOrMissing(path.join(srRoot, 'spec-index.json'), 'MISSING_SPEC_INDEX'),
     redReceiptPresent: redInfo.present,
     redReceiptSha256: redInfo.sha256,
+    allowNoRedReasonAtReview,
     prodFiles,
     testFiles,
     sensitiveFiles,
@@ -1710,11 +1765,27 @@ export function refreshReviewAfterImportantFix(
       );
     }
   }
+  let preReviewWaiverCarried = false;
   if (meta.mode === 'full' && config.workflow.requireTdd !== false) {
     const redCheck = verifyRedReceiptAtGreen(projectRoot, changeId);
-    // When a RED receipt ALREADY existed at review time, NEVER allow --allow-no-red waiver to skip conservation!
-    const hasWaiver = !priorSnap.redReceiptPresent && Boolean(meta.redEvidence?.allowNoRedReason?.trim());
-    if (!hasWaiver && (priorSnap.redReceiptPresent || redCheck.present) && !redCheck.valid) {
+    // Legacy snapshots lacking `allowNoRedReasonAtReview` fail-closed as unwaived ('').
+    const priorWaiver =
+      typeof priorSnap.allowNoRedReasonAtReview === 'string'
+        ? priorSnap.allowNoRedReasonAtReview.trim()
+        : '';
+    const currentWaiver = meta.redEvidence?.allowNoRedReason?.trim() ?? '';
+    if (priorWaiver !== currentWaiver) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: TDD RED waiver (--allow-no-red) was added, removed, or modified after review. Re-run full review.`
+      );
+    }
+    // Allow carrying forward ONLY a waiver that ALREADY existed & was approved at review time
+    // (with untouched .red-receipt.json SHA-256 and Gate 5 proving zero test/assertion shrinkage
+    // and zero newly added skip/only/xfail markers).
+    const hasPreReviewWaiver = priorWaiver.length > 0 && currentWaiver === priorWaiver;
+    preReviewWaiverCarried = hasPreReviewWaiver;
+    if (!hasPreReviewWaiver && (priorSnap.redReceiptPresent || redCheck.present) && !redCheck.valid) {
       throw new SpecRuleError(
         'REVIEW_REFRESH_DENIED',
         `REVIEW_REFRESH_DENIED: TDD RED->GREEN conservation check failed after review (${redCheck.reason || 'RED receipt invalid'}). Restore RED assertions or re-run full review.`
@@ -1767,6 +1838,78 @@ export function refreshReviewAfterImportantFix(
       throw new SpecRuleError(
         'REVIEW_REFRESH_DENIED',
         `REVIEW_REFRESH_DENIED: Assertion count in "${testRel}" decreased (${priorStats.assertionCount} -> ${cur.assertionCount}). Weakening test assertions disqualifies --refresh-review.`
+      );
+    }
+    const priorSkips = typeof priorStats.skipCount === 'number' ? priorStats.skipCount : 0;
+    const curSkips = typeof cur.skipCount === 'number' ? cur.skipCount : 0;
+    if (curSkips > priorSkips) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: New skipped/only/xfail test marker(s) added in "${testRel}" after review (${priorSkips} -> ${curSkips}). Re-run full review.`
+      );
+    }
+    // Conserve every reviewed test block verbatim or via strict append-only extension
+    // (blocks equal-line assertion neutering like `assert(true)`, early `return;`, or `if (false)` wrappers!)
+    if (Array.isArray(priorStats.blocks) && priorStats.blocks.length > 0) {
+      const nowBlocks = cur.blocks ?? [];
+      const origById = new Map<string, TestBlockSnapshot[]>();
+      for (const b of priorStats.blocks) {
+        const list = origById.get(b.id) ?? [];
+        list.push(b);
+        origById.set(b.id, list);
+      }
+      const nowById = new Map<string, TestBlockSnapshot[]>();
+      for (const b of nowBlocks) {
+        const list = nowById.get(b.id) ?? [];
+        list.push(b);
+        nowById.set(b.id, list);
+      }
+      for (const [blockId, origList] of origById.entries()) {
+        const nowList = nowById.get(blockId) ?? [];
+        if (nowList.length < origList.length) {
+          throw new SpecRuleError(
+            'REVIEW_REFRESH_DENIED',
+            `REVIEW_REFRESH_DENIED: Reviewed test block "${testRel}::${blockId}" was removed or renamed after review. Re-run full review.`
+          );
+        }
+        for (let idx = 0; idx < origList.length; idx++) {
+          const origBlock = origList[idx]!;
+          const nowBlock = nowList[idx]!;
+          if (nowBlock.normalizedBody === origBlock.normalizedBody) continue;
+          if (!isStrictAppendOnlyBlockConserved(origBlock, nowBlock)) {
+            throw new SpecRuleError(
+              'REVIEW_REFRESH_DENIED',
+              `REVIEW_REFRESH_DENIED: Reviewed test block "${testRel}::${blockId}" was modified or neutered after review. Re-run full review.`
+            );
+          }
+          const origTokens =
+            origBlock.assertionTokens ?? extractAssertionTokens(origBlock.normalizedBody);
+          const nowTokens =
+            nowBlock.assertionTokens ?? extractAssertionTokens(nowBlock.normalizedBody);
+          if (origTokens.length > 0) {
+            const pool = [...nowTokens];
+            for (const tok of origTokens) {
+              const found = pool.indexOf(tok);
+              if (found === -1) {
+                throw new SpecRuleError(
+                  'REVIEW_REFRESH_DENIED',
+                  `REVIEW_REFRESH_DENIED: Reviewed assertion(s) in "${testRel}::${blockId}" were altered or weakened after review. Re-run full review.`
+                );
+              }
+              pool.splice(found, 1);
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const [testRel, cur] of Object.entries(currentSnap.testFiles)) {
+    if (priorSnap.testFiles[testRel]) continue;
+    const curSkips = typeof cur.skipCount === 'number' ? cur.skipCount : 0;
+    if (curSkips > 0) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Newly added test file "${testRel}" contains skipped/only/xfail marker(s) (${curSkips}). Re-run full review.`
       );
     }
   }
@@ -1849,7 +1992,7 @@ export function refreshReviewAfterImportantFix(
     `### Post-Review Fix Refresh (${nextRefreshCount}/${MAX_POST_REVIEW_REFRESH_COUNT}) — ${now}`,
     `- Re-bound Review Fingerprint: \`${newCodeFingerprint}\` (Artifacts FP: \`${currentArtifactsFp}\`)`,
     `- Bounded Post-Review Diff: ${changedProdFiles.length} prod file(s) (${changedProdFiles.join(', ') || 'docs/tests only'}), ${changedProdLines} changed prod line(s)`,
-    '- Guardrails Verified: prior PASS, unchanged spec/living-spec/config/stores/index/sensitive hashes, 100% scenario traceability, intact RED receipt, non-strict tier, zero strict risk hits, zero deleted/shrunk/weakened tests (8-language), fresh `verify` PASS.'
+    `- Guardrails Verified: prior PASS, unchanged spec/living-spec/config/stores/index/sensitive hashes, 100% scenario traceability, ${preReviewWaiverCarried ? 'unchanged pre-review RED waiver + intact receipt' : 'intact RED receipt'}, non-strict tier, zero strict risk hits, zero deleted/shrunk/weakened/skipped tests (8-language), fresh \`verify\` PASS.`
   ].join('\n');
 
   const combinedNewBlock = verifyContext?.evidenceEntry

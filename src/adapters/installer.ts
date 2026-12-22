@@ -572,9 +572,10 @@ function installClaudeHookSupport(
   }
 
   if (enableGuard) {
+    const desiredMatcher = 'Write|Edit|MultiEdit|NotebookEdit|Bash';
     if (!hookListContains(preToolList, 'specrule-pre-tool-guard.mjs')) {
       preToolList.push({
-        matcher: 'Write|Edit',
+        matcher: desiredMatcher,
         hooks: [
           {
             type: 'command',
@@ -584,6 +585,19 @@ function installClaudeHookSupport(
       });
       hooksObj.PreToolUse = preToolList;
       dirty = true;
+    } else {
+      for (const entry of preToolList) {
+        if (
+          entry &&
+          typeof entry === 'object' &&
+          hookListContains([entry], 'specrule-pre-tool-guard.mjs') &&
+          (entry as Record<string, unknown>).matcher === 'Write|Edit'
+        ) {
+          (entry as Record<string, unknown>).matcher = desiredMatcher;
+          dirty = true;
+        }
+      }
+      if (dirty) hooksObj.PreToolUse = preToolList;
     }
   } else if (hookListContains(preToolList, 'specrule-pre-tool-guard.mjs')) {
     preToolList = preToolList.filter((entry) => !hookListContains([entry], 'specrule-pre-tool-guard.mjs'));
@@ -677,7 +691,7 @@ function installAntigravityPluginSupport(
   if (enableGuard) {
     hookGroup.PreToolUse = [
       {
-        matcher: 'write_file|edit_file',
+        matcher: 'write_file|edit_file|run_command',
         hooks: [
           {
             type: 'command',

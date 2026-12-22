@@ -1,0 +1,45 @@
+id: fix-v074-cross-model-hardening
+title: v0.7.4 跨模型实战 5 项引擎与护栏加固
+mode: full
+phase: archive
+createdAt: 2026-12-22T00:58:44.645Z
+updatedAt: 2026-12-22T01:36:28.317Z
+baseSha: 3df3746de962e0ac8596c235c82f70dd6ed911f7
+baseTree: 406110b660b0700c26e7ee4d62d332b66cf7fe40
+verifiedAt: 2026-12-22T01:35:55.393Z
+verifiedFingerprint: 97b00bdad32a3b61
+redEvidence:
+  quality: weak
+  recordedAt: 2026-12-22T01:08:44.187Z
+  prodFingerprintAtRed: e0b0763fb25ea8cf
+  testFiles:
+    - tests/v074-cross-model-hardening.test.ts
+  failedCount: 5
+probe:
+  probeHash: f95114bd27b4d6b0
+  codeFingerprint: 97b00bdad32a3b61
+  specHash: 3137405fb7d111e6
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 10
+  durationMs: 5794
+  attempts: 1
+  updatedAt: 2026-12-22T01:36:07.154Z
+  probeFiles:
+    - specrule/changes/fix-v074-cross-model-hardening/.probes/__sr_probe_v074.test.ts
+  command: npx vitest run --config
+    "specrule/changes/fix-v074-cross-model-hardening/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: 97b00bdad32a3b61
+  artifactsFingerprint: 109c56fe1271f1b5
+  updatedAt: 2026-12-22T01:36:23.803Z
+  notes: 独立盲测对抗审查员审计 132 向量复现 9 项缺陷(5 P0 / 3 P1 / 1 P2)，全部修复并沉淀至
+    v074-blind-audit-hardening.test.ts；官方未改动盲探针 __sr_probe_v074.test.ts (Hash
+    f95114bd27b4d6b0) 由 4/4 FAIL 转 4/4 PASS (10/10 断言)，全仓 43 套测试、typecheck、build
+    全绿。

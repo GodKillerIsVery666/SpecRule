@@ -8,7 +8,11 @@ import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
 import { computeWorkspaceFingerprint } from './fingerprint.js';
-import { stripCommentsPreservingLiterals } from './lexer.js';
+import {
+  findMatchingParenEnd,
+  stripCommentsAndStrings,
+  stripCommentsPreservingLiterals
+} from './lexer.js';
 import { CHANGE_META_FILE, getChangeDir, isValidChangeId, toPosixPath } from './paths.js';
 import { terminateProcessTree } from './process-monitor.js';
 import { countAssertionsInTestContent, extractTestBlocks } from './red-receipt.js';
@@ -49,7 +53,165 @@ export interface PromoteProbesResult {
 
 const PROBE_FILE_REGEX =
   /(?:^__sr_probe_[A-Za-z0-9._-]*\.(?:(?:test|spec)\.[a-z0-9]+|py|go|rs|c|cc|cpp|cxx|cs|java|kt)$|^test_sr_probe_[A-Za-z0-9._-]*\.py$|^sr_probe_[A-Za-z0-9._-]*_test\.(?:go|rs|c|cc|cpp|cxx)$|^SrProbe[A-Za-z0-9._-]*Tests?\.(?:cs|java|kt)$)/i;
-const FORBIDDEN_TESTS_IMPORT_REGEX = /(?:from\s+['"][^'"]*(?:^|\/)tests\/|require\s*\(\s*['"][^'"]*(?:^|\/)tests\/)/i;
+
+function isNormalizedTestsPath(specifier: string): boolean {
+  const cleaned = specifier.trim().replace(/\\/g, '/').split(/[?#]/)[0] ?? '';
+  if (!cleaned) return false;
+  const normalized = path.posix.normalize(cleaned);
+  return /(?:^|\/)(?:tests|__tests__)(?:\/|$)/i.test(normalized);
+}
+
+function isPythonTestsModuleName(modName: string): boolean {
+  const cleaned = modName.trim();
+  if (!cleaned) return false;
+  return /^(?:\.*(?:tests|__tests__))(?:\.|$)/i.test(cleaned);
+}
+
+/**
+ * Produces comment-stripped source (`code`) alongside an exact 1:1 offset-aligned
+ * string-masked projection (`masked`) where string/template/docstring interiors are
+ * blanked with spaces/newlines. Matches run on `masked` can never be spoofed by
+ * comments, docstrings, or string literals, while `readStringAt(quoteIdx)` recovers
+ * the exact original string content from `code`.
+ */
+function buildOffsetAlignedCodeMask(
+  raw: string,
+  style: 'python' | 'c-family',
+  isRust = false
+): { code: string; masked: string } {
+  let code = stripCommentsPreservingLiterals(raw.replace(/\r\n/g, '\n'), style);
+  if (style === 'python') {
+    // Fold explicit Python backslash line continuations outside comments (preserves 1:1 with masked)
+    code = code.replace(/\\\n/g, '  ');
+  }
+  const masked = stripCommentsAndStrings(code, style, isRust);
+  return { code, masked };
+}
+
+function extractStringLiteralsInSlice(code: string, masked: string, start: number, end: number): string[] {
+  const results: string[] = [];
+  const sub = masked.slice(start, end);
+  for (const m of sub.matchAll(/("""|'''|"|'|`)([\s\S]*?)\1/g)) {
+    const delim = m[1]!;
+    const absStart = start + (m.index ?? 0) + delim.length;
+    const absEnd = absStart + (m[2]?.length ?? 0);
+    results.push(code.slice(absStart, absEnd));
+  }
+  return results;
+}
+
+function hasForbiddenTestsImport(raw: string, relPath = ''): boolean {
+  const lower = relPath.toLowerCase();
+  const isPy = lower.endsWith('.py');
+  const isJsTs = !relPath || /\.[cm]?[jt]sx?$/i.test(lower);
+  const isGo = lower.endsWith('.go');
+  const isCpp = /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/i.test(lower);
+  const style: 'python' | 'c-family' = isPy ? 'python' : 'c-family';
+  const { code, masked } = buildOffsetAlignedCodeMask(raw, style, lower.endsWith('.rs'));
+
+  // 1. JS/TS static imports (`import ... from 'x'`, `export ... from 'x'`, side-effect `import 'x'`),
+  //    `require('x')`, `require.resolve('x')`, dynamic `import('x')`, `vi.mock`/`jest.mock`
+  if (isJsTs) {
+    const jsSpecRe =
+      /(?:\b(?:from|import)\s+(['"])([^'"]*)\1|\brequire(?:\.resolve)?\s*\(\s*(['"])([^'"]*)\3|\bimport\s*\(\s*(['"`])([^'"`]*)\5|\b(?:vi|jest)\.(?:do)?[Mm]ock\s*\(\s*(['"])([^'"]*)\7)/g;
+    for (const m of masked.matchAll(jsSpecRe)) {
+      const fullIdx = m.index ?? 0;
+      const quoteChar = m[1] ?? m[3] ?? m[5] ?? m[7] ?? '';
+      const innerLen = (m[2] ?? m[4] ?? m[6] ?? m[8] ?? '').length;
+      const qPos = masked.indexOf(quoteChar, fullIdx);
+      if (qPos !== -1) {
+        const spec = code.slice(qPos + 1, qPos + 1 + innerLen);
+        if (isNormalizedTestsPath(spec)) return true;
+      }
+    }
+  }
+
+  // 2. Python imports (`from tests... import`, `from . import tests`, `import tests...`,
+  //    semicolon/compound statements `x=1; import tests`, `if True: from tests import ...`,
+  //    `importlib.import_module`/`import_module`/`__import__`/`runpy`/`sys.path`/`open("tests/...")`)
+  if (isPy || !relPath) {
+    for (const m of masked.matchAll(
+      /(?:^|[;:\n])[ \t]*from[ \t]+(\.+|\.*[A-Za-z_][A-Za-z0-9_.]*)[ \t]+import[ \t]+([^\n;]+)/gm
+    )) {
+      const mod = (m[1] ?? '').trim();
+      if (isPythonTestsModuleName(mod)) return true;
+      // Check `from . import tests` / `from .. import tests as t`
+      if (/^\.+$/.test(mod)) {
+        const importedList = (m[2] ?? '').replace(/[()]/g, '');
+        for (const item of importedList.split(',')) {
+          const sym = item.trim().split(/\s+as\s+/i)[0]?.trim() ?? '';
+          if (isPythonTestsModuleName(sym)) return true;
+        }
+      }
+    }
+    for (const m of masked.matchAll(/(?:^|[;:\n])[ \t]*import[ \t]+([^\n;]+)/gm)) {
+      const items = (m[1] ?? '').split(',');
+      for (const item of items) {
+        const mod = item.trim().split(/\s+as\s+/i)[0]?.trim() ?? '';
+        if (isPythonTestsModuleName(mod)) return true;
+      }
+    }
+    // Call-based dynamic imports / path manipulation / file opens targeting `tests`
+    for (const m of masked.matchAll(
+      /\b(?:importlib\.import_module|import_module|__import__|runpy\.run_module|runpy\.run_path|sys\.path\.(?:insert|append|extend)|open)\s*\(/g
+    )) {
+      const openParen = (m.index ?? 0) + m[0].length - 1;
+      const closeParen = findMatchingParenEnd(masked, openParen);
+      const end = closeParen !== -1 ? closeParen : Math.min(masked.length, openParen + 240);
+      const lits = extractStringLiteralsInSlice(code, masked, openParen + 1, end);
+      for (const lit of lits) {
+        if (
+          isPythonTestsModuleName(lit) ||
+          isNormalizedTestsPath(lit) ||
+          /^(?:tests|__tests__)$/i.test(lit.trim())
+        ) {
+          return true;
+        }
+      }
+    }
+    // `sys.path += ["tests"]` or `sys.path = ["tests"] + sys.path`
+    for (const m of masked.matchAll(/\bsys\.path\s*(?:\+?=)\s*([^\n;]+)/g)) {
+      const start = (m.index ?? 0) + m[0].length - (m[1]?.length ?? 0);
+      const lits = extractStringLiteralsInSlice(code, masked, start, start + (m[1]?.length ?? 0));
+      for (const lit of lits) {
+        if (isNormalizedTestsPath(lit) || /^(?:tests|__tests__)$/i.test(lit.trim())) return true;
+      }
+    }
+  }
+
+  // 3. Go imports referencing `.../tests`
+  if (isGo || !relPath) {
+    for (const m of masked.matchAll(/^[ \t]*import[ \t]+(?:[A-Za-z_][A-Za-z0-9_]*[ \t]+)?"([^"]*)"/gm)) {
+      const qPos = masked.indexOf('"', m.index ?? 0);
+      if (qPos !== -1) {
+        const pkg = code.slice(qPos + 1, qPos + 1 + (m[1]?.length ?? 0));
+        if (isNormalizedTestsPath(pkg)) return true;
+      }
+    }
+    for (const block of masked.matchAll(/\bimport\s*\(/g)) {
+      const openParen = (block.index ?? 0) + block[0].length - 1;
+      const closeParen = findMatchingParenEnd(masked, openParen);
+      if (closeParen !== -1) {
+        for (const pkg of extractStringLiteralsInSlice(code, masked, openParen + 1, closeParen)) {
+          if (isNormalizedTestsPath(pkg)) return true;
+        }
+      }
+    }
+  }
+
+  // 4. C / C++ local includes targeting `tests/`
+  if (isCpp || !relPath) {
+    for (const m of masked.matchAll(/^[ \t]*#[ \t]*include[ \t]*"([^"]*)"/gm)) {
+      const qPos = masked.indexOf('"', m.index ?? 0);
+      if (qPos !== -1) {
+        const hdr = code.slice(qPos + 1, qPos + 1 + (m[1]?.length ?? 0));
+        if (isNormalizedTestsPath(hdr)) return true;
+      }
+    }
+  }
+
+  return false;
+}
 const TAUTOLOGY_ONLY_REGEX =
   /(?:expect\s*\(\s*(?:true|false|1|0|'[^']*'|"[^"]*")\s*\)\s*\.\s*toBe\s*\(\s*(?:true|false|1|0|'[^']*'|"[^"]*")\s*\)|^\s*assert\s+True\b|\bself\.assertTrue\s*\(\s*True\s*\)|\bself\.assertFalse\s*\(\s*False\s*\)|\b(?:debug_)?assert!\s*\(\s*true\s*\)|\b(?:Assert|Assertions)\.(?:True|assertTrue)\s*\(\s*true\s*\)|\b(?:Assert|Assertions)\.(?:False|assertFalse)\s*\(\s*false\s*\))/gm;
 const FORBIDDEN_MOUNT_SEGMENTS = new Set([
@@ -439,75 +601,152 @@ function collectJavaProdTypeNames(projectRoot: string): string[] {
   return Array.from(names);
 }
 
+const JS_NON_PROD_IMPORT_SPEC =
+  /^(?:node:|vitest(?:\/|$)|jest(?:\/|$)|mocha(?:\/|$)|chai(?:\/|$)|ava(?:\/|$)|sinon(?:\/|$)|supertest(?:\/|$)|@testing-library\/)/i;
+
 function probeReferencesProdCode(raw: string, projectRoot?: string, relPath?: string): boolean {
-  // JS / TS imports or require targeting prod directories
-  if (
-    /(?:from\s+['"][^'"]*(?:\/src\/|\/lib\/|\/dist\/|\/app\/)|import\s+[a-zA-Z0-9_.]+\s+from|require\s*\(\s*['"][^'"]*(?:\/src\/|\/lib\/|\/dist\/))/i.test(
-      raw
-    )
-  ) {
-    return true;
+  const lower = (relPath ?? '').toLowerCase();
+  const isPythonFile = lower.endsWith('.py');
+  const isJsTsFile = !relPath || /\.[cm]?[jt]sx?$/i.test(lower);
+  const isGoFile = !relPath || lower.endsWith('.go');
+  const isRustFile = !relPath || lower.endsWith('.rs');
+  const isCppFile = !relPath || /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/i.test(lower);
+  const isCsharpFile = !relPath || lower.endsWith('.cs');
+  const isJvmFile = !relPath || /\.(?:java|kt)$/i.test(lower);
+  const style: 'python' | 'c-family' = isPythonFile ? 'python' : 'c-family';
+  const { code, masked } = buildOffsetAlignedCodeMask(raw, style, lower.endsWith('.rs'));
+
+  // JS / TS imports (static, multiline, side-effect `import './...'`, `require`, dynamic `import()`)
+  if (isJsTsFile) {
+    const jsProdRe =
+      /(?:\b(?:from|import)\s+(['"])([^'"]*)\1|\brequire\s*\(\s*(['"])([^'"]*)\3|\bimport\s*\(\s*(['"`])([^'"`]*)\5)/g;
+    for (const m of masked.matchAll(jsProdRe)) {
+      const fullIdx = m.index ?? 0;
+      const quoteChar = m[1] ?? m[3] ?? m[5] ?? '';
+      const innerLen = (m[2] ?? m[4] ?? m[6] ?? '').length;
+      const qPos = masked.indexOf(quoteChar, fullIdx);
+      if (qPos === -1) continue;
+      const spec = code.slice(qPos + 1, qPos + 1 + innerLen).trim();
+      if (!spec || JS_NON_PROD_IMPORT_SPEC.test(spec)) continue;
+      if (isNormalizedTestsPath(spec)) continue;
+      const posixSpec = spec.replace(/\\/g, '/');
+      const norm = path.posix.normalize(posixSpec);
+      if (
+        posixSpec.startsWith('./') ||
+        posixSpec.startsWith('../') ||
+        norm.startsWith('../') ||
+        /(?:^|\/)(?:src|lib|dist|app)\//i.test(norm)
+      ) {
+        return true;
+      }
+    }
   }
-  // Python imports (`from pkg.mod import x` or `import pkg.mod`), excluding stdlib/test frameworks
-  for (const m of raw.matchAll(
-    /^\s*(?:from\s+([a-zA-Z_][a-zA-Z0-9_.]*)\s+import\b|import\s+([a-zA-Z_][a-zA-Z0-9_.]*))/gm
-  )) {
-    const mod = (m[1] ?? m[2] ?? '').trim();
-    if (mod && !PY_STDLIB_OR_TEST.test(mod)) return true;
+  // Python imports (masked so docstrings/strings can never spoof imports!)
+  if (isPythonFile || !relPath) {
+    for (const m of masked.matchAll(
+      /(?:^|[;:\n])[ \t]*from[ \t]+(\.+|\.*[a-zA-Z_][a-zA-Z0-9_.]*)[ \t]+import[ \t]+([^\n;]+)/gm
+    )) {
+      const rawMod = (m[1] ?? '').trim();
+      if (/^\.+$/.test(rawMod)) {
+        // Relative package import `from . import mod`
+        const importedList = (m[2] ?? '').replace(/[()]/g, '');
+        for (const item of importedList.split(',')) {
+          const sym = item.trim().split(/\s+as\s+/i)[0]?.trim() ?? '';
+          if (sym && !PY_STDLIB_OR_TEST.test(sym) && !isPythonTestsModuleName(sym)) return true;
+        }
+        continue;
+      }
+      const mod = rawMod.replace(/^\.+/, '');
+      if (mod && !PY_STDLIB_OR_TEST.test(mod) && !isPythonTestsModuleName(mod)) return true;
+    }
+    for (const m of masked.matchAll(/(?:^|[;:\n])[ \t]*import[ \t]+([^\n;]+)/gm)) {
+      for (const item of (m[1] ?? '').split(',')) {
+        const mod = item.trim().split(/\s+as\s+/i)[0]?.trim() ?? '';
+        if (mod && !PY_STDLIB_OR_TEST.test(mod) && !isPythonTestsModuleName(mod)) return true;
+      }
+    }
+    for (const m of masked.matchAll(/\b(?:importlib\.import_module|import_module)\s*\(/g)) {
+      const openParen = (m.index ?? 0) + m[0].length - 1;
+      const closeParen = findMatchingParenEnd(masked, openParen);
+      if (closeParen !== -1) {
+        for (const lit of extractStringLiteralsInSlice(code, masked, openParen + 1, closeParen)) {
+          const mod = lit.trim().replace(/^\.+/, '');
+          if (mod && !PY_STDLIB_OR_TEST.test(mod) && !isPythonTestsModuleName(mod)) return true;
+        }
+      }
+    }
   }
   // Go single-line or grouped imports referencing a module/package path (contains `/`, not `/tests`)
-  for (const m of raw.matchAll(/^\s*import\s+(?:[a-zA-Z_][a-zA-Z0-9_]*\s+)?"([^"]+)"/gm)) {
-    const pkg = m[1] ?? '';
-    if (pkg.includes('/') && !/(?:^|\/)tests?(?:\/|$)/i.test(pkg)) return true;
-  }
-  for (const block of raw.matchAll(/\bimport\s*\(([\s\S]*?)\)/g)) {
-    for (const m of (block[1] ?? '').matchAll(/"([^"]+)"/g)) {
-      const pkg = m[1] ?? '';
-      if (pkg.includes('/') && !/(?:^|\/)tests?(?:\/|$)/i.test(pkg)) return true;
+  if (isGoFile) {
+    for (const m of masked.matchAll(/^[ \t]*import[ \t]+(?:[a-zA-Z_][a-zA-Z0-9_]*[ \t]+)?"([^"]*)"/gm)) {
+      const qPos = masked.indexOf('"', m.index ?? 0);
+      if (qPos !== -1) {
+        const pkg = code.slice(qPos + 1, qPos + 1 + (m[1]?.length ?? 0));
+        if (pkg.includes('/') && !isNormalizedTestsPath(pkg)) return true;
+      }
+    }
+    for (const block of masked.matchAll(/\bimport\s*\(/g)) {
+      const openParen = (block.index ?? 0) + block[0].length - 1;
+      const closeParen = findMatchingParenEnd(masked, openParen);
+      if (closeParen !== -1) {
+        for (const pkg of extractStringLiteralsInSlice(code, masked, openParen + 1, closeParen)) {
+          if (pkg.includes('/') && !isNormalizedTestsPath(pkg)) return true;
+        }
+      }
     }
   }
   // Rust (`use crate::...`, `use super::...`, integration test `use my_crate::...`, `extern crate ...`)
-  for (const m of raw.matchAll(
-    /^[ \t]*(?:use[ \t]+([a-zA-Z_][a-zA-Z0-9_]*)::[a-zA-Z0-9_:{},* \t]+|extern[ \t]+crate[ \t]+([a-zA-Z_][a-zA-Z0-9_]*))/gm
-  )) {
-    const root = (m[1] ?? m[2] ?? '').trim();
-    if (root && !RUST_NON_PROD_CRATES.test(root)) {
-      return true;
+  if (isRustFile) {
+    for (const m of masked.matchAll(
+      /^[ \t]*(?:use[ \t]+([a-zA-Z_][a-zA-Z0-9_]*)::[a-zA-Z0-9_:{},* \t]+|extern[ \t]+crate[ \t]+([a-zA-Z_][a-zA-Z0-9_]*))/gm
+    )) {
+      const root = (m[1] ?? m[2] ?? '').trim();
+      if (root && !RUST_NON_PROD_CRATES.test(root)) {
+        return true;
+      }
     }
   }
   // C / C++ local header includes (`#include "foo.h"` / `#include "src/..."`)
-  for (const m of raw.matchAll(/^\s*#\s*include\s*"([^"]+)"/gm)) {
-    const hdr = m[1] ?? '';
-    if (hdr && !/(?:^|\/)tests?(?:\/|$)|(?:gtest|catch|unity)/i.test(hdr)) return true;
+  if (isCppFile) {
+    for (const m of masked.matchAll(/^[ \t]*#[ \t]*include[ \t]*"([^"]*)"/gm)) {
+      const qPos = masked.indexOf('"', m.index ?? 0);
+      if (qPos !== -1) {
+        const hdr = code.slice(qPos + 1, qPos + 1 + (m[1]?.length ?? 0));
+        if (hdr && !isNormalizedTestsPath(hdr) && !/(?:gtest|catch|unity)/i.test(hdr)) return true;
+      }
+    }
   }
   // C# `using AppNamespace;` (excluding System / Xunit / NUnit / Microsoft.VisualStudio)
-  for (const m of raw.matchAll(/^\s*using\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*;/gm)) {
-    const ns = m[1] ?? '';
-    if (ns && !/^(?:System|Xunit|NUnit|Microsoft\.VisualStudio|FluentAssertions|Moq)(?:\.|$)/i.test(ns)) {
-      return true;
+  if (isCsharpFile) {
+    for (const m of masked.matchAll(/^[ \t]*using[ \t]+(?:static[ \t]+)?([A-Za-z_][A-Za-z0-9_.]*)[ \t]*;/gm)) {
+      const ns = m[1] ?? '';
+      if (ns && !/^(?:System|Xunit|NUnit|Microsoft\.VisualStudio|FluentAssertions|Moq)(?:\.|$)/i.test(ns)) {
+        return true;
+      }
     }
   }
-  // Java / Kotlin `import com.example.app...;` (excluding java/javax/org.junit/org.assertj/org.mockito)
-  for (const m of raw.matchAll(/^\s*import\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.*]*)\s*;?/gm)) {
-    const imp = m[1] ?? '';
-    if (
-      imp.includes('.') &&
-      !/^(?:java|javax|jakarta|kotlin|org\.junit|org\.assertj|org\.mockito|org\.hamcrest)(?:\.|$)/i.test(imp)
-    ) {
-      return true;
+  // Java / Kotlin `import com.example.app...;` (STRICTLY scoped to .java/.kt so Python `import os.path` never matches!)
+  if (isJvmFile) {
+    for (const m of masked.matchAll(/^[ \t]*import[ \t]+(?:static[ \t]+)?([A-Za-z_][A-Za-z0-9_.*]*)[ \t]*;?/gm)) {
+      const imp = m[1] ?? '';
+      if (
+        imp.includes('.') &&
+        !/^(?:java|javax|jakarta|kotlin|org\.junit|org\.assertj|org\.mockito|org\.hamcrest)(?:\.|$)/i.test(imp)
+      ) {
+        return true;
+      }
     }
-  }
-  // Default-package or same-package Java/Kotlin probes referencing declared `src/` production types directly
-  if (projectRoot && relPath && /\.(?:java|kt)$/i.test(relPath)) {
-    const prodTypes = collectJavaProdTypeNames(projectRoot);
-    if (prodTypes.length > 0) {
-      const cleaned = stripStringLiteralsForScan(stripCommentsPreservingLiterals(raw, 'c-family'));
-      const selfStem = path.basename(relPath, path.extname(relPath));
-      for (const typeName of prodTypes) {
-        if (typeName === selfStem) continue;
-        const re = new RegExp(`\\b${typeName}\\b`);
-        if (re.test(cleaned)) {
-          return true;
+    // Default-package or same-package Java/Kotlin probes referencing declared `src/` production types directly
+    if (projectRoot && relPath && /\.(?:java|kt)$/i.test(relPath)) {
+      const prodTypes = collectJavaProdTypeNames(projectRoot);
+      if (prodTypes.length > 0) {
+        const selfStem = path.basename(relPath, path.extname(relPath));
+        for (const typeName of prodTypes) {
+          if (typeName === selfStem) continue;
+          const re = new RegExp(`\\b${typeName}\\b`);
+          if (re.test(masked)) {
+            return true;
+          }
         }
       }
     }
@@ -706,7 +945,7 @@ function staticAuditProbeFiles(
     totalLines += countEffectiveCodeLines(normalized);
     hash.update(`PR:${rel}:${normalized}\0`);
 
-    if (FORBIDDEN_TESTS_IMPORT_REGEX.test(raw)) {
+    if (hasForbiddenTestsImport(raw, rel)) {
       throw new SpecRuleError(
         'PROBE_INVALID',
         `PROBE_INVALID: Probe "${rel}" imports from tests/. Adversarial probes MUST test public production APIs independently without sharing implementer test helpers.`
@@ -1846,6 +2085,50 @@ export async function runChangeProbes(
  */
 export const runProbes = runChangeProbes;
 
+function toSnakeIdentifier(raw: string, fallback: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!cleaned) return fallback;
+  return /^[0-9]/.test(cleaned) ? `p_${cleaned}` : cleaned;
+}
+
+function capStemLength(stem: string, maxLen: number): string {
+  if (stem.length <= maxLen) return stem;
+  const suffix = crypto.createHash('sha256').update(stem).digest('hex').slice(0, 8);
+  return `${stem.slice(0, Math.max(8, maxLen - 9)).replace(/_+$/, '')}_${suffix}`;
+}
+
+function buildPromotedProbeFileName(rel: string, changeId: string): string {
+  const origBase = path.basename(rel);
+  if (/\.py$/i.test(origBase)) {
+    const rest = origBase
+      .replace(/^(?:__sr_probe_|test_sr_probe_)/i, '')
+      .replace(/\.py$/i, '');
+    const cid = toSnakeIdentifier(changeId, 'chg');
+    const suf = toSnakeIdentifier(rest, 'case');
+    return `${capStemLength(`test_probe_${cid}_${suf}`, 96)}.py`;
+  }
+  if (/\.rs$/i.test(origBase)) {
+    const rest = origBase
+      .replace(/^(?:__sr_probe_|sr_probe_)/i, '')
+      .replace(/(?:_test)?\.rs$/i, '');
+    const cid = toSnakeIdentifier(changeId, 'chg');
+    const suf = toSnakeIdentifier(rest, 'case');
+    return `${capStemLength(`probe_${cid}_${suf}`, 96)}.rs`;
+  }
+  if (/\.go$/i.test(origBase)) {
+    const rest = origBase
+      .replace(/^(?:__sr_probe_|sr_probe_)/i, '')
+      .replace(/(?:_test)?\.go$/i, '');
+    const cid = toSnakeIdentifier(changeId, 'chg');
+    const suf = toSnakeIdentifier(rest, 'case');
+    return `${capStemLength(`probe_${cid}_${suf}`, 90)}_test.go`;
+  }
+  return origBase.replace(/^__sr_probe_/i, `probe-${changeId}-`);
+}
+
 export function promoteChangeProbes(
   projectRoot: string,
   changeId: string
@@ -1892,7 +2175,7 @@ export function promoteChangeProbes(
   try {
     for (const rel of probeFiles) {
       const absSrc = path.join(projectRoot, ...rel.split('/'));
-      const rawBase = path.basename(rel).replace(/^__sr_probe_/i, `probe-${changeId}-`);
+      const rawBase = buildPromotedProbeFileName(rel, changeId);
       const baseName = path.basename(rawBase);
       const stem = baseName.split('.')[0] ?? '';
       if (
@@ -1920,9 +2203,10 @@ export function promoteChangeProbes(
       const toRel = toPosixPath(path.relative(projectRoot, absDst));
       const raw = fs.readFileSync(absSrc, 'utf8');
       // Adjust 4-level deep relative imports (`specrule/changes/<id>/.probes/`) -> 1-level `tests/`
-      // Covers static `from`, `require(...)`, dynamic `import(...)`, and `vi.mock(...)` / `jest.mock(...)`
+      // Covers static `from`, side-effect `import '...'`, `require(...)`, `require.resolve(...)`,
+      // dynamic `import(...)`, and `vi.mock(...)` / `jest.mock(...)`
       const rewritten = raw.replace(
-        /((?:from\s+|(?:require|import|(?:vi|jest)\.(?:do)?[Mm]ock)\s*\(\s*)['"])(?:\.\.\/){4}/g,
+        /((?:\b(?:from|import)\s+|(?:\brequire(?:\.resolve)?|\bimport|\b(?:vi|jest)\.(?:do)?[Mm]ock)\s*\(\s*)['"`])(?:\.\.\/){4}/g,
         '$1../'
       );
 

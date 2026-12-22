@@ -25,6 +25,11 @@ const CONFLICTING_REL_PATTERNS = [
   /^openspec\/changes(?:\/|$)/i
 ];
 
+const READONLY_STORE_PATTERNS = [
+  /^specrule\/\.stores(?:\/|$)/i,
+  /^specrule\/stores\.lock$/i
+];
+
 let activeGuardMode = 'warn';
 
 function tryRealpath(p) {
@@ -202,31 +207,494 @@ function readGuardSettings(repoRoot) {
   const defaultMessage = isZh
     ? '[SpecRule Guard] 检测到写入冲突目录。请将提案、设计与任务计划存放在 `specrule/changes/<change-id>/`，不要写入 `docs/plans/`、`docs/superplans/` 或 `openspec/changes/`。'
     : '[SpecRule Guard] Detected write to a conflicting plan/change path. Store all proposals, designs, delta specs, and micro-task plans strictly under `specrule/changes/<change-id>/` instead of `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.';
-  return { mode, message: proto.message || defaultMessage };
+  const storeMessage = isZh
+    ? '[SpecRule Guard] 检测到修改只读外部规范存储缓存（`specrule/.stores/` 或 `specrule/stores.lock`）。请勿直接编辑缓存文件；如需同步请运行 `specrule sync --stores`。'
+    : '[SpecRule Guard] Detected write to read-only external spec store cache (`specrule/.stores/` or `specrule/stores.lock`). Do not edit cached store files directly; run `specrule sync --stores` to refresh.';
+  return { mode, message: proto.message || defaultMessage, storeMessage };
 }
 
-function extractTargetPath(payload) {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return '';
+function getToolInputObject(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const input =
     payload.tool_input ??
     payload.toolInput ??
     payload.arguments ??
     payload.input ??
     null;
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
-  const candidates = [
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  return input;
+}
+
+function extractTargetPaths(payload) {
+  const input = getToolInputObject(payload);
+  if (!input) return [];
+  const results = [];
+  const pushIfValid = (val) => {
+    if (typeof val === 'string' && val.trim().length > 0) {
+      results.push(val);
+    }
+  };
+  for (const c of [
     input.file_path,
     input.filePath,
     input.path,
     input.Path,
-    input.TargetFile
-  ];
-  for (const c of candidates) {
+    input.TargetFile,
+    input.notebook_path,
+    input.notebookPath
+  ]) {
+    pushIfValid(c);
+  }
+  if (Array.isArray(input.edits)) {
+    for (const item of input.edits) {
+      if (item && typeof item === 'object') {
+        pushIfValid(item.file_path ?? item.filePath ?? item.path ?? item.Path);
+      }
+    }
+  }
+  return results;
+}
+
+function extractShellCommand(payload) {
+  const input = getToolInputObject(payload);
+  if (!input) return '';
+  for (const c of [input.command, input.CommandLine, input.cmd, input.script]) {
     if (typeof c === 'string' && c.trim().length > 0) {
       return c;
     }
   }
   return '';
+}
+
+function classifyProtectedRel(repoRelPosix) {
+  if (!repoRelPosix) return null;
+  if (READONLY_STORE_PATTERNS.some((re) => re.test(repoRelPosix))) return 'store';
+  if (CONFLICTING_REL_PATTERNS.some((re) => re.test(repoRelPosix))) return 'conflicting';
+  return null;
+}
+
+/**
+ * Quote-aware shell segment splitter (`;`, `&&`, `||`, `|`, standalone `&`, `\n`).
+ * Preserves `>|` noclobber redirects and `&>` / `>&` / `<&` fd redirections intact.
+ * Best-effort guardrail (not a sandbox); verify/archive diff gates provide the authoritative backstop.
+ */
+function splitShellSegments(command) {
+  const segments = [];
+  let cur = '';
+  let quote = '';
+  let escaped = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (escaped) {
+      cur += ch;
+      escaped = false;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '\\') {
+        cur += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') quote = '';
+      cur += ch;
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") quote = '';
+      cur += ch;
+      continue;
+    }
+    if (quote === '`') {
+      if (ch === '`') quote = '';
+      cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    if (ch === ';' || ch === '\n' || ch === '\r') {
+      if (cur.trim()) segments.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) {
+      if (cur.trim()) segments.push(cur.trim());
+      cur = '';
+      i++;
+      continue;
+    }
+    // Never split `>|` (noclobber force-overwrite redirection)!
+    if (ch === '|') {
+      if (i > 0 && command[i - 1] === '>') {
+        cur += ch;
+        continue;
+      }
+      if (cur.trim()) segments.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    // Split standalone `&` (cmd.exe / shell backgrounding), preserving `>&`, `<&`, `&>`!
+    if (ch === '&') {
+      const prev = i > 0 ? command[i - 1] : '';
+      const next = i + 1 < command.length ? command[i + 1] : '';
+      if (prev === '>' || prev === '<' || next === '>') {
+        cur += ch;
+        continue;
+      }
+      if (cur.trim()) segments.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) segments.push(cur.trim());
+  return segments;
+}
+
+function tokenizeShellSegment(segment) {
+  const tokens = [];
+  let cur = '';
+  let quote = '';
+  let escaped = false;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (escaped) {
+      cur += ch;
+      escaped = false;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '\\' && i + 1 < segment.length && (segment[i + 1] === '"' || segment[i + 1] === '\\')) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        quote = '';
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = '';
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (cur) {
+        tokens.push(cur);
+        cur = '';
+      }
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) tokens.push(cur);
+  return tokens;
+}
+
+/**
+ * Quote-aware output redirection scanner. Ignores `>` inside single/double/backtick quotes
+ * (so `echo "a > docs/plans/x.md"` and `rg "foo > docs/plans/x.md"` NEVER false-positive),
+ * while accurately capturing `>`, `>>`, `>|`, `&>`, `&>>`, `1>`, `2>`, and tight `123>file`.
+ */
+function extractRedirectionTargets(segment) {
+  const targets = [];
+  let quote = '';
+  let escaped = false;
+  const len = segment.length;
+
+  for (let i = 0; i < len; i++) {
+    const ch = segment[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '\\') { escaped = true; continue; }
+      if (ch === '"') quote = '';
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") quote = '';
+      continue;
+    }
+    if (quote === '`') {
+      if (ch === '`') quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+
+    let opEnd = -1;
+    if (ch === '&' && segment[i + 1] === '>') {
+      opEnd = segment[i + 2] === '>' ? i + 3 : i + 2;
+    } else if (ch === '>') {
+      if (segment[i + 1] === '&') {
+        // Check if fd dup (`>&1`, `>&2`, `>&0`, `>&-`) vs zsh/bash `&` redirect
+        let j = i + 2;
+        while (j < len && /\s/.test(segment[j])) j++;
+        if (j < len && /^[012-](?:[\s;|&]|$)/.test(segment.slice(j, j + 2))) {
+          i = j;
+          continue;
+        }
+        opEnd = i + 2;
+      } else if (segment[i + 1] === '>' || segment[i + 1] === '|') {
+        opEnd = i + 2;
+      } else {
+        opEnd = i + 1;
+      }
+    }
+
+    if (opEnd === -1) continue;
+
+    // Read the shell word immediately following the redirection operator
+    let j = opEnd;
+    while (j < len && /\s/.test(segment[j])) j++;
+    if (j >= len) break;
+
+    let word = '';
+    if (segment[j] === '"' || segment[j] === "'") {
+      const q = segment[j];
+      j++;
+      while (j < len) {
+        if (q === '"' && segment[j] === '\\' && j + 1 < len) {
+          word += segment[j + 1];
+          j += 2;
+          continue;
+        }
+        if (segment[j] === q) {
+          j++;
+          break;
+        }
+        word += segment[j];
+        j++;
+      }
+    } else {
+      while (j < len && !/[\s;|&<>]/.test(segment[j])) {
+        word += segment[j];
+        j++;
+      }
+    }
+
+    if (word && !/^(?:\/dev\/null|nul|\$null)$/i.test(word)) {
+      targets.push(word);
+    }
+    i = j - 1;
+  }
+
+  return targets;
+}
+
+/**
+ * Extracts matching-quote string literals AND recursively unpacks nested opposite-quote
+ * literals inside them (e.g. `node -e "fs.writeFileSync('docs/plans/x.md','x')"`).
+ */
+function extractNestedStringLiterals(text, depth = 0) {
+  const found = [];
+  if (depth > 3) return found;
+  for (const m of text.matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|`([^`]*)`/g)) {
+    const val = (m[1] ?? m[2] ?? m[3] ?? '').replace(/\\(["'\\])/g, '$1');
+    if (val) {
+      found.push(val);
+      if (/['"`]/.test(val)) {
+        for (const inner of extractNestedStringLiterals(val, depth + 1)) {
+          found.push(inner);
+        }
+      }
+    }
+  }
+  return found;
+}
+
+const SHELL_WRITE_VERBS = new Set([
+  'tee',
+  'set-content',
+  'add-content',
+  'out-file',
+  'new-item',
+  'remove-item',
+  'clear-content',
+  'copy-item',
+  'move-item',
+  'rename-item',
+  'cp',
+  'mv',
+  'rm',
+  'rmdir',
+  'del',
+  'erase',
+  'touch',
+  'mkdir',
+  'md',
+  'ni',
+  'ri',
+  'sc',
+  'ac'
+]);
+
+const SHELL_WRAPPER_BINS = new Set([
+  'bash',
+  'sh',
+  'zsh',
+  'dash',
+  'ash',
+  'ksh',
+  'cmd',
+  'cmd.exe',
+  'powershell',
+  'powershell.exe',
+  'pwsh',
+  'pwsh.exe'
+]);
+
+function checkCandidatePath(repoRoot, baseCwd, rawCandidate) {
+  if (!rawCandidate) return null;
+  let cleaned = rawCandidate.trim().replace(/^['"`]+|['"`]+$/g, '');
+  if (!cleaned) return null;
+  // Strip flag=value / -Path:value prefixes (e.g. --output=docs/plans/x.md or -Destination:docs\plans\x.md)
+  const flagEq = cleaned.match(/^--?[A-Za-z][A-Za-z0-9_-]*[=:](.+)$/);
+  if (flagEq) cleaned = flagEq[1].trim().replace(/^['"`]+|['"`]+$/g, '');
+  if (!cleaned || cleaned.startsWith('-')) return null;
+  const rel = resolveRepoRelativePosix(repoRoot, baseCwd, cleaned);
+  const kind = classifyProtectedRel(rel);
+  return kind ? { kind, target: rawCandidate } : null;
+}
+
+function inspectShellCommandForProtectedWrite(repoRoot, baseCwd, command, depth = 0) {
+  if (depth > 3 || !command || !command.trim()) return null;
+  const segments = splitShellSegments(command);
+  for (const seg of segments) {
+    if (!seg.trim()) continue;
+
+    // 1. Quote-aware explicit output redirections (`>`, `>>`, `>|`, `&>`, `123>file`)
+    //    (Even `specrule status >| docs/plans/a.md` is caught here, while `"a > docs/plans/x.md"` is ignored!)
+    for (const target of extractRedirectionTargets(seg)) {
+      const hit = checkCandidatePath(repoRoot, baseCwd, target);
+      if (hit) return hit;
+    }
+
+    const tokens = tokenizeShellSegment(seg);
+    if (tokens.length === 0) continue;
+
+    // Advance past leading VAR=val assignments, `env`, `sudo`, `command`
+    let idx = 0;
+    while (idx < tokens.length) {
+      const t = tokens[idx];
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t) || /^(?:env|sudo|command)$/i.test(t)) {
+        idx++;
+        continue;
+      }
+      break;
+    }
+    if (idx >= tokens.length) continue;
+
+    const headRaw = tokens[idx];
+    const head = path.basename(headRaw).toLowerCase();
+
+    // Pure `specrule` / `npx specrule` segment with NO protected redirection -> allow!
+    if (
+      head === 'specrule' ||
+      head === 'sr' ||
+      (head === 'npx' && idx + 1 < tokens.length && /^(?:specrule|sr)$/i.test(tokens[idx + 1]))
+    ) {
+      continue;
+    }
+
+    const argTokens = tokens.slice(idx + 1);
+
+    // 2. Recursive shell wrapper unwrapping (`bash -c`, `sh -c`, `cmd /c`, `powershell -Command`, `pwsh -c`)
+    if (SHELL_WRAPPER_BINS.has(head)) {
+      for (let ai = 0; ai < argTokens.length; ai++) {
+        const flag = argTokens[ai].toLowerCase();
+        if (
+          (flag === '-c' ||
+            flag === '-lc' ||
+            flag === '/c' ||
+            flag === '/k' ||
+            flag === '-command' ||
+            flag === '-cmd') &&
+          ai + 1 < argTokens.length
+        ) {
+          const innerCmd = argTokens.slice(ai + 1).join(' ');
+          const hit = inspectShellCommandForProtectedWrite(repoRoot, baseCwd, innerCmd, depth + 1);
+          if (hit) return hit;
+          break;
+        }
+      }
+      continue;
+    }
+
+    const isCpLike = head === 'cp' || head === 'copy-item';
+    const isSedInPlace =
+      (head === 'sed' || head === 'perl') &&
+      argTokens.some((a) => /^-i(?:$|\S)|^--in-place(?:=|$)/.test(a));
+    const isInlineScriptWrite =
+      (/^(?:python3?|py|node)(?:\.exe)?$/i.test(head) &&
+        argTokens.some((a) => /^-[ce]$/.test(a)) &&
+        /(?:open\s*\([^)]*['"][wax+]|writeFile|appendFile|rmSync|unlinkSync|mkdirSync|write_text|write_bytes|shutil\.|os\.(?:remove|unlink|rename|replace))/i.test(
+          seg
+        )) ||
+      /\[(?:system\.)?io\.(?:file|directory)\]::(?:write|append|delete|move|copy|create)/i.test(seg);
+
+    if (isCpLike) {
+      // Check `-t <dir>`, `--target-directory=<dir>`, `-Destination <dir>`, `-Destination:<dir>`
+      for (let ai = 0; ai < argTokens.length; ai++) {
+        const a = argTokens[ai];
+        const eqMatch = a.match(/^(?:--target-directory|-t|-dest(?:ination)?)[=:](.+)$/i);
+        if (eqMatch) {
+          const hit = checkCandidatePath(repoRoot, baseCwd, eqMatch[1]);
+          if (hit) return hit;
+          continue;
+        }
+        if (/^(?:--target-directory|-t|-dest(?:ination)?)$/i.test(a) && ai + 1 < argTokens.length) {
+          const hit = checkCandidatePath(repoRoot, baseCwd, argTokens[ai + 1]);
+          if (hit) return hit;
+          ai++;
+        }
+      }
+      // Standard positional `cp src... dest`: check last positional non-flag arg
+      const nonFlags = argTokens.filter((a) => !a.startsWith('-'));
+      if (nonFlags.length >= 2) {
+        const hit = checkCandidatePath(repoRoot, baseCwd, nonFlags[nonFlags.length - 1]);
+        if (hit) return hit;
+      }
+      continue;
+    }
+
+    if (SHELL_WRITE_VERBS.has(head) || isSedInPlace) {
+      for (const tok of argTokens) {
+        const hit = checkCandidatePath(repoRoot, baseCwd, tok);
+        if (hit) return hit;
+      }
+      continue;
+    }
+
+    if (isInlineScriptWrite) {
+      // Extract matching & nested quoted path literals (handles `node -e "fs.writeFileSync('docs/plans/x.md','x')"`)
+      for (const lit of extractNestedStringLiterals(seg)) {
+        const hit = checkCandidatePath(repoRoot, baseCwd, lit);
+        if (hit) return hit;
+      }
+    }
+  }
+  return null;
 }
 
 function normalizeWinDriveCase(p) {
@@ -345,7 +813,7 @@ async function main() {
   const repoRoot = findSpecRuleRoot(cwd);
   if (!repoRoot) return;
 
-  const { mode, message } = readGuardSettings(repoRoot);
+  const { mode, message, storeMessage } = readGuardSettings(repoRoot);
   activeGuardMode = mode;
   if (mode === 'off') return;
 
@@ -376,16 +844,26 @@ async function main() {
     return;
   }
 
-  const targetPath = extractTargetPath(parsed);
-  if (!targetPath) return;
+  let hit = null;
+  const targetPaths = extractTargetPaths(parsed);
+  for (const targetPath of targetPaths) {
+    const repoRelPosix = resolveRepoRelativePosix(repoRoot, cwd, targetPath);
+    const kind = classifyProtectedRel(repoRelPosix);
+    if (kind) {
+      hit = { kind, target: targetPath };
+      break;
+    }
+  }
+  if (!hit) {
+    const shellCmd = extractShellCommand(parsed);
+    if (shellCmd) {
+      hit = inspectShellCommandForProtectedWrite(repoRoot, cwd, shellCmd);
+    }
+  }
+  if (!hit) return;
 
-  const repoRelPosix = resolveRepoRelativePosix(repoRoot, cwd, targetPath);
-  if (!repoRelPosix) return; // Strictly outside repository -> never falsely block!
-
-  const isConflicting = CONFLICTING_REL_PATTERNS.some((re) => re.test(repoRelPosix));
-  if (!isConflicting) return;
-
-  const detail = `${message} (Target: "${targetPath}")`;
+  const baseMsg = hit.kind === 'store' ? storeMessage : message;
+  const detail = `${baseMsg} (Target: "${hit.target}")`;
 
   if (mode === 'block') {
     emitBlock(detail);
