@@ -1,0 +1,50 @@
+id: v090-strong-governance
+title: V090 Strong Governance
+mode: full
+phase: archive
+createdAt: 2026-12-22T12:42:23.206Z
+updatedAt: 2026-12-22T13:09:26.157Z
+baseSha: 487c84988268987ef820280016b7020aacca1866
+baseTree: 036ddec930d6dd5bfe257e2edd427c4cb4cd098c
+verifiedAt: 2026-12-22T13:09:20.668Z
+verifiedFingerprint: a93819f9e1bae60c
+verifiedArtifactsFingerprint: 6c0f44309eb0ed59
+verifiedCommandsDigest: ee6408ef5ab52de2
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-22T12:45:22.894Z
+  prodFingerprintAtRed: 1b58a11fe411646d
+  testFiles:
+    - tests/v090-strong-governance.test.ts
+  failedCount: 3
+  allowNoRedReason: RED recorded at 1b58a11fe411646d before implementation; [S1]
+    only added cross-platform stubBin PATH for host lacking go binary without
+    weakening any assertion
+probe:
+  probeHash: 1744cb2aeaa0aad6
+  codeFingerprint: a93819f9e1bae60c
+  specHash: ce139ef30f04d494
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 3017
+  attempts: 1
+  updatedAt: 2026-12-22T13:06:54.646Z
+  probeFiles:
+    - specrule/changes/v090-strong-governance/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v090-strong-governance/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: a93819f9e1bae60c
+  artifactsFingerprint: 6c0f44309eb0ed59
+  updatedAt: 2026-12-22T13:09:23.865Z
+  notes: "Verified STRICT change (11 prod file(s), probe 4 cases / 12 assertions
+    PASS). [RED waived: RED recorded at 1b58a11fe411646d before implementation;
+    [S1] only added cross-platform stubBin PATH for host lacking go binary
+    without weakening any assertion]"

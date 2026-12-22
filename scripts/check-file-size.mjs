@@ -16,7 +16,7 @@ const DEFAULT_MAX_LINES = 800;
  * Entries may only be lowered or removed as files are split — never raised.
  */
 const LEGACY_RATCHET_CEILINGS = {
-  'src/core/spec-index.ts': 2090,
+  'src/core/spec-index.ts': 1460,
   'src/core/review-planner.ts': 1765,
   'src/adapters/installer.ts': 1365,
   'src/commands/verify.ts': 1275,

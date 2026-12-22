@@ -8,6 +8,7 @@ import {
   type RedCommandSpecializationResult,
   type RedSpecializationFailureCode
 } from './driver-specializers.js';
+import { synthesizeBareTestFileRedTokens } from './js-python-specializers.js';
 import { getAllLanguageDrivers, type LanguageId } from './language-drivers.js';
 import {
   isContainedInRoot,
@@ -100,6 +101,7 @@ export function parseSafeTargetedRedCommand(
   }
 
   let verifiedFileCount = 0;
+  const safeArgs = tokens.slice(1, argStartIdx);
   for (let i = argStartIdx; i < tokens.length; i++) {
     const arg = tokens[i]!;
     if (arg.startsWith('-')) {
@@ -111,19 +113,29 @@ export function parseSafeTargetedRedCommand(
           arg === '-f' ||
           arg === '--failfast'
         ) {
+          safeArgs.push(arg);
           continue;
         }
         return null;
       }
+      if (arg === '--test-name-pattern' && i + 1 < tokens.length) {
+        const pat = tokens[i + 1]!;
+        if (!pat || pat.startsWith('-') || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) return null;
+        safeArgs.push(arg, pat);
+        i++;
+        continue;
+      }
       if (arg.startsWith('--test-name-pattern=')) {
         const pat = arg.slice('--test-name-pattern='.length);
-        if (!pat || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) return null;
+        if (!pat || pat.startsWith('-') || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) return null;
+        safeArgs.push(arg);
         continue;
       }
       return null;
     }
 
     if (verifyInRepoNonSymlinkTestFile(projectRoot, canonicalRoot, arg)) {
+      safeArgs.push(path.posix.normalize(arg.replace(/\\/g, '/')).replace(/^\.\//, ''));
       verifiedFileCount++;
       continue;
     }
@@ -131,6 +143,7 @@ export function parseSafeTargetedRedCommand(
       runnerKind === 'python-unittest' &&
       resolvePythonUnittestDottedTestFile(projectRoot, canonicalRoot, arg) !== null
     ) {
+      safeArgs.push(arg);
       verifiedFileCount++;
       continue;
     }
@@ -138,7 +151,7 @@ export function parseSafeTargetedRedCommand(
   }
 
   if (verifiedFileCount === 0) return null;
-  return { exe: resolvedExe, args: tokens.slice(1) };
+  return { exe: resolvedExe, args: safeArgs };
 }
 
 export function parseStrictArgvTokens(command: string): string[] | null {
@@ -192,7 +205,34 @@ export function diagnoseTrustedBaseRedSpecialization(
       reason: 'Command contains disallowed shell syntax or unclosed quotes.'
     };
   }
-  const rawExe = scopedTokens[0]!;
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = fs.realpathSync.native(canonicalRoot);
+  } catch {
+    // Keep resolved root
+  }
+
+  let effectiveScopedTokens = scopedTokens;
+  const baseHead = baseTokens.map((t) => t.toLowerCase());
+  // Safely expand bare verified in-repo test file path (`--test tests/foo.test.mjs`) against trusted base command
+  if (
+    scopedTokens.length === 1 &&
+    !RED_SHELL_METACHAR_RE.test(scopedTokens[0]!) &&
+    verifyInRepoNonSymlinkTestFile(projectRoot, canonicalRoot, scopedTokens[0]!)
+  ) {
+    const synthesized = synthesizeBareTestFileRedTokens(
+      projectRoot,
+      canonicalRoot,
+      scopedTokens[0]!,
+      baseTokens,
+      baseHead
+    );
+    if (synthesized) {
+      effectiveScopedTokens = synthesized;
+    }
+  }
+
+  const rawExe = effectiveScopedTokens[0]!;
   if (rawExe.includes('/') || rawExe.includes('\\') || rawExe.includes(':')) {
     return {
       matched: false,
@@ -201,20 +241,13 @@ export function diagnoseTrustedBaseRedSpecialization(
     };
   }
 
-  let canonicalRoot = path.resolve(projectRoot);
-  try {
-    canonicalRoot = fs.realpathSync.native(canonicalRoot);
-  } catch {
-    // Keep resolved root
-  }
-
   const ctx = {
     projectRoot,
     canonicalRoot,
-    scopedTokens,
+    scopedTokens: effectiveScopedTokens,
     baseTokens,
-    baseHead: baseTokens.map((t) => t.toLowerCase()),
-    scopedHead: scopedTokens.map((t) => t.toLowerCase())
+    baseHead,
+    scopedHead: effectiveScopedTokens.map((t) => t.toLowerCase())
   };
 
   for (const driver of getAllLanguageDrivers()) {

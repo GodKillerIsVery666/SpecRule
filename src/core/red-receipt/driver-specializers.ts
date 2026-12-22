@@ -10,6 +10,12 @@ export const SAFE_TEST_NAME_PATTERN_RE = /^[A-Za-z0-9_.\s\-\[\]:/]+$/;
 const SAFE_RUST_OR_TEST_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_:-]{0,120}$/;
 const SAFE_BARE_EXE_NAME_RE = /^[A-Za-z0-9._-]+$/;
 
+import {
+  specializeJestRed,
+  specializeNodeTestRed,
+  specializeUnittestRed
+} from './js-python-specializers.js';
+
 export {
   specializeCppRed,
   specializeDotnetRed,
@@ -113,9 +119,31 @@ export function verifyInRepoNonSymlinkTestFile(
   canonicalRoot: string,
   rawArg: string
 ): boolean {
-  if (!rawArg || path.isAbsolute(rawArg) || /^[A-Za-z]:/.test(rawArg)) return false;
-  const norm = path.posix.normalize(toPosixPath(rawArg).replace(/\\/g, '/')).replace(/^\.\//, '');
-  if (!norm || norm === '.' || norm === '..' || norm.startsWith('../') || !isTestSourcePath(norm)) {
+  if (
+    !rawArg ||
+    rawArg.startsWith('/') ||
+    rawArg.startsWith('\\') ||
+    path.isAbsolute(rawArg) ||
+    /^[A-Za-z]:/.test(rawArg)
+  ) {
+    return false;
+  }
+  const rawPosix = toPosixPath(rawArg).replace(/\\/g, '/');
+  const rawSegments = rawPosix.split('/');
+  // Reject ANY raw `..` segment BEFORE lexical normalization so `symlink/../tests/foo.ts`
+  // can NEVER fold past an intermediate symlink check!
+  if (rawSegments.some((seg, idx) => seg === '..' || (seg === '' && idx > 0))) {
+    return false;
+  }
+  const norm = path.posix.normalize(rawPosix).replace(/^\.\//, '');
+  if (
+    !norm ||
+    norm === '.' ||
+    norm === '..' ||
+    norm.startsWith('/') ||
+    norm.startsWith('../') ||
+    !isTestSourcePath(norm)
+  ) {
     return false;
   }
   const parts = norm.split('/');
@@ -160,8 +188,13 @@ export function hasExactBasePrefix(baseTokens: readonly string[], scopedTokens: 
   );
 }
 
-/** 1. JS / TS (`npx vitest run` or `vitest run`) */
+/** 1. JS / TS (`npx vitest run`, `vitest run`, `npx jest`, `jest`, or `node --test`) */
 export function specializeJsRed(ctx: RedCommandSpecializationContext): RedDriverAttemptResult {
+  const nodeAttempt = specializeNodeTestRed(ctx);
+  if (nodeAttempt.applicable) return nodeAttempt;
+  const jestAttempt = specializeJestRed(ctx);
+  if (jestAttempt.applicable) return jestAttempt;
+
   const { projectRoot, canonicalRoot, baseTokens, scopedTokens, baseHead, scopedHead } = ctx;
   const isBaseNpxVitest =
     baseHead.length === 3 && baseHead[0] === 'npx' && baseHead[1] === 'vitest' && baseHead[2] === 'run';
@@ -338,12 +371,28 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
   if (hasAnyShellMeta(scopedTokens)) {
     return { applicable: true, matched: false, reasonCode: 'INVALID_SHELL_SYNTAX', reason: 'Disallowed shell metacharacter in cargo test command.' };
   }
-  if (!hasExactBasePrefix(baseTokens, scopedTokens)) {
-    return { applicable: true, matched: false, reasonCode: 'PREFIX_MISMATCH', reason: 'cargo test specialization must extend the trusted base command verbatim.' };
-  }
-  const appended = scopedTokens.slice(baseTokens.length);
-  let targetCount = 0;
+  let appended: string[];
   let seenDoubleDash = baseTokens.includes('--');
+  if (hasExactBasePrefix(baseTokens, scopedTokens)) {
+    appended = scopedTokens.slice(baseTokens.length);
+  } else {
+    const baseDdIdx = baseTokens.indexOf('--');
+    const scopedDdIdx = scopedTokens.indexOf('--');
+    const baseSuffix = baseDdIdx !== -1 ? baseTokens.slice(baseDdIdx) : [];
+    const matchesPreAndPost =
+      baseDdIdx !== -1 &&
+      scopedDdIdx > baseDdIdx &&
+      scopedTokens.length > baseTokens.length &&
+      baseTokens.slice(0, baseDdIdx).every((tok, idx) => scopedTokens[idx] === tok) &&
+      scopedTokens.length - scopedDdIdx === baseSuffix.length &&
+      baseSuffix.every((tok, idx) => scopedTokens[scopedDdIdx + idx] === tok);
+    if (!matchesPreAndPost) {
+      return { applicable: true, matched: false, reasonCode: 'PREFIX_MISMATCH', reason: 'cargo test specialization must extend the trusted base command verbatim.' };
+    }
+    appended = scopedTokens.slice(baseDdIdx, scopedDdIdx);
+    seenDoubleDash = false;
+  }
+  let targetCount = 0;
   for (let i = 0; i < appended.length; i++) {
     const arg = appended[i]!;
     if (arg === '--') {
@@ -406,8 +455,11 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
   return { applicable: true, matched: true, result: { exe: cargoExe, args: scopedTokens.slice(1) } };
 }
 
-/** 3. Python (`pytest` or `python[3] [-B] -m pytest`) */
+/** 3. Python (`pytest`, `python[3] [-B] -m pytest`, or `python[3] [-B] -m unittest`) */
 export function specializePythonRed(ctx: RedCommandSpecializationContext): RedDriverAttemptResult {
+  const unittestAttempt = specializeUnittestRed(ctx);
+  if (unittestAttempt.applicable) return unittestAttempt;
+
   const { projectRoot, canonicalRoot, baseTokens, scopedTokens, baseHead, scopedHead } = ctx;
   const isBasePytest =
     (baseHead.length === 1 && baseHead[0] === 'pytest') ||

@@ -17,9 +17,8 @@ import { computeArtifactsFingerprint } from '../core/fingerprint.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import type { ChangeReviewRecord, ReviewTier } from '../types.js';
 import {
+  buildStrictProbeActionGuidance,
   computeChangeSpecHash,
-  detectProjectProbeLang,
-  probeFileHint,
   verifyProbeReceiptConsistency
 } from '../core/probe-runner.js';
 import { renderArchivedFlowBanner } from '../core/protocol.js';
@@ -719,7 +718,6 @@ export async function runFinishCommand(
       const probeReady = probePassed || probeAdjudicatedSpecGap;
 
       if (!probeReady) {
-        const probeHint = probeFileHint(detectProjectProbeLang(projectRoot));
         const escapeShellDoubleQuoted = (raw: string): string =>
           raw
             .replace(/\\/g, '\\\\')
@@ -733,7 +731,13 @@ export async function runFinishCommand(
             ? `specrule finish ${changeId} --allow-no-red "${escapeShellDoubleQuoted(waiverRequested)}"`
             : `specrule finish ${changeId}`;
         const finishRerunMd = wrapMdCode(finishRerunCmd);
-        const nextCmd = `1) Dispatch 1 blind subagent on ${relBrief} to write 1 probe file (${probeHint}, <=4 cases, <=12 assertions, <=150 code lines) & run \`specrule probe ${changeId}\`  2) If PASS -> re-run ${finishRerunMd}; if FAIL -> fix prod bug & re-run probe + ${finishRerunMd} (or adjudicate spec-gap via \`specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --adjudicate-probe spec-gap --probe-note "UNSPECIFIED: ..."\`).`;
+        const { nextCmd } = buildStrictProbeActionGuidance({
+          projectRoot,
+          changeId,
+          relBrief,
+          productionFiles: plan.productionFiles,
+          finishRerunMd
+        });
         if (options.json) {
           console.log(
             JSON.stringify(

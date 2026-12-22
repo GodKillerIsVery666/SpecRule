@@ -23,6 +23,10 @@ export {
   splitIdentifierWords
 } from './probe-runner/static-audit.js';
 export {
+  buildStrictProbeActionGuidance,
+  type StrictProbeGuidanceParams
+} from './probe-runner/probe-hint.js';
+export {
   promoteChangeProbes,
   runChangeProbes,
   runProbes
