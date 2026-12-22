@@ -1,0 +1,454 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { SpecRuleConfig } from '../../types.js';
+import { loadConfig } from '../config.js';
+import { SpecRuleError } from '../errors.js';
+import { toPosixPath } from '../paths.js';
+import { countAssertionsInTestContent, extractTestBlocks } from '../red-receipt.js';
+import { hasForbiddenTestsImport, probeReferencesProdCode } from './import-guard.js';
+import { collectDeclaredSpecTokens } from './receipt-store.js';
+import {
+  MAX_PROBE_ASSERTIONS,
+  MAX_PROBE_CASES,
+  MAX_PROBE_FILES,
+  MAX_PROBE_LINES,
+  TAUTOLOGY_ONLY_REGEX,
+  type ProbeHintLang
+} from './types.js';
+
+export function assertProbeStackMatchesRepo(projectRoot: string, probeRelPaths: string[]): void {
+  const compiledExts = probeRelPaths
+    .map((p) => path.extname(p).toLowerCase())
+    .filter((ext) => /\.(?:c|cc|cpp|cxx|cs|java|kt|rs|go)$/.test(ext));
+  if (compiledExts.length === 0) return;
+
+  const SKIP_SCAN = new Set([
+    '.git',
+    'node_modules',
+    'specrule',
+    'dist',
+    'build',
+    'target',
+    '.venv',
+    'venv',
+    '__pycache__'
+  ]);
+
+  let hasNativeProd = false;
+  const matchedFamilies = new Set<string>();
+  const familyOfExt = (ext: string): string => {
+    if (ext === '.rs') return 'rust';
+    if (ext === '.go') return 'go';
+    if (ext === '.cs') return 'csharp';
+    if (ext === '.java' || ext === '.kt') return 'jvm';
+    return 'cpp';
+  };
+
+  const stack: Array<{ dir: string; depth: number }> = [{ dir: projectRoot, depth: 0 }];
+  while (stack.length > 0) {
+    const { dir, depth } = stack.pop()!;
+    if (depth > 5) continue;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (SKIP_SCAN.has(entry.name) || entry.name.startsWith('.')) continue;
+        stack.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+      } else if (entry.isFile()) {
+        const lower = entry.name.toLowerCase();
+        const rel = toPosixPath(path.relative(projectRoot, path.join(dir, entry.name)));
+        if (
+          /^(?:src|lib|app|packages)\//.test(rel) &&
+          /\.(?:[cm]?[jt]sx?|py)$/.test(lower) &&
+          !/(?:\.(?:test|spec)\.[a-z0-9]+$|^test_.*\.py$|_test\.py$)/.test(lower)
+        ) {
+          hasNativeProd = true;
+        }
+        if (lower === 'cargo.toml' || lower.endsWith('.rs')) matchedFamilies.add('rust');
+        if (lower === 'go.mod' || lower.endsWith('.go')) matchedFamilies.add('go');
+        if (/\.(?:cs|csproj|sln|fsproj)$/.test(lower)) matchedFamilies.add('csharp');
+        if (
+          lower === 'pom.xml' ||
+          lower === 'build.gradle' ||
+          lower === 'build.gradle.kts' ||
+          lower.endsWith('.java') ||
+          lower.endsWith('.kt')
+        ) {
+          matchedFamilies.add('jvm');
+        }
+        if (
+          lower === 'cmakelists.txt' ||
+          lower === 'makefile' ||
+          /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/.test(lower)
+        ) {
+          matchedFamilies.add('cpp');
+        }
+      }
+    }
+  }
+
+  if (!hasNativeProd) return;
+  for (const rel of probeRelPaths) {
+    const ext = path.extname(rel).toLowerCase();
+    if (!/\.(?:c|cc|cpp|cxx|cs|java|kt|rs|go)$/.test(ext)) continue;
+    const fam = familyOfExt(ext);
+    if (!matchedFamilies.has(fam)) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Polyglot probe mismatch — "${rel}" targets compiled stack "${fam}", but this repository contains JS/TS/Python production code with no matching "${fam}" sources or manifests. Write a native probe matching the repository stack.`
+      );
+    }
+  }
+}
+
+export function assertProbeCommandNotReusingOrdinaryTestCmd(
+  config: SpecRuleConfig,
+  command: string,
+  probeRelPaths: string[],
+  mountedCount: number
+): void {
+  if (mountedCount > 0) return;
+  const trimmed = command.trim();
+  const referencesProbe =
+    trimmed.includes('.probes') || probeRelPaths.some((p) => trimmed.includes(path.basename(p)));
+  if (referencesProbe) return;
+  const ordinaryCmds = [
+    config.verification.testCommand,
+    config.verification.lintCommand,
+    config.verification.buildCommand
+  ]
+    .map((c) => c?.trim())
+    .filter((c): c is string => Boolean(c));
+  if (ordinaryCmds.includes(trimmed)) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: Refusing to reuse ordinary verification command ("${trimmed}") as a probe command when no probe file was mounted and the command does not target .probes/.`
+    );
+  }
+}
+
+function countEffectiveCodeLines(normalized: string): number {
+  let count = 0;
+  let inBlockComment = false;
+  for (const rawLine of normalized.split('\n')) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    if (inBlockComment) {
+      const endIdx = line.indexOf('*/');
+      if (endIdx === -1) continue;
+      inBlockComment = false;
+      line = line.slice(endIdx + 2).trim();
+      if (!line) continue;
+    }
+    if (line.startsWith('/*')) {
+      const endIdx = line.indexOf('*/', 2);
+      if (endIdx === -1) {
+        inBlockComment = true;
+        continue;
+      }
+      line = line.slice(endIdx + 2).trim();
+      if (!line) continue;
+    }
+    if (line.startsWith('//') || line.startsWith('#')) continue;
+    count += 1;
+  }
+  return count;
+}
+
+export function probeFileHint(lang: ProbeHintLang): string {
+  switch (lang) {
+    case 'python':
+      return '.probes/__sr_probe_adversarial.py (unittest.TestCase)';
+    case 'go':
+      return '.probes/sr_probe_adversarial_test.go';
+    case 'rust':
+      return '.probes/__sr_probe_adversarial.rs';
+    case 'csharp':
+      return '.probes/__sr_probe_adversarial.cs';
+    case 'java':
+      return '.probes/SrProbeAdversarialTest.java';
+    case 'cpp':
+      return '.probes/__sr_probe_adversarial.cpp';
+    default:
+      return '.probes/__sr_probe_adversarial.test.ts';
+  }
+}
+
+export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
+  try {
+    const cfg = loadConfig(projectRoot);
+    const cmds = `${cfg.verification.testCommand ?? ''} ${cfg.verification.probeCommand ?? ''}`.toLowerCase();
+    if (/\bcargo\b/.test(cmds)) return 'rust';
+    if (/\bgo\s+test\b/.test(cmds)) return 'go';
+    if (/\bdotnet\b/.test(cmds)) return 'csharp';
+    if (/\b(?:mvn|gradle|gradlew|javac)\b|\bjava\s+(?:-|[a-z0-9_./\\])/.test(cmds)) return 'java';
+    if (/\bctest\b/.test(cmds)) return 'cpp';
+    if (/(?:^|[;&|]\s*|\s)(?:pytest|python3?|py)(?:\.exe)?(?:\s|$)|\bunittest\b/.test(cmds)) {
+      return 'python';
+    }
+  } catch {
+    // Fallback to manifest probing
+  }
+  if (fs.existsSync(path.join(projectRoot, 'Cargo.toml'))) return 'rust';
+  if (fs.existsSync(path.join(projectRoot, 'go.mod'))) return 'go';
+  if (
+    fs.existsSync(path.join(projectRoot, 'pyproject.toml')) ||
+    fs.existsSync(path.join(projectRoot, 'setup.py')) ||
+    fs.existsSync(path.join(projectRoot, 'requirements.txt'))
+  ) {
+    return 'python';
+  }
+  if (
+    fs.existsSync(path.join(projectRoot, 'pom.xml')) ||
+    fs.existsSync(path.join(projectRoot, 'build.gradle')) ||
+    fs.existsSync(path.join(projectRoot, 'build.gradle.kts'))
+  ) {
+    return 'java';
+  }
+  if (fs.existsSync(path.join(projectRoot, 'CMakeLists.txt'))) return 'cpp';
+  try {
+    const rootEntries = fs.readdirSync(projectRoot);
+    if (rootEntries.some((f) => /\.(?:sln|csproj|fsproj)$/i.test(f))) return 'csharp';
+  } catch {
+    // Ignore unreadable root
+  }
+  const srcDir = path.join(projectRoot, 'src');
+  if (fs.existsSync(srcDir)) {
+    const counts: Record<ProbeHintLang, number> = {
+      java: 0,
+      rust: 0,
+      go: 0,
+      csharp: 0,
+      cpp: 0,
+      python: 0,
+      js: 0
+    };
+    try {
+      const stack: Array<{ dir: string; depth: number }> = [{ dir: srcDir, depth: 0 }];
+      while (stack.length > 0) {
+        const { dir, depth } = stack.pop()!;
+        if (depth > 5) continue;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          if (entry.isDirectory()) {
+            if (!entry.name.startsWith('.') && entry.name !== '__pycache__' && entry.name !== 'node_modules') {
+              stack.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+            }
+            continue;
+          }
+          if (!entry.isFile()) continue;
+          const lower = entry.name.toLowerCase();
+          if (/\.(?:java|kt)$/.test(lower)) counts.java++;
+          else if (lower.endsWith('.rs')) counts.rust++;
+          else if (lower.endsWith('.go')) counts.go++;
+          else if (lower.endsWith('.cs')) counts.csharp++;
+          else if (/\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/.test(lower)) counts.cpp++;
+          else if (lower.endsWith('.py')) counts.python++;
+          else if (/\.[cm]?[jt]sx?$/.test(lower)) counts.js++;
+        }
+      }
+      const priorityOrder: ProbeHintLang[] = ['java', 'rust', 'go', 'csharp', 'cpp', 'python', 'js'];
+      let bestLang: ProbeHintLang = 'js';
+      let bestCount = 0;
+      for (const lang of priorityOrder) {
+        if (counts[lang] > bestCount) {
+          bestCount = counts[lang];
+          bestLang = lang;
+        }
+      }
+      if (bestCount > 0) return bestLang;
+    } catch {
+      // Ignore unreadable src
+    }
+  }
+  return 'js';
+}
+
+export function splitIdentifierWords(text: string): string[] {
+  const tokens: string[] = [];
+  for (const rawWord of text.split(/[^A-Za-z0-9]+/)) {
+    if (!rawWord) continue;
+    // Split CamelCase ONLY when uppercase starts a lowercase word (`TestInvariantAuth` -> `Test`, `Invariant`, `Auth`),
+    // keeping trailing single uppercase suffixes like `InvariantX` intact so `InvariantX` never falsely matches `Invariant`.
+    const parts = rawWord
+      .replace(/([a-z])([A-Z]+\d+)/g, '$1 $2')
+      .replace(/([a-z0-9])([A-Z][a-z])/g, '$1 $2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .split(' ');
+    for (const p of parts) {
+      if (p) tokens.push(p);
+    }
+  }
+  return tokens;
+}
+
+export function staticAuditProbeFiles(
+  projectRoot: string,
+  changeDir: string,
+  probeRelPaths: string[]
+): { probeHash: string; specHash: string; caseCount: number; assertionCount: number } {
+  const expectedHint = probeFileHint(detectProjectProbeLang(projectRoot));
+  if (probeRelPaths.length === 0) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: No probe files found under specrule/changes/<id>/.probes/ (expected ${expectedHint}).`
+    );
+  }
+
+  if (probeRelPaths.length > MAX_PROBE_FILES) {
+    const foundNames = probeRelPaths.map((p) => path.posix.basename(p)).join(', ');
+    throw new SpecRuleError(
+      'PROBE_TOO_LARGE',
+      `PROBE_TOO_LARGE: Found ${probeRelPaths.length} probe files (${foundNames}; hard limit <= ${MAX_PROBE_FILES}). Delete extra files and consolidate into 1 focused ${expectedHint} file (2-${MAX_PROBE_CASES} cases, <= ${MAX_PROBE_ASSERTIONS} assertions, <= ${MAX_PROBE_LINES} lines).`
+    );
+  }
+
+  const specInfo = collectDeclaredSpecTokens(changeDir);
+  const hash = crypto.createHash('sha256');
+  let totalCases = 0;
+  let totalAssertions = 0;
+  let totalLines = 0;
+  let referencesProdCode = false;
+  const untaggedCases: string[] = [];
+  const unknownTags: string[] = [];
+
+  for (const rel of probeRelPaths) {
+    const abs = path.join(projectRoot, ...rel.split('/'));
+    const raw = fs.readFileSync(abs, 'utf8');
+    const normalized = raw.replace(/\r\n/g, '\n');
+    totalLines += countEffectiveCodeLines(normalized);
+    hash.update(`PR:${rel}:${normalized}\0`);
+
+    if (hasForbiddenTestsImport(raw, rel)) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Probe "${rel}" imports from tests/. Adversarial probes MUST test public production APIs independently without sharing implementer test helpers.`
+      );
+    }
+
+    const blocks = extractTestBlocks(raw);
+    const assertions = countAssertionsInTestContent(raw);
+    totalCases += blocks.length;
+    totalAssertions += assertions;
+
+    // Validate probe case titles (plus adjacent comment context for Go/Rust/C/C++/C#/Java/Python)
+    // cite declared [Sn] / Invariant tags when the change's spec defines explicit IDs
+    if (specInfo.scenarioIds.size > 0) {
+      for (const b of blocks) {
+        const tagSource = `${b.id} ${b.headerContext ?? ''}`;
+        const rawBracketTokens = Array.from(
+          new Set(
+            Array.from(tagSource.matchAll(/\[([A-Za-z][A-Za-z0-9_-]*)\]/g)).map((m) =>
+              m[1]!.toUpperCase()
+            )
+          )
+        );
+        const identWords = splitIdentifierWords(tagSource);
+        const identWordsUpper = new Set(identWords.map((w) => w.toUpperCase()));
+        const declaredTagHits = rawBracketTokens.filter(
+          (tag) => /^I\d+$/.test(tag) || specInfo.scenarioIds.has(tag)
+        );
+        const hasDeclaredIdentScenario = Array.from(specInfo.scenarioIds).some((id) =>
+          identWordsUpper.has(id)
+        );
+        const unknownScenarioLikeTags = rawBracketTokens.filter(
+          (tag) =>
+            !/^I\d+$/.test(tag) &&
+            !specInfo.scenarioIds.has(tag) &&
+            /^[A-Z]+\d+$/.test(tag)
+        );
+        const hasInvariantTag =
+          identWordsUpper.has('INVARIANT') ||
+          /不变量/.test(tagSource) ||
+          rawBracketTokens.some((tag) => /^I\d+$/.test(tag));
+        const hasUnspecifiedTag = identWordsUpper.has('UNSPECIFIED');
+        for (const tag of unknownScenarioLikeTags) {
+          unknownTags.push(`[${tag}] in "${b.id}"`);
+        }
+        if (
+          declaredTagHits.length === 0 &&
+          !hasDeclaredIdentScenario &&
+          unknownScenarioLikeTags.length === 0 &&
+          !hasInvariantTag &&
+          !hasUnspecifiedTag
+        ) {
+          untaggedCases.push(b.id);
+        }
+      }
+    }
+
+    // Detect trivial tautology-only probes
+    const tautologies = raw.match(TAUTOLOGY_ONLY_REGEX)?.length ?? 0;
+    if (assertions > 0 && tautologies >= assertions) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Probe "${rel}" contains only trivial tautology assertions (e.g. expect(true).toBe(true)). Write real adversarial assertions against production code.`
+      );
+    }
+
+    if (probeReferencesProdCode(raw, projectRoot, rel)) {
+      referencesProdCode = true;
+    }
+  }
+
+  if (totalLines > MAX_PROBE_LINES) {
+    throw new SpecRuleError(
+      'PROBE_TOO_LARGE',
+      `PROBE_TOO_LARGE: Probe file has ${totalLines} non-blank/non-comment code lines (hard limit <= ${MAX_PROBE_LINES}). Keep probes razor-focused.`
+    );
+  }
+  if (totalCases > MAX_PROBE_CASES) {
+    throw new SpecRuleError(
+      'PROBE_TOO_LARGE',
+      `PROBE_TOO_LARGE: Probe defines ${totalCases} test case(s) (hard limit <= ${MAX_PROBE_CASES}). Focus only on highest-risk failure classes.`
+    );
+  }
+  if (totalAssertions > MAX_PROBE_ASSERTIONS) {
+    throw new SpecRuleError(
+      'PROBE_TOO_LARGE',
+      `PROBE_TOO_LARGE: Probe contains ${totalAssertions} assertion(s) (hard limit <= ${MAX_PROBE_ASSERTIONS}).`
+    );
+  }
+  if (totalCases < 2) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: Found only ${totalCases} probe test case(s) (minimum 2 required for adversarial probe evidence).`
+    );
+  }
+  if (totalAssertions < 2) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      `PROBE_INVALID: Found only ${totalAssertions} assertion(s) across probe files (minimum 2 real assertions required).`
+    );
+  }
+  if (!referencesProdCode) {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      'PROBE_INVALID: Probe files do not appear to import any production module (src/lib/dist/app). Probes must exercise real production APIs.'
+    );
+  }
+  if (unknownTags.length > 0) {
+    throw new SpecRuleError(
+      'PROBE_TAG_UNSPECIFIED',
+      `PROBE_TAG_UNSPECIFIED: Probe references scenario tag(s) not declared in current spec: ${unknownTags.join(', ')}. Do NOT invent requirements outside the spec.`
+    );
+  }
+  if (untaggedCases.length > 0) {
+    const validHint = Array.from(specInfo.scenarioIds).slice(0, 6).map((s) => `[${s}]`).join(', ');
+    throw new SpecRuleError(
+      'PROBE_TAG_UNSPECIFIED',
+      `PROBE_TAG_UNSPECIFIED: Probe case(s) must cite a declared spec scenario (${validHint}) or "Invariant" in their title: ${untaggedCases.join('; ')}.`
+    );
+  }
+
+  return {
+    probeHash: hash.digest('hex').slice(0, 16),
+    specHash: specInfo.specHash,
+    caseCount: totalCases,
+    assertionCount: totalAssertions
+  };
+}

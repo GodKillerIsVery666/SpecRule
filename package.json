@@ -65,6 +65,7 @@
     "build": "tsc -p tsconfig.json",
     "prepare": "node -e \"import('node:fs').then(async fs => { if (fs.existsSync('tsconfig.json') && fs.existsSync('src')) { const { execSync } = await import('node:child_process'); execSync('npm run build', { stdio: 'inherit' }); } })\"",
     "typecheck": "tsc --noEmit",
+    "lint:size": "node scripts/check-file-size.mjs",
     "pretest": "npm run build",
     "test": "vitest run",
     "test:watch": "vitest",

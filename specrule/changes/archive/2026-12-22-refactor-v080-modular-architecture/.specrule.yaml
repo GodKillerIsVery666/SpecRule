@@ -1,0 +1,45 @@
+id: refactor-v080-modular-architecture
+title: v0.8.0 Phase 1-2 五大核心模块渐进式拆解与 CI 行数红线
+mode: full
+phase: archive
+createdAt: 2026-12-22T02:14:29.379Z
+updatedAt: 2026-12-22T02:36:50.488Z
+baseSha: e16b511df18e8dfa021f977289f8ae87490ffe88
+baseTree: 283417ceab6afc94438dbf613651fd0078c4cf9d
+verifiedAt: 2026-12-22T02:36:08.688Z
+verifiedFingerprint: 3210a0681c1f3ad0
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-22T02:15:58.955Z
+  prodFingerprintAtRed: 88fb87f8f18ca286
+  testFiles:
+    - tests/v080-modular-architecture.test.ts
+  failedCount: 2
+probe:
+  probeHash: d6f207571fcd4fff
+  codeFingerprint: 3210a0681c1f3ad0
+  specHash: bec109f204be9d19
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 2941
+  attempts: 1
+  updatedAt: 2026-12-22T02:36:17.734Z
+  probeFiles:
+    - specrule/changes/refactor-v080-modular-architecture/.probes/__sr_probe_v080_refactor.test.ts
+  command: npx vitest run --config
+    "specrule/changes/refactor-v080-modular-architecture/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 3210a0681c1f3ad0
+  artifactsFingerprint: a3b1f95db989980c
+  updatedAt: 2026-12-22T02:36:46.116Z
+  notes: Phase 1-2 纯架构模块化拆解：5 大巨型单文件（13,505 行）无行为漂移拆为 39 个 <=800 行内聚子模块与 5 个薄
+    Facade，新增 8 语言表驱动 language-drivers.ts 与 CI 行数硬守卫
+    scripts/check-file-size.mjs；盲测探针 d6f207571fcd4fff 复现 3 项边界缺陷修复后 4/4
+    PASS（11/11 断言），全仓 45 套测试全绿。

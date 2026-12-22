@@ -744,6 +744,20 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 - **WHEN** `guardMode: block` 下触发 `Edit`/`Write`/`MultiEdit` 修改 `specrule/.stores/org/spec.md` 或 `specrule/stores.lock`，或触发 `Bash` 执行 `echo hi > docs/plans/x.md`、`Set-Content docs/plans/x.md "hi"`、`specrule status; echo x > docs/plans/a.md`、`specrule status > docs/plans/a.md`、`tee specrule/.stores/org/spec.md`
 - **THEN** `pre-tool-guard.mjs` MUST 拦截拒绝（deny / exit 2）；而对 `cat specrule/.stores/org/spec.md`、`rg foo docs/plans`、`git status`、`echo ok 2>&1`、`specrule sync --stores`、`specrule context src/a.ts --refresh-stores` MUST 静默放行零误报
 
+### Requirement: 核心引擎模块化拆解与薄 Facade 兼容导出
+五大核心模块（`red-receipt`、`probe-runner`、`worktree-manager`、`change-manager`、`traceability`）MUST 拆分为单一职责子目录模块，且原 `src/core/<module>.ts` 入口 MUST 作为薄 Facade 完整重导出全部既有公开 API（零破坏既有调用方与契约测试）；同时 MUST 提供纯 TypeScript 表驱动 8 语言 `LanguageDriver` 注册表（覆盖 `js`、`python`、`go`、`rust`、`java`、`csharp`、`cpp`、`kotlin`），严禁引入任何原生二进制或 WASM 运行时依赖。
+
+#### Scenario: [S1] 薄 Facade 公开 API 全量兼容与表驱动 LanguageDriver 注册
+- **WHEN** 外部调用方从 `src/core/{red-receipt,probe-runner,worktree-manager,change-manager,traceability}.ts` 导入全部既有公开函数/常量，并查询 `LANGUAGE_DRIVERS` 注册表（按语言 ID 或文件扩展名检索 8 种语言）
+- **THEN** 所有既有导出符号 MUST 保持类型与运行时行为完全一致，且 `LANGUAGE_DRIVERS` MUST 返回 8 种受支持语言的完整驱动定义（含扩展名、注释风格、命令特化契约），不依赖任何原生/WASM 模块
+
+### Requirement: CI 单文件行数硬守卫（防巨型文件回潮）
+仓库 MUST 提供确定性行数检查脚本 `scripts/check-file-size.mjs` 并接入 CI 工作流（`.github/workflows/ci.yml` 与 `package.json#scripts.lint:size`）：五大拆解后模块及其全部子模块与新增文件 MUST 严格 `<=800` 行；其余未拆存量文件 MUST 受只降不升棘轮上限约束；超限时脚本 MUST 以非零退出码阻断 CI 并输出精准超限文件路径与行数。
+
+#### Scenario: [S2] 单文件行数检查通过与超限阻断
+- **WHEN** 在完成拆解的仓库执行 `node scripts/check-file-size.mjs`
+- **THEN** MUST 返回退出码 `0`（五大拆解模块及其全部子模块均 `<=800` 行）；当以临时目录或超限测试文件（如 850 行 `.ts` 文件）调用 `checkFileSizes()` 时 MUST 返回失败并列出超限文件路径与实际行数
+
 ### Invariant: 全链路 SDD×TDD 确定性门禁（RED 守恒、唯一 `[Sn]` 追溯、契约测试防删、`strict` 盲探针与 `specHash`）不得被静默绕过，且所有命令与 Hook 必须跨 Windows/macOS/Linux 原生运行。
 
 ### Invariant: 确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。
@@ -785,3 +799,5 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 ### Invariant: 任何 Delta 合并绝不得静默删减活规范 `Invariant`，任何 Windows 长路径 Worktree 清理兜底绝不得删除主树、未登记目录或符号链接目标，任何 RED 诊断优化绝不得放松 `v0.7.1` 外链 `node_modules` 安全拦截，且 `finish` 绝不得静默覆写同指纹有效审查结论。
 
 ### Invariant: 确定性安全护栏向后兼容不变量
+
+### Invariant: 纯重构零语义漂移不变量

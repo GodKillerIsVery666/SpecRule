@@ -31,6 +31,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: File-size budget guard
+        run: npm run lint:size
+
       - name: Build
         run: npm run build
 
