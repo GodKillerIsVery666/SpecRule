@@ -243,10 +243,10 @@ describe('v0.7.3 blind-audit regression suite (9 findings)', () => {
     expect(errMsg).toContain('"my lock file.txt"');
     fs.unlinkSync(path.join(repo, 'my lock file.txt'));
 
-    // Rewrite slice record with relative path and invoke removeChangeWorktree from a DIFFERENT cwd!
+    // Rewrite slice record with relative path (relative to canonical repoRoot on macOS `/private/var`) and invoke removeChangeWorktree from a DIFFERENT cwd!
     const metaPath = path.join(repo, 'specrule/changes/rel-wt/.specrule.yaml');
     const meta = YAML.parse(fs.readFileSync(metaPath, 'utf8'));
-    meta.worktreeSlices.s1.worktree = path.relative(repo, wt.worktreePath);
+    meta.worktreeSlices.s1.worktree = path.relative(fs.realpathSync.native(repo), wt.worktreePath);
     fs.writeFileSync(metaPath, YAML.stringify(meta));
 
     const res = removeChangeWorktree(repo, 'rel-wt', { slice: 's1', force: true });

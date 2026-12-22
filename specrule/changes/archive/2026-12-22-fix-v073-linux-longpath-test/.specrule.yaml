@@ -1,0 +1,23 @@
+id: fix-v073-linux-longpath-test
+title: 修复 v0.7.3 长路径单测在 Ubuntu /tmp 下不足 260 字符问题
+mode: quick
+phase: archive
+createdAt: 2026-12-21T23:54:44.158Z
+updatedAt: 2026-12-22T00:04:37.903Z
+baseSha: db36237dcf268c0c63b880d44c0f2485fc82c222
+baseTree: 653edaca565ee906fcd6ec728bee7623dd0f474d
+verifiedAt: 2026-12-22T00:04:31.397Z
+verifiedFingerprint: c30d4c630750757f
+review:
+  stage1: skipped
+  stage2: pass
+  tier: light
+  computedTier: light
+  reviewer: host
+  degraded: true
+  fingerprint: c30d4c630750757f
+  artifactsFingerprint: 17e261cc420f36bc
+  updatedAt: 2026-12-22T00:04:34.827Z
+  notes: 已验证动态目录填充使 [S3] 初始仓 <248 字符且 worktree 最深路径在 Windows/macOS/Ubuntu /tmp 恒超
+    260 字符，[S4] 脏主树/脏切片/外部 symlink 负向边界全部拦截，并修复 P2-8 相对 worktree 路径在 macOS
+    /var->/private/var 符号链接临时目录下的 canonical 相对路径计算。

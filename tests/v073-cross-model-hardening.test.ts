@@ -282,8 +282,12 @@ describe('v0.7.3 cross-model hardening', () => {
   // ---------------------------------------------------------------------------
   it('[S3] creates, merges (--clean), removes worktrees over >260-char deep paths and supports idempotent merge --clean retry', () => {
     const outer = makeTempDir('sr-v073-s3-');
-    // Build a deep nested repo root so linked worktree deepest file path exceeds Windows 260-char MAX_PATH
-    const deepParent = path.join(outer, 'p'.repeat(55), 'q'.repeat(55));
+    // Pad parent dirs dynamically so initial `repo` stays <248 chars on Windows while linked
+    // worktree deepest file ALWAYS exceeds 260 chars across Windows, macOS, and Ubuntu `/tmp`.
+    const padBudget = Math.max(0, 165 - outer.length);
+    const segA = 'p'.repeat(Math.min(90, Math.ceil(padBudget / 2)));
+    const segB = 'q'.repeat(Math.min(90, Math.floor(padBudget / 2)));
+    const deepParent = segA && segB ? path.join(outer, segA, segB) : segA ? path.join(outer, segA) : outer;
     const repo = path.join(deepParent, 'longpath-repo');
     initGitRepo(repo);
     fs.mkdirSync(path.join(repo, 'specrule', 'specs'), { recursive: true });
