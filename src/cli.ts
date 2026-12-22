@@ -446,6 +446,18 @@ export function createProgram(): Command {
       runMigrateCommand(opts);
     });
 
+  program.addHelpText(
+    'after',
+    [
+      '',
+      'Command Tiers (in Natural Dialogue mode, your AI agent invokes these automatically):',
+      '  Daily Core (5):     init, new, verify, finish, status',
+      '  Review & Probes:    probe, review, diff, validate, archive, abandon, mode',
+      '  Workspace & Scale:  worktree, sync, context, phase, list, view, doctor, tools, update, uninstall, migrate-openspec',
+      ''
+    ].join('\n')
+  );
+
   return program;
 }
 

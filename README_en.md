@@ -6,6 +6,8 @@
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](https://nodejs.org)
 
 > **In one sentence**: SpecRule is an open-source **SDD + TDD engineering framework** for AI coding agents — combining executable living specs, mechanically verified TDD RED-to-GREEN receipts, scenario-to-test traceability, risk-tiered review, and isolated adversarial probes into one lean workflow across 24 AI coding tools (with Zero-Command Natural Dialogue and single-language consistency).
+>
+> **Release cadence & entry points (`v0.8.x`)**: Starting with `v0.8.0`, SpecRule switches to a stabilized milestone cadence (`0.8.x` freezes core architecture and batches security/regression patches; internal module APIs are pre-`1.0`). In daily use, talk to your agent in natural language — you do not need to memorize all 23 CLI subcommands (the core loop uses 5 commands: `init`, `new`, `verify`, `finish`, `status`; the rest are advanced governance/ops commands). For contributors, run `npm run test:fast` (~10s) during iteration; full `npm test` runs 48 suites including real Git/Worktree E2E tests (~3–5 min).
 
 **SDD (Spec-Driven Development) × TDD (Test-Driven Development)** — a deterministic CLI-enforced quality engine for AI coding agents.
 

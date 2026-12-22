@@ -68,6 +68,8 @@
     "lint:size": "node scripts/check-file-size.mjs",
     "pretest": "npm run build",
     "test": "vitest run",
+    "test:fast": "vitest run tests/adapters.test.ts tests/delta-merger.test.ts tests/docs-consistency.test.ts tests/managed-block.test.ts tests/skills.test.ts tests/spec-parser.test.ts tests/v059-lexer-multilang-docs.test.ts tests/v080-modular-architecture.test.ts tests/v080-modular-blind-audit.test.ts",
+    "test:git": "vitest run --exclude tests/adapters.test.ts --exclude tests/delta-merger.test.ts --exclude tests/docs-consistency.test.ts --exclude tests/managed-block.test.ts --exclude tests/skills.test.ts --exclude tests/spec-parser.test.ts --exclude tests/v059-lexer-multilang-docs.test.ts --exclude tests/v080-modular-architecture.test.ts --exclude tests/v080-modular-blind-audit.test.ts",
     "test:watch": "vitest",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
     "prepublishOnly": "npm run clean && npm run build && npm test"

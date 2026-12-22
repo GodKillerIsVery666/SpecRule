@@ -32,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Transparent Adapter Maturity Signaling (`src/commands/tools.ts`, `README.md`, `README_en.md`)**:
   - Added `experimental: boolean` (`tool.maturity !== 'verified'`) to `specrule tools --json` while preserving `maturity: 'verified' | 'community'` backward compatibility, and aligned CLI output and bilingual READMEs around the honest **4 `verified` core (`claude`, `codex`, `antigravity`, `universal`) + 20 `experimental / community`** split.
 
+### Docs, Testing & Verification Hygiene
+- **Documentation Sync & Drift Guard (`SECURITY.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `tests/docs-consistency.test.ts`, `src/cli.ts`)**:
+  - Updated `SECURITY.md` supported line to `0.8.x`, refreshed `ARCHITECTURE.md` to match the real 24 adapters, 23 CLI subcommands, 41 modularized `<=800`-line submodules, and `scripts/check-file-size.mjs`, added `npm run lint:size` / `npm run test:fast` guidance to `CONTRIBUTING.md`, tiered `specrule --help` into Daily Core (5) vs Advanced Governance/Ops, and added `tests/docs-consistency.test.ts` to prevent future doc-number drift.
+- **Fast/Git Test Split & Timeout Stability (`vitest.config.ts`, `package.json`)**:
+  - Added `npm run test:fast` (pure unit/parser/lexer/adapter/docs suites, ~10s) and complementary `npm run test:git` (heavy Git/Worktree E2E suites) while keeping `npm test` full-coverage, and raised `vitest.config.ts` `testTimeout` to `180000ms` to eliminate cold-start/high-concurrency flakes on real Git worktree tests.
+- **Audit Traceability & Known Limits**:
+  - Independently blind-audited in two phases (`refactor-v080-modular-architecture` Probe Hash `d6f207571fcd4fff`, 4/4 PASS; `harden-v080-stability-and-dx` Probe Hash `ec7b5098ed3c639a`, 4/4 PASS after fixing 5 P0 / 6 P1 / 3 P2 findings) plus 12-arm cross-model Latin-square verification (12/12 archived across DeepSeek v4.1 Flash, MiMo v2.6 Flash, MiniMax m3.1 Flash, and SenseNova 6.9 Flash — validating workflow robustness on those 4 Flash models rather than claiming universal guarantees across all LLM families).
+  - *Known Limits*: Cross-machine `merge-base` fallback when both `baseSha` and `baseTree` are unreachable is a documented verifiability degradation (flagged via `degradedCrossMachine: true`) rather than cryptographic equivalence to a local `refs/specrule/anchors/<id>` ref; pre-`1.0` internal module layouts under `src/core/*/` are not semver-frozen.
+
 ## [0.7.4] - 2026-12-22
 
 ### Security & Fixed (Multi-Language Blind Probe Isolation & Discoverable Promote Naming, Python RED Scope Precision, Non-Deadlocking Pre-Review Waiver Refresh & PreToolUse Read-Only Store + Segmented Shell Guards)

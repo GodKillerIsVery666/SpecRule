@@ -14,10 +14,12 @@ SpecRule is a deterministic **SDD (Spec-Driven Development) × TDD (Test-Driven 
 ```text
 SpecRule/
 ├── bin/specrule.js               # Executable CLI entry (specrule / sr)
+├── scripts/
+│   └── check-file-size.mjs       # CI single-file line-count ratchet guard (<= 800 lines per modular file)
 ├── skills/specrule-*/SKILL.md    # 10 canonical Agent Skills (English Logic Core + Language Protocol)
 ├── hooks/
 │   ├── session-start.mjs         # Cross-platform SessionStart bootstrap hook (Win/macOS/Linux)
-│   ├── pre-tool-guard.mjs        # Cross-platform PreToolUse conflicting-plan guard hook
+│   ├── pre-tool-guard.mjs        # Cross-platform PreToolUse conflicting-plan & read-only .stores guard
 │   └── hooks.json                # Claude Code plugin hook manifest
 ├── .claude-plugin/               # Native Claude Code plugin & marketplace manifests
 ├── plugin.json & hooks.json      # Native Antigravity plugin manifest & root hooks
@@ -25,12 +27,18 @@ SpecRule/
 ├── examples/                     # Complete bilingual end-to-end change examples (zh & en)
 ├── specrule/                     # SpecRule's own dogfooded Living Specs
 ├── src/
-│   ├── core/                     # Config, paths, protocol single-source, content-tree fingerprint, errors, spec parser, idempotent delta merger, diff, verifier, validator, atomic change manager
-│   ├── adapters/                 # 22-tool adapter registry & idempotent installer/uninstaller (syncs skills + references/)
+│   ├── core/                     # Modularized engine (41 cohesive <=800-line submodules behind thin facades)
+│   │   ├── red-receipt/          # 14 submodules: LanguageDriver (8 langs), lexical block/import/helper guards, RED->GREEN conservation
+│   │   ├── probe-runner/         # 7 submodules: isolated blind probe audit, multi-lang runner detection, safe mount & --promote
+│   │   ├── worktree-manager/     # 6 submodules: slice write-set globs, lifecycle, cross-machine path safety & atomic cleanup
+│   │   ├── change-manager/       # 8 submodules: lifecycle, review snapshot/refresh, defer policy & archive sync
+│   │   ├── traceability/         # 5 submodules: [Sn] scenario scan, multi-lang test counter & Rust/polyglot diff audit
+│   │   └── git-commits-anchor.ts # Baseline anchor capture, cross-machine merge-base degradation & atomic reanchor
+│   ├── adapters/                 # 24-tool adapter registry (4 verified core + 20 experimental community) & idempotent installer
 │   ├── skills/                   # Skill + reference loader & host-aware slash command renderer
-│   ├── commands/                 # 16 CLI subcommands (including sync, review, view, and status --banner)
+│   ├── commands/                 # 23 CLI subcommands (5 daily core flow + 18 advanced governance & ops commands)
 │   └── i18n/                     # Bilingual CLI messages (en / zh-CN) + system locale detection
-└── tests/                        # Unit & end-to-end Vitest suites
+└── tests/                        # Fast unit suites (`npm run test:fast`) + full Git/Worktree E2E suites (`npm test`)
 ```
 
 ## Dual-Layer Language Protocol
