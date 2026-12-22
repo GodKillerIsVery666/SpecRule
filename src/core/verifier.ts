@@ -6,9 +6,10 @@ import type { ValidationResult } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
-import { computeTasksSnapshot, computeWorkspaceFingerprint } from './fingerprint.js';
+import { computeArtifactsFingerprint, computeTasksSnapshot, computeWorkspaceFingerprint } from './fingerprint.js';
 import { CHANGE_META_FILE, getChangeDir } from './paths.js';
 import { isProcessTreeCpuActive, terminateProcessTree } from './process-monitor.js';
+import { computeCommandsDigest } from './trust.js';
 import { readChangeMetadata, validateChange } from './validator.js';
 
 export type CommandHangReason = 'idle_timeout' | 'max_timeout' | null;
@@ -46,6 +47,13 @@ export interface VerifyChangeOptions {
   writeEvidence?: boolean;
   /** When false, skip writing verifiedFingerprint/verifiedAt into `.specrule.yaml` (used by `--refresh-review` to ensure zero-side-effect denial). */
   writeMeta?: boolean;
+  /**
+   * When true (used by `specrule finish` when no CLI command overrides are passed), safely reuse
+   * an immediately preceding passing `verify` run ONLY when workspace fingerprint, change artifacts
+   * fingerprint, verification commands + `package.json#scripts` digest, live Gate A validation, and
+   * the latest `evidence.md` Verification Run entry all match verbatim.
+   */
+  reuseFreshVerification?: boolean;
 }
 
 export interface VerifyChangeResult {
@@ -58,6 +66,7 @@ export interface VerifyChangeResult {
   commands: CommandVerificationEntry[];
   allPassed: boolean;
   evidencePath: string | null;
+  reusedFreshVerification?: boolean;
 }
 
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
@@ -345,6 +354,59 @@ export function formatEvidenceEntry(
   return `${lines.join('\n')}\n`;
 }
 
+function hasMatchingPassingEvidenceRun(
+  changeDir: string,
+  fingerprint: string,
+  plannedCommands: Array<{ label: string; command: string }>
+): boolean {
+  const evidencePath = path.join(changeDir, 'evidence.md');
+  if (!fs.existsSync(evidencePath)) return false;
+  let raw: string;
+  try {
+    raw = fs.readFileSync(evidencePath, 'utf8');
+  } catch {
+    return false;
+  }
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let lastRunStart = -1;
+  const nonFenceLines: Array<{ idx: number; line: string }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!;
+      if (!inFence) {
+        inFence = true;
+        fenceChar = marker[0]!;
+        fenceLen = marker.length;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen && /^\s*(`{3,}|~{3,})\s*$/.test(line)) {
+        inFence = false;
+      }
+      continue;
+    }
+    if (inFence) continue;
+    nonFenceLines.push({ idx: i, line });
+    if (/^###\s+Verification Run\s+[—-]\s+/.test(line)) {
+      lastRunStart = i;
+    }
+  }
+  if (lastRunStart === -1) return false;
+  const runLines = nonFenceLines.filter((e) => e.idx >= lastRunStart).map((e) => e.line);
+  if (!runLines.some((l) => /^- Spec Validation: PASS\b/.test(l))) return false;
+  if (!runLines.includes(`- Workspace Fingerprint: \`${fingerprint}\``)) return false;
+  if (runLines.some((l) => /^- \*\*.+\*\*: \*\*FAIL\*\*/.test(l))) return false;
+  for (const planned of plannedCommands) {
+    const expectedPrefix = `- **${planned.label}** (\`${planned.command}\`): **PASS** (exit 0`;
+    if (!runLines.some((l) => l.startsWith(expectedPrefix))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export async function verifyChange(
   projectRoot: string,
   changeId: string,
@@ -403,6 +465,75 @@ export async function verifyChange(
   if (buildCmd) plannedCommands.push({ label: 'Build', command: buildCmd });
 
   const noCommandsConfigured = plannedCommands.length === 0;
+  const commandsDigest =
+    plannedCommands.length > 0
+      ? computeCommandsDigest(
+          plannedCommands.map((p) => p.command),
+          projectRoot
+        )
+      : '';
+  const artifactsFingerprint = computeArtifactsFingerprint(projectRoot, changeId);
+
+  // Safe fresh-verification reuse (opt-in only, e.g. `specrule finish` right after `verify` + `probe`):
+  // Requires 100% match across workspace code/test/config fingerprint, change artifacts fingerprint,
+  // command + package.json#scripts digest, live Gate A PASS, and authoritative `evidence.md` record.
+  if (
+    options.reuseFreshVerification &&
+    !noCommandsConfigured &&
+    validation.valid &&
+    !options.testCommand &&
+    !options.lintCommand &&
+    !options.buildCommand
+  ) {
+    const existingMeta = readChangeMetadata(changeDir, changeId);
+    if (
+      existingMeta.verifiedFingerprint &&
+      existingMeta.verifiedArtifactsFingerprint === artifactsFingerprint &&
+      existingMeta.verifiedCommandsDigest === commandsDigest
+    ) {
+      const currentCodeFp = computeWorkspaceFingerprint(projectRoot, {
+        extraInputs: config.verification.inputs
+      });
+      if (
+        existingMeta.verifiedFingerprint === currentCodeFp &&
+        hasMatchingPassingEvidenceRun(changeDir, currentCodeFp, plannedCommands)
+      ) {
+        const tasksPath = path.join(changeDir, 'tasks.md');
+        const tasksSnapshot = fs.existsSync(tasksPath)
+          ? computeTasksSnapshot(fs.readFileSync(tasksPath, 'utf8'))
+          : null;
+        if (options.writeMeta !== false && tasksSnapshot && existingMeta.verifiedTasksSnapshot !== tasksSnapshot) {
+          existingMeta.verifiedTasksSnapshot = tasksSnapshot;
+          writeFileAtomically(
+            path.join(changeDir, CHANGE_META_FILE),
+            YAML.stringify(existingMeta, { indent: 2 })
+          );
+        }
+        return {
+          changeId,
+          timestamp: existingMeta.verifiedAt ?? new Date().toISOString(),
+          fingerprint: currentCodeFp,
+          tasksSnapshot,
+          noCommandsConfigured: false,
+          validation,
+          commands: plannedCommands.map((planned) => ({
+            label: planned.label,
+            command: planned.command,
+            exitCode: 0,
+            passed: true,
+            timedOut: false,
+            hangReason: null,
+            durationMs: 0,
+            outputTail: 'Reused fresh verified run (workspace, artifacts, and commands unchanged).'
+          })),
+          allPassed: true,
+          evidencePath: path.join(changeDir, 'evidence.md'),
+          reusedFreshVerification: true
+        };
+      }
+    }
+  }
+
   const commands: CommandVerificationEntry[] = [];
   for (const planned of plannedCommands) {
     commands.push(
@@ -482,10 +613,14 @@ export async function verifyChange(
         if (allPassed) {
           meta.verifiedAt = timestamp;
           meta.verifiedFingerprint = fingerprint;
+          meta.verifiedArtifactsFingerprint = artifactsFingerprint;
+          meta.verifiedCommandsDigest = commandsDigest;
           if (tasksSnapshot) meta.verifiedTasksSnapshot = tasksSnapshot;
         } else {
           delete meta.verifiedFingerprint;
           delete meta.verifiedAt;
+          delete meta.verifiedArtifactsFingerprint;
+          delete meta.verifiedCommandsDigest;
         }
         writeFileAtomically(
           path.join(changeDir, CHANGE_META_FILE),

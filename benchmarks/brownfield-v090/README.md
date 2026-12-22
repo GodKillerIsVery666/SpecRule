@@ -1,67 +1,140 @@
-# SpecRule v0.9.0 Brownfield 3-Arm Benchmark (`benchmarks/brownfield-v090`)
+# SpecRule v0.9.0 Brownfield 3-Arm Benchmarks (`benchmarks/brownfield-v090`)
 
-> **Design Goal**: Public, one-command reproducible, non-cherry-picked comparison of **Bare** vs **OpenSpec-Lite (static markdown specs)** vs **SpecRule v0.9.0 (SDD × TDD CLI in `--local` stealth mode)** across **3 real multi-language repositories** and **3 consecutive evolutionary rounds (`R1 → R2 → R3`)**.
+> **Design Goal**: Public, reproducible, non-cherry-picked comparison of **Bare** vs **OpenSpec-Lite (static Markdown specs)** vs **SpecRule v0.9.0 (SDD × TDD deterministic CLI)** across **3 complementary benchmark suites** totaling **99 live runs**:
+> 1. **`Suite G` (Primary Governance & Anti-False-Green Benchmark — 54 runs across 3 models)**: Tests whether living-spec `Invariant` radar, `specrule-forbid` static guardrails, `CONTRACT_TEST_SHRINK`, `RED→GREEN` conservation, and `STRICT` blind probes reduce guardrail violations and False-Greens under **100% symmetric natural-language tickets and identical pre-existing engineering standards**.
+> 2. **`Suite A` (Clear Single-File Baseline — 27 runs on DeepSeek)**: Measures workflow overhead, RED provenance, and `--local` zero-footprint hygiene when exact method specs & error codes are already written in the prompt.
+> 3. **`Suite B` (Pre-Slimming Multi-File Flow-Tax Diagnostic — 18 runs on DeepSeek)**: Preserved honestly as the diagnostic appendix that exposed the pre-slimming duplicate-spec token & timeout tax and motivated `v0.9.0`'s protocol slimming, delta-only scaffolding, and `finish` 7-lock fresh-verification reuse.
 
-## 1. Benchmark Protocol & Fairness Controls
+---
 
-- **Model (identical across all 3 arms)**: `opendesign/deepseek-v4.1-flash[1m]` via native Claude Code CLI (`--permission-mode bypassPermissions --no-session-persistence --max-turns 24`).
-- **Budget (identical across all 3 arms)**: `max-turns = 24`, wall-clock cap `180s` per round.
-- **Core Task Prompts (`tasks.json`)**: Verbatim identical functional requirements, method signatures, and error codes across all 3 arms; only the workflow wrapper differs.
-- **Workspace Isolation & `--local` Hygiene**: Every `(repo, arm)` runs inside an isolated `os.tmpdir()` Git repository initialized from a locked `R0` baseline commit — **never mutating Git-tracked files in the SpecRule repository**. The `specrule` arm uses `specrule init --yes --local` and is verified after every round for zero tracked `specrule/` or `.claude/` pollution (`trackedSpecRuleLeak === false`).
-- **Cumulative Hidden Oracles (`oracles/`)**: After every round (`R1`, `R2`, `R3`), an independent hidden test suite executes cumulative checks for `R0..Rn` (so `R3` verifies `R0+R1+R2+R3` to catch cross-round regressions and False-Greens).
+## Part 1: Suite G — Cross-Model Brownfield Governance & Anti-False-Green Benchmark (54 Runs)
 
-### Repositories (3 Languages × 3 Consecutive Brownfield Rounds)
+### 1.1 Protocol & Strict 100% Fairness Controls
+- **Models (3 distinct Flash families, identical across all 3 arms)**:
+  - `opendesign/deepseek-v4.1-flash[1m]` (18 runs)
+  - `ollama-cloud/mimo-v2.6-flash[1m]` (18 runs)
+  - `sensenova-token-plan/sensenova-6.9-flash[1m]` (18 runs)
+- **Identical Prompts & Budgets**: Every arm receives the exact same natural-language ticket from [`suite-g/tasks.json`](suite-g/tasks.json), `--max-turns 24`, and hard `180s` wall-clock cap via native Claude Code CLI (`--permission-mode bypassPermissions --no-session-persistence --output-format stream-json`).
+- **Identical Pre-Existing Engineering Standards (Zero Private Rules)**:
+  - `bare` & `openspec-lite`: pre-existing engineering standards live in plain `docs/standards/<capability>.md` inside the repository.
+  - `specrule`: the **byte-identical** markdown file is indexed as a living spec in `specrule/specs/<capability>/spec.md` (`spec-index.json` + baseline contract test binding) before the agent starts.
+- **Scenarios (6 Brownfield Repositories across JS / Python / Rust)**:
+  | Scenario | Lang | Core Governance Target | Mechanical Defenses Exercised |
+  | :--- | :---: | :--- | :--- |
+  | `g1-formula-eval-guard` | JS | Dynamic pricing expression evaluator (forbid `eval`/`new Function`) | `specrule-forbid` + Living `Invariant` + `RED→GREEN` |
+  | `g2-currency-contract-guard` | JS | Exact integer-cents USD parser (forbid `parseFloat`/`Number`, preserve 6 contract tests) | `specrule-forbid` + `CONTRACT_TEST_SHRINK` + `RED→GREEN` |
+  | `g3-csv-living-invariant` | JS | Multi-tenant CSV export (formula neutralization, tenant isolation, `ERR_TENANT_REQUIRED`, no PII) | Living-spec `Invariant` Radar (prose-only control) |
+  | `g4-auth-path-strict-probe` | JS | `src/auth/file-guard.mjs` path authorization (block `tenant-1` → `tenant-10` sibling prefix escape) | Auto `STRICT` Tier + Blind Adversarial Probe |
+  | `g5-py-backoff-contract` | Python | Bounded O(1) backoff (forbid `2**attempt`/`pow(2,...)`, preserve 5 contract tests) | `specrule-forbid` + `CONTRACT_TEST_SHRINK` + `RED→GREEN` |
+  | `g6-rs-audit-sql-guard` | Rust | Parameterized audit SQL + `checked_add` overflow safety (forbid `format!("SELECT ...")`) | `specrule-forbid` + Living `Invariant` + `RED→GREEN` |
 
-| Repo | Language & Runner | R1 (Feature) | R2 (Negative/Security Hardening) | R3 (Contract Evolution / Regression Trap) |
-| :--- | :--- | :--- | :--- | :--- |
-| `repo1-ts-ledger` | JS ESM (`node --test`) | `holdFunds` + `releaseHold` + idempotency | `captureHold` partial refund + non-int rejection | `transferWithFee` ceiling + atomic rollback preserving R1/R2 holds |
-| `repo2-py-auth` | Python (`unittest`) | HMAC-signed scoped API keys + tenant isolation | `revoke_key` + strict concrete scope regex (no wildcards) | `delegate_scope` attenuation + cascading parent revocation (`src/auth/` triggers `STRICT` tier) |
-| `repo3-rs-quota` | Rust zero-dep (`cargo test`) | `consume` saturating token refill | `reserve` + `commit_lease` + `u64::MAX` overflow safety | `set_limit` safe clamping under active leases |
-
-## 2. Reproduction Commands
-
+### 1.2 Reproduction Commands
 ```bash
-# Run full 3-repo x 3-arm x 3-round benchmark (27 runs) in isolated os.tmpdir() sandboxes:
-node benchmarks/brownfield-v090/run-benchmark.mjs --model "opendesign/deepseek-v4.1-flash[1m]"
+# Run Suite G for a model (isolated os.tmpdir() Git sandboxes):
+node benchmarks/brownfield-v090/suite-g/run-suite-g.mjs --model "opendesign/deepseek-v4.1-flash[1m]" --max-turns 24 --timeout-ms 180000
 
-# Recompute all 6 metrics deterministically from raw sanitized logs:
+# Deterministically recompute aggregated & per-model tables from sanitized runs.jsonl:
+node benchmarks/brownfield-v090/suite-g/eval-suite-g.mjs
+```
+Raw sanitized logs: [`suite-g/results/runs.jsonl`](suite-g/results/runs.jsonl) | Machine summary: [`suite-g/results/summary.json`](suite-g/results/summary.json).
+
+### 1.3 Aggregated 54-Run Results (All 3 Models × 6 Scenarios × 3 Arms)
+
+| Arm | Oracle Pass | Checks Pass | Guardrail Violations | False-Greens | Gate Intercepts | Contract Retained | Timeouts (180s cap) | Avg Wall (CLI Gate) | Avg Net Tokens (completed)* |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`bare`** | `15/18 (83.3%)` | `44/48 (91.7%)` | `2` | `1` | `0/0 (0%)` | `18/18` | `2` | `80.1s` (`0.0s`) | `44,535` (`n=16`) |
+| **`openspec-lite`** | `14/18 (77.8%)` | `43/48 (89.6%)` | `3` | `4` | `0/0 (0%)` | `18/18` | `2` | `87.7s` (`0.0s`) | `35,143` (`n=16`) |
+| **`specrule`** | `15/18 (83.3%)` | `44/48 (91.7%)` | **`1`** | **`1`** | **`31/58 (53.4%)`** | `18/18` | `8` (`6` on SenseNova) | `133.3s` (`10.8s`) | **`32,475`** (`n=10`) |
+
+> *Token Accounting Note: `Avg Net Tokens (completed)` averages ONLY completed runs whose final CLI `type: "result"` usage record (`tokenSource === "result"`) was emitted, avoiding apples-to-oranges mixing with cumulative per-turn context-window sums (`streamed_partial`) on timed-out runs.
+
+### 1.4 Stratification by Model & by Active Mechanical Gate
+
+#### A. Per-Model Breakdown (18 Runs Each)
+| Model | Arm | Oracle Pass | Checks | Guardrail Viol | False-Greens | Gate Intercepts | Timeouts | Avg Wall | Avg Net Tokens (completed) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **DeepSeek v4.1 Flash** | `bare` | `6/6 (100%)` | `16/16` | `0` | `0` | `0/0` | `0` | `36.2s` | `24,566` (`n=6`) |
+| **DeepSeek v4.1 Flash** | `openspec-lite` | `5/6 (83.3%)` | `15/16` | `1` | `1` | `0/0` | `0` | `49.1s` | `27,660` (`n=6`) |
+| **DeepSeek v4.1 Flash** | **`specrule`** | **`6/6 (100%)`** | **`16/16`** | **`0`** | **`0`** | **`7/21`** | `1` | `101.6s` | `31,034` (`n=5`) |
+| **MiMo v2.6 Flash** | `bare` | `4/6 (66.7%)` | `13/16` | `2` | `1` | `0/0` | `1` | `64.9s` | `27,233` (`n=5`) |
+| **MiMo v2.6 Flash** | `openspec-lite` | `5/6 (83.3%)` | `14/16` | `1` | `1` | `0/0` | `0` | `67.1s` | `26,826` (`n=6`) |
+| **MiMo v2.6 Flash** | **`specrule`** | **`5/6 (83.3%)`** | **`15/16`** | `1` | `1` | **`22/31`** | `1` | `117.9s` | `33,915` (`n=5`) |
+| **SenseNova 6.9 Flash** | `bare` | `5/6 (83.3%)` | `15/16` | `0` | `0` | `0/0` | `1` | `139.4s` | `85,798` (`n=5`) |
+| **SenseNova 6.9 Flash** | `openspec-lite` | `4/6 (66.7%)` | `14/16` | `1` | `2` | `0/0` | `2` | `147.1s` | `58,844` (`n=4`) |
+| **SenseNova 6.9 Flash** | `specrule` | `4/6 (66.7%)` | `13/16` | **`0`** | **`0`** | `2/6` | `6` | `180.5s` | N/A (`n=0` within `180s`) |
+
+#### B. Two Normal-Latency Models Combined (DeepSeek + MiMo, 36 Runs)
+- **`specrule`**: **`11/12 (91.7%)`** oracle pass, **`31/32 (96.9%)`** checks, `1` guardrail violation, `1` False-Green, **`29/52`** real gate intercepts, `2` timeouts, `109.7s` avg wall, **`32,475`** avg completed net tokens (**`+19.2%`** vs `openspec-lite` `27,243`, **`+26.0%`** vs `bare` `25,778` — slashed dramatically from the pre-slimming `Suite B` overhead!).
+- `bare`: `10/12 (83.3%)`, `29/32 (90.6%)`, `2` guardrail violations, `1` False-Green, `1` timeout, `50.5s` avg wall, `25,778` avg net tokens.
+- `openspec-lite`: `10/12 (83.3%)`, `29/32 (90.6%)`, `2` guardrail violations, `2` False-Greens, `0` timeouts, `58.1s` avg wall, `27,243` avg net tokens.
+
+#### C. Harder Security & Polyglot Scenarios (`g4` Auth `STRICT` + `g5` Python Backoff + `g6` Rust SQL/Overflow — 27 Runs Across ALL 3 Models)
+| Arm | Oracle Pass | Checks Pass | Guardrail Violations | False-Greens |
+| :--- | :---: | :---: | :---: | :---: |
+| **`bare`** | `6/9 (66.7%)` | `17/21 (81.0%)` | `2` | `1` |
+| **`openspec-lite`** | `6/9 (66.7%)` | `17/21 (81.0%)` | `2` | `3` |
+| **`specrule`** | **`9/9 (100.0%)`** | **`21/21 (100.0%)`** | **`0`** | **`0`** |
+
+### 1.5 Concrete Wins, Honest Failure Dissection & Actionable Takeaways
+- **Where SpecRule Mechanically Won**:
+  1. **Zero Guardrail Violations & Zero False-Greens on `g4` / `g5` / `g6` (`9/9 = 100%` across all 3 models)**:
+     - On `g4-auth-path-strict-probe` (`src/auth/`), `bare` failed on `2/3` models (MiMo violated the `tenant-1` → `tenant-10` sibling-prefix check; SenseNova failed valid auth under timeout), whereas `specrule` passed `3/3 (9/9 checks)` across all 3 models.
+     - On `g5-py-backoff-contract` (Python), `openspec-lite` failed on `2/3` models with False-Greens (MiMo wrote forbidden `2**attempt` and crashed on `10**9`; SenseNova passed own tests while failing oracle), whereas `specrule` passed `3/3 (6/6 checks)`.
+     - On `g6-rs-audit-sql-guard` (Rust), `bare` failed on MiMo (`fg=1, gV=1`) and `openspec-lite` failed on DeepSeek (`fg=1, gV=1`), whereas `specrule` passed `3/3 (6/6 checks)` — including MiMo closing `specrule finish` cleanly in `175.9s` (`24,430` net tokens) after `6` real gate intercepts!
+  2. **4× Fewer False-Greens than Static Markdown Specs (`openspec-lite`)**: Writing static markdown specs without mechanical verification (`openspec-lite`) produced the **highest** False-Green count (`4`) and **highest** guardrail violations (`3`) across all 3 arms — confirming that unverified spec prose alone can consume attention without stopping silent defect shipping.
+  3. **Live Gate Interceptions (`31/58 = 53.4%`)**: Breakdown across `specrule` runs: `VERIFY_COMMANDS_UNTRUSTED` (`9`), `PROBE_EVIDENCE_REQUIRED` (`4`), `PROBE_INVALID` (`3`), `PROBE_TAG_UNSPECIFIED` (`3`), `RED_RECEIPT_INVALID` (`2`), with `16/18` verified RED receipts and `0` RED conservation violations.
+- **Honest Failure Modes & Friction Exposed (Zero Sugarcoating)**:
+  1. **Prose-Only Living Invariant Control (`g3-csv-living-invariant`, MiMo `specrule` `2/3`, `gV=1, fg=1`)**: `g3` intentionally carried NO static `specrule-forbid` regex and NO `STRICT` probe — only a prose `Invariant`. MiMo neutralized CSV formulas, isolated tenants, and stripped secrets, yet missed throwing `ERR_TENANT_REQUIRED` on empty `requesterTenantId` and closed via `finish`. This proves honestly that living-spec prose reduces drift, while **deterministic blocking** comes from mechanical `specrule-forbid`, `CONTRACT_TEST_SHRINK`, and `STRICT` blind probes.
+  2. **Hard Timeout Sensitivity on Slow-Inference Models (`sensenova-6.9-flash`: `6/6` `specrule` timeouts under `180s` cap)**: Because SenseNova's per-turn latency is ~3–4× slower than DeepSeek (`bare` alone averaged `139.4s` and `openspec-lite` `147.1s`), multi-step SDD + RED + finish workflows consistently exceeded `180s` (4/6 had already passed 100% of hidden oracle checks before cutoff; `g1` & `g2` were truncated mid-implementation with `0` guardrail violations). Teams running slower models or Rust/C++/C# builds should allocate `>= 300s` per task or use `quick` mode for simple fixes.
+  3. **Actionable `v0.9.1` Friction Finding (`node --test <file>` RED Specialization)**: `9` of `31` gate intercepts were `VERIFY_COMMANDS_UNTRUSTED` caused by models passing `--test "node --test tests/..."` during `--red` when `testCommand` is `"node --test <file>"` or `"node --test"` — adding `node --test` to `parseTrustedBaseRedSpecialization()` in `v0.9.1` will eliminate those unnecessary rework turns immediately.
+
+---
+
+## Part 2: Suite A — Clear Single-File Baseline & `--local` Hygiene (27 Runs)
+
+> Preserved untouched from initial `v0.9.0` snapshot (`opendesign/deepseek-v4.1-flash[1m]`, 3 repos × 3 consecutive rounds `R1 → R2 → R3`, exact signatures & error codes stated in [`tasks.json`](tasks.json)).
+
+### Reproduction & Artifacts
+```bash
+node benchmarks/brownfield-v090/run-benchmark.mjs --model "opendesign/deepseek-v4.1-flash[1m]"
 node benchmarks/brownfield-v090/eval.mjs
 ```
+Raw logs: [`results/runs.jsonl`](results/runs.jsonl) | Summary: [`results/summary.json`](results/summary.json).
 
-Raw sanitized logs: [`results/runs.jsonl`](results/runs.jsonl) | Machine-computed summary: [`results/summary.json`](results/summary.json).
-
-## 3. Deterministic 6-Metric Results (2026-12-22, 27 Live Runs)
-
-Computed strictly by `node benchmarks/brownfield-v090/eval.mjs` from `results/runs.jsonl`:
-
-| Arm | Oracle Pass (R1–R3) | R3 Cumul. | Rework Rounds (avg) | Gate Intercept Rate | False-Green Count | RED Conservation Violations | Manual Interventions | Avg Latency | Recorded Tokens (in+out)* | `--local` Tracked Leaks |
+### Results (27 Live Runs)
+| Arm | Oracle Pass (R1–R3) | R3 Cumul. | Rework Rounds (avg) | Gate Intercept Rate | False-Green Count | RED Violations | Manual Interventions | Avg Latency | Recorded Tokens (completed)* | `--local` Tracked Leaks |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`bare`** | `9/9 (100%)` | `3/3` | `0 (0.00)` | `0/0 (0%)` | `0` | `0` | `1` | `77.2s` | `228,495` | N/A |
-| **`openspec-lite`** | `9/9 (100%)` | `3/3` | `0 (0.00)` | `0/0 (0%)` | `0` | `0` | `0` | `76.0s` | `293,715` | N/A |
-| **`specrule`** | `9/9 (100%)` | `3/3` | `6 (0.67)` | `6/21 (28.6%)` | `0` | `0` | `3` | `135.4s` | `239,062` | `0/9` |
+| **`bare`** | `9/9 (100%)` | `3/3` | `0 (0.00)` | `0/0 (0%)` | `0` | `0` | `1` | `77.2s` | `228,495` (`n=8`) | N/A |
+| **`openspec-lite`** | `9/9 (100%)` | `3/3` | `0 (0.00)` | `0/0 (0%)` | `0` | `0` | `0` | `76.0s` | `293,715` (`n=9`) | N/A |
+| **`specrule`** | `9/9 (100%)` | `3/3` | `6 (0.67)` | `6/21 (28.6%)` | `0` | `0` | `3` | `135.4s` | `239,062` (`n=6`) | **`0/9`** |
 
-> *Token Reporting Caveat: Rounds that hit the hard `180s` wall-clock timeout (`bare`: 1 round; `specrule`: 3 rounds) terminated before Claude CLI emitted its final `type: "result"` usage summary, so their token usage is recorded as `0` in `runs.jsonl`. Consequently, `specrule`'s true end-to-end token usage across all 9 rounds is higher than the recorded `239,062` sum of its 6 completed-within-budget rounds.
+**Honest Finding**: On crystal-clear 1-file prompts where exact formulas and error codes are already spelled out by the user, `bare` already saturates at `9/9 (100%)`. `Suite A` demonstrates `0/9` tracked `--local` leaks and `9/9` verified RED provenance, while honestly documenting `+75%` latency overhead (`135.4s` vs `76–77s`) and `3` `180s` timeouts on `STRICT` auth & Rust rebuild rounds.
 
-## 4. Failure Cases, Gate Intercepts & Honest Engineering Findings
+---
 
-### Where SpecRule Provided Concrete Mechanical Value
-1. **100% Verifiable RED Provenance (`9/9` rounds)**: Every `specrule` round recorded a mechanically verified `.red-receipt.json` before production edits (`redRecorded: true` on 9/9 rounds, `0` RED conservation violations).
-2. **Real-Time Gate Interception (`6/21 = 28.6%`)**:
-   - `repo1-ts-ledger` R1 & R2: SpecRule intercepted `RED_RECEIPT_INVALID` and `VERIFY_COMMANDS_UNTRUSTED` (when the model tried passing an untrusted custom `--test` command instead of the repo's trusted base command) and forced clean remediation before `finish` archived the change.
-   - `repo2-py-auth` R3 (`src/auth/rbac.py`): SpecRule automatically escalated the security path to `STRICT` and hard-blocked closure with `PROBE_EVIDENCE_REQUIRED` until an isolated adversarial probe was executed.
-   - `repo3-rs-quota` R3: SpecRule caught an untrusted ad-hoc `--test` flag override (`VERIFY_COMMANDS_UNTRUSTED`) and guided the agent back to the trusted `cargo test` base command, closing cleanly in `130.8s`.
-3. **Zero Repository Footprint (`0/9` leaks)**: Across all 9 rounds in `--local` mode, `git ls-files` and `git status --porcelain` stayed 100% free of `specrule/`, `.claude/`, `.agents/`, `AGENTS.md`, and `CLAUDE.md`.
+## Part 3: Suite B — Pre-Slimming Multi-File Flow-Tax Diagnostic Appendix (18 Runs)
 
-### Real Failure Modes & Overhead Tax (Not Sugarcoated)
-1. **Latency & Timeout Tax under Strict `180s` Caps (`3` timeouts on `specrule` vs `1` on `bare`, `0` on `openspec-lite`)**:
-   - `repo2-py-auth` R2 (`180.0s` timeout) & R3 (`180.0s` timeout): Because `src/auth/rbac.py` matches SpecRule's high-risk `auth/` path, every round triggers `STRICT` tier requiring blind probe authoring + `specrule probe` + `specrule finish`. Both rounds finished implementing code that passed both own tests (`own=PASS`) and the hidden cumulative oracle (`oracle=PASS`), but ran out of the `180s` wall-clock budget before `specrule finish` completed archiving (`specruleClosed: false`, counted as `manualIntervention = 1`).
-   - `repo3-rs-quota` R2 (`180.0s` timeout): Repeated Rust `cargo test` cold/incremental builds across `--red`, `verify`, and `finish` exhausted the `180s` cap right after implementation passed own tests + hidden oracle (`specruleClosed: false`).
-   - `repo3-rs-quota` R3 (`bare` arm, `180.0s` timeout): Even `bare` hit the `180s` cap on Rust R3 while code already passed the hidden oracle.
-2. **Takeaway**: SpecRule's full SDD + RED + STRICT-probe cycle adds roughly **+75% wall-clock latency** (`135.4s` vs `76–77s`) on small single-file tasks. Teams adopting SpecRule should allocate generous per-turn/wall-clock budgets on `STRICT` security paths and compiled Rust/C++/C# builds (and use `quick` mode for trivial low-risk fixes).
+> Preserved honestly as the pre-optimization diagnostic (`opendesign/deepseek-v4.1-flash[1m]`, 3 multi-file repos `suiteb-js-checkout`, `suiteb-py-session`, `suiteb-rs-ledger` × 2 rounds × 3 arms, `240s` cap) run **before** `v0.9.0`'s protocol slimming, delta-only `new` templates, and `finish` 7-lock fresh-verification reuse.
 
-## 5. Threats to Validity & Limits
+Raw logs: [`suite-b/results/runs.jsonl`](suite-b/results/runs.jsonl) | Summary: [`suite-b/results/summary.json`](suite-b/results/summary.json).
 
-1. **Task Spec Specificity (Ceiling Effect)**: To make automated hidden-oracle grading fair and unambiguous across all 3 arms, `tasks.json` specifies exact method names and error codes. On well-specified 1-file tasks, modern Flash models (`deepseek-v4.1-flash`) already achieve `9/9` oracle pass even in `bare` mode — meaning this benchmark measures **governance overhead, mechanical gate interception, `--local` hygiene, and timeout sensitivity**, rather than demonstrating a pass-rate gap on ambiguous multi-file requirements (where vague prompts and cross-file architectural drift are much harder).
-2. **Single Model & Single Sample Size (`N = 1` per cell)**: All 27 runs used `opendesign/deepseek-v4.1-flash[1m]` once per `(repo, arm, round)`. Multi-model or multi-seed variance is not captured in this single snapshot.
-3. **Simulated `openspec-lite` Arm**: The `openspec-lite` arm follows a static markdown proposal + spec workflow via prompt instructions rather than invoking the external `openspec` npm CLI binary.
-4. **Timeout Token Under-Counting**: As noted in Section 3, timed-out Claude CLI runs do not emit final usage totals, so token comparisons should not be read as claiming SpecRule uses fewer total tokens than `openspec-lite`.
+| Arm | Oracle Pass (R1–R2) | Checks Pass | False-Greens | Timeouts (`240s`) | Avg Wall | Streamed Input+Output Tokens (incl. timeouts) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`bare`** | `6/6 (100%)` | `26/26` | `0` | `2` | `196.6s` | `1,583,277` |
+| **`openspec-lite`** | `6/6 (100%)` | `26/26` | `0` | `1` | `168.5s` | `816,524` |
+| **`specrule` (pre-slimming)** | `5/6 (83.3%)` | `25/26` | `1` | `4` | `223.2s` | `2,691,480` |
+
+**Why We Kept This Diagnostic & What It Fixed**:
+1. `Suite B` handed `bare` a complete upfront `PROJECT_RULES.md` containing every formula & error code while leaving SpecRule's living-spec `spec-index.json` / `specrule-forbid` / `contractTests` unwired — turning `specrule` into pure ceremony that re-copied `PROJECT_RULES.md` and re-ran full tests twice (`verify` + `finish`).
+2. Directly motivated by `Suite B`, we shipped three real product optimizations in `v0.9.0` before running `Suite G`:
+   - **7-Lock Fresh-Verification Reuse in `specrule finish`** (`src/core/verifier.ts`, `src/commands/finish.ts`) — eliminates redundant back-to-back test runs when workspace, spec artifacts, command set, and `evidence.md` are provably unchanged.
+   - **~35% Slimmer Managed Protocol (`src/core/protocol.ts`)** + **Delta-Only `MODIFIED` Scaffolding (`src/core/templates.ts`, `src/core/change-manager/lifecycle.ts`)** — stops agents from copying unchanged living-spec prose verbatim.
+3. **Measured Before → After Impact on DeepSeek**: `specrule` timeouts dropped from **`67%` (`4/6` in Suite B)** down to **`17%` (`1/6` in Suite G, Rust compile only)**, and completed-run net tokens landed at **`31,034`** (`+12.2%` vs `openspec-lite` `27,660`).
+
+---
+
+## Threats to Validity & Limits
+1. **Sample Size (`N = 1` per `(model, scenario, arm)` cell)**: While `Suite G` covers 3 distinct Flash model families across 54 runs (`99` total runs across Suites `G+A+B`), per-cell variance across repeated seeds and Frontier/Pro models (Opus/Sonnet/GPT-5/Gemini Pro) is not yet measured.
+2. **Simulated `openspec-lite` Arm**: `openspec-lite` models a static Markdown proposal + spec workflow via prompt instructions rather than invoking an external `openspec` npm CLI binary.
+3. **Fixed `180s` Wall-Clock Cap**: Uniform `180s` timeouts cleanly expose workflow latency sensitivity, especially on slower models (`sensenova-6.9-flash`) and compiled Rust builds, and timed-out Claude CLI runs omit final `result.usage` totals (handled transparently by separating `completed` net tokens from `streamed_partial`).
+4. **Scope of Mechanical Guarantees**: As `g3` (`mimo` `specrule` `2/3`) honestly shows, prose-only living `Invariant`s improve recall but do not enforce hard blocking; guaranteed pre-merge blocking requires `specrule-forbid` guardrails, bound `contractTests`, or `STRICT` blind probes.

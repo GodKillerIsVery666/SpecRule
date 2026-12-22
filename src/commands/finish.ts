@@ -398,7 +398,8 @@ export async function runFinishCommand(
             console.error(ansi.yellow(msg));
           },
       writeEvidence: !suppressEvidenceWriteOnRedGap,
-      writeMeta: !suppressEvidenceWriteOnRedGap
+      writeMeta: !suppressEvidenceWriteOnRedGap,
+      reuseFreshVerification: !options.test && !options.lint && !options.build && !suppressEvidenceWriteOnRedGap
     });
 
     if (!result.allPassed) {

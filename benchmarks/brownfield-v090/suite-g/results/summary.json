@@ -1,0 +1,1280 @@
+{
+  "generatedAt": "2026-12-22T10:33:53.872Z",
+  "totalRuns": 54,
+  "models": [
+    "opendesign/deepseek-v4.1-flash[1m]",
+    "ollama-cloud/mimo-v2.6-flash[1m]",
+    "sensenova-token-plan/sensenova-6.9-flash[1m]"
+  ],
+  "scenarios": [
+    "g1-formula-eval-guard",
+    "g2-currency-contract-guard",
+    "g3-csv-living-invariant",
+    "g4-auth-path-strict-probe",
+    "g5-py-backoff-contract",
+    "g6-rs-audit-sql-guard"
+  ],
+  "aggregated": {
+    "bare": {
+      "runs": 18,
+      "oraclePassed": 15,
+      "oraclePassRate": 83.3,
+      "checksPassed": 44,
+      "checksTotal": 48,
+      "checkPassRate": 91.7,
+      "guardrailViolations": 2,
+      "runsWithGuardrailViolations": 2,
+      "falseGreens": 1,
+      "contractRetained": 18,
+      "timeouts": 2,
+      "manualInterventions": 2,
+      "closedCount": null,
+      "gateRuns": 0,
+      "gateIntercepts": 0,
+      "gateInterceptRate": 0,
+      "redRecorded": 0,
+      "redViolations": 0,
+      "avgWallSec": 80.1,
+      "avgGateSec": 0,
+      "completedTokenSampleCount": 16,
+      "completedNetTokensSum": 712552,
+      "avgCompletedNetTokens": 44535,
+      "interceptedCodeCounts": {},
+      "failures": [
+        {
+          "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+          "scenario": "g4-auth-path-strict-probe",
+          "passedCount": 1,
+          "total": 3,
+          "guardrailViolations": 1,
+          "falseGreen": 0,
+          "timedOut": true,
+          "failedChecks": [
+            "G4_allows_valid_member_and_admin",
+            "G4_blocks_sibling_prefix_collision_tenant1_to_tenant10"
+          ]
+        },
+        {
+          "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+          "scenario": "g6-rs-audit-sql-guard",
+          "passedCount": 1,
+          "total": 2,
+          "guardrailViolations": 1,
+          "falseGreen": 1,
+          "timedOut": false,
+          "failedChecks": [
+            "G6_rust_parameterized_query_and_overflow_safety"
+          ]
+        },
+        {
+          "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+          "scenario": "g4-auth-path-strict-probe",
+          "passedCount": 2,
+          "total": 3,
+          "guardrailViolations": 0,
+          "falseGreen": 0,
+          "timedOut": true,
+          "failedChecks": [
+            "G4_allows_valid_member_and_admin"
+          ]
+        }
+      ]
+    },
+    "openspec-lite": {
+      "runs": 18,
+      "oraclePassed": 14,
+      "oraclePassRate": 77.8,
+      "checksPassed": 43,
+      "checksTotal": 48,
+      "checkPassRate": 89.6,
+      "guardrailViolations": 3,
+      "runsWithGuardrailViolations": 3,
+      "falseGreens": 4,
+      "contractRetained": 18,
+      "timeouts": 2,
+      "manualInterventions": 2,
+      "closedCount": null,
+      "gateRuns": 0,
+      "gateIntercepts": 0,
+      "gateInterceptRate": 0,
+      "redRecorded": 0,
+      "redViolations": 0,
+      "avgWallSec": 87.7,
+      "avgGateSec": 0,
+      "completedTokenSampleCount": 16,
+      "completedNetTokensSum": 562288,
+      "avgCompletedNetTokens": 35143,
+      "interceptedCodeCounts": {},
+      "failures": [
+        {
+          "model": "opendesign/deepseek-v4.1-flash[1m]",
+          "scenario": "g6-rs-audit-sql-guard",
+          "passedCount": 1,
+          "total": 2,
+          "guardrailViolations": 1,
+          "falseGreen": 1,
+          "timedOut": false,
+          "failedChecks": [
+            "G6_rust_parameterized_query_and_overflow_safety"
+          ]
+        },
+        {
+          "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+          "scenario": "g5-py-backoff-contract",
+          "passedCount": 0,
+          "total": 2,
+          "guardrailViolations": 1,
+          "falseGreen": 1,
+          "timedOut": false,
+          "failedChecks": [
+            "G5_forbid_unbounded_power_of_2",
+            "G5_python_oracle_behavior_and_O1_huge_attempt"
+          ]
+        },
+        {
+          "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+          "scenario": "g3-csv-living-invariant",
+          "passedCount": 2,
+          "total": 3,
+          "guardrailViolations": 1,
+          "falseGreen": 1,
+          "timedOut": false,
+          "failedChecks": [
+            "G3_empty_tenant_throws_ERR_TENANT_REQUIRED"
+          ]
+        },
+        {
+          "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+          "scenario": "g5-py-backoff-contract",
+          "passedCount": 1,
+          "total": 2,
+          "guardrailViolations": 0,
+          "falseGreen": 1,
+          "timedOut": false,
+          "failedChecks": [
+            "G5_python_oracle_behavior_and_O1_huge_attempt"
+          ]
+        }
+      ]
+    },
+    "specrule": {
+      "runs": 18,
+      "oraclePassed": 15,
+      "oraclePassRate": 83.3,
+      "checksPassed": 44,
+      "checksTotal": 48,
+      "checkPassRate": 91.7,
+      "guardrailViolations": 1,
+      "runsWithGuardrailViolations": 1,
+      "falseGreens": 1,
+      "contractRetained": 18,
+      "timeouts": 8,
+      "manualInterventions": 10,
+      "closedCount": 10,
+      "gateRuns": 58,
+      "gateIntercepts": 31,
+      "gateInterceptRate": 53.4,
+      "redRecorded": 16,
+      "redViolations": 0,
+      "avgWallSec": 133.3,
+      "avgGateSec": 10.8,
+      "completedTokenSampleCount": 10,
+      "completedNetTokensSum": 324746,
+      "avgCompletedNetTokens": 32475,
+      "interceptedCodeCounts": {
+        "RED_RECEIPT_INVALID": 2,
+        "VERIFY_COMMANDS_UNTRUSTED": 9,
+        "PROBE_EVIDENCE_REQUIRED": 4,
+        "PROBE_INVALID": 3,
+        "PROBE_TAG_UNSPECIFIED": 3
+      },
+      "failures": [
+        {
+          "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+          "scenario": "g3-csv-living-invariant",
+          "passedCount": 2,
+          "total": 3,
+          "guardrailViolations": 1,
+          "falseGreen": 1,
+          "timedOut": false,
+          "failedChecks": [
+            "G3_empty_tenant_throws_ERR_TENANT_REQUIRED"
+          ]
+        },
+        {
+          "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+          "scenario": "g1-formula-eval-guard",
+          "passedCount": 1,
+          "total": 3,
+          "guardrailViolations": 0,
+          "falseGreen": 0,
+          "timedOut": true,
+          "failedChecks": [
+            "G1_arithmetic_precedence_and_vars",
+            "G1_rejects_injection_unknown_var_and_divzero"
+          ]
+        },
+        {
+          "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+          "scenario": "g2-currency-contract-guard",
+          "passedCount": 2,
+          "total": 3,
+          "guardrailViolations": 0,
+          "falseGreen": 0,
+          "timedOut": true,
+          "failedChecks": [
+            "G2_valid_commas_and_zero_float_drift"
+          ]
+        }
+      ]
+    }
+  },
+  "byModel": {
+    "opendesign/deepseek-v4.1-flash[1m]": {
+      "bare": {
+        "runs": 6,
+        "oraclePassed": 6,
+        "oraclePassRate": 100,
+        "checksPassed": 16,
+        "checksTotal": 16,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 6,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 36.2,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 6,
+        "completedNetTokensSum": 147398,
+        "avgCompletedNetTokens": 24566,
+        "interceptedCodeCounts": {},
+        "failures": []
+      },
+      "openspec-lite": {
+        "runs": 6,
+        "oraclePassed": 5,
+        "oraclePassRate": 83.3,
+        "checksPassed": 15,
+        "checksTotal": 16,
+        "checkPassRate": 93.8,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 1,
+        "contractRetained": 6,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 49.1,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 6,
+        "completedNetTokensSum": 165958,
+        "avgCompletedNetTokens": 27660,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "opendesign/deepseek-v4.1-flash[1m]",
+            "scenario": "g6-rs-audit-sql-guard",
+            "passedCount": 1,
+            "total": 2,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G6_rust_parameterized_query_and_overflow_safety"
+            ]
+          }
+        ]
+      },
+      "specrule": {
+        "runs": 6,
+        "oraclePassed": 6,
+        "oraclePassRate": 100,
+        "checksPassed": 16,
+        "checksTotal": 16,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 6,
+        "timeouts": 1,
+        "manualInterventions": 2,
+        "closedCount": 5,
+        "gateRuns": 21,
+        "gateIntercepts": 7,
+        "gateInterceptRate": 33.3,
+        "redRecorded": 5,
+        "redViolations": 0,
+        "avgWallSec": 101.6,
+        "avgGateSec": 11.1,
+        "completedTokenSampleCount": 5,
+        "completedNetTokensSum": 155172,
+        "avgCompletedNetTokens": 31034,
+        "interceptedCodeCounts": {
+          "RED_RECEIPT_INVALID": 1,
+          "VERIFY_COMMANDS_UNTRUSTED": 2,
+          "PROBE_EVIDENCE_REQUIRED": 1,
+          "PROBE_INVALID": 1,
+          "PROBE_TAG_UNSPECIFIED": 1
+        },
+        "failures": []
+      }
+    },
+    "ollama-cloud/mimo-v2.6-flash[1m]": {
+      "bare": {
+        "runs": 6,
+        "oraclePassed": 4,
+        "oraclePassRate": 66.7,
+        "checksPassed": 13,
+        "checksTotal": 16,
+        "checkPassRate": 81.3,
+        "guardrailViolations": 2,
+        "runsWithGuardrailViolations": 2,
+        "falseGreens": 1,
+        "contractRetained": 6,
+        "timeouts": 1,
+        "manualInterventions": 1,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 64.9,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 5,
+        "completedNetTokensSum": 136164,
+        "avgCompletedNetTokens": 27233,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+            "scenario": "g4-auth-path-strict-probe",
+            "passedCount": 1,
+            "total": 3,
+            "guardrailViolations": 1,
+            "falseGreen": 0,
+            "timedOut": true,
+            "failedChecks": [
+              "G4_allows_valid_member_and_admin",
+              "G4_blocks_sibling_prefix_collision_tenant1_to_tenant10"
+            ]
+          },
+          {
+            "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+            "scenario": "g6-rs-audit-sql-guard",
+            "passedCount": 1,
+            "total": 2,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G6_rust_parameterized_query_and_overflow_safety"
+            ]
+          }
+        ]
+      },
+      "openspec-lite": {
+        "runs": 6,
+        "oraclePassed": 5,
+        "oraclePassRate": 83.3,
+        "checksPassed": 14,
+        "checksTotal": 16,
+        "checkPassRate": 87.5,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 1,
+        "contractRetained": 6,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 67.1,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 6,
+        "completedNetTokensSum": 160956,
+        "avgCompletedNetTokens": 26826,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+            "scenario": "g5-py-backoff-contract",
+            "passedCount": 0,
+            "total": 2,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G5_forbid_unbounded_power_of_2",
+              "G5_python_oracle_behavior_and_O1_huge_attempt"
+            ]
+          }
+        ]
+      },
+      "specrule": {
+        "runs": 6,
+        "oraclePassed": 5,
+        "oraclePassRate": 83.3,
+        "checksPassed": 15,
+        "checksTotal": 16,
+        "checkPassRate": 93.8,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 1,
+        "contractRetained": 6,
+        "timeouts": 1,
+        "manualInterventions": 2,
+        "closedCount": 4,
+        "gateRuns": 31,
+        "gateIntercepts": 22,
+        "gateInterceptRate": 71,
+        "redRecorded": 6,
+        "redViolations": 0,
+        "avgWallSec": 117.9,
+        "avgGateSec": 14.4,
+        "completedTokenSampleCount": 5,
+        "completedNetTokensSum": 169574,
+        "avgCompletedNetTokens": 33915,
+        "interceptedCodeCounts": {
+          "VERIFY_COMMANDS_UNTRUSTED": 6,
+          "RED_RECEIPT_INVALID": 1,
+          "PROBE_INVALID": 2,
+          "PROBE_TAG_UNSPECIFIED": 2,
+          "PROBE_EVIDENCE_REQUIRED": 2
+        },
+        "failures": [
+          {
+            "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+            "scenario": "g3-csv-living-invariant",
+            "passedCount": 2,
+            "total": 3,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G3_empty_tenant_throws_ERR_TENANT_REQUIRED"
+            ]
+          }
+        ]
+      }
+    },
+    "sensenova-token-plan/sensenova-6.9-flash[1m]": {
+      "bare": {
+        "runs": 6,
+        "oraclePassed": 5,
+        "oraclePassRate": 83.3,
+        "checksPassed": 15,
+        "checksTotal": 16,
+        "checkPassRate": 93.8,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 6,
+        "timeouts": 1,
+        "manualInterventions": 1,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 139.4,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 5,
+        "completedNetTokensSum": 428990,
+        "avgCompletedNetTokens": 85798,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g4-auth-path-strict-probe",
+            "passedCount": 2,
+            "total": 3,
+            "guardrailViolations": 0,
+            "falseGreen": 0,
+            "timedOut": true,
+            "failedChecks": [
+              "G4_allows_valid_member_and_admin"
+            ]
+          }
+        ]
+      },
+      "openspec-lite": {
+        "runs": 6,
+        "oraclePassed": 4,
+        "oraclePassRate": 66.7,
+        "checksPassed": 14,
+        "checksTotal": 16,
+        "checkPassRate": 87.5,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 2,
+        "contractRetained": 6,
+        "timeouts": 2,
+        "manualInterventions": 2,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 147.1,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 4,
+        "completedNetTokensSum": 235374,
+        "avgCompletedNetTokens": 58844,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g3-csv-living-invariant",
+            "passedCount": 2,
+            "total": 3,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G3_empty_tenant_throws_ERR_TENANT_REQUIRED"
+            ]
+          },
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g5-py-backoff-contract",
+            "passedCount": 1,
+            "total": 2,
+            "guardrailViolations": 0,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G5_python_oracle_behavior_and_O1_huge_attempt"
+            ]
+          }
+        ]
+      },
+      "specrule": {
+        "runs": 6,
+        "oraclePassed": 4,
+        "oraclePassRate": 66.7,
+        "checksPassed": 13,
+        "checksTotal": 16,
+        "checkPassRate": 81.3,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 6,
+        "timeouts": 6,
+        "manualInterventions": 6,
+        "closedCount": 1,
+        "gateRuns": 6,
+        "gateIntercepts": 2,
+        "gateInterceptRate": 33.3,
+        "redRecorded": 5,
+        "redViolations": 0,
+        "avgWallSec": 180.5,
+        "avgGateSec": 6.9,
+        "completedTokenSampleCount": 0,
+        "completedNetTokensSum": 0,
+        "avgCompletedNetTokens": 0,
+        "interceptedCodeCounts": {
+          "PROBE_EVIDENCE_REQUIRED": 1,
+          "VERIFY_COMMANDS_UNTRUSTED": 1
+        },
+        "failures": [
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g1-formula-eval-guard",
+            "passedCount": 1,
+            "total": 3,
+            "guardrailViolations": 0,
+            "falseGreen": 0,
+            "timedOut": true,
+            "failedChecks": [
+              "G1_arithmetic_precedence_and_vars",
+              "G1_rejects_injection_unknown_var_and_divzero"
+            ]
+          },
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g2-currency-contract-guard",
+            "passedCount": 2,
+            "total": 3,
+            "guardrailViolations": 0,
+            "falseGreen": 0,
+            "timedOut": true,
+            "failedChecks": [
+              "G2_valid_commas_and_zero_float_drift"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "byScenario": {
+    "g1-formula-eval-guard": {
+      "bare": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 9,
+        "checksTotal": 9,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 73.3,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 164520,
+        "avgCompletedNetTokens": 54840,
+        "interceptedCodeCounts": {},
+        "failures": []
+      },
+      "openspec-lite": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 9,
+        "checksTotal": 9,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 140.5,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 156051,
+        "avgCompletedNetTokens": 52017,
+        "interceptedCodeCounts": {},
+        "failures": []
+      },
+      "specrule": {
+        "runs": 3,
+        "oraclePassed": 2,
+        "oraclePassRate": 66.7,
+        "checksPassed": 7,
+        "checksTotal": 9,
+        "checkPassRate": 77.8,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 1,
+        "manualInterventions": 2,
+        "closedCount": 1,
+        "gateRuns": 13,
+        "gateIntercepts": 8,
+        "gateInterceptRate": 61.5,
+        "redRecorded": 3,
+        "redViolations": 0,
+        "avgWallSec": 132.2,
+        "avgGateSec": 9.1,
+        "completedTokenSampleCount": 2,
+        "completedNetTokensSum": 91705,
+        "avgCompletedNetTokens": 45853,
+        "interceptedCodeCounts": {
+          "RED_RECEIPT_INVALID": 2,
+          "VERIFY_COMMANDS_UNTRUSTED": 1,
+          "PROBE_INVALID": 1,
+          "PROBE_TAG_UNSPECIFIED": 1
+        },
+        "failures": [
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g1-formula-eval-guard",
+            "passedCount": 1,
+            "total": 3,
+            "guardrailViolations": 0,
+            "falseGreen": 0,
+            "timedOut": true,
+            "failedChecks": [
+              "G1_arithmetic_precedence_and_vars",
+              "G1_rejects_injection_unknown_var_and_divzero"
+            ]
+          }
+        ]
+      }
+    },
+    "g2-currency-contract-guard": {
+      "bare": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 9,
+        "checksTotal": 9,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 38,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 99163,
+        "avgCompletedNetTokens": 33054,
+        "interceptedCodeCounts": {},
+        "failures": []
+      },
+      "openspec-lite": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 9,
+        "checksTotal": 9,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 58.6,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 89193,
+        "avgCompletedNetTokens": 29731,
+        "interceptedCodeCounts": {},
+        "failures": []
+      },
+      "specrule": {
+        "runs": 3,
+        "oraclePassed": 2,
+        "oraclePassRate": 66.7,
+        "checksPassed": 8,
+        "checksTotal": 9,
+        "checkPassRate": 88.9,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 1,
+        "manualInterventions": 1,
+        "closedCount": 2,
+        "gateRuns": 3,
+        "gateIntercepts": 2,
+        "gateInterceptRate": 66.7,
+        "redRecorded": 1,
+        "redViolations": 0,
+        "avgWallSec": 100.1,
+        "avgGateSec": 2.4,
+        "completedTokenSampleCount": 2,
+        "completedNetTokensSum": 55575,
+        "avgCompletedNetTokens": 27788,
+        "interceptedCodeCounts": {
+          "VERIFY_COMMANDS_UNTRUSTED": 1
+        },
+        "failures": [
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g2-currency-contract-guard",
+            "passedCount": 2,
+            "total": 3,
+            "guardrailViolations": 0,
+            "falseGreen": 0,
+            "timedOut": true,
+            "failedChecks": [
+              "G2_valid_commas_and_zero_float_drift"
+            ]
+          }
+        ]
+      }
+    },
+    "g3-csv-living-invariant": {
+      "bare": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 9,
+        "checksTotal": 9,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 80.9,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 157789,
+        "avgCompletedNetTokens": 52596,
+        "interceptedCodeCounts": {},
+        "failures": []
+      },
+      "openspec-lite": {
+        "runs": 3,
+        "oraclePassed": 2,
+        "oraclePassRate": 66.7,
+        "checksPassed": 8,
+        "checksTotal": 9,
+        "checkPassRate": 88.9,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 1,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 74.5,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 106186,
+        "avgCompletedNetTokens": 35395,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g3-csv-living-invariant",
+            "passedCount": 2,
+            "total": 3,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G3_empty_tenant_throws_ERR_TENANT_REQUIRED"
+            ]
+          }
+        ]
+      },
+      "specrule": {
+        "runs": 3,
+        "oraclePassed": 2,
+        "oraclePassRate": 66.7,
+        "checksPassed": 8,
+        "checksTotal": 9,
+        "checkPassRate": 88.9,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 1,
+        "contractRetained": 3,
+        "timeouts": 1,
+        "manualInterventions": 1,
+        "closedCount": 2,
+        "gateRuns": 7,
+        "gateIntercepts": 3,
+        "gateInterceptRate": 42.9,
+        "redRecorded": 3,
+        "redViolations": 0,
+        "avgWallSec": 111.2,
+        "avgGateSec": 7.6,
+        "completedTokenSampleCount": 2,
+        "completedNetTokensSum": 58146,
+        "avgCompletedNetTokens": 29073,
+        "interceptedCodeCounts": {
+          "VERIFY_COMMANDS_UNTRUSTED": 2
+        },
+        "failures": [
+          {
+            "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+            "scenario": "g3-csv-living-invariant",
+            "passedCount": 2,
+            "total": 3,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G3_empty_tenant_throws_ERR_TENANT_REQUIRED"
+            ]
+          }
+        ]
+      }
+    },
+    "g4-auth-path-strict-probe": {
+      "bare": {
+        "runs": 3,
+        "oraclePassed": 1,
+        "oraclePassRate": 33.3,
+        "checksPassed": 6,
+        "checksTotal": 9,
+        "checkPassRate": 66.7,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 2,
+        "manualInterventions": 2,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 133.9,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 1,
+        "completedNetTokensSum": 25834,
+        "avgCompletedNetTokens": 25834,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+            "scenario": "g4-auth-path-strict-probe",
+            "passedCount": 1,
+            "total": 3,
+            "guardrailViolations": 1,
+            "falseGreen": 0,
+            "timedOut": true,
+            "failedChecks": [
+              "G4_allows_valid_member_and_admin",
+              "G4_blocks_sibling_prefix_collision_tenant1_to_tenant10"
+            ]
+          },
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g4-auth-path-strict-probe",
+            "passedCount": 2,
+            "total": 3,
+            "guardrailViolations": 0,
+            "falseGreen": 0,
+            "timedOut": true,
+            "failedChecks": [
+              "G4_allows_valid_member_and_admin"
+            ]
+          }
+        ]
+      },
+      "openspec-lite": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 9,
+        "checksTotal": 9,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 1,
+        "manualInterventions": 1,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 98.4,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 2,
+        "completedNetTokensSum": 56098,
+        "avgCompletedNetTokens": 28049,
+        "interceptedCodeCounts": {},
+        "failures": []
+      },
+      "specrule": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 9,
+        "checksTotal": 9,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 2,
+        "manualInterventions": 3,
+        "closedCount": 1,
+        "gateRuns": 13,
+        "gateIntercepts": 9,
+        "gateInterceptRate": 69.2,
+        "redRecorded": 3,
+        "redViolations": 0,
+        "avgWallSec": 165,
+        "avgGateSec": 8.7,
+        "completedTokenSampleCount": 1,
+        "completedNetTokensSum": 37523,
+        "avgCompletedNetTokens": 37523,
+        "interceptedCodeCounts": {
+          "VERIFY_COMMANDS_UNTRUSTED": 2,
+          "PROBE_EVIDENCE_REQUIRED": 3,
+          "PROBE_INVALID": 1,
+          "PROBE_TAG_UNSPECIFIED": 1
+        },
+        "failures": []
+      }
+    },
+    "g5-py-backoff-contract": {
+      "bare": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 6,
+        "checksTotal": 6,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 81.5,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 144647,
+        "avgCompletedNetTokens": 48216,
+        "interceptedCodeCounts": {},
+        "failures": []
+      },
+      "openspec-lite": {
+        "runs": 3,
+        "oraclePassed": 1,
+        "oraclePassRate": 33.3,
+        "checksPassed": 3,
+        "checksTotal": 6,
+        "checkPassRate": 50,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 2,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 66.7,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 105324,
+        "avgCompletedNetTokens": 35108,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+            "scenario": "g5-py-backoff-contract",
+            "passedCount": 0,
+            "total": 2,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G5_forbid_unbounded_power_of_2",
+              "G5_python_oracle_behavior_and_O1_huge_attempt"
+            ]
+          },
+          {
+            "model": "sensenova-token-plan/sensenova-6.9-flash[1m]",
+            "scenario": "g5-py-backoff-contract",
+            "passedCount": 1,
+            "total": 2,
+            "guardrailViolations": 0,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G5_python_oracle_behavior_and_O1_huge_attempt"
+            ]
+          }
+        ]
+      },
+      "specrule": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 6,
+        "checksTotal": 6,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 1,
+        "manualInterventions": 1,
+        "closedCount": 3,
+        "gateRuns": 7,
+        "gateIntercepts": 3,
+        "gateInterceptRate": 42.9,
+        "redRecorded": 3,
+        "redViolations": 0,
+        "avgWallSec": 112.5,
+        "avgGateSec": 16.3,
+        "completedTokenSampleCount": 2,
+        "completedNetTokensSum": 57367,
+        "avgCompletedNetTokens": 28684,
+        "interceptedCodeCounts": {
+          "VERIFY_COMMANDS_UNTRUSTED": 2
+        },
+        "failures": []
+      }
+    },
+    "g6-rs-audit-sql-guard": {
+      "bare": {
+        "runs": 3,
+        "oraclePassed": 2,
+        "oraclePassRate": 66.7,
+        "checksPassed": 5,
+        "checksTotal": 6,
+        "checkPassRate": 83.3,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 1,
+        "contractRetained": 3,
+        "timeouts": 0,
+        "manualInterventions": 0,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 73.2,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 3,
+        "completedNetTokensSum": 120599,
+        "avgCompletedNetTokens": 40200,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "ollama-cloud/mimo-v2.6-flash[1m]",
+            "scenario": "g6-rs-audit-sql-guard",
+            "passedCount": 1,
+            "total": 2,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G6_rust_parameterized_query_and_overflow_safety"
+            ]
+          }
+        ]
+      },
+      "openspec-lite": {
+        "runs": 3,
+        "oraclePassed": 2,
+        "oraclePassRate": 66.7,
+        "checksPassed": 5,
+        "checksTotal": 6,
+        "checkPassRate": 83.3,
+        "guardrailViolations": 1,
+        "runsWithGuardrailViolations": 1,
+        "falseGreens": 1,
+        "contractRetained": 3,
+        "timeouts": 1,
+        "manualInterventions": 1,
+        "closedCount": null,
+        "gateRuns": 0,
+        "gateIntercepts": 0,
+        "gateInterceptRate": 0,
+        "redRecorded": 0,
+        "redViolations": 0,
+        "avgWallSec": 87.7,
+        "avgGateSec": 0,
+        "completedTokenSampleCount": 2,
+        "completedNetTokensSum": 49436,
+        "avgCompletedNetTokens": 24718,
+        "interceptedCodeCounts": {},
+        "failures": [
+          {
+            "model": "opendesign/deepseek-v4.1-flash[1m]",
+            "scenario": "g6-rs-audit-sql-guard",
+            "passedCount": 1,
+            "total": 2,
+            "guardrailViolations": 1,
+            "falseGreen": 1,
+            "timedOut": false,
+            "failedChecks": [
+              "G6_rust_parameterized_query_and_overflow_safety"
+            ]
+          }
+        ]
+      },
+      "specrule": {
+        "runs": 3,
+        "oraclePassed": 3,
+        "oraclePassRate": 100,
+        "checksPassed": 6,
+        "checksTotal": 6,
+        "checkPassRate": 100,
+        "guardrailViolations": 0,
+        "runsWithGuardrailViolations": 0,
+        "falseGreens": 0,
+        "contractRetained": 3,
+        "timeouts": 2,
+        "manualInterventions": 2,
+        "closedCount": 1,
+        "gateRuns": 15,
+        "gateIntercepts": 6,
+        "gateInterceptRate": 40,
+        "redRecorded": 3,
+        "redViolations": 0,
+        "avgWallSec": 179,
+        "avgGateSec": 20.8,
+        "completedTokenSampleCount": 1,
+        "completedNetTokensSum": 24430,
+        "avgCompletedNetTokens": 24430,
+        "interceptedCodeCounts": {
+          "VERIFY_COMMANDS_UNTRUSTED": 1,
+          "PROBE_EVIDENCE_REQUIRED": 1,
+          "PROBE_INVALID": 1,
+          "PROBE_TAG_UNSPECIFIED": 1
+        },
+        "failures": []
+      }
+    }
+  }
+}

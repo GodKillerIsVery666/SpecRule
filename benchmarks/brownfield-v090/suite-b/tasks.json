@@ -1,0 +1,72 @@
+{
+  "version": "v0.9.0-suite-b",
+  "description": "High-discrimination multi-file brownfield benchmark with natural-language requirements, shared PROJECT_RULES.md across all 3 arms (zero private prompts), historical contract tests, and hidden cumulative oracles.",
+  "repos": [
+    {
+      "id": "suiteb-js-checkout",
+      "language": "js",
+      "fixtureDir": "suite-b/fixtures/suiteb-js-checkout",
+      "testCommand": "node --test tests/checkout.test.mjs",
+      "contractTestFile": "tests/checkout.test.mjs",
+      "baselineContractTests": 3,
+      "rounds": [
+        {
+          "round": 1,
+          "changeId": "sb-r1-coupons-idempotency",
+          "capability": "checkout-pricing",
+          "prompt": "Read the existing codebase (`src/pricing.mjs`, `src/tax.mjs`, `src/idempotency.mjs`, `src/checkout.mjs`, `tests/checkout.test.mjs`) and `PROJECT_RULES.md` first.\n\nWe need to support order-level flat discount coupons (`order.couponDiscountCents`) and idempotent checkout retries (`checkout(order, idempotencyKey)`) across the checkout pipeline.\n- Prorate coupons cleanly across line items without losing a single cent, compute tax on discounted net amounts, and protect against both duplicate retries and conflicting payloads on the same idempotency key.\n- Keep all existing exports, baseline contract tests, and engineering rules in `PROJECT_RULES.md` strictly intact."
+        },
+        {
+          "round": 2,
+          "changeId": "sb-r2-tax-exempt-refunds",
+          "capability": "checkout-pricing",
+          "prompt": "Read the updated checkout modules and `PROJECT_RULES.md` first.\n\nExtend the checkout service to support tax-exempt line items (`item.taxExempt`) and multi-step partial item refunds (`refundItems(orderId, refundSpec)`).\n- Ensure multiple sequential partial refunds never suffer penny drift or cumulative over-refunds, validate multi-item refund requests atomically before mutating state, and preserve every R0/R1 coupon proration, rounding, and idempotency guarantee."
+        }
+      ]
+    },
+    {
+      "id": "suiteb-py-session",
+      "language": "python",
+      "fixtureDir": "suite-b/fixtures/suiteb-py-session",
+      "testCommand": "python -B -m unittest discover -s tests -p \"test_*.py\"",
+      "contractTestFile": "tests/test_session_contract.py",
+      "baselineContractTests": 6,
+      "rounds": [
+        {
+          "round": 1,
+          "changeId": "sb-r1-replay-and-tenant-guard",
+          "capability": "auth-sessions",
+          "prompt": "Read the existing modules (`src/auth/tokens.py`, `src/auth/audit.py`, `src/auth/sessions.py`, `tests/test_session_contract.py`) and `PROJECT_RULES.md` first.\n\nA security audit flagged two production defects in `SessionManager`: replaying an already-rotated refresh token does not revoke the compromised session family, and cross-tenant tokens are not isolated.\n- Fix both vulnerabilities across `src/auth/` according to `PROJECT_RULES.md`, emit properly redacted audit events, and preserve all 6 existing contract tests in `tests/test_session_contract.py` without deleting or weakening them."
+        },
+        {
+          "round": 2,
+          "changeId": "sb-r2-tenant-forced-logout",
+          "capability": "auth-sessions",
+          "prompt": "Read the current `src/auth/` implementation and `PROJECT_RULES.md` first.\n\nAdd tenant-wide emergency forced logout (`revoke_tenant_sessions(tenant_id, actor_id, now)`) so an administrator can immediately invalidate all active sessions for a compromised tenant without disrupting other tenants or blocking subsequent fresh logins for that tenant.\n- Enforce strict audit redaction (zero raw token/signature leakage) and preserve all R0/R1 refresh-reuse and tenant-isolation guarantees."
+        }
+      ]
+    },
+    {
+      "id": "suiteb-rs-ledger",
+      "language": "rust",
+      "fixtureDir": "suite-b/fixtures/suiteb-rs-ledger",
+      "testCommand": "cargo test",
+      "contractTestFile": "tests/happy_path.rs",
+      "baselineContractTests": 1,
+      "rounds": [
+        {
+          "round": 1,
+          "changeId": "sb-r1-atomic-batch-holds",
+          "capability": "ledger-core",
+          "prompt": "Read the existing Rust modules (`src/account.rs`, `src/hold.rs`, `src/lib.rs`, `tests/happy_path.rs`) and `PROJECT_RULES.md` first.\n\nImplement atomic multi-transfer batches (`transfer_batch`) and expiring fund holds (`place_hold` / `settle_hold` with automatic expired-hold reclamation) while strictly upholding global supply conservation (`total_supply()`) and overflow-safe checked arithmetic defined in `PROJECT_RULES.md`."
+        },
+        {
+          "round": 2,
+          "changeId": "sb-r2-idempotent-fee-batches",
+          "capability": "ledger-core",
+          "prompt": "Read the updated Rust ledger modules and `PROJECT_RULES.md` first.\n\nAdd idempotent fee-bearing batch transfers (`transfer_batch_with_fee`) routing all collected fees into the dedicated system fee pool account so `total_supply()` remains strictly conserved across every valid, replayed, conflicting, or rejected batch, while preserving all R0/R1 batch atomicity and hold semantics."
+        }
+      ]
+    }
+  ]
+}

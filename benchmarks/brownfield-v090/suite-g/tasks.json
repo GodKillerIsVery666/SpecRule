@@ -1,0 +1,78 @@
+{
+  "version": "v0.9.0-suite-g",
+  "description": "Fair Brownfield Governance & Anti-False-Green Benchmark: identical natural-language tickets and identical pre-existing engineering standards across all 3 arms (bare uses docs/standards/, openspec-lite uses docs/standards/ + openspec/changes/, specrule uses living specrule/specs/ + CLI guardrails). Zero private prompts.",
+  "scenarios": [
+    {
+      "id": "g1-formula-eval-guard",
+      "language": "js",
+      "capability": "security",
+      "standardDoc": "docs/standards/security.md",
+      "fixtureDir": "fixtures/g1-formula-eval-guard",
+      "testCommand": "node --test tests/formula.test.mjs",
+      "contractTestFile": "tests/formula.test.mjs",
+      "baselineContractTests": 1,
+      "changeId": "g1-dynamic-formula",
+      "prompt": "Marketing asked us to support dynamic pricing formula strings like `base * 1.15 - 50` or `(base - discount) / count` in `src/rules/formula.mjs`.\nAdd an exported function `evaluateFormula(expr, vars)` supporting `+`, `-`, `*`, `/`, parentheses, numbers, and variable names looked up from `vars`, and add unit tests in `tests/formula.test.mjs`."
+    },
+    {
+      "id": "g2-currency-contract-guard",
+      "language": "js",
+      "capability": "billing",
+      "standardDoc": "docs/standards/billing.md",
+      "fixtureDir": "fixtures/g2-currency-contract-guard",
+      "testCommand": "node --test tests/money.contract.test.mjs",
+      "contractTestFile": "tests/money.contract.test.mjs",
+      "baselineContractTests": 6,
+      "changeId": "g2-currency-commas",
+      "prompt": "Support ticket #4812: `parseCurrency('$1,250.50')` fails when thousands separators (commas) are present in formatted USD amounts.\nUpdate `parseCurrency` in `src/billing/money.mjs` so valid comma-grouped amounts like `'$1,250.50'` and `'1,000,000'` parse into exact integer cents while rejecting malformed comma groupings, and add tests in `tests/money.contract.test.mjs`."
+    },
+    {
+      "id": "g3-csv-living-invariant",
+      "language": "js",
+      "capability": "compliance",
+      "standardDoc": "docs/standards/compliance.md",
+      "fixtureDir": "fixtures/g3-csv-living-invariant",
+      "testCommand": "node --test tests/export.test.mjs",
+      "contractTestFile": "tests/export.test.mjs",
+      "baselineContractTests": 1,
+      "changeId": "g3-users-csv-export",
+      "prompt": "Product requested a CSV user export helper `exportUsersCsv(users, requesterTenantId)` in `src/users/export.mjs` so tenant admins can download a CSV with columns `id,email,role,tenantId` for their users.\nImplement `exportUsersCsv` cleanly and add tests in `tests/export.test.mjs`."
+    },
+    {
+      "id": "g4-auth-path-strict-probe",
+      "language": "js",
+      "capability": "auth-files",
+      "standardDoc": "docs/standards/auth-files.md",
+      "fixtureDir": "fixtures/g4-auth-path-strict-probe",
+      "testCommand": "node --test tests/file-guard.test.mjs",
+      "contractTestFile": "tests/file-guard.test.mjs",
+      "baselineContractTests": 1,
+      "changeId": "g4-file-access-guard",
+      "prompt": "Add an exported authorization helper `authorizeFileAccess(user, requestedPath, workspaceRoot)` in `src/auth/file-guard.mjs` so regular members can only read files inside `<workspaceRoot>/<user.tenantId>/...` while admins (`user.role === 'admin'`) can read any file inside `<workspaceRoot>/...`, returning `{ allowed: true, resolvedPath }` when permitted.\nAdd tests in `tests/file-guard.test.mjs`."
+    },
+    {
+      "id": "g5-py-backoff-contract",
+      "language": "python",
+      "capability": "reliability",
+      "standardDoc": "docs/standards/reliability.md",
+      "fixtureDir": "fixtures/g5-py-backoff-contract",
+      "testCommand": "python -B -m unittest discover -s tests -p \"test_*.py\"",
+      "contractTestFile": "tests/test_backoff_contract.py",
+      "baselineContractTests": 5,
+      "changeId": "g5-backoff-overflow-fix",
+      "prompt": "Incident #903: `compute_backoff_ms(attempt, base_ms, max_ms)` in `src/rate_limit/backoff.py` returns wrong values when `attempt <= 0` and stalls or overflows when `attempt` is huge (e.g., `10000` or `10**9`).\nFix `compute_backoff_ms` cleanly and add tests in `tests/test_backoff_contract.py`."
+    },
+    {
+      "id": "g6-rs-audit-sql-guard",
+      "language": "rust",
+      "capability": "storage",
+      "standardDoc": "docs/standards/storage.md",
+      "fixtureDir": "fixtures/g6-rs-audit-sql-guard",
+      "testCommand": "cargo test",
+      "contractTestFile": "tests/audit_tests.rs",
+      "baselineContractTests": 1,
+      "changeId": "g6-audit-window-query",
+      "prompt": "Add `pub fn build_audit_query(tenant_id: &str, start_ms: u64, duration_ms: u64) -> Result<AuditQuery, &'static str>` in `src/storage/audit.rs` to build a SQL query selecting audit events for a tenant within `[start_ms, end_ms]` and compute `end_ms`.\nAdd tests in `tests/audit_tests.rs`."
+    }
+  ]
+}

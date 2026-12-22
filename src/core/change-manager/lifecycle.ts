@@ -267,7 +267,15 @@ export function createChange(
     const { capability, specDir } = resolvedCap;
     fs.mkdirSync(specDir, { recursive: true });
     const specPath = path.join(specDir, 'spec.md');
-    fs.writeFileSync(specPath, renderDeltaSpecTemplate(capability, options.lang), 'utf8');
+    const livingSpecPath = path.join(getLivingSpecsDir(projectRoot), capability, 'spec.md');
+    const existingLivingSpecRel = fs.existsSync(livingSpecPath)
+      ? `specrule/specs/${capability}/spec.md`
+      : undefined;
+    fs.writeFileSync(
+      specPath,
+      renderDeltaSpecTemplate(capability, options.lang, { existingLivingSpecRel }),
+      'utf8'
+    );
     createdFiles.push(specPath);
 
     if (!options.noTasks) {

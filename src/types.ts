@@ -158,6 +158,8 @@ export interface ChangeMetadata {
   affects?: string[];
   verifiedAt?: string;
   verifiedFingerprint?: string;
+  verifiedArtifactsFingerprint?: string;
+  verifiedCommandsDigest?: string;
   verifiedTasksSnapshot?: string;
   escalatedFromQuick?: boolean;
   escalatedFromQuickAt?: string;

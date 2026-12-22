@@ -160,13 +160,17 @@ export function readChangeMetadata(changeDir: string, changeId: string): ChangeM
           : undefined,
         verifiedAt: typeof parsed.verifiedAt === 'string' ? parsed.verifiedAt : undefined,
         verifiedFingerprint:
-          typeof parsed.verifiedFingerprint === 'string'
-            ? parsed.verifiedFingerprint
+          typeof parsed.verifiedFingerprint === 'string' ? parsed.verifiedFingerprint : undefined,
+        verifiedArtifactsFingerprint:
+          typeof parsed.verifiedArtifactsFingerprint === 'string'
+            ? parsed.verifiedArtifactsFingerprint
+            : undefined,
+        verifiedCommandsDigest:
+          typeof parsed.verifiedCommandsDigest === 'string'
+            ? parsed.verifiedCommandsDigest
             : undefined,
         verifiedTasksSnapshot:
-          typeof parsed.verifiedTasksSnapshot === 'string'
-            ? parsed.verifiedTasksSnapshot
-            : undefined,
+          typeof parsed.verifiedTasksSnapshot === 'string' ? parsed.verifiedTasksSnapshot : undefined,
         escalatedFromQuick:
           typeof parsed.escalatedFromQuick === 'boolean'
             ? parsed.escalatedFromQuick

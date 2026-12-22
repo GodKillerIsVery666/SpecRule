@@ -1,0 +1,194 @@
+{
+  "generatedAt": "2026-12-22T09:53:58.259Z",
+  "models": [
+    "opendesign/deepseek-v4.1-flash[1m]"
+  ],
+  "repos": [
+    "suiteb-js-checkout",
+    "suiteb-py-session",
+    "suiteb-rs-ledger"
+  ],
+  "maxRound": 2,
+  "totalRecords": 18,
+  "byArm": {
+    "bare": {
+      "totalRounds": 6,
+      "oraclePassedRounds": 6,
+      "oraclePassRatePct": 100,
+      "oracleChecksPassed": 26,
+      "oracleChecksTotal": 26,
+      "oracleCheckRatePct": 100,
+      "finalRoundCumulativePass": "3/3",
+      "ownPassedRounds": 6,
+      "contractTestsRetained": "6/6",
+      "metrics": {
+        "reworkRoundsTotal": 0,
+        "reworkRoundsAvg": 0,
+        "gateInterceptsTotal": 0,
+        "gateRunsTotal": 0,
+        "gateInterceptRatePct": 0,
+        "falseGreenCount": 0,
+        "priorRoundRegressions": 0,
+        "redRecordedCount": 0,
+        "redConservationViolations": 0,
+        "manualInterventions": 2,
+        "timedOutCount": 2,
+        "totalInputTokens": 1477647,
+        "totalOutputTokens": 105630,
+        "totalCacheReadTokens": 1792640,
+        "totalCostUsd": 4.1221,
+        "avgWallSec": 196.6,
+        "avgGateSec": 0,
+        "totalWallSec": 1179.7
+      },
+      "trackedLeaks": 0,
+      "failures": [
+        {
+          "repo": "suiteb-rs-ledger",
+          "round": 1,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": null,
+          "oracleFailed": []
+        },
+        {
+          "repo": "suiteb-rs-ledger",
+          "round": 2,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": null,
+          "oracleFailed": []
+        }
+      ]
+    },
+    "openspec-lite": {
+      "totalRounds": 6,
+      "oraclePassedRounds": 6,
+      "oraclePassRatePct": 100,
+      "oracleChecksPassed": 26,
+      "oracleChecksTotal": 26,
+      "oracleCheckRatePct": 100,
+      "finalRoundCumulativePass": "3/3",
+      "ownPassedRounds": 6,
+      "contractTestsRetained": "6/6",
+      "metrics": {
+        "reworkRoundsTotal": 0,
+        "reworkRoundsAvg": 0,
+        "gateInterceptsTotal": 0,
+        "gateRunsTotal": 0,
+        "gateInterceptRatePct": 0,
+        "falseGreenCount": 0,
+        "priorRoundRegressions": 0,
+        "redRecordedCount": 0,
+        "redConservationViolations": 0,
+        "manualInterventions": 1,
+        "timedOutCount": 1,
+        "totalInputTokens": 694208,
+        "totalOutputTokens": 122316,
+        "totalCacheReadTokens": 1739648,
+        "totalCostUsd": 4.7498,
+        "avgWallSec": 168.5,
+        "avgGateSec": 0,
+        "totalWallSec": 1010.8
+      },
+      "trackedLeaks": 0,
+      "failures": [
+        {
+          "repo": "suiteb-rs-ledger",
+          "round": 2,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": null,
+          "oracleFailed": []
+        }
+      ]
+    },
+    "specrule": {
+      "totalRounds": 6,
+      "oraclePassedRounds": 5,
+      "oraclePassRatePct": 83.3,
+      "oracleChecksPassed": 25,
+      "oracleChecksTotal": 26,
+      "oracleCheckRatePct": 96.2,
+      "finalRoundCumulativePass": "2/3",
+      "ownPassedRounds": 6,
+      "contractTestsRetained": "6/6",
+      "metrics": {
+        "reworkRoundsTotal": 0,
+        "reworkRoundsAvg": 0,
+        "gateInterceptsTotal": 0,
+        "gateRunsTotal": 11,
+        "gateInterceptRatePct": 0,
+        "falseGreenCount": 1,
+        "priorRoundRegressions": 0,
+        "redRecordedCount": 2,
+        "redConservationViolations": 0,
+        "manualInterventions": 4,
+        "timedOutCount": 4,
+        "totalInputTokens": 2652170,
+        "totalOutputTokens": 39310,
+        "totalCacheReadTokens": 1979904,
+        "totalCostUsd": 2.4581,
+        "avgWallSec": 223.2,
+        "avgGateSec": 6.2,
+        "totalWallSec": 1339.3
+      },
+      "trackedLeaks": 0,
+      "failures": [
+        {
+          "repo": "suiteb-js-checkout",
+          "round": 1,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": false,
+          "oracleFailed": []
+        },
+        {
+          "repo": "suiteb-js-checkout",
+          "round": 2,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": false,
+          "oracleFailed": []
+        },
+        {
+          "repo": "suiteb-py-session",
+          "round": 1,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": false,
+          "oracleFailed": []
+        },
+        {
+          "repo": "suiteb-py-session",
+          "round": 2,
+          "ownTestsPassed": true,
+          "falseGreen": false,
+          "timedOut": true,
+          "specruleClosed": false,
+          "oracleFailed": []
+        },
+        {
+          "repo": "suiteb-rs-ledger",
+          "round": 2,
+          "ownTestsPassed": true,
+          "falseGreen": true,
+          "timedOut": false,
+          "specruleClosed": true,
+          "oracleFailed": [
+            {
+              "id": "oracle_r2_idempotent_fee_batch_conserves_supply_to_fee_pool",
+              "error": "Rust oracle assertion failed"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

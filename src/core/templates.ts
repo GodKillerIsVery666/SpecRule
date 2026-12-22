@@ -161,12 +161,17 @@ export function renderQuickMicroSpecTemplate(
 
 export function renderDeltaSpecTemplate(
   capability: string,
-  lang: ResolvedLanguage
+  lang: ResolvedLanguage,
+  options: { existingLivingSpecRel?: string } = {}
 ): string {
+  const existingRef = options.existingLivingSpecRel;
   if (lang === 'zh-CN') {
+    const refNote = existingRef
+      ? `\n> 增量引用模式：仅记录相对 \`${existingRef}\` 的新增/修改条款与场景，禁止全文复制未变规则。\n`
+      : '';
     return `# ${capability} 增量规范（Delta Spec）
-
-## ADDED Requirements
+${refNote}
+## ${existingRef ? 'MODIFIED' : 'ADDED'} Requirements
 
 ### Requirement: 示例能力需求
 系统 MUST（必须）满足该核心行为约束。
@@ -185,9 +190,12 @@ export function renderDeltaSpecTemplate(
 `;
   }
 
+  const refNote = existingRef
+    ? `\n> Delta-only reference: document ONLY changes relative to \`${existingRef}\` — do NOT copy unchanged living-spec rules verbatim.\n`
+    : '';
   return `# ${capability} Delta Specification
-
-## ADDED Requirements
+${refNote}
+## ${existingRef ? 'MODIFIED' : 'ADDED'} Requirements
 
 ### Requirement: Example Capability Behavior
 The system SHALL satisfy this observable behavioral requirement.

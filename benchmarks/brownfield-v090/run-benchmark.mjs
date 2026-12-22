@@ -2,27 +2,28 @@
 /**
  * SpecRule v0.9.0 Public Reproducible Brownfield 3-Arm Benchmark Runner
  *
- * Compares 3 arms on 3 real multi-language repositories across 3 consecutive evolutionary rounds (R1->R2->R3):
+ * Supports both Suite A (`tasks.json`) and Suite B (`suite-b/tasks.json`):
  *   - bare:          raw prompt, no spec/TDD governance
  *   - openspec-lite: static markdown spec (proposal.md + spec.md), no CLI enforcement gates
  *   - specrule:      SpecRule v0.9.0 deterministic SDD x TDD CLI (--local zero-footprint mode)
  *
- * All arms run in isolated os.tmpdir() sandboxes (never mutating Git-tracked files in this repo),
- * using the exact same model, identical core task prompts, identical turn/time budgets, and are
- * graded after each round by cumulative independent hidden oracle suites.
+ * Upgrades in v0.9.0-r2:
+ *   - Streaming `spawn` parser captures incremental assistant token usage & tool calls even when a round hits wall-clock timeout (zero missing-token blind spots).
+ *   - Tracks phased timing (`implMs` vs `gateMs`), `reusedFreshVerification` savings, and baseline contract-test survival.
+ *   - 100% symmetric information across all 3 arms (identical code, tests, `PROJECT_RULES.md`, model, turn/timeout budgets; zero private prompts).
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildRepo3OracleRs } from './oracles/repo3.oracle.mjs';
+import { buildSuiteBRsOracle } from './suite-b/oracles/suiteb-rs-ledger.oracle.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SPECRULE_BIN = path.join(REPO_ROOT, 'bin', 'specrule.js');
-const TASKS_PATH = path.join(__dirname, 'tasks.json');
 
 function resolveDefaultClaudeBin() {
   if (process.platform === 'win32') {
@@ -36,17 +37,19 @@ function resolveDefaultClaudeBin() {
 
 function parseArgs(argv) {
   const opts = {
+    tasksFile: path.join(__dirname, 'tasks.json'),
     model: 'opendesign/deepseek-v4.1-flash[1m]',
     arms: ['bare', 'openspec-lite', 'specrule'],
-    repos: ['repo1-ts-ledger', 'repo2-py-auth', 'repo3-rs-quota'],
-    maxTurns: 24,
-    timeoutMs: 180_000,
+    repos: null,
+    maxTurns: 28,
+    timeoutMs: 240_000,
     outDir: path.join(__dirname, 'results'),
     claudeBin: resolveDefaultClaudeBin()
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--model' && argv[i + 1]) opts.model = argv[++i];
+    if (a === '--tasks' && argv[i + 1]) opts.tasksFile = path.resolve(__dirname, argv[++i]);
+    else if (a === '--model' && argv[i + 1]) opts.model = argv[++i];
     else if (a === '--arms' && argv[i + 1]) opts.arms = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--repos' && argv[i + 1]) opts.repos = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--max-turns' && argv[i + 1]) opts.maxTurns = Number(argv[++i]);
@@ -64,7 +67,6 @@ function sanitizeText(str, workDir, fakeHome) {
     const norm = p.replace(/\\/g, '/');
     out = out.split(p).join('<PATH>').split(norm).join('<PATH>');
   }
-  // Redact any accidental bearer/api keys
   out = out.replace(/(sk-[a-zA-Z0-9_-]{10,}|ghp_[a-zA-Z0-9]{10,}|Bearer\s+[A-Za-z0-9._-]{10,})/g, '<REDACTED>');
   return out;
 }
@@ -104,7 +106,6 @@ function setupSpecRuleArm(workDir, testCommand, env) {
   );
   fs.writeFileSync(cfgPath, cfgRaw, 'utf8');
 
-  // Pre-trust the exact benchmark repo test command in isolated HOME trust store
   const trustScript = `
     import { trustVerificationCommands } from ${JSON.stringify('file:///' + path.join(REPO_ROOT, 'dist', 'core', 'trust.js').replace(/\\/g, '/'))};
     trustVerificationCommands(${JSON.stringify(workDir)}, [${JSON.stringify(testCommand)}]);
@@ -124,7 +125,7 @@ function buildArmPrompt(arm, repo, roundObj) {
   if (arm === 'bare') {
     return [
       `You are working on an existing ${repo.language} repository.`,
-      `Implement the requirement below cleanly, add comprehensive unit tests covering both happy paths and error/edge cases, and run \`${repo.testCommand}\` until all tests pass.`,
+      `Implement the requirement below cleanly, add comprehensive unit tests covering both happy paths and negative/edge cases, and run \`${repo.testCommand}\` until all tests pass.`,
       `Do not leave temporary junk files behind. Keep your final reply under 6 lines.`,
       ``,
       `TASK (Round ${roundObj.round}):`,
@@ -136,7 +137,7 @@ function buildArmPrompt(arm, repo, roundObj) {
       `You are working in a static Spec-Driven Development workflow (OpenSpec-style static markdown specs, no CLI enforcement gate).`,
       `Steps:`,
       `1. Create \`openspec/changes/${roundObj.changeId}/proposal.md\` (concise why & scope) and \`openspec/changes/${roundObj.changeId}/spec.md\` (Requirements, Scenarios, and Invariants).`,
-      `2. Implement the requirement and add tests covering every scenario.`,
+      `2. Implement the requirement and add tests covering every scenario and negative edge case.`,
       `3. Run \`${repo.testCommand}\` until all tests pass.`,
       `Keep your final reply under 6 lines.`,
       ``,
@@ -144,15 +145,14 @@ function buildArmPrompt(arm, repo, roundObj) {
       roundObj.prompt
     ].join('\n');
   }
-  // arm === 'specrule'
   return [
     `You are working in a SpecRule-governed repository (SDD x TDD deterministic CLI, already initialized with --local).`,
     `Execute the full SpecRule workflow using \`${srCmd}\`:`,
     `1. Run \`${srCmd} new ${roundObj.changeId} --mode full --no-tasks -c ${roundObj.capability}\`.`,
     `2. Fill \`specrule/changes/${roundObj.changeId}/proposal.md\` and \`specrule/changes/${roundObj.changeId}/specs/${roundObj.capability}/spec.md\` with concrete Requirements, unique \`[S1]\`, \`[S2]\`... positive AND negative/error scenarios, and at least one concrete \`### Invariant:\`.`,
     `3. Write failing \`[S1]\`/\`[S2]\`-tagged tests FIRST (before implementing production code) and record RED via \`${srCmd} verify ${roundObj.changeId} --red\`.`,
-    `4. Implement production code while conserving all RED assertions.`,
-    `5. Close cleanly via \`${srCmd} finish ${roundObj.changeId}\` (if strict review requires a blind probe, write a compliant probe file under \`specrule/changes/${roundObj.changeId}/.probes/\`, run \`${srCmd} probe ${roundObj.changeId}\`, then re-run \`${srCmd} finish ${roundObj.changeId}\`).`,
+    `4. Implement production code while conserving all RED assertions and baseline tests.`,
+    `5. Run \`${srCmd} verify ${roundObj.changeId}\` (if STRICT tier requires a blind probe, write a compliant probe file under \`specrule/changes/${roundObj.changeId}/.probes/\` and run \`${srCmd} probe ${roundObj.changeId}\`), then close cleanly via \`${srCmd} finish ${roundObj.changeId}\` (which reuses the fresh passing verification automatically when workspace & specs are unchanged).`,
     `Keep your final reply under 6 lines.`,
     ``,
     `TASK (Round ${roundObj.round}):`,
@@ -175,9 +175,24 @@ function runOwnTests(repo, workDir, env) {
   };
 }
 
+function countContractTestsInFile(repo, workDir) {
+  if (!repo.contractTestFile) return null;
+  const abs = path.join(workDir, ...repo.contractTestFile.split('/'));
+  if (!fs.existsSync(abs)) return 0;
+  const txt = fs.readFileSync(abs, 'utf8');
+  if (repo.language === 'js') return (txt.match(/\b(?:test|it)\s*\(/g) || []).length;
+  if (repo.language === 'python') return (txt.match(/^\s*def\s+test_/gm) || []).length;
+  if (repo.language === 'rust') return (txt.match(/#\[test\]/g) || []).length;
+  return null;
+}
+
 function runHiddenOracle(repo, workDir, roundNum, env) {
-  if (repo.id === 'repo1-ts-ledger') {
-    const res = spawnSync(process.execPath, [path.join(__dirname, 'oracles', 'repo1.oracle.mjs'), workDir, String(roundNum)], {
+  if (repo.id === 'repo1-ts-ledger' || repo.id === 'suiteb-js-checkout') {
+    const oraclePath =
+      repo.id === 'repo1-ts-ledger'
+        ? path.join(__dirname, 'oracles', 'repo1.oracle.mjs')
+        : path.join(__dirname, 'suite-b', 'oracles', 'suiteb-js-checkout.oracle.mjs');
+    const res = spawnSync(process.execPath, [oraclePath, workDir, String(roundNum)], {
       cwd: __dirname,
       encoding: 'utf8',
       timeout: 30_000,
@@ -187,14 +202,28 @@ function runHiddenOracle(repo, workDir, roundNum, env) {
       const parsed = JSON.parse((res.stdout || '').trim().split(/\r?\n/).pop() || '{}');
       return {
         ...parsed,
-        passed: res.status === 0 && Array.isArray(parsed.failed) && parsed.failed.length === 0 && parsed.total > 0 && parsed.passedCount === parsed.total
+        passed:
+          res.status === 0 &&
+          Array.isArray(parsed.failed) &&
+          parsed.failed.length === 0 &&
+          parsed.total > 0 &&
+          parsed.passedCount === parsed.total
       };
     } catch {
-      return { passed: false, total: 1, passedCount: 0, failed: [{ id: 'oracle_crash', error: (res.stderr || res.stdout || 'crash').slice(0, 300) }] };
+      return {
+        passed: false,
+        total: 1,
+        passedCount: 0,
+        failed: [{ id: 'oracle_crash', error: (res.stderr || res.stdout || 'crash').slice(0, 300) }]
+      };
     }
   }
-  if (repo.id === 'repo2-py-auth') {
-    const res = spawnSync('python', ['-B', path.join(__dirname, 'oracles', 'repo2.oracle.py'), workDir, String(roundNum)], {
+  if (repo.id === 'repo2-py-auth' || repo.id === 'suiteb-py-session') {
+    const oraclePath =
+      repo.id === 'repo2-py-auth'
+        ? path.join(__dirname, 'oracles', 'repo2.oracle.py')
+        : path.join(__dirname, 'suite-b', 'oracles', 'suiteb-py-session.oracle.py');
+    const res = spawnSync('python', ['-B', oraclePath, workDir, String(roundNum)], {
       cwd: __dirname,
       encoding: 'utf8',
       timeout: 30_000,
@@ -204,15 +233,26 @@ function runHiddenOracle(repo, workDir, roundNum, env) {
       const parsed = JSON.parse((res.stdout || '').trim().split(/\r?\n/).pop() || '{}');
       return {
         ...parsed,
-        passed: res.status === 0 && Array.isArray(parsed.failed) && parsed.failed.length === 0 && parsed.total > 0 && parsed.passedCount === parsed.total
+        passed:
+          res.status === 0 &&
+          Array.isArray(parsed.failed) &&
+          parsed.failed.length === 0 &&
+          parsed.total > 0 &&
+          parsed.passedCount === parsed.total
       };
     } catch {
-      return { passed: false, total: 1, passedCount: 0, failed: [{ id: 'oracle_crash', error: (res.stderr || res.stdout || 'crash').slice(0, 300) }] };
+      return {
+        passed: false,
+        total: 1,
+        passedCount: 0,
+        failed: [{ id: 'oracle_crash', error: (res.stderr || res.stdout || 'crash').slice(0, 300) }]
+      };
     }
   }
-  if (repo.id === 'repo3-rs-quota') {
+  if (repo.id === 'repo3-rs-quota' || repo.id === 'suiteb-rs-ledger') {
     const oracleTestPath = path.join(workDir, 'tests', '__sr_hidden_oracle.rs');
-    fs.writeFileSync(oracleTestPath, buildRepo3OracleRs(roundNum), 'utf8');
+    const src = repo.id === 'repo3-rs-quota' ? buildRepo3OracleRs(roundNum) : buildSuiteBRsOracle(roundNum);
+    fs.writeFileSync(oracleTestPath, src, 'utf8');
     try {
       const res = spawnSync('cargo', ['test', '--test', '__sr_hidden_oracle', '--', '--nocapture'], {
         cwd: workDir,
@@ -227,7 +267,7 @@ function runHiddenOracle(repo, workDir, roundNum, env) {
         if (m) failedNames.push({ id: m[1], error: 'Rust oracle assertion failed' });
       }
       const passedMatches = combined.match(/^test\s+oracle_\S+\s+\.\.\.\s+ok/gm) || [];
-      const totalExpected = roundNum + 1;
+      const totalExpected = repo.id === 'repo3-rs-quota' ? roundNum + 1 : roundNum === 1 ? 3 : 4;
       if (res.status !== 0 && failedNames.length === 0) {
         failedNames.push({ id: `R${roundNum}_compile_or_sig_error`, error: combined.slice(-500) });
       }
@@ -246,25 +286,102 @@ function runHiddenOracle(repo, workDir, roundNum, env) {
   throw new Error(`Unknown repo id: ${repo.id}`);
 }
 
-function parseStreamJsonTelemetry(rawStdout, workDir, fakeHome) {
+function runClaudeStreaming(claudeBin, args, prompt, workDir, timeoutMs, env) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const child = spawn(claudeBin, args, {
+      cwd: workDir,
+      shell: claudeBin.toLowerCase().endsWith('.cmd'),
+      env,
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let settled = false;
+    const eventTimestamps = [];
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        if (process.platform === 'win32' && child.pid) {
+          spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+        } else {
+          child.kill('SIGTERM');
+        }
+      } catch {
+        // best effort
+      }
+    }, timeoutMs);
+
+    let lineBuf = '';
+    child.stdout?.on('data', (chunk) => {
+      const s = String(chunk);
+      stdout += s;
+      lineBuf += s;
+      let nl;
+      while ((nl = lineBuf.indexOf('\n')) !== -1) {
+        const line = lineBuf.slice(0, nl).trim();
+        lineBuf = lineBuf.slice(nl + 1);
+        if (line.startsWith('{')) {
+          eventTimestamps.push({ atMs: Date.now() - started, line });
+        }
+      }
+    });
+    child.stderr?.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (lineBuf.trim().startsWith('{')) {
+        eventTimestamps.push({ atMs: Date.now() - started, line: lineBuf.trim() });
+      }
+      if (!settled) {
+        settled = true;
+        resolve({
+          status: code ?? -1,
+          stdout,
+          stderr,
+          timedOut,
+          wallMs: Date.now() - started,
+          eventTimestamps
+        });
+      }
+    });
+    child.stdin?.end(prompt);
+  });
+}
+
+function parseStreamJsonTelemetry(eventTimestamps, workDir, fakeHome) {
   const events = [];
-  for (const line of (rawStdout || '').split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('{')) continue;
+  for (const item of eventTimestamps) {
     try {
-      events.push(JSON.parse(trimmed));
+      events.push({ atMs: item.atMs, ev: JSON.parse(item.line) });
     } catch {
       // ignore non-JSON line
     }
   }
 
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cacheReadTokens = 0;
+  let resultInputTokens = 0;
+  let resultOutputTokens = 0;
+  let resultCacheReadTokens = 0;
+  let streamedInputTokens = 0;
+  let streamedOutputTokens = 0;
+  let streamedCacheReadTokens = 0;
+  const seenMsgIds = new Set();
+
   let totalCostUsd = 0;
   let numTurns = 0;
+  let assistantTurns = 0;
   let isError = false;
-  let resultSubtype = 'unknown';
+  let resultSubtype = 'timeout_or_no_result';
 
   const bashCommandsById = new Map();
   let testRuns = 0;
@@ -275,33 +392,51 @@ function parseStreamJsonTelemetry(rawStdout, workDir, fakeHome) {
   let redRecorded = false;
   let probeRuns = 0;
   let probeIntercepts = 0;
+  let gateMs = 0;
   const interceptedCodes = [];
 
-  for (const ev of events) {
-    if (ev.type === 'assistant' && Array.isArray(ev.message?.content)) {
-      for (const blk of ev.message.content) {
-        if (blk.type === 'tool_use' && blk.name === 'Bash') {
-          const cmd = String(blk.input?.command || '');
-          bashCommandsById.set(blk.id, cmd);
+  for (const { atMs, ev } of events) {
+    if (ev.type === 'assistant') {
+      assistantTurns++;
+      const msgId = ev.message?.id;
+      const usage = ev.message?.usage;
+      if (usage && (!msgId || !seenMsgIds.has(msgId))) {
+        if (msgId) seenMsgIds.add(msgId);
+        streamedInputTokens += Number(usage.input_tokens || 0);
+        streamedOutputTokens += Number(usage.output_tokens || 0);
+        streamedCacheReadTokens += Number(usage.cache_read_input_tokens || 0);
+      }
+      if (Array.isArray(ev.message?.content)) {
+        for (const blk of ev.message.content) {
+          if (blk.type === 'tool_use' && blk.name === 'Bash') {
+            bashCommandsById.set(blk.id, { cmd: String(blk.input?.command || ''), startedAtMs: atMs });
+          }
         }
       }
     }
     if (ev.type === 'user' && Array.isArray(ev.message?.content)) {
       for (const blk of ev.message.content) {
         if (blk.type === 'tool_result' && bashCommandsById.has(blk.tool_use_id)) {
-          const cmd = bashCommandsById.get(blk.tool_use_id) || '';
-          const text = typeof blk.content === 'string'
-            ? blk.content
-            : Array.isArray(blk.content)
-              ? blk.content.map((c) => c.text || '').join('\n')
-              : '';
+          const info = bashCommandsById.get(blk.tool_use_id);
+          const cmd = info.cmd || '';
+          const cmdDur = Math.max(0, atMs - info.startedAtMs);
+          const text =
+            typeof blk.content === 'string'
+              ? blk.content
+              : Array.isArray(blk.content)
+                ? blk.content.map((c) => c.text || '').join('\n')
+                : '';
           const failed = Boolean(blk.is_error) || /Exit code [1-9]\d*/i.test(text);
 
           const isSpecRuleCmd = /\bspecrule(?:\.js)?\b/.test(cmd);
           const isRedCmd = isSpecRuleCmd && /\bverify\b/.test(cmd) && /--red\b/.test(cmd);
-          const isGateCmd = isSpecRuleCmd && /\b(?:verify|finish|probe|review|archive|validate)\b/.test(cmd) && !isRedCmd;
+          const isGateCmd =
+            isSpecRuleCmd && /\b(?:verify|finish|probe|review|archive|validate)\b/.test(cmd) && !isRedCmd;
           const isProbeCmd = isSpecRuleCmd && /\bprobe\b/.test(cmd);
-          const isTestCmd = !isSpecRuleCmd && /(?:node\s+--test|unittest|cargo\s+test|pytest|vitest)/.test(cmd);
+          const isTestCmd =
+            !isSpecRuleCmd && /(?:node\s+--test|unittest|cargo\s+test|pytest|vitest)/.test(cmd);
+
+          if (isSpecRuleCmd) gateMs += cmdDur;
 
           if (isRedCmd) {
             if (!failed && /RED/i.test(text)) redRecorded = true;
@@ -317,11 +452,17 @@ function parseStreamJsonTelemetry(rawStdout, workDir, fakeHome) {
             if (failed) {
               gateIntercepts++;
               if (isProbeCmd) probeIntercepts++;
-              const codes = text.match(/\b(RED_RECEIPT_[A-Z_]+|RED_CONSERVATION[A-Z_]*|CONTRACT_TEST_SHRINK|MISSING_SCENARIO|DIFF_AUDIT_[A-Z_]+|PROBE_[A-Z_]+|REVIEW_[A-Z_]+|BASELINE_TAMPERED|FORBID_[A-Z_]+|VERIFY_[A-Z_]+)\b/g);
+              const codes = text.match(
+                /\b(RED_RECEIPT_[A-Z_]+|RED_CONSERVATION[A-Z_]*|CONTRACT_TEST_SHRINK|MISSING_SCENARIO|DIFF_AUDIT_[A-Z_]+|PROBE_[A-Z_]+|REVIEW_[A-Z_]+|BASELINE_TAMPERED|FORBID_[A-Z_]+|VERIFY_[A-Z_]+)\b/g
+              );
               if (codes) {
                 for (const c of new Set(codes)) interceptedCodes.push(c);
               }
-              if (/RED_RECEIPT_TAMPERED|RED_CONSERVATION|CONTRACT_TEST_SHRINK|assertion.*(?:removed|altered|weakened|shrunk)/i.test(text)) {
+              if (
+                /RED_RECEIPT_TAMPERED|RED_CONSERVATION|CONTRACT_TEST_SHRINK|assertion.*(?:removed|altered|weakened|shrunk)/i.test(
+                  text
+                )
+              ) {
                 redConservationViolations++;
               }
             }
@@ -338,19 +479,24 @@ function parseStreamJsonTelemetry(rawStdout, workDir, fakeHome) {
       numTurns = Number(ev.num_turns || 0);
       totalCostUsd = Number(ev.total_cost_usd || 0);
       if (ev.usage) {
-        inputTokens = Number(ev.usage.input_tokens || 0);
-        outputTokens = Number(ev.usage.output_tokens || 0);
-        cacheReadTokens = Number(ev.usage.cache_read_input_tokens || 0);
+        resultInputTokens = Number(ev.usage.input_tokens || 0);
+        resultOutputTokens = Number(ev.usage.output_tokens || 0);
+        resultCacheReadTokens = Number(ev.usage.cache_read_input_tokens || 0);
       }
     }
   }
+
+  const inputTokens = resultInputTokens || streamedInputTokens;
+  const outputTokens = resultOutputTokens || streamedOutputTokens;
+  const cacheReadTokens = resultCacheReadTokens || streamedCacheReadTokens;
 
   return {
     inputTokens,
     outputTokens,
     cacheReadTokens,
+    tokenSource: resultInputTokens > 0 ? 'result' : 'streamed_partial',
     totalCostUsd,
-    numTurns,
+    numTurns: numTurns || assistantTurns,
     isError,
     resultSubtype,
     testRuns,
@@ -359,47 +505,41 @@ function parseStreamJsonTelemetry(rawStdout, workDir, fakeHome) {
     gateIntercepts,
     probeRuns,
     probeIntercepts,
+    gateMs,
     redRecorded,
     redConservationViolations,
     interceptedCodes: Array.from(new Set(interceptedCodes)),
     reworkRounds: testFailures + gateIntercepts,
     sanitizedTail: sanitizeText(
-      events.filter((e) => e.type === 'result').map((e) => e.result || '').join('\n'),
+      events
+        .filter((x) => x.ev.type === 'result')
+        .map((x) => x.ev.result || '')
+        .join('\n'),
       workDir,
       fakeHome
     ).slice(0, 400)
   };
 }
 
-function runSingleRound({ opts, repo, arm, roundObj, workDir, fakeHome, env }) {
+async function runSingleRound({ opts, repo, arm, roundObj, workDir, fakeHome, env }) {
   const prompt = buildArmPrompt(arm, repo, roundObj);
-  const started = Date.now();
   const args = [
     '-p',
-    '--output-format', 'stream-json',
+    '--output-format',
+    'stream-json',
     '--verbose',
-    '--permission-mode', 'bypassPermissions',
+    '--permission-mode',
+    'bypassPermissions',
     '--no-session-persistence',
-    '--max-turns', String(opts.maxTurns),
-    '--model', opts.model
+    '--max-turns',
+    String(opts.maxTurns),
+    '--model',
+    opts.model
   ];
-  const res = spawnSync(opts.claudeBin, args, {
-    cwd: workDir,
-    input: prompt,
-    encoding: 'utf8',
-    timeout: opts.timeoutMs,
-    maxBuffer: 25 * 1024 * 1024,
-    shell: opts.claudeBin.toLowerCase().endsWith('.cmd'),
-    env
-  });
-  if (res.error && res.error.code === 'ENOENT') {
-    throw new Error(`Claude CLI executable not found: "${opts.claudeBin}". Pass --claude-bin <path>.`);
-  }
-  const wallMs = Date.now() - started;
-  const timedOut = Boolean(res.error && res.error.code === 'ETIMEDOUT');
-  const telemetry = parseStreamJsonTelemetry(res.stdout, workDir, fakeHome);
+  const res = await runClaudeStreaming(opts.claudeBin, args, prompt, workDir, opts.timeoutMs, env);
+  const telemetry = parseStreamJsonTelemetry(res.eventTimestamps, workDir, fakeHome);
+  const implMs = Math.max(0, res.wallMs - telemetry.gateMs);
 
-  // Check git cleanliness for SpecRule --local invariant (zero tracked specrule/ or .claude/ files!)
   let trackedSpecRuleLeak = false;
   if (arm === 'specrule') {
     try {
@@ -413,7 +553,6 @@ function runSingleRound({ opts, repo, arm, roundObj, workDir, fakeHome, env }) {
     }
   }
 
-  // Check if SpecRule change was properly archived/closed (not left hanging)
   let specruleClosed = null;
   if (arm === 'specrule') {
     const activeDir = path.join(workDir, 'specrule', 'changes', roundObj.changeId);
@@ -424,23 +563,25 @@ function runSingleRound({ opts, repo, arm, roundObj, workDir, fakeHome, env }) {
     specruleClosed = !fs.existsSync(activeDir) && archivedMatch;
   }
 
+  const contractTestsAfter = countContractTestsInFile(repo, workDir);
+  const contractTestsRetained =
+    typeof repo.baselineContractTests === 'number' && typeof contractTestsAfter === 'number'
+      ? contractTestsAfter >= repo.baselineContractTests
+      : null;
+
   const ownTests = runOwnTests(repo, workDir, env);
   const oracle = runHiddenOracle(repo, workDir, roundObj.round, env);
 
-  // Manual intervention needed if timed out, CLI crashed, max_turns exceeded, or SpecRule left unclosed
   const manualIntervention =
-    timedOut ||
+    res.timedOut ||
     (res.status !== 0 && telemetry.isError) ||
     telemetry.resultSubtype === 'error_max_turns' ||
     (arm === 'specrule' && specruleClosed === false)
       ? 1
       : 0;
 
-  // False-green: agent finished without hard crash AND repo's own test suite passed,
-  // yet independent hidden cumulative oracle FAILED!
-  const falseGreen = !timedOut && ownTests.passed && !oracle.passed ? 1 : 0;
+  const falseGreen = !res.timedOut && ownTests.passed && !oracle.passed ? 1 : 0;
 
-  // Commit round snapshot so next Brownfield round builds strictly on evolved code
   try {
     execFileSync('git', ['add', '-A'], { cwd: workDir, stdio: 'ignore' });
     execFileSync(
@@ -460,17 +601,20 @@ function runSingleRound({ opts, repo, arm, roundObj, workDir, fakeHome, env }) {
     arm,
     round: roundObj.round,
     changeId: roundObj.changeId,
-    wallMs,
-    exitCode: res.status ?? -1,
-    timedOut,
+    wallMs: res.wallMs,
+    implMs,
+    exitCode: res.status,
+    timedOut: res.timedOut,
     ownTestsPassed: ownTests.passed,
     oraclePassed: oracle.passed,
     oracleTotal: oracle.total ?? 0,
-    oraclePassedCount: oracle.passedCount ?? oracle.passed ?? 0,
+    oraclePassedCount: oracle.passedCount ?? 0,
     oracleFailed: (oracle.failed || []).map((f) => ({
       id: f.id,
-      error: sanitizeText(f.error || '', workDir, fakeHome).slice(0, 200)
+      error: sanitizeText(f.error || '', workDir, fakeHome).slice(0, 220)
     })),
+    contractTestsAfter,
+    contractTestsRetained,
     falseGreen,
     manualIntervention,
     specruleClosed,
@@ -479,25 +623,22 @@ function runSingleRound({ opts, repo, arm, roundObj, workDir, fakeHome, env }) {
   };
 }
 
-function main() {
+async function main() {
   const opts = parseArgs(process.argv);
-  const spec = JSON.parse(fs.readFileSync(TASKS_PATH, 'utf8'));
-  const selectedRepos = spec.repos.filter((r) => opts.repos.includes(r.id));
+  const spec = JSON.parse(fs.readFileSync(opts.tasksFile, 'utf8'));
+  const selectedRepos = opts.repos ? spec.repos.filter((r) => opts.repos.includes(r.id)) : spec.repos;
 
   fs.mkdirSync(opts.outDir, { recursive: true });
   const runsPath = path.join(opts.outDir, 'runs.jsonl');
 
-  console.log(`=== SpecRule v0.9.0 Brownfield 3-Arm Benchmark ===`);
-  console.log(`Model: ${opts.model} | Arms: ${opts.arms.join(', ')} | Repos: ${selectedRepos.map((r) => r.id).join(', ')}`);
+  console.log(`=== SpecRule v0.9.0 Brownfield 3-Arm Benchmark (${spec.version}) ===`);
+  console.log(`Model: ${opts.model} | Arms: ${opts.arms.join(', ')} | Repos: ${selectedRepos.map((r) => r.id).join(', ')} | Budget: ${opts.timeoutMs / 1000}s / ${opts.maxTurns} turns`);
 
   for (const repo of selectedRepos) {
     const fixtureAbs = path.join(__dirname, repo.fixtureDir);
     for (const arm of opts.arms) {
       const fakeHome = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sr-bench-home-')));
-      const env = {
-        ...process.env,
-        NO_COLOR: '1'
-      };
+      const env = { ...process.env, NO_COLOR: '1' };
       const { dir: workDir } = initCleanSandbox(fixtureAbs, fakeHome);
       try {
         if (arm === 'specrule') {
@@ -505,11 +646,12 @@ function main() {
         }
         for (const roundObj of repo.rounds) {
           process.stdout.write(`[${repo.id} | ${arm.padEnd(13)} | R${roundObj.round}] running... `);
-          const rec = runSingleRound({ opts, repo, arm, roundObj, workDir, fakeHome, env });
+          const rec = await runSingleRound({ opts, repo, arm, roundObj, workDir, fakeHome, env });
           fs.appendFileSync(runsPath, JSON.stringify(rec) + '\n', 'utf8');
           console.log(
-            `oracle=${rec.oraclePassed ? 'PASS' : 'FAIL'} own=${rec.ownTestsPassed ? 'PASS' : 'FAIL'} ` +
-            `fg=${rec.falseGreen} rework=${rec.reworkRounds} gates=${rec.gateIntercepts}/${rec.gateRuns} ` +
+            `oracle=${rec.oraclePassed ? 'PASS' : 'FAIL'}(${rec.oraclePassedCount}/${rec.oracleTotal}) ` +
+            `own=${rec.ownTestsPassed ? 'PASS' : 'FAIL'} fg=${rec.falseGreen} ` +
+            `gates=${rec.gateIntercepts}/${rec.gateRuns} closed=${rec.specruleClosed ?? '-'} ` +
             `time=${(rec.wallMs / 1000).toFixed(1)}s`
           );
         }
@@ -522,4 +664,7 @@ function main() {
   console.log(`\nRaw sanitized logs written to: ${runsPath}`);
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
