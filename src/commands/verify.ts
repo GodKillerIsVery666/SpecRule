@@ -19,12 +19,13 @@ import { CHANGE_META_FILE, getChangeDir, toPosixPath, resolveCommandProjectRoot 
 import { detectProjectProbeLang, probeFileHint } from '../core/probe-runner.js';
 import { renderArchivedFlowBanner, renderFlowBanner } from '../core/protocol.js';
 import {
+  diagnoseTrustedBaseRedSpecialization,
   findRegisteredSliceWorktreeMatchForRed,
   isExternalVitestNodeModulesBlocked,
   parseSafeTargetedRedCommand,
-  parseTrustedBaseRedSpecialization,
   recordRedReceipt,
-  verifyRedReceiptAtGreen
+  verifyRedReceiptAtGreen,
+  type RedSpecializationDiagnostic
 } from '../core/red-receipt.js';
 import { computeReviewPlan, writeReviewBriefFile } from '../core/review-planner.js';
 import {
@@ -81,7 +82,7 @@ function buildAutoQuickNotes(
   return `Quick auto-summary: ${mapped}; ${plan.productionFiles.length} prod file(s) (${files}), +${diffAudit.addedTestCases} test(s), ${diffAudit.addedNegativeAssertions} negative assertion(s).`;
 }
 
-const UNSAFE_FIX_SHELL_META_RE = /[;&|<>`$()\r\n]/;
+const UNSAFE_FIX_SHELL_META_RE = /[;&|<>`$()\x00-\x1f\x7f-\x9f]/;
 
 function formatSafeRedFixCommand(changeId: string, redRawCmd: string, isCliRedOverride: boolean): string {
   if (!isCliRedOverride) {
@@ -177,8 +178,12 @@ export async function runVerifyCommand(
       isCliRedOverride && redRawCmd
         ? parseSafeTargetedRedCommand(projectRoot, redRawCmd)
         : null;
+    let specializationDiag: RedSpecializationDiagnostic | null = null;
     if (!parsedSafeRed && isCliRedOverride && redRawCmd && configTestTrusted) {
-      parsedSafeRed = parseTrustedBaseRedSpecialization(projectRoot, redRawCmd, configTestCmd);
+      specializationDiag = diagnoseTrustedBaseRedSpecialization(projectRoot, redRawCmd, configTestCmd);
+      if (specializationDiag.matched && specializationDiag.result) {
+        parsedSafeRed = specializationDiag.result;
+      }
     }
     if (redRawCmd) {
       const alreadyTrusted = isCommandSetTrusted(projectRoot, [redRawCmd]);
@@ -237,25 +242,18 @@ export async function runVerifyCommand(
                   ? `配置命令已受信任，但本次 CLI \`--test\` 覆写命令不在免审自动特化白名单内。请单次显式传 --trust 执行（不会写入持久化信任库）。`
                   : `Configured testCommand is trusted, but this ad-hoc CLI --test override is outside the safe auto-specialization allowlist. Pass one-shot --trust (never persisted to trust store).`
                 : t(lang, 'verifyUntrustedNonTty');
+          const specializationDetail =
+            specializationDiag && !specializationDiag.matched
+              ? { driverId: specializationDiag.driverId, reasonCode: specializationDiag.reasonCode, reason: specializationDiag.reason }
+              : undefined;
           if (options.json) {
-            console.log(
-              JSON.stringify(
-                {
-                  error: {
-                    code: 'VERIFY_COMMANDS_UNTRUSTED',
-                    reason,
-                    message: detailMsg,
-                    commands: [redRawCmd],
-                    fix: fixCmd
-                  }
-                },
-                null,
-                2
-              )
-            );
+            console.log(JSON.stringify({ error: { code: 'VERIFY_COMMANDS_UNTRUSTED', reason, message: detailMsg, commands: [redRawCmd], fix: fixCmd, ...(specializationDetail ? { specializationDetail } : {}) } }, null, 2));
           } else {
             console.error(ansi.red(`✖ [VERIFY_COMMANDS_UNTRUSTED] ${detailMsg}`));
-            console.error(`    $ ${redRawCmd}`);
+            if (specializationDetail?.reason) {
+              console.error(ansi.dim(`  Detail: ${specializationDetail.driverId ? `[${specializationDetail.driverId}] ` : ''}${specializationDetail.reason}`));
+            }
+            console.error(`    $ ${UNSAFE_FIX_SHELL_META_RE.test(redRawCmd) ? '<redacted: disallowed shell or control characters>' : redRawCmd}`);
             console.error(ansi.yellow(`  Fix: ${fixCmd}`));
           }
           process.exitCode = 3;

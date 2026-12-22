@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T03:25:13.725Z",
+  "updatedAt": "2026-12-22T07:10:33.373Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -73,7 +73,9 @@
         "src/core/red-receipt/assertion-scan.ts",
         "src/core/red-receipt/block-extract.ts",
         "src/core/red-receipt/command-policy.ts",
+        "src/core/red-receipt/compiled-specializers.ts",
         "src/core/red-receipt/conservation.ts",
+        "src/core/red-receipt/driver-specializers.ts",
         "src/core/red-receipt/esm-bindings.ts",
         "src/core/red-receipt/fingerprint.ts",
         "src/core/red-receipt/helper-strip.ts",
@@ -178,6 +180,7 @@
         "确定性安全护栏向后兼容不变量",
         "纯重构零语义漂移不变量",
         "确定性安全护栏与向后兼容不变量",
+        "零静默绕过且不破坏既有 4 语言特化与跨平台安全边界: 新增编译型 `LanguageDriver` 特化 MUST 严格限定为只读单目标过滤参数（`shell: false`、系统 PATH 仓外可执行文件解析），绝不得削弱既有 Vitest / Cargo / Pytest / Go 的信任守卫、`node_modules` 外部符号链接阻断、或跨 Windows/macOS/Linux 原生运行契约。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -237,7 +240,8 @@
         "非 src 目录项目语言探测: 当无显式测试命令线索且无顶层构建清单时，`detectProjectProbeLang()` MUST 除 `src/` 外一并扫描仓库根目录源码文件、Go 惯例目录（`cmd/`、`pkg/`、`internal/`）、Unity `Assets/Scripts/` 及 ...",
         "Rust 跨行局部断言增量 Diff 与 Python 多级 PEP 420 命名空间包: `computeDiffToTestAudit()` 扫描 Rust（`.rs`）增量工作区或合并提交 diff 时，若新增/修改行落在多行 `assert!(`、`assert_eq!(`、`assert_ne!(`、`debug_assert!(` 或 `#[shoul...",
         "Helper 低误报治理（JS 箭头函数与 Python 纯装饰器）: `verifyRedReceiptAtGreen()` 校验新增测试文件外部骨架时 MUST 容忍无副作用、不遮蔽受保护符号、不包裹 RED 块的新增顶层 JS/TS 箭头函数 helper（`const helper = (...) => { ... }` 与表达式体 `...",
-        "适配器诚实成熟度分层标识: `specrule tools --json` MUST 在保留 `maturity: 'verified' | 'community'` 向后兼容的同时输出显式 `experimental: boolean` 字段（4 个已实测核心工具为 `false`，20 个未真机实..."
+        "适配器诚实成熟度分层标识: `specrule tools --json` MUST 在保留 `maturity: 'verified' | 'community'` 向后兼容的同时输出显式 `experimental: boolean` 字段（4 个已实测核心工具为 `false`，20 个未真机实...",
+        "LanguageDriver 表驱动编译型 RED 单目标闭环与诚实能力表: - `src/core/red-receipt/language-drivers.ts` MUST 为全部 8 种内置语言显式声明 `redSpecialization: 'supported' | 'planned'` 与 `autoProbe: 'native' | '..."
       ],
       "keywords": [
         "--all-slices",
@@ -250,6 +254,7 @@
         "--config",
         "--defer",
         "--defer-approved",
+        "--filter",
         "--force",
         "--inject",
         "--json",
@@ -264,6 +269,8 @@
         "--slice",
         "--symlink",
         "--test",
+        "--test-dir",
+        "--tests",
         "--touch",
         "--trust",
         "-u3",
@@ -377,6 +384,7 @@
         "authenticationservice",
         "authorservice",
         "authtest",
+        "autoprobe",
         "backed",
         "base",
         "baseline",
@@ -545,8 +553,10 @@
         "docs/x/../plans/a.md",
         "docstring",
         "doctor",
+        "dotnet",
         "dotted",
         "downgrade",
+        "driverid",
         "drivers",
         "dual",
         "duplicate",
@@ -593,6 +603,7 @@
         "fence",
         "fidelity",
         "file",
+        "filter",
         "filtering",
         "finally",
         "fingerprint",
@@ -698,6 +709,7 @@
         "language",
         "language_drivers",
         "languagedriver",
+        "languagedriver.specializeredcommand",
         "large",
         "lastverifiedfingerprint",
         "ledger",
@@ -734,6 +746,8 @@
         "managed",
         "managed-block.ts",
         "manager",
+        "manual",
+        "manual-cmd",
         "markdown",
         "max",
         "max_timeout",
@@ -902,6 +916,8 @@
         "real",
         "realpathsync",
         "realpathsync.native",
+        "reason",
+        "reasoncode",
         "receipt",
         "receipts",
         "reconcile",
@@ -913,6 +929,7 @@
         "red_receipt_invalid",
         "red_receipt_required",
         "redreceipt",
+        "redspecialization",
         "refresh",
         "refreshreviewafterimportantfix",
         "remove",
@@ -1020,6 +1037,7 @@
         "spec_unclosed_fence",
         "spechash",
         "specialization",
+        "specializeredcommand",
         "specrule",
         "specrule-forbid",
         "specrule-review/skill.md",
@@ -1064,6 +1082,7 @@
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
         "src/core/probe-runner.ts",
+        "src/core/red-receipt/language-drivers.ts",
         "src/core/spec-index.ts",
         "src/core/spec-parser.ts",
         "src/core/traceability.ts",
@@ -1152,6 +1171,7 @@
         "tests/a.test.ts",
         "tests/b.test.ts",
         "tests/committed.test.mjs",
+        "tests/docs-consistency.test.ts",
         "tests/fee-committed.test.mjs",
         "tests/fee-engine.test.ts",
         "tests/foo_test.c",
@@ -1274,6 +1294,7 @@
         "兼容导出",
         "写入护栏",
         "单文件行数硬守卫",
+        "单目标闭环与诚实能力表",
         "只读外部",
         "同源断言计数",
         "命名空间包",
@@ -1290,6 +1311,7 @@
         "纯装饰器",
         "结构化",
         "缺失命名导出编译期",
+        "表驱动编译型",
         "识别与防伪造校验",
         "豁免与审后受限刷新无死锁协作",
         "跨机协作基线锚点与异机",
@@ -1472,9 +1494,24 @@
           "file": "tests/v080-stability-blind-audit.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
+        },
+        {
+          "file": "tests/v090-drivers-blind-audit.test.ts",
+          "baselineTestCount": 2,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v090-language-drivers-closure.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "close-v090-drivers-and-test-speed",
+          "summary": "Close V090 Drivers And Test Speed",
+          "updatedAt": "2026-12-22T07:10:33.373Z"
+        },
         {
           "changeId": "harden-v080-stability-and-dx",
           "summary": "v0.8.0 Phase 3 跨机协作、非 src 探测、PEP 420、Rust 跨行断言、Helper 低误报与适配器诚实分层",
@@ -1484,14 +1521,9 @@
           "changeId": "refactor-v080-modular-architecture",
           "summary": "v0.8.0 Phase 1-2 五大核心模块渐进式拆解与 CI 行数红线",
           "updatedAt": "2026-12-22T02:36:50.498Z"
-        },
-        {
-          "changeId": "fix-v074-cross-model-hardening",
-          "summary": "v0.7.4 跨模型实战 5 项引擎与护栏加固",
-          "updatedAt": "2026-12-22T01:36:28.328Z"
         }
       ],
-      "updatedAt": "2026-12-22T03:25:13.725Z"
+      "updatedAt": "2026-12-22T07:10:33.373Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

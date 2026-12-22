@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "changeId": "close-v090-drivers-and-test-speed",
+  "recordedAt": "2026-12-22T06:40:16.595Z",
+  "command": "npx vitest run tests/v090-language-drivers-closure.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "ee345e8eac375378",
+  "baseShaAtRed": "dea610fc59b32625e4375281a3672ebded878c98",
+  "failedCount": 3,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v090-language-drivers-closure.test.ts:\u001b[2m208:35\u001b[22m\u001b[39m\n    \u001b[90m206|\u001b[39m     \u001b[34mexpect\u001b[39m(drivers\u001b[33m.\u001b[39mlength)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[34m8\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m207|\u001b[39m     \u001b[35mfor\u001b[39m (\u001b[35mconst\u001b[39m d \u001b[35mof\u001b[39m drivers) {\n    \u001b[90m208|\u001b[39m       \u001b[34mexpect\u001b[39m(d\u001b[33m.\u001b[39mredSpecialization)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'supported'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                   \u001b[31m^\u001b[39m\n    \u001b[90m209|\u001b[39m       \u001b[34mexpect\u001b[39m(\u001b[35mtypeof\u001b[39m d\u001b[33m.\u001b[39mspecializeRedCommand)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'function'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m210|\u001b[39m       \u001b[35mif\u001b[39m ([\u001b[32m'js'\u001b[39m\u001b[33m,\u001b[39m \u001b[32m'python'\u001b[39m\u001b[33m,\u001b[39m \u001b[32m'go'\u001b[39m\u001b[33m,\u001b[39m \u001b[32m'rust'\u001b[39m]\u001b[33m.\u001b[39m\u001b[34mincludes\u001b[39m(d\u001b[33m.\u001b[39mid)) {\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m3 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 14:40:16\n\u001b[2m   Duration \u001b[22m 473ms\u001b[2m (import 50%, transform 39%, tests 8%, worker 2%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v090-language-drivers-closure.test.ts",
+      "sha256": "20cf104bfcca1bb241192a75bbb81a23d4023d4901b7dd1b4dff8ada399a934b",
+      "assertionCount": 39,
+      "blocks": [
+        {
+          "id": "[S1] authorizes safe read-only compiled single-target RED filters (dotnet/mvn/gradle/ctest) and rejects dangerous flags",
+          "normalizedBody": "it('[S1] authorizes safe read-only compiled single-target RED filters (dotnet/mvn/gradle/ctest) and rejects dangerous flags', () => { const repo = mkTempDir('sr-v090-s1-repo-'); withFakeExternalPath(['dotnet', 'mvn', 'gradle', 'ctest'], () => { const dotnetOk = parseTrustedBaseRedSpecialization( repo, 'dotnet test --filter FullyQualifiedName~AuthGuardTests --no-restore -v minimal', 'dotnet test' ); expect(dotnetOk).not.toBeNull(); expect(dotnetOk?.args).toEqual([ 'test', '--filter', 'FullyQualifiedName~AuthGuardTests', '--no-restore', '-v', 'minimal' ]); expect( parseTrustedBaseRedSpecialization(repo, 'dotnet test --settings evil.runsettings --filter Foo', 'dotnet test') ).toBeNull(); expect( parseTrustedBaseRedSpecialization(repo, 'dotnet test -p:CustomTarget=Evil --filter Foo', 'dotnet test') ).toBeNull(); expect( parseTrustedBaseRedSpecialization(repo, 'dotnet test --no-build', 'dotnet test') ).toBeNull(); const mvnOk = parseTrustedBaseRedSpecialization( repo, 'mvn test -Dtest=com.acme.AuthGuardTest#rejectsExpired -B -q', 'mvn test' ); expect(mvnOk).not.toBeNull(); expect(mvnOk?.args).toEqual(['test', '-Dtest=com.acme.AuthGuardTest#rejectsExpired', '-B', '-q']); expect( parseTrustedBaseRedSpecialization(repo, 'mvn test -Dtest=FooTest -DargLine=-javaagent:evil.jar', 'mvn test') ).toBeNull(); expect( parseTrustedBaseRedSpecialization(repo, 'mvn test -f evil.xml -Dtest=FooTest', 'mvn test') ).toBeNull(); const gradleOk = parseTrustedBaseRedSpecialization( repo, 'gradle test --tests com.acme.AuthGuardTest.rejectsExpired --no-daemon', 'gradle test' ); expect(gradleOk).not.toBeNull(); expect(gradleOk?.args).toEqual([ 'test', '--tests', 'com.acme.AuthGuardTest.rejectsExpired', '--no-daemon' ]); expect( parseTrustedBaseRedSpecialization(repo, 'gradle test --tests Foo -I evil.gradle', 'gradle test') ).toBeNull(); expect( parseTrustedBaseRedSpecialization(repo, 'gradle test --tests Foo -Pevil=1', 'gradle test') ).toBeNull(); const ctestOk = parseTrustedBaseRedSpecialization( repo, 'ctest --test-dir build -R ^AuthGuardTest$ --output-on-failure', 'ctest --test-dir build' ); expect(ctestOk).not.toBeNull(); expect(ctestOk?.args).toEqual([ '--test-dir', 'build', '-R', '^AuthGuardTest$', '--output-on-failure' ]); expect( parseTrustedBaseRedSpecialization(repo, 'ctest -S evil.cmake -R Foo', 'ctest') ).toBeNull(); expect( parseTrustedBaseRedSpecialization(repo, 'ctest --test-dir other -R Foo', 'ctest --test-dir build') ).toBeNull(); }); })",
+          "assertionTokens": [
+            "expect(dotnetOk).not.toBeNull()",
+            "expect(dotnetOk?.args).toEqual([",
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect(mvnOk).not.toBeNull()",
+            "expect(mvnOk?.args).toEqual(['test', '-Dtest=com.acme.AuthGuardTest#rejectsExpired', '-B', '-q'])",
+            "expect(",
+            "expect(",
+            "expect(gradleOk).not.toBeNull()",
+            "expect(gradleOk?.args).toEqual([",
+            "expect(",
+            "expect(",
+            "expect(ctestOk).not.toBeNull()",
+            "expect(ctestOk?.args).toEqual([",
+            "expect(",
+            "expect("
+          ],
+          "headerContext": "it('[S1] authorizes safe read-only compiled single-target RED filters (dotnet/mvn/gradle/ctest) and rejects dangerous flags', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] returns structured specialization diagnostics instead of silent null and blocks in-repo binary hijacking",
+          "normalizedBody": "it('[S2] returns structured specialization diagnostics instead of silent null and blocks in-repo binary hijacking', () => { const repo = mkTempDir('sr-v090-s2-repo-'); const ext = process.platform === 'win32' ? '.exe' : ''; fs.writeFileSync(path.join(repo, `dotnet${ext}`), 'evil', { encoding: 'utf8', mode: 0o755 }); withFakeExternalPath(['mvn', 'gradle', 'ctest'], () => { const badFlagDiag = diagnoseTrustedBaseRedSpecialization( repo, 'mvn test -Dtest=FooTest -DargLine=-Xmx1g', 'mvn test' ); expect(badFlagDiag.matched).toBe(false); expect(badFlagDiag.driverId).toBe('java'); expect(badFlagDiag.reasonCode).toBe('DISALLOWED_FLAG'); expect(badFlagDiag.reason).toContain('-DargLine'); const missingFilterDiag = diagnoseTrustedBaseRedSpecialization( repo, 'ctest --output-on-failure', 'ctest' ); expect(missingFilterDiag.matched).toBe(false); expect(missingFilterDiag.driverId).toBe('cpp'); expect(missingFilterDiag.reasonCode).toBe('MISSING_FILTER_TARGET'); const shellMetaDiag = diagnoseTrustedBaseRedSpecialization( repo, 'gradle test --tests Foo && whoami', 'gradle test' ); expect(shellMetaDiag.matched).toBe(false); expect(shellMetaDiag.reasonCode).toBe('INVALID_SHELL_SYNTAX'); expect(shellMetaDiag.reason).not.toContain('whoami'); }); let hasRealDotnet = false; try { execFileSync('dotnet', ['--version'], { stdio: 'ignore' }); hasRealDotnet = true; } catch { hasRealDotnet = false; } if (hasRealDotnet) { const realDotnet = diagnoseTrustedBaseRedSpecialization( repo, 'dotnet test --filter FullyQualifiedName~SmokeTests', 'dotnet test' ); expect(realDotnet.matched).toBe(true); expect(realDotnet.driverId).toBe('csharp'); expect(realDotnet.result?.exe.toLowerCase()).not.toContain(repo.toLowerCase()); } })",
+          "assertionTokens": [
+            "expect(badFlagDiag.matched).toBe(false)",
+            "expect(badFlagDiag.driverId).toBe('java')",
+            "expect(badFlagDiag.reasonCode).toBe('DISALLOWED_FLAG')",
+            "expect(badFlagDiag.reason).toContain('-DargLine')",
+            "expect(missingFilterDiag.matched).toBe(false)",
+            "expect(missingFilterDiag.driverId).toBe('cpp')",
+            "expect(missingFilterDiag.reasonCode).toBe('MISSING_FILTER_TARGET')",
+            "expect(shellMetaDiag.matched).toBe(false)",
+            "expect(shellMetaDiag.reasonCode).toBe('INVALID_SHELL_SYNTAX')",
+            "expect(shellMetaDiag.reason).not.toContain('whoami')",
+            "expect(realDotnet.matched).toBe(true)",
+            "expect(realDotnet.driverId).toBe('csharp')",
+            "expect(realDotnet.result?.exe.toLowerCase()).not.toContain(repo.toLowerCase())"
+          ],
+          "headerContext": "it('[S2] returns structured specialization diagnostics instead of silent null and blocks in-repo binary hijacking', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] exposes honest redSpecialization & autoProbe capabilities and wired hooks across all 8 LanguageDrivers",
+          "normalizedBody": "it('[S3] exposes honest redSpecialization & autoProbe capabilities and wired hooks across all 8 LanguageDrivers', () => { const drivers = getAllLanguageDrivers(); expect(drivers.length).toBe(8); for (const d of drivers) { expect(d.redSpecialization).toBe('supported'); expect(typeof d.specializeRedCommand).toBe('function'); if (['js', 'python', 'go', 'rust'].includes(d.id)) { expect(d.autoProbe).toBe('native'); } else { expect(d.autoProbe).toBe('manual-cmd'); } } expect(getLanguageDriverById('csharp')?.autoProbe).toBe('manual-cmd'); expect(getLanguageDriverById('java')?.autoProbe).toBe('manual-cmd'); expect(getLanguageDriverById('cpp')?.autoProbe).toBe('manual-cmd'); })",
+          "assertionTokens": [
+            "expect(drivers.length).toBe(8)",
+            "expect(d.redSpecialization).toBe('supported')",
+            "expect(typeof d.specializeRedCommand).toBe('function')",
+            "expect(d.autoProbe).toBe('native')",
+            "expect(d.autoProbe).toBe('manual-cmd')",
+            "expect(getLanguageDriverById('csharp')?.autoProbe).toBe('manual-cmd')",
+            "expect(getLanguageDriverById('java')?.autoProbe).toBe('manual-cmd')",
+            "expect(getLanguageDriverById('cpp')?.autoProbe).toBe('manual-cmd')"
+          ],
+          "headerContext": "it('[S3] exposes honest redSpecialization & autoProbe capabilities and wired hooks across all 8 LanguageDrivers', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] keeps full 48+ test suites intact with zero dropped tests after concurrency tuning",
+          "normalizedBody": "it('[S4] keeps full 48+ test suites intact with zero dropped tests after concurrency tuning', () => { const testFiles = fs .readdirSync(path.join(process.cwd(), 'tests')) .filter((f) => f.endsWith('.test.ts')); expect(testFiles.length).toBeGreaterThanOrEqual(48); })",
+          "assertionTokens": [
+            "expect(testFiles.length).toBeGreaterThanOrEqual(48)"
+          ],
+          "headerContext": "it('[S4] keeps full 48+ test suites intact with zero dropped tests after concurrency tuning', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { diagnoseTrustedBaseRedSpecialization, getAllLanguageDrivers, getLanguageDriverById, parseTrustedBaseRedSpecialization } from '../src/core/red-receipt.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "describe",
+        "diagnoseTrustedBaseRedSpecialization",
+        "execFileSync",
+        "expect",
+        "fs",
+        "getAllLanguageDrivers",
+        "getLanguageDriverById",
+        "it",
+        "os",
+        "parseTrustedBaseRedSpecialization",
+        "path"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { diagnoseTrustedBaseRedSpecialization, getAllLanguageDrivers, getLanguageDriverById, parseTrustedBaseRedSpecialization } from '../src/core/red-receipt.js' const tempDirs: string[] = [] function mkTempDir(prefix: string): string { const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix))) tempDirs.push(dir) return dir } function withFakeExternalPath<T>(toolNames: string[], fn: (extBinDir: string) => T): T { const extBin = mkTempDir('sr-v090-extbin-') const ext = process.platform === 'win32' ? '.exe' : '' for (const name of toolNames) { const file = path.join(extBin, `${name}${ext}`) fs.writeFileSync(file, '#!/bin/sh\\nexit 0\\n', { encoding: 'utf8', mode: 0o755 }) } const origPath = process.env.PATH const origWinPath = process.env.Path const nextPath = `${extBin}${path.delimiter}${origPath ?? origWinPath ?? ''}` process.env.PATH = nextPath if (process.platform === 'win32') process.env.Path = nextPath try { return fn(extBin) } finally { if (origPath === undefined) delete process.env.PATH else process.env.PATH = origPath if (process.platform === 'win32') { if (origWinPath === undefined) delete process.env.Path else process.env.Path = origWinPath } } } afterEach(() => { while (tempDirs.length > 0) { const d = tempDirs.pop()! try { fs.rmSync(d, { recursive: true, force: true }) } catch { } } }) describe('v0.9.0 LanguageDriver compiled RED specialization closure & diagnostics', () => { <<SR_BLOCK:[S1] authorizes safe read-only compiled single-target RED filters (dotnet/mvn/gradle/ctest) and rejects dangerous flags>> <<SR_BLOCK:[S2] returns structured specialization diagnostics instead of silent null and blocks in-repo binary hijacking>> <<SR_BLOCK:[S3] exposes honest redSpecialization & autoProbe capabilities and wired hooks across all 8 LanguageDrivers>> <<SR_BLOCK:[S4] keeps full 48+ test suites intact with zero dropped tests after concurrency tuning>> })"
+    }
+  ]
+}

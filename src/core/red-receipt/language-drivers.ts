@@ -1,4 +1,23 @@
 import type { CommentLexStyle } from '../lexer.js';
+import {
+  specializeCppRed,
+  specializeDotnetRed,
+  specializeGoRed,
+  specializeJsRed,
+  specializeJvmRed,
+  specializeKotlinRed,
+  specializePythonRed,
+  specializeRustRed,
+  type RedCommandSpecializationContext,
+  type RedCommandSpecializationResult,
+  type RedDriverAttemptResult
+} from './driver-specializers.js';
+
+export type {
+  RedCommandSpecializationContext,
+  RedCommandSpecializationResult,
+  RedDriverAttemptResult
+};
 
 export type LanguageId =
   | 'js'
@@ -10,17 +29,8 @@ export type LanguageId =
   | 'cpp'
   | 'kotlin';
 
-export interface RedCommandSpecializationResult {
-  exe: string;
-  args: string[];
-}
-
-export interface RedCommandSpecializationContext {
-  projectRoot: string;
-  canonicalRoot: string;
-  scopedTokens: string[];
-  baseTokens: string[];
-}
+export type RedSpecializationCapability = 'supported' | 'planned';
+export type AutoProbeCapability = 'native' | 'manual-cmd';
 
 export interface LanguageDriver {
   readonly id: LanguageId;
@@ -30,14 +40,12 @@ export interface LanguageDriver {
   readonly defaultProbeFileHint: string;
   readonly testFilePatterns: readonly RegExp[];
   readonly redSpecializationRunners: readonly string[];
-  /**
-   * Optional table-driven hook for safe single-target RED command specialization.
-   * Built-in drivers expose their supported runner names here and Phase 3 / v0.8.x
-   * can attach language-specific specializers without bloating a single monolith file.
-   */
-  specializeRedCommand?: (
-    ctx: RedCommandSpecializationContext
-  ) => RedCommandSpecializationResult | null;
+  /** Honest machine-readable capability for safe single-target RED command specialization. */
+  readonly redSpecialization: RedSpecializationCapability;
+  /** Honest machine-readable capability for zero-config automatic blind probe execution. */
+  readonly autoProbe: AutoProbeCapability;
+  /** Table-driven safe single-target RED command specializer dispatched by `command-policy.ts`. */
+  readonly specializeRedCommand: (ctx: RedCommandSpecializationContext) => RedDriverAttemptResult;
 }
 
 const DRIVERS: readonly LanguageDriver[] = [
@@ -48,7 +56,10 @@ const DRIVERS: readonly LanguageDriver[] = [
     commentStyle: 'c-family',
     defaultProbeFileHint: '.probes/__sr_probe_adversarial.test.ts',
     testFilePatterns: [/\.(?:test|spec)\.[cm]?[jt]sx?$/i],
-    redSpecializationRunners: ['vitest', 'jest', 'node --test']
+    redSpecializationRunners: ['vitest', 'jest', 'node --test'],
+    redSpecialization: 'supported',
+    autoProbe: 'native',
+    specializeRedCommand: specializeJsRed
   },
   {
     id: 'python',
@@ -57,7 +68,10 @@ const DRIVERS: readonly LanguageDriver[] = [
     commentStyle: 'python',
     defaultProbeFileHint: '.probes/__sr_probe_adversarial.py (unittest.TestCase)',
     testFilePatterns: [/(?:^|\/)test_[^/]+\.py$/i, /_test\.py$/i],
-    redSpecializationRunners: ['pytest', 'unittest']
+    redSpecializationRunners: ['pytest', 'unittest'],
+    redSpecialization: 'supported',
+    autoProbe: 'native',
+    specializeRedCommand: specializePythonRed
   },
   {
     id: 'go',
@@ -66,7 +80,10 @@ const DRIVERS: readonly LanguageDriver[] = [
     commentStyle: 'c-family',
     defaultProbeFileHint: '.probes/sr_probe_adversarial_test.go',
     testFilePatterns: [/_test\.go$/i],
-    redSpecializationRunners: ['go test']
+    redSpecializationRunners: ['go test'],
+    redSpecialization: 'supported',
+    autoProbe: 'native',
+    specializeRedCommand: specializeGoRed
   },
   {
     id: 'rust',
@@ -75,7 +92,10 @@ const DRIVERS: readonly LanguageDriver[] = [
     commentStyle: 'c-family',
     defaultProbeFileHint: '.probes/__sr_probe_adversarial.rs',
     testFilePatterns: [/(?:^|\/)tests\/[^/]+\.rs$/i, /_test\.rs$/i],
-    redSpecializationRunners: ['cargo test']
+    redSpecializationRunners: ['cargo test'],
+    redSpecialization: 'supported',
+    autoProbe: 'native',
+    specializeRedCommand: specializeRustRed
   },
   {
     id: 'java',
@@ -84,7 +104,10 @@ const DRIVERS: readonly LanguageDriver[] = [
     commentStyle: 'c-family',
     defaultProbeFileHint: '.probes/SrProbeAdversarialTest.java',
     testFilePatterns: [/Tests?\.java$/i],
-    redSpecializationRunners: ['mvn test', 'gradle test']
+    redSpecializationRunners: ['mvn test', 'gradle test'],
+    redSpecialization: 'supported',
+    autoProbe: 'manual-cmd',
+    specializeRedCommand: specializeJvmRed
   },
   {
     id: 'kotlin',
@@ -93,7 +116,10 @@ const DRIVERS: readonly LanguageDriver[] = [
     commentStyle: 'c-family',
     defaultProbeFileHint: '.probes/SrProbeAdversarialTest.kt',
     testFilePatterns: [/Tests?\.kt$/i],
-    redSpecializationRunners: ['gradle test', 'mvn test']
+    redSpecializationRunners: ['gradle test', 'mvn test'],
+    redSpecialization: 'supported',
+    autoProbe: 'manual-cmd',
+    specializeRedCommand: specializeKotlinRed
   },
   {
     id: 'csharp',
@@ -102,7 +128,10 @@ const DRIVERS: readonly LanguageDriver[] = [
     commentStyle: 'c-family',
     defaultProbeFileHint: '.probes/__sr_probe_adversarial.cs',
     testFilePatterns: [/Tests?\.cs$/i],
-    redSpecializationRunners: ['dotnet test']
+    redSpecializationRunners: ['dotnet test'],
+    redSpecialization: 'supported',
+    autoProbe: 'manual-cmd',
+    specializeRedCommand: specializeDotnetRed
   },
   {
     id: 'cpp',
@@ -111,7 +140,10 @@ const DRIVERS: readonly LanguageDriver[] = [
     commentStyle: 'c-family',
     defaultProbeFileHint: '.probes/__sr_probe_adversarial.cpp',
     testFilePatterns: [/(?:_test|Test)\.(?:c|cc|cpp|cxx)$/i],
-    redSpecializationRunners: ['ctest']
+    redSpecializationRunners: ['ctest'],
+    redSpecialization: 'supported',
+    autoProbe: 'manual-cmd',
+    specializeRedCommand: specializeCppRed
   }
 ];
 

@@ -1,0 +1,43 @@
+id: close-v090-drivers-and-test-speed
+title: Close V090 Drivers And Test Speed
+mode: full
+phase: archive
+createdAt: 2026-12-22T06:38:43.336Z
+updatedAt: 2026-12-22T07:10:33.360Z
+baseSha: dea610fc59b32625e4375281a3672ebded878c98
+baseTree: d5a9e7a60f53a3432dd8601e2587623e8cba73fa
+verifiedAt: 2026-12-22T07:10:22.375Z
+verifiedFingerprint: d60e7c617a2ebc82
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-22T06:40:16.595Z
+  prodFingerprintAtRed: ee345e8eac375378
+  testFiles:
+    - tests/v090-language-drivers-closure.test.ts
+  failedCount: 3
+probe:
+  probeHash: 52d810604275bd3d
+  codeFingerprint: d60e7c617a2ebc82
+  specHash: 7849af30a507762c
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 6164
+  attempts: 1
+  updatedAt: 2026-12-22T07:06:10.523Z
+  probeFiles:
+    - specrule/changes/close-v090-drivers-and-test-speed/.probes/__sr_probe_v090_drivers.test.ts
+  command: npx vitest run --config
+    "specrule/changes/close-v090-drivers-and-test-speed/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: d60e7c617a2ebc82
+  artifactsFingerprint: 969b18a4446d6d79
+  updatedAt: 2026-12-22T07:10:28.741Z
+  notes: 独立盲审78a69139探针52d810604275bd3d检出5个P1+5个P2（dotnet斜杠开关、ctest短横线选项、Maven/Gradle松散匹配、非TTY
+    ANSI/shell脱敏、resolveSystemExecutableOutsideRepo符号链接逃逸等），已拆compiled-specializers.ts全修并沉淀v090-drivers-blind-audit.test.ts，原探针4/4(12/12)翻转PASS，全仓50套件与lint:size<=744全绿

@@ -100,9 +100,9 @@ SpecRule 采用轻量零依赖词法状态机（跳过字符串/URL/模板/注�
 | **Python** | `pyproject.toml`（`pytest` / `ruff`） | `def test_*`（含 `unittest.TestCase`） | 裸 `assert` / `self.assert*` / `pytest.raises` | `pytest` 自动运行；无 `pytest` 或配置 `unittest` 时自动零残留回退 `python -B -m unittest discover` |
 | **Go** | `go.mod`（`go test` / `go vet` / `go build`） | `func Test*` / `t.Run` | `t.Error`/`t.Fatal` / `require.*`/`assert.*` | 包目录临时副本 `go test`（`finally` 自动清理） |
 | **Rust** | `Cargo.toml`（`cargo test`/`clippy`/`build`） | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | 零配置挂载 `tests/sr_probe_exec_*.rs` 并运行 `cargo test --test`（零改 `Cargo.toml`，`finally` 自动清理） |
-| **C / C++** | `CMakeLists.txt`（`ctest` / `cmake --build`） | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE` | `probeTargetDir` / `// specrule-probe-dir:` 临时挂载 + `--cmd` / 受信任 `probeCommand`（禁覆盖、`finally` 清理） |
-| **C# / .NET** | `*.sln` / `*.csproj`（`dotnet test`/`build`） | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*` | `probeTargetDir` / `// specrule-probe-dir:` 临时挂载 + `--cmd "dotnet test --filter SrProbe"` / `probeCommand` |
-| **Java / Kotlin** | `pom.xml` / `build.gradle*`（`mvn`/`gradle`） | `@Test` | `Assertions.*` / `Assert.*` | `probeTargetDir` 临时挂载（自动对齐 `public class` 文件名并禁覆盖既有文件）+ `--cmd "mvn test -Dtest=SrProbe*"` |
+| **C / C++** | `CMakeLists.txt`（`ctest` / `cmake --build`） | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE`（支持受信任 `ctest -R` 单目标 RED） | `manual-cmd`：`probeTargetDir` / `// specrule-probe-dir:` 临时挂载 + `--cmd` / 受信任 `probeCommand`（禁覆盖、`finally` 清理） |
+| **C# / .NET** | `*.sln` / `*.csproj`（`dotnet test`/`build`） | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*`（支持受信任 `dotnet test --filter` 单目标 RED） | `manual-cmd`：`probeTargetDir` / `// specrule-probe-dir:` 临时挂载 + `--cmd "dotnet test --filter SrProbe"` / `probeCommand` |
+| **Java / Kotlin** | `pom.xml` / `build.gradle*`（`mvn`/`gradle`） | `@Test` | `Assertions.*` / `Assert.*`（支持受信任 `mvn -Dtest=` / `gradle --tests` 单目标 RED） | `manual-cmd`：`probeTargetDir` 临时挂载（自动对齐 `public class` 文件名并禁覆盖既有文件）+ `--cmd "mvn test -Dtest=SrProbe*"` |
 | **其他任意语言**（Zig/Swift/Ruby/PHP/Lua…） | 在 `specrule/config.yaml` 配置任意命令 | 测试文件注释写 `@spec S1` 通用兜底 | 文件级 SHA-256 守恒 | `--cmd "<原生测试命令>"` |
 
 ---

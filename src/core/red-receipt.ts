@@ -14,10 +14,13 @@ export {
   getLanguageDriverByExt,
   getLanguageDriverById,
   LANGUAGE_DRIVERS,
+  type AutoProbeCapability,
   type LanguageDriver,
   type LanguageId,
   type RedCommandSpecializationContext,
-  type RedCommandSpecializationResult
+  type RedCommandSpecializationResult,
+  type RedDriverAttemptResult,
+  type RedSpecializationCapability
 } from './red-receipt/language-drivers.js';
 export { computeProductionTokenFingerprint } from './red-receipt/fingerprint.js';
 export {
@@ -39,10 +42,12 @@ export {
   parseGitWorktreeListPorcelain
 } from './red-receipt/slice-guard.js';
 export {
+  diagnoseTrustedBaseRedSpecialization,
   isExternalVitestNodeModulesBlocked,
   isSafeTargetedRedTestCommand,
   parseSafeTargetedRedCommand,
-  parseTrustedBaseRedSpecialization
+  parseTrustedBaseRedSpecialization,
+  type RedSpecializationDiagnostic
 } from './red-receipt/command-policy.js';
 export {
   loadRedReceipt,
