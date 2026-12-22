@@ -7,7 +7,12 @@ import { createChange } from '../src/core/change-manager.js';
 import { createDefaultConfig, saveConfig } from '../src/core/config.js';
 import { buildStrictProbeActionGuidance } from '../src/core/probe-runner/probe-hint.js';
 import { recordRedReceipt } from '../src/core/red-receipt.js';
-import { querySpecContext, renderTopInvariantsBanner } from '../src/core/spec-index.js';
+import {
+  collectActiveGuardrailSummaries,
+  formatActiveGuardrailsBannerLine,
+  querySpecContext,
+  renderTopInvariantsBanner
+} from '../src/core/spec-index.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
 import { readChangeMetadata } from '../src/core/validator.js';
 import { verifyChange } from '../src/core/verifier.js';
@@ -312,20 +317,56 @@ describe('v0.9.0 safe fresh-verification fingerprint reuse in `specrule finish`'
         '# math',
         '## Requirements',
         '### Requirement: Deterministic math',
-        '<!-- specrule-forbid: /\\beval\\s*\\(/ in src/** | Never use eval -->',
+        '<!-- specrule-forbid: /\\beval\\s*\\(/ in src/**, lib/** | Never use eval \x1b[31mFAKE_BANNER -->',
+        '<!-- specrule-forbid: /\\beval\\s*\\(/ in src/**, lib/** | Duplicate dedup check -->',
         '### Invariant: Addition must stay deterministic'
       ].join('\n') + '\n',
       'utf8'
     );
     fastCommitAll(dir, 'add living spec');
 
-    // 1. Proactive Living-Spec Radar surfaces [Active Guardrails] BEFORE coding
+    // 1. Proactive Living-Spec Radar surfaces [Active Guardrails] BEFORE coding, strips ANSI/newlines, deduplicates, shows multi-scope (+1), and returns [] on empty capability set
     const bannerEn = renderTopInvariantsBanner(dir, ['src/math.mjs'], 'en').join('\n');
     expect(bannerEn).toContain('[Active Guardrails]');
-    expect(bannerEn).toContain('FORBID /\\beval\\s*\\(/ in src/**');
+    expect(bannerEn).toContain('FORBID /\\beval\\s*\\(/ in src/** (+1)');
+    expect(bannerEn).not.toContain('\x1b');
+    const sanitizedLine = formatActiveGuardrailsBannerLine(
+      [
+        {
+          kind: 'forbid',
+          capability: 'math',
+          source: 'spec:math',
+          pattern: 'foo\n\x1b[31mbar',
+          flags: '',
+          scopes: ['src/**'],
+          reason: 'line1\nline2'
+        }
+      ],
+      false
+    );
+    expect(sanitizedLine).not.toContain('\n');
+    expect(sanitizedLine).not.toContain('\x1b');
     const ctxZh = querySpecContext(dir, ['src/math.mjs'], { lang: 'zh-CN' }).renderedText;
     expect(ctxZh).toContain('[生效机械护栏]');
     expect(ctxZh).toContain('[FORBID][math]');
+    expect(ctxZh).not.toContain('\x1b');
+    expect(collectActiveGuardrailSummaries(dir, new Set())).toEqual([]);
+    expect(collectActiveGuardrailSummaries(dir, new Set(['math'])).length).toBe(1);
+
+    // Symlinked spec.md pointing outside repo MUST be safely skipped by collectActiveGuardrailSummaries
+    const outsideDir = mkTmp('sr-v090-out-spec-');
+    const outsideSpec = path.join(outsideDir, 'spec.md');
+    fs.writeFileSync(outsideSpec, '# escaped\n<!-- specrule-forbid: /secret/ | escaped -->\n', 'utf8');
+    const escapedCapDir = path.join(dir, 'specrule', 'specs', 'escaped');
+    fs.mkdirSync(escapedCapDir, { recursive: true });
+    try {
+      fs.symlinkSync(outsideSpec, path.join(escapedCapDir, 'spec.md'));
+      expect(collectActiveGuardrailSummaries(dir, new Set(['escaped']))).toEqual([]);
+    } catch {
+      // Ignore if host disallows file symlinks
+    } finally {
+      fs.rmSync(escapedCapDir, { recursive: true, force: true });
+    }
 
     // 2. Verify clean pass (run #1), then add a new `specrule-require` to living spec -> MUST invalidate reuse AND fail finish live!
     writeValidChange(dir, 'math-live-guard');

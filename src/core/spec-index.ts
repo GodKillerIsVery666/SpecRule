@@ -219,7 +219,7 @@ function extractInvariantsAndKeywords(
     const firstNonEmpty = req.body
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .find((l) => l && !l.startsWith('####'));
+      .find((l) => l && !l.startsWith('####') && !l.startsWith('<!--'));
     const compact = firstNonEmpty
       ? firstNonEmpty.length > 140
         ? `${firstNonEmpty.slice(0, 137)}...`
@@ -1381,6 +1381,8 @@ import {
 export {
   checkForbidGuardrails,
   collectActiveGuardrailSummaries,
+  formatActiveGuardrailsBannerLine,
+  formatActiveGuardrailsContextLines,
   isSafeGuardrailRegex,
   type ActiveGuardrailSummary,
   type ForbidGuardrailResult,

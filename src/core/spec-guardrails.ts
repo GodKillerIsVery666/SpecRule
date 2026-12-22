@@ -559,21 +559,44 @@ export interface ActiveGuardrailSummary {
   reason: string;
 }
 
+const ANSI_AND_CTRL_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
+
+function sanitizeGuardrailDisplay(raw: string, maxLen: number): string {
+  const clean = raw
+    .replace(ANSI_AND_CTRL_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(1, maxLen - 3))}...`;
+}
+
 /**
  * Collects valid compiled `specrule-forbid` & `specrule-require` directives from living specs
  * and cached read-only external stores for proactive upfront surfacing in Living-Spec Radar
  * (`specrule new`, `specrule context`, and `session-start`) BEFORE coding begins.
+ * Passing an explicit empty `matchedCapabilities` Set returns `[]` (never leaks unmatched specs).
  */
 export function collectActiveGuardrailSummaries(
   projectRoot: string,
   matchedCapabilities?: ReadonlySet<string>
 ): ActiveGuardrailSummary[] {
+  if (matchedCapabilities !== undefined && matchedCapabilities.size === 0) {
+    return [];
+  }
   const results: ActiveGuardrailSummary[] = [];
   const seen = new Set<string>();
   const config = loadConfig(projectRoot);
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = fs.realpathSync.native(canonicalRoot);
+  } catch {
+    // Keep resolved root
+  }
+  const normRootCmp =
+    process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot;
 
   const pushValid = (capability: string, source: string, markdown: string) => {
-    if (matchedCapabilities && matchedCapabilities.size > 0 && !matchedCapabilities.has(capability)) {
+    if (matchedCapabilities !== undefined && !matchedCapabilities.has(capability)) {
       return;
     }
     for (const r of extractGuardrailRulesFromMarkdown(source, markdown)) {
@@ -595,14 +618,24 @@ export function collectActiveGuardrailSummaries(
 
   const livingDir = getLivingSpecsDir(projectRoot);
   if (fs.existsSync(livingDir)) {
-    for (const entry of fs.readdirSync(livingDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(livingDir, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
       const abs = path.join(livingDir, entry.name, 'spec.md');
-      if (!fs.existsSync(abs)) continue;
       try {
-        pushValid(entry.name, `spec:${entry.name}`, fs.readFileSync(abs, 'utf8'));
+        const lst = fs.lstatSync(abs);
+        if (lst.isSymbolicLink() || !lst.isFile()) continue;
+        const realAbs = fs.realpathSync.native(abs);
+        const cmpAbs = process.platform === 'win32' ? realAbs.toLowerCase() : realAbs;
+        if (cmpAbs !== normRootCmp && !cmpAbs.startsWith(normRootCmp + path.sep)) continue;
+        pushValid(entry.name, `spec:${entry.name}`, fs.readFileSync(realAbs, 'utf8'));
       } catch {
-        // Ignore unreadable living spec during proactive banner rendering
+        // Ignore missing, unreadable, or escaped living spec during proactive banner rendering
       }
     }
   }
@@ -625,8 +658,14 @@ export function formatActiveGuardrailsContextLines(
       : `[Active Guardrails] ${rules.length} mechanical rule(s) enforced at verify/finish:`
   ];
   for (const g of rules.slice(0, 6)) {
-    const scopeTag = g.scopes.length > 0 ? ` in ${g.scopes.join(', ')}` : '';
-    lines.push(`  - [${g.kind.toUpperCase()}][${g.capability}] /${g.pattern}/${g.flags}${scopeTag} — ${g.reason}`);
+    const cap = sanitizeGuardrailDisplay(g.capability, 48);
+    const pat = sanitizeGuardrailDisplay(g.pattern, 80);
+    const reason = sanitizeGuardrailDisplay(g.reason, 120);
+    const scopeTag =
+      g.scopes.length > 0
+        ? ` in ${sanitizeGuardrailDisplay(g.scopes.slice(0, 2).join(', '), 80)}${g.scopes.length > 2 ? ` (+${g.scopes.length - 2})` : ''}`
+        : '';
+    lines.push(`  - [${g.kind.toUpperCase()}][${cap}] /${pat}/${g.flags}${scopeTag} — ${reason}`);
   }
   if (rules.length > 6) lines.push(`  - ... (+${rules.length - 6} more)`);
   return lines;
@@ -639,7 +678,14 @@ export function formatActiveGuardrailsBannerLine(
   if (rules.length === 0) return null;
   const compact = rules
     .slice(0, 3)
-    .map((g) => `${g.kind.toUpperCase()} /${g.pattern}/${g.flags}${g.scopes.length > 0 ? ` in ${g.scopes[0]}` : ''}`)
+    .map((g) => {
+      const pat = sanitizeGuardrailDisplay(g.pattern, 60);
+      const scopeSuffix =
+        g.scopes.length > 0
+          ? ` in ${sanitizeGuardrailDisplay(g.scopes[0]!, 48)}${g.scopes.length > 1 ? ` (+${g.scopes.length - 1})` : ''}`
+          : '';
+      return `${g.kind.toUpperCase()} /${pat}/${g.flags}${scopeSuffix}`;
+    })
     .join(' | ');
   const more = rules.length > 3 ? ` (+${rules.length - 3})` : '';
   return isZh ? `  [生效机械护栏] ${compact}${more}` : `  [Active Guardrails] ${compact}${more}`;
