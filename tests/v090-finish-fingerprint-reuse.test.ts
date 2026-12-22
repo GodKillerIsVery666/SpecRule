@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runFinishCommand } from '../src/commands/finish.js';
 import { createChange } from '../src/core/change-manager.js';
 import { createDefaultConfig, saveConfig } from '../src/core/config.js';
+import { buildStrictProbeActionGuidance } from '../src/core/probe-runner/probe-hint.js';
 import { recordRedReceipt } from '../src/core/red-receipt.js';
+import { querySpecContext, renderTopInvariantsBanner } from '../src/core/spec-index.js';
 import { trustVerificationCommands } from '../src/core/trust.js';
 import { readChangeMetadata } from '../src/core/validator.js';
 import { verifyChange } from '../src/core/verifier.js';
@@ -297,5 +299,66 @@ describe('v0.9.0 safe fresh-verification fingerprint reuse in `specrule finish`'
     const specFresh = fs.readFileSync(path.join(freshCap.changeDir, 'specs', 'billing', 'spec.md'), 'utf8');
     expect(specFresh).toContain('## ADDED Requirements');
     expect(specFresh).not.toContain('Delta-only reference:');
+  });
+
+  it('[S4] invalidates reuse & blocks live when living-spec guardrails change, surfaces proactive [Active Guardrails] radar, and emits Rust #[test] probe hint', async () => {
+    const { dir, readCount } = setupCounterRepo('sr-v090-guardrail-radar-');
+    const livingDir = path.join(dir, 'specrule', 'specs', 'math');
+    fs.mkdirSync(livingDir, { recursive: true });
+    const livingSpecPath = path.join(livingDir, 'spec.md');
+    fs.writeFileSync(
+      livingSpecPath,
+      [
+        '# math',
+        '## Requirements',
+        '### Requirement: Deterministic math',
+        '<!-- specrule-forbid: /\\beval\\s*\\(/ in src/** | Never use eval -->',
+        '### Invariant: Addition must stay deterministic'
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    fastCommitAll(dir, 'add living spec');
+
+    // 1. Proactive Living-Spec Radar surfaces [Active Guardrails] BEFORE coding
+    const bannerEn = renderTopInvariantsBanner(dir, ['src/math.mjs'], 'en').join('\n');
+    expect(bannerEn).toContain('[Active Guardrails]');
+    expect(bannerEn).toContain('FORBID /\\beval\\s*\\(/ in src/**');
+    const ctxZh = querySpecContext(dir, ['src/math.mjs'], { lang: 'zh-CN' }).renderedText;
+    expect(ctxZh).toContain('[生效机械护栏]');
+    expect(ctxZh).toContain('[FORBID][math]');
+
+    // 2. Verify clean pass (run #1), then add a new `specrule-require` to living spec -> MUST invalidate reuse AND fail finish live!
+    writeValidChange(dir, 'math-live-guard');
+    await recordRedReceipt(dir, 'math-live-guard', { testCommand: `"${process.execPath}" --test tests/math.test.mjs` });
+    fs.writeFileSync(path.join(dir, 'src', 'math.mjs'), 'export function add(a, b, c = 0) { return a + b + c; }\n', 'utf8');
+    expect((await verifyChange(dir, 'math-live-guard')).allPassed).toBe(true);
+    expect(readCount()).toBe(1);
+
+    fs.appendFileSync(
+      livingSpecPath,
+      '<!-- specrule-require: /\\bERR_OVERFLOW\\b/ in src/** | Must enforce ERR_OVERFLOW -->\n',
+      'utf8'
+    );
+    const fin = await captureJson<{ finished?: boolean; reusedFreshVerification?: boolean; error?: { code?: string } }>(() =>
+      runFinishCommand('math-live-guard', { cwd: dir, json: true })
+    );
+    expect(fin.exitCode).toBe(1);
+    expect(fin.json.finished).toBe(false);
+    expect(fin.json.reusedFreshVerification).toBeUndefined();
+    expect(fin.json.error?.code).toBe('REQUIRE_VIOLATION');
+    expect(readCount()).toBe(2);
+
+    // 3. Rust blind probe guidance explicitly instructs `#[test]` functions (no `fn main`)
+    fs.writeFileSync(path.join(dir, 'Cargo.toml'), '[package]\nname = "audit-core"\nversion = "0.1.0"\n', 'utf8');
+    const rsGuidance = buildStrictProbeActionGuidance({
+      projectRoot: dir,
+      changeId: 'math-live-guard',
+      relBrief: 'specrule/changes/math-live-guard/.review-brief.md',
+      productionFiles: ['src/storage/audit.rs'],
+      finishRerunMd: '`specrule finish math-live-guard`'
+    });
+    expect(rsGuidance.nextCmd).toContain('use audit_core::...;');
+    expect(rsGuidance.nextCmd).toContain('#[test]');
+    expect(rsGuidance.nextCmd).toContain('no `fn main`');
   });
 });

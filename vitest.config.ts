@@ -2,12 +2,31 @@ import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
 
+// Vitest 5's DefaultReporter uses ES2024 `Map.groupBy` when formatting failures; polyfill cleanly on Node 20.
+if (typeof Map.groupBy !== 'function') {
+  Map.groupBy = function groupBy<K, T>(
+    items: Iterable<T>,
+    keySelector: (item: T, index: number) => K
+  ): Map<K, T[]> {
+    const out = new Map<K, T[]>();
+    let idx = 0;
+    for (const item of items) {
+      const key = keySelector(item, idx++);
+      const bucket = out.get(key);
+      if (bucket) bucket.push(item);
+      else out.set(key, [item]);
+    }
+    return out;
+  };
+}
+
 /**
  * Longest-Processing-Time-First (LPT) sequencer: schedules known heavy Git/Worktree E2E test
  * suites at t=0 across all available CPU cores so fast unit suites fill remaining slots cleanly
  * without tail stalls.
  */
 const HEAVY_SUITE_RANK: Record<string, number> = {
+  'v090-compiled-live-red.test.ts': 0,
   'v062-monorepo-paths.test.ts': 1,
   'v073-cross-model-hardening.test.ts': 2,
   'v040-features.test.ts': 3,

@@ -548,3 +548,99 @@ export function checkForbidGuardrails(
     violations
   };
 }
+
+export interface ActiveGuardrailSummary {
+  kind: GuardrailKind;
+  capability: string;
+  source: string;
+  pattern: string;
+  flags: string;
+  scopes: string[];
+  reason: string;
+}
+
+/**
+ * Collects valid compiled `specrule-forbid` & `specrule-require` directives from living specs
+ * and cached read-only external stores for proactive upfront surfacing in Living-Spec Radar
+ * (`specrule new`, `specrule context`, and `session-start`) BEFORE coding begins.
+ */
+export function collectActiveGuardrailSummaries(
+  projectRoot: string,
+  matchedCapabilities?: ReadonlySet<string>
+): ActiveGuardrailSummary[] {
+  const results: ActiveGuardrailSummary[] = [];
+  const seen = new Set<string>();
+  const config = loadConfig(projectRoot);
+
+  const pushValid = (capability: string, source: string, markdown: string) => {
+    if (matchedCapabilities && matchedCapabilities.size > 0 && !matchedCapabilities.has(capability)) {
+      return;
+    }
+    for (const r of extractGuardrailRulesFromMarkdown(source, markdown)) {
+      if (!r.regex) continue;
+      const key = `${r.kind}|${capability}|/${r.pattern}/${r.flags}|${r.scopes.join(',')}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({
+        kind: r.kind,
+        capability,
+        source: r.source,
+        pattern: r.pattern,
+        flags: r.flags,
+        scopes: r.scopes,
+        reason: r.reason
+      });
+    }
+  };
+
+  const livingDir = getLivingSpecsDir(projectRoot);
+  if (fs.existsSync(livingDir)) {
+    for (const entry of fs.readdirSync(livingDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const abs = path.join(livingDir, entry.name, 'spec.md');
+      if (!fs.existsSync(abs)) continue;
+      try {
+        pushValid(entry.name, `spec:${entry.name}`, fs.readFileSync(abs, 'utf8'));
+      } catch {
+        // Ignore unreadable living spec during proactive banner rendering
+      }
+    }
+  }
+
+  for (const spec of loadCachedStoreSpecs(projectRoot, config).specs) {
+    pushValid(spec.namespacedCapability, spec.namespacedCapability, spec.markdown);
+  }
+
+  return results;
+}
+
+export function formatActiveGuardrailsContextLines(
+  rules: readonly ActiveGuardrailSummary[],
+  isZh: boolean
+): string[] {
+  if (rules.length === 0) return [];
+  const lines: string[] = [
+    isZh
+      ? `[生效机械护栏] 共 ${rules.length} 条（写代码前务必遵守）：`
+      : `[Active Guardrails] ${rules.length} mechanical rule(s) enforced at verify/finish:`
+  ];
+  for (const g of rules.slice(0, 6)) {
+    const scopeTag = g.scopes.length > 0 ? ` in ${g.scopes.join(', ')}` : '';
+    lines.push(`  - [${g.kind.toUpperCase()}][${g.capability}] /${g.pattern}/${g.flags}${scopeTag} — ${g.reason}`);
+  }
+  if (rules.length > 6) lines.push(`  - ... (+${rules.length - 6} more)`);
+  return lines;
+}
+
+export function formatActiveGuardrailsBannerLine(
+  rules: readonly ActiveGuardrailSummary[],
+  isZh: boolean
+): string | null {
+  if (rules.length === 0) return null;
+  const compact = rules
+    .slice(0, 3)
+    .map((g) => `${g.kind.toUpperCase()} /${g.pattern}/${g.flags}${g.scopes.length > 0 ? ` in ${g.scopes[0]}` : ''}`)
+    .join(' | ');
+  const more = rules.length > 3 ? ` (+${rules.length - 3})` : '';
+  return isZh ? `  [生效机械护栏] ${compact}${more}` : `  [Active Guardrails] ${compact}${more}`;
+}

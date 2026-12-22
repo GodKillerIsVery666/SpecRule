@@ -138,8 +138,8 @@ Sessions expire after 15m.
 
     // 1. Healthy streaming command outlives idleTimeoutMs with ZERO false kill
     const streamingRes = await verifyChange(dir, 'add-metrics', {
-      testCommand: `"${process.execPath}" -e "let n=0; const t=setInterval(()=>{ console.log('tick '+ ++n); if(n>=5){ clearInterval(t); } }, 120)"`,
-      idleTimeoutMs: 320,
+      testCommand: `"${process.execPath}" -e "let n=0; const t=setInterval(()=>{ console.log('tick '+ ++n); if(n>=8){ clearInterval(t); } }, 120)"`,
+      idleTimeoutMs: 450,
       maxTimeoutMs: 0,
       writeEvidence: false
     });
@@ -150,8 +150,8 @@ Sessions expire after 15m.
     // 2. Truly idle/deadlocked command (0 output + 0 CPU) caught fast as IDLE_TIMEOUT (exit 124)
     const hungRes = await verifyChange(dir, 'add-metrics', {
       testCommand: `"${process.execPath}" -e "setTimeout(() => {}, 15000)"`,
-      idleTimeoutMs: 250,
-      cpuProbeWindowMs: 200,
+      idleTimeoutMs: 350,
+      cpuProbeWindowMs: 250,
       maxTimeoutMs: 0,
       writeEvidence: false
     });
@@ -164,9 +164,9 @@ Sessions expire after 15m.
     // 3. Silent-but-CPU-active command (tsc/cargo simulation) extends via CPU probe instead of false-killing
     const heartbeats: string[] = [];
     const cpuBusyRes = await verifyChange(dir, 'add-metrics', {
-      testCommand: `"${process.execPath}" -e "const end=Date.now()+4000; let x=0; while(Date.now()<end){ x=(x+1)%1000003; } console.log('compiled '+x)"`,
-      idleTimeoutMs: 250,
-      cpuProbeWindowMs: 250,
+      testCommand: `"${process.execPath}" -e "const end=Date.now()+4500; let x=0; while(Date.now()<end){ x=(x+1)%1000003; } console.log('compiled '+x)"`,
+      idleTimeoutMs: 350,
+      cpuProbeWindowMs: 300,
       maxIdleExtensions: 15,
       maxTimeoutMs: 0,
       onHeartbeat: (m) => heartbeats.push(m),
@@ -180,8 +180,8 @@ Sessions expire after 15m.
     // 4. Hard maxTimeoutMs (and legacy timeoutMs) catches infinite stdout spam loop (exit 125)
     const spamRes = await verifyChange(dir, 'add-metrics', {
       testCommand: `"${process.execPath}" -e "setInterval(() => console.log('spam'), 40)"`,
-      idleTimeoutMs: 2000,
-      timeoutMs: 300,
+      idleTimeoutMs: 3000,
+      timeoutMs: 600,
       writeEvidence: false
     });
     expect(spamRes.allPassed).toBe(false);

@@ -1189,6 +1189,13 @@ export function querySpecContext(
     }
   }
 
+  lines.push(
+    ...formatActiveGuardrailsContextLines(
+      collectActiveGuardrailSummaries(projectRoot, matchedCapSet),
+      isZh
+    )
+  );
+
   if (activeOverlaps.length > 0) {
     const overlapStr = activeOverlaps
       .map((o) =>
@@ -1359,13 +1366,27 @@ export function checkLivingContractIntegrity(
   };
 }
 
-export {
+import {
   checkForbidGuardrails,
+  collectActiveGuardrailSummaries,
+  formatActiveGuardrailsBannerLine,
+  formatActiveGuardrailsContextLines,
   isSafeGuardrailRegex,
+  type ActiveGuardrailSummary,
   type ForbidGuardrailResult,
   type ForbidGuardrailViolation,
   type GuardrailViolationCode
 } from './spec-guardrails.js';
+
+export {
+  checkForbidGuardrails,
+  collectActiveGuardrailSummaries,
+  isSafeGuardrailRegex,
+  type ActiveGuardrailSummary,
+  type ForbidGuardrailResult,
+  type ForbidGuardrailViolation,
+  type GuardrailViolationCode
+};
 
 /**
  * Renders a compact <=maxLines top-of-screen banner of living-spec invariants & contract tests
@@ -1392,6 +1413,13 @@ export function renderTopInvariantsBanner(
         ? ` [contracts: ${m.contractTests.map((c) => c.file).join(', ')}]`
         : '';
     lines.push(`  - [${m.capability}] ${inv}${cTag}`);
+  }
+  if (lines.length < maxLines) {
+    const gLine = formatActiveGuardrailsBannerLine(
+      collectActiveGuardrailSummaries(projectRoot, new Set(ctx.matchedSpecs.map((m) => m.capability))),
+      lang === 'zh-CN'
+    );
+    if (gLine) lines.push(gLine);
   }
   return lines.slice(0, maxLines);
 }

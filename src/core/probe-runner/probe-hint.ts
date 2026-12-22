@@ -112,8 +112,8 @@ function buildImportHint(
   if (stack === 'rs') {
     const crate = readRustCrateName(projectRoot);
     return crate
-      ? `import prod target directly via \`use ${crate}::...;\``
-      : 'import prod crate directly via `use <crate_name>::...;`';
+      ? `import prod target directly via \`use ${crate}::...;\` using \`#[test]\` functions (no \`fn main\`)`
+      : 'import prod crate directly via `use <crate_name>::...;` using `#[test]` functions (no `fn main`)';
   }
   if (stack === 'go') {
     const goTargets = prioritizeSrcTargets(allTargets.filter((t) => /\.go$/i.test(t)));
