@@ -256,6 +256,20 @@ describe('v0.8.0 Phase 3 blind adversarial audit regression tests', () => {
     const matched = resolveMetaWorktreePath(repo, '/Users/alice/repo-worktrees/real-wt');
     expect(matched ? fs.realpathSync.native(matched) : null).toBe(fs.realpathSync.native(realWt));
     git('worktree', 'remove', '--force', realWt);
+
+    // 6. Parent-dir symlink/alias parity (reproduces Windows 8.3 short paths & macOS /var -> /private/var):
+    // When a local sibling worktree path is recorded via an aliased parent dir AND its leaf is replaced by a
+    // malicious symlink pointing outside, resolveMetaWorktreePath MUST still return the local path so downstream
+    // cleanup explicitly catches & throws on local symlink hijacking (never silently treating it as foreign null).
+    const aliasParent = path.join(mkTempDir('sr-v080-alias-'), 'parent-link');
+    fs.symlinkSync(tmp, aliasParent, process.platform === 'win32' ? 'junction' : 'dir');
+    const aliasedSpoofPath = path.join(aliasParent, 'repo-worktrees', 'escape-link');
+    expect(resolveMetaWorktreePath(repo, aliasedSpoofPath)).toBe(path.resolve(aliasedSpoofPath));
+
+    // 7. Fail-closed on non-existent outside parent dir, primary repo root itself, or sibling base dir itself
+    expect(resolveMetaWorktreePath(repo, path.join(outside, 'missing-parent', 'wt1'))).toBeNull();
+    expect(resolveMetaWorktreePath(repo, repo)).toBeNull();
+    expect(resolveMetaWorktreePath(repo, sib)).toBeNull();
   });
 
   it('[S2] [S3] blocks preferred-dir symlink escape, ignores config/test noise, and fixes Rust multiline assert_eq!/message-only/negated/string counting', () => {

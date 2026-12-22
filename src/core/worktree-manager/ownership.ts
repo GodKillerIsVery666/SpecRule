@@ -74,9 +74,13 @@ function isValidatedRegisteredLinkedWorktree(
   return registered.some((wt) => isSamePathOs(wt, candidatePath));
 }
 
-function isLexicallyInsideDir(targetPath: string, baseDir: string): boolean {
-  const norm = (p: string) =>
-    process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p;
+function isLexicallyStrictlyInsideDir(targetPath: string, baseDir: string): boolean {
+  const norm = (p: string) => {
+    const normalized = path.normalize(p).normalize('NFC');
+    return process.platform === 'win32' || process.platform === 'darwin'
+      ? normalized.toLowerCase()
+      : normalized;
+  };
   const resolvedTarget = path.resolve(targetPath);
   const parentCanonTarget = path.join(
     canonicalPathSafe(path.dirname(resolvedTarget)),
@@ -85,9 +89,9 @@ function isLexicallyInsideDir(targetPath: string, baseDir: string): boolean {
   const targetCandidates = [norm(resolvedTarget), norm(parentCanonTarget)];
   for (const bRaw of [path.resolve(baseDir), canonicalPathSafe(baseDir)]) {
     const b = norm(bRaw);
+    const prefix = b.endsWith(path.sep) ? b : b + path.sep;
     for (const t of targetCandidates) {
-      if (t === b) return true;
-      if (b.endsWith(path.sep) ? t.startsWith(b) : t.startsWith(b + path.sep)) return true;
+      if (t !== b && t.startsWith(prefix)) return true;
     }
   }
   return false;
@@ -126,11 +130,15 @@ export function resolveMetaWorktreePath(repoRoot: string, rawPath?: string | nul
     }
 
     const resolved = path.resolve(trimmed);
-    // Same-OS local paths lexically inside repo or sibling worktree root are returned verbatim
+    // Never treat the primary repo root or sibling worktrees base dir itself as a single worktree
+    if (isSamePathOs(resolved, repoRoot) || isSamePathOs(resolved, localBase)) {
+      return null;
+    }
+    // Same-OS local paths lexically strictly inside repo or sibling worktree root are returned verbatim
     // so downstream cleanup guards explicitly catch and throw on local symlink hijacking.
     if (
-      isLexicallyInsideDir(resolved, localBase) ||
-      isLexicallyInsideDir(resolved, repoRoot) ||
+      isLexicallyStrictlyInsideDir(resolved, localBase) ||
+      isLexicallyStrictlyInsideDir(resolved, repoRoot) ||
       isPathInsideDir(resolved, localBase) ||
       isPathInsideDir(resolved, repoRoot)
     ) {

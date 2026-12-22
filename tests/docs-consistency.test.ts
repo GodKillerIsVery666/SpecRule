@@ -33,14 +33,40 @@ describe('documentation & release metadata consistency guard', () => {
     expect(archMd).toContain('check-file-size.mjs');
   });
 
-  it('keeps CONTRIBUTING.md and vitest timeout aligned with CI hygiene', () => {
+  it('keeps CONTRIBUTING.md, plugin manifests, release workflow, and vitest timeout aligned with CI hygiene', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
+      version: string;
+    };
     const contribMd = fs.readFileSync(path.join(repoRoot, 'CONTRIBUTING.md'), 'utf8');
     const vitestCfg = fs.readFileSync(path.join(repoRoot, 'vitest.config.ts'), 'utf8');
+    const claudePlugin = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8')
+    ) as { version: string };
+    const marketplace = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'marketplace.json'), 'utf8')
+    ) as { metadata: { version: string }; plugins: Array<{ version: string }> };
+    const releaseYml = fs.readFileSync(
+      path.join(repoRoot, '.github', 'workflows', 'release.yml'),
+      'utf8'
+    );
 
     expect(contribMd).toContain('npm run lint:size');
     expect(contribMd).toContain('npm run test:fast');
     const timeoutMatch = vitestCfg.match(/testTimeout:\s*(\d+)/);
     expect(timeoutMatch).not.toBeNull();
     expect(Number(timeoutMatch![1])).toBeGreaterThanOrEqual(180000);
+
+    // Plugin manifests must stay version-locked with package.json
+    expect(claudePlugin.version).toBe(pkg.version);
+    expect(marketplace.metadata.version).toBe(pkg.version);
+    expect(marketplace.plugins[0]?.version).toBe(pkg.version);
+
+    // Release workflow must require 3-OS cross-platform verification + file-size guard + tag==version check before publishing
+    expect(releaseYml).toContain('needs: verify');
+    expect(releaseYml).toContain('ubuntu-latest');
+    expect(releaseYml).toContain('macos-latest');
+    expect(releaseYml).toContain('windows-latest');
+    expect(releaseYml).toContain('npm run lint:size');
+    expect(releaseYml).toContain('Tag/version mismatch');
   });
 });

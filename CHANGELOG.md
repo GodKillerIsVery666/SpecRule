@@ -5,6 +5,17 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-22
+
+### Fixed (Cross-Platform Parent-Dir Alias Safety, 3-OS Release Gate & Plugin Manifest Version Lock)
+- **Windows 8.3 Short-Path & macOS `/var` Worktree Symlink Detection (`src/core/worktree-manager/ownership.ts`, `tests/v080-stability-blind-audit.test.ts`)**:
+  - Updated `isLexicallyInsideDir()` to canonicalize the parent directory (`path.dirname`) without dereferencing the leaf symlink target, ensuring local sibling worktree paths recorded through Windows 8.3 short paths (`RUNNER~1`) or macOS `/var` → `/private/var` aliases are still recognized as local paths so downstream cleanup explicitly catches and blocks local symlink hijacking.
+  - Added a cross-platform parent-dir symlink/junction alias regression test so this failure mode is deterministically caught locally on all operating systems.
+- **3-OS Cross-Platform Release Gate (`.github/workflows/release.yml`)**:
+  - Added a mandatory `verify` matrix job (`ubuntu-latest`, `macos-latest`, `windows-latest` × Node 22) running `typecheck`, `lint:size`, `build`, `npm test`, `specrule doctor`, and `specrule validate --all`, and gated `publish` on `needs: verify` so no Release or npm package can ever ship when any OS fails.
+- **Claude Plugin Manifest Version Lock (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `tests/docs-consistency.test.ts`)**:
+  - Synced `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` from stale `0.6.4` to `0.8.1`, and added automated assertions in `tests/docs-consistency.test.ts` locking plugin manifest versions and 3-OS `release.yml` gates against future drift.
+
 ## [0.8.0] - 2026-12-22
 
 ### Architecture & Governance (Zero-Drift Core Modularization, Table-Driven 8-Language Drivers & CI Line-Count Guard)
