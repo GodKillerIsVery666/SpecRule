@@ -194,7 +194,12 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
         'int consume_quota(int rem, int amt) { return amt > rem ? -1 : rem - amt; }\n',
         'utf8'
       );
-      const bldGreen = spawnSync('cmake', ['--build', 'build', '--config', 'Release'], { cwd: dir, encoding: 'utf8' });
+      // Use --clean-first so macOS GNU Make 3.81 (1-second mtime resolution) always recompiles quota.c
+      // even when RED + source edit finish within the same wall-clock second.
+      const bldGreen = spawnSync('cmake', ['--build', 'build', '--config', 'Release', '--clean-first'], {
+        cwd: dir,
+        encoding: 'utf8'
+      });
       expect(bldGreen.status).toBe(0);
 
       const greenRes = spawnSync(process.execPath, [cliBin, 'verify', 'live-ctest'], {
