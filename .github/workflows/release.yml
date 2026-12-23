@@ -278,26 +278,60 @@ jobs:
       - name: Verify executable permissions
         run: chmod +x bin/specrule.js hooks/session-start.mjs hooks/pre-tool-guard.mjs
 
-      - name: Build release tarball
+      - name: Build release tarball & verify package contents
+        shell: bash
         run: |
+          set -euo pipefail
           TARBALL=$(npm pack --silent | tail -n 1)
           cp "$TARBALL" specrule.tgz
           echo "TARBALL=$TARBALL" >> "$GITHUB_ENV"
+          LISTING=$(tar -tzf "$TARBALL")
+          for required_file in "package/bin/specrule.js" "package/dist/index.js" "package/.claude-plugin/plugin.json"; do
+            if ! grep -Fxq "$required_file" <<< "$LISTING"; then
+              echo "Missing required file in npm tarball: $required_file" >&2
+              exit 1
+            fi
+          done
+          for required_dir in "skills" "hooks"; do
+            if ! grep -Eq "^package/${required_dir}/" <<< "$LISTING"; then
+              echo "Missing required directory in npm tarball: package/${required_dir}/" >&2
+              exit 1
+            fi
+          done
+          if grep -Eq '^package/(tests|specrule|\.git|src)/' <<< "$LISTING"; then
+            echo "Forbidden path leaked into npm tarball (package/tests/, package/specrule/, package/.git/, or package/src/)" >&2
+            exit 1
+          fi
 
-      - name: Publish to npm
+      - name: Publish to npm (OIDC Trusted Publishing or NPM_TOKEN)
+        shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_OIDC_ENABLED: ${{ vars.NPM_OIDC_ENABLED }}
           TARGET_TAG: ${{ steps.tagmeta.outputs.target_tag }}
+          TARBALL: ${{ env.TARBALL }}
         run: |
-          if [ -n "$NODE_AUTH_TOKEN" ]; then
-            VERSION="${TARGET_TAG#v}"
-            if npm view "specrule@${VERSION}" version >/dev/null 2>&1; then
-              echo "specrule@${VERSION} is already published on npm; skipping duplicate publish."
-            else
-              npm publish --access public
-            fi
+          set -euo pipefail
+          VERSION="${TARGET_TAG#v}"
+          if [ "${NPM_OIDC_ENABLED}" != "true" ] && [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "Skipping npm publish (configure Trusted Publisher + repository variable NPM_OIDC_ENABLED=true, or set NPM_TOKEN secret — see docs/publishing-npm.md)."
+            exit 0
+          fi
+          VIEW_OUT=""
+          if VIEW_OUT=$(npm view --userconfig /dev/null "specrule@${VERSION}" version 2>&1); then
+            echo "specrule@${VERSION} is already published on npm; skipping duplicate publish."
+            exit 0
+          elif ! grep -q "E404" <<< "${VIEW_OUT}"; then
+            echo "Unexpected npm view failure while checking specrule@${VERSION}:" >&2
+            echo "${VIEW_OUT}" >&2
+            exit 1
+          fi
+          if [ "${NPM_OIDC_ENABLED}" = "true" ] && [ -z "${NODE_AUTH_TOKEN}" ]; then
+            npm install -g npm@11.5.1
+            unset NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
+            npm publish "${TARBALL}" --userconfig /dev/null --provenance --access public
           else
-            echo "Skipping npm publish because NPM_TOKEN repository secret is not configured."
+            npm publish "${TARBALL}" --provenance --access public
           fi
 
       - name: Extract Release Notes from CHANGELOG.md

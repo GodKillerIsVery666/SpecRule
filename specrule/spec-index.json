@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T09:47:52.154Z",
+  "updatedAt": "2026-12-23T10:12:22.463Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -81,10 +81,12 @@
         "src/core/paths.ts",
         "src/core/probe-runner.ts",
         "src/core/probe-runner/csharp-lexer.ts",
+        "src/core/probe-runner/csharp-mask.ts",
         "src/core/probe-runner/csharp-probe.ts",
         "src/core/probe-runner/gradle-dsl.ts",
         "src/core/probe-runner/gradle-probe.ts",
         "src/core/probe-runner/import-guard.ts",
+        "src/core/probe-runner/jvm-cmd-inspect.ts",
         "src/core/probe-runner/jvm-lexer.ts",
         "src/core/probe-runner/jvm-probe.ts",
         "src/core/probe-runner/mount-helpers.ts",
@@ -123,6 +125,7 @@
         "src/core/review-planner/types.ts",
         "src/core/review-planner/workspace-diff.ts",
         "src/core/safe-path.ts",
+        "src/core/spec-evidence-parser.ts",
         "src/core/spec-guardrails-parser.ts",
         "src/core/spec-guardrails.ts",
         "src/core/spec-index.ts",
@@ -134,7 +137,9 @@
         "src/core/spec-parser.ts",
         "src/core/stores.ts",
         "src/core/traceability.ts",
+        "src/core/traceability/code-strip.ts",
         "src/core/traceability/diff-audit.ts",
+        "src/core/traceability/rust-neg-assert.ts",
         "src/core/traceability/scenario-scan.ts",
         "src/core/traceability/spec-tags.ts",
         "src/core/traceability/test-counter.ts",
@@ -241,6 +246,7 @@
         "全仓 `src/` 运行时循环依赖数与大小写敏感相对导入错误数 MUST 永久为 `0`（由 `npm run lint:cycles` 在 CI 与 Release 中零依赖强制阻断），且 `.github/workflows/release.yml` 防争抢改造 MUST NOT 删减任何三平台（Ubuntu/macOS/Windows）验收门禁。",
         "`specrule doctor --fix` MUST 严格限定白名单范围（仅托管适配器/Hook/排除块同步与保留既有 `contractTests` 基线的 `spec-index.json` 重建），严禁修改业务源码、`tests/`、`.gitignore`（`--local` 下严禁修改任何 Git 已跟踪文件）、竞争计划目录或活跃变更，且绝不绕过任何验证门禁或掩盖剩余 `fail` 退出码。",
         "参数化测试提取与计数 MUST 保守且绝不放水（禁止将 `describe.each`/`skip`/`todo` 计为有效测试）；多模块 `manual-cmd` 建议器与活规范膨胀提醒 MUST 严格只读（绝不自动写入 `config.yaml`、绝不替用户选择模块、绝不删改任何活规范 `Invariant` 或 `contractTests` 基线）。",
+        "`release.yml` 必须在 npm 未配置凭据时优雅跳过 npm 发布而不阻断 GitHub Release，且绝不允许将 `tests/`、`specrule/` 或 `.git/` 打包进 npm tarball；未通过真机 Level-2 实测的 GUI 适配器绝不升格为 `verified`。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -311,7 +317,8 @@
         "全仓 `src/` 100% `<= 800` 行零历史棘轮清零与薄门面完全向后兼容: - `scripts/check-file-size.mjs` 中 `LEGACY_RATCHET_CEILINGS` 不得包含任何 `src/` 路径（仅保留独立单文件副本 `hooks/pre-tool-guard.mjs`），且 `src/` 下所有 `.ts` 文件...",
         "全仓 `src/` 零运行时循环依赖、常驻架构防漂移守卫与 Release 流水线防争抢加固: 遵循既有 `specrule/specs/spec-engine/spec.md` 不变量，全仓 `src/` MUST 保持 0 条运行时循环依赖与 0 条大小写敏感相对导入错误，由零依赖常驻脚本 `scripts/check-cycles.mjs`（`npm run l...",
         "`specrule doctor --fix` 安全白名单一键自愈、幂等校验与防绕过边界: `specrule doctor` MUST 默认保持严格只读（未传 `--fix` 时零文件写入），并新增显式 `--fix` 选项执行白名单自愈与修复后强制复检：",
-        "真实老代码词法加固、第 3 周 30 次归档防膨胀守卫与多模块 `manual-cmd` 傻瓜化配置建议器: 遵循既有 `specrule/specs/spec-engine/spec.md` 不变量，引擎 MUST 在不引入第三方原生/WASM 依赖的前提下保障真实存量代码兼容性与长期使用稳定性："
+        "真实老代码词法加固、第 3 周 30 次归档防膨胀守卫与多模块 `manual-cmd` 傻瓜化配置建议器: 遵循既有 `specrule/specs/spec-engine/spec.md` 不变量，引擎 MUST 在不引入第三方原生/WASM 依赖的前提下保障真实存量代码兼容性与长期使用稳定性：",
+        "v0.10.6 npm Official Publishing Readiness, GUI Sandbox Expansion & Zero Soft-Warning Codebase: The system SHALL provide reproducible npm publishing automation with tarball integrity verification, expand the 60-second human-in-the-lo..."
       ],
       "keywords": [
         "--all-slices",
@@ -348,6 +355,7 @@
         "--tests",
         "--touch",
         "--trust",
+        "--verify",
         "-dskiptests",
         "-u3",
         "...",
@@ -582,6 +590,7 @@
         "cmd/",
         "cmd/server/main.go",
         "code",
+        "codebase",
         "codefingerprint",
         "codex",
         "command",
@@ -615,6 +624,7 @@
         "contract",
         "contract_test_shrink",
         "contracttests",
+        "copilot",
         "core",
         "countassertionsintestcontent",
         "counter",
@@ -673,6 +683,7 @@
         "diagnostics",
         "dict",
         "diff",
+        "diff-audit.ts",
         "digest",
         "dir",
         "disabled",
@@ -692,6 +703,7 @@
         "docs/plans/",
         "docs/plans/rogue.md",
         "docs/plans/x.md",
+        "docs/publishing-npm.md",
         "docs/spec.md",
         "docs/superplans/",
         "docs/superplans/y.md",
@@ -715,6 +727,7 @@
         "edit",
         "effect",
         "empty",
+        "enabled",
         "engine",
         "entrydepth",
         "eperm",
@@ -732,6 +745,7 @@
         "exclude",
         "exe",
         "exit",
+        "expansion",
         "expect",
         "expect_eq",
         "expires",
@@ -889,6 +903,7 @@
         "junction",
         "junit",
         "jvm",
+        "jvm-probe.ts",
         "jwt",
         "jwtverifier",
         "kotlin",
@@ -918,6 +933,7 @@
         "light",
         "lightweight",
         "linear",
+        "lingma",
         "link",
         "lint",
         "lintcommand",
@@ -1010,12 +1026,17 @@
         "notify",
         "notify-format",
         "notify-format.contracttests",
+        "npm",
+        "npm_oidc_enabled",
+        "npm_token",
         "nul",
         "nul.txt",
         "null",
         "oauth2client",
         "object",
         "object.prototype",
+        "official",
+        "oidc",
         "old",
         "old-stale",
         "oldrel",
@@ -1093,6 +1114,7 @@
         "pre",
         "pre-1.0",
         "pre-tool-guard.mjs",
+        "prepare",
         "preservation",
         "pretooluse",
         "prevention",
@@ -1125,6 +1147,7 @@
         "prototype",
         "prunable",
         "pruning",
+        "publishing",
         "pull",
         "pull_request",
         "pure",
@@ -1133,6 +1156,7 @@
         "pycache",
         "pytest",
         "python",
+        "qoder",
         "queryspeccontext",
         "quick",
         "quick_boundary_check_required",
@@ -1143,6 +1167,7 @@
         "radar",
         "ratchet",
         "read",
+        "readiness",
         "readme",
         "readme.md",
         "readme_en.md",
@@ -1243,6 +1268,7 @@
         "scripts.test",
         "scripts/check-cycles.mjs",
         "scripts/check-file-size.mjs",
+        "scripts/prepare-ide-level2-sandbox.mjs",
         "second",
         "second-pass",
         "secret",
@@ -1293,6 +1319,7 @@
         "spec-index.js",
         "spec-index.json",
         "spec-index.ts",
+        "spec-parser.ts",
         "spec.md",
         "spec_unclosed_fence",
         "spechash",
@@ -1540,6 +1567,7 @@
         "v0.10.3",
         "v0.10.4",
         "v0.10.5",
+        "v0.10.6",
         "v0.7",
         "v0.8",
         "v0.9",
@@ -1570,6 +1598,7 @@
         "wait-for-ci",
         "waiver",
         "warn",
+        "warning",
         "weak",
         "webhook",
         "whitelist",
@@ -1687,6 +1716,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/probe-v0106-npm-release-gui-sandbox-and-zero-soft-warnings-v0106_blind_audit.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v0100-jvm-launcher-and-maven-probe.test.ts",
           "baselineTestCount": 3,
           "counterVersion": 2
@@ -1739,6 +1773,11 @@
         {
           "file": "tests/v0105-legacy-syntax-longevity.test.ts",
           "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0106-npm-gui-sandbox-slim.test.ts",
+          "baselineTestCount": 3,
           "counterVersion": 2
         },
         {
@@ -1932,6 +1971,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0106-npm-release-gui-sandbox-and-zero-soft-warnings",
+          "summary": "V0106 Npm Release Gui Sandbox And Zero Soft Warnings",
+          "updatedAt": "2026-12-23T10:12:22.463Z"
+        },
+        {
           "changeId": "v0105-legacy-syntax-longevity-and-multimodule-snippets",
           "summary": "v0.10.5 Legacy Syntax Hardening, Week-3 Longevity Guards & Multi-Module Manual-Cmd Advisor",
           "updatedAt": "2026-12-23T09:47:52.154Z"
@@ -1940,14 +1984,9 @@
           "changeId": "v0104-doctor-safe-autofix",
           "summary": "v0.10.4 specrule doctor --fix Safe Whitelisted Auto-Repair",
           "updatedAt": "2026-12-23T09:08:08.721Z"
-        },
-        {
-          "changeId": "v0103-zero-cycles-and-release-resilience",
-          "summary": "v0.10.3 Zero-Cycle Architecture Guards & Release Pipeline Resilience",
-          "updatedAt": "2026-12-23T08:43:37.802Z"
         }
       ],
-      "updatedAt": "2026-12-23T09:47:52.154Z"
+      "updatedAt": "2026-12-23T10:12:22.463Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

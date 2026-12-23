@@ -5,6 +5,18 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.6] - 2026-12-23
+
+### Added & Refined (npm Official Publishing Readiness, 60s GUI IDE Sandbox Expansion & Zero Soft-Warning `src/` Codebase)
+- **npm Official Publishing Pipeline (`package.json`, `.github/workflows/release.yml`, `docs/publishing-npm.md`)**:
+  - Declared `"publishConfig": { "access": "public", "provenance": true }` in `package.json` for bare package name `specrule`.
+  - Upgraded `.github/workflows/release.yml` with a deterministic `tar -tzf` tarball integrity guard (requiring `bin/specrule.js`, `dist/index.js`, `.claude-plugin/plugin.json`, `skills/`, `hooks/` while rejecting leaked `tests/`, `specrule/`, `.git/`, `src/`), dual-path npm publishing supporting **OIDC Trusted Publishing** (`vars.NPM_OIDC_ENABLED == 'true'`, zero long-lived secrets) and **`NPM_TOKEN`** fallback with `--provenance` and `npm view` idempotency, and graceful skip when unconfigured so GitHub Releases are never blocked.
+  - Added `docs/publishing-npm.md` setup guide while keeping `README.md` / `README_en.md` primary install commands honest until the first live npm publish completes.
+- **GUI IDE 60-Second Level-2 Sandbox Expansion (`scripts/prepare-ide-level2-sandbox.mjs`)**:
+  - Extended human-in-the-loop Level-2 verification harness to support `copilot` (GitHub Copilot), `qoder` (Qoder), and `lingma` (通义灵码) alongside `trae`, `cursor`, and `windsurf`, locking SHA-256 checksums and preserving user custom rules while keeping unverified adapters honestly marked `community` until real-device evidence is recorded.
+- **Zero `>= 700`-Line Soft Warnings Across 100% of `src/` (`src/core/probe-runner/{jvm-probe,jvm-cmd-inspect,csharp-lexer,csharp-mask}.ts`, `src/core/traceability/{diff-audit,rust-neg-assert,test-counter,code-strip}.ts`, `src/core/{spec-parser,spec-evidence-parser}.ts`)**:
+  - Extracted 5 pure leaf modules behind 100% backward-compatible facades with zero behavior change, reducing `lint:size` soft-budget notices from **5 → 0** (100% of `src/` strictly `< 700` lines) while maintaining **0 runtime circular dependencies** and **0 case-sensitive import mismatches**.
+
 ## [0.10.5] - 2026-12-23
 
 ### Hardened & Added (Legacy Syntax Lexer Fixes, Week-3 30-Archive Longevity Guards & Read-Only Multi-Module `manual-cmd` Advisor)

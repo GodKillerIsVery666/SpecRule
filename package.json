@@ -1,6 +1,6 @@
 {
   "name": "specrule",
-  "version": "0.10.5",
+  "version": "0.10.6",
   "description": "SDD (Spec-Driven Development) x TDD (Test-Driven Development) deterministic engineering framework for AI coding agents.",
   "author": {
     "name": "GodKillerIsVery666",
@@ -30,6 +30,10 @@
     "zcode"
   ],
   "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "type": "module",
   "bin": {
     "specrule": "./bin/specrule.js",

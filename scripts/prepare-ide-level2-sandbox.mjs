@@ -3,11 +3,11 @@
  * Human-in-the-Loop 60-Second GUI IDE Level-2 Verification Sandbox Harness
  *
  * Strictly prepares an isolated temporary Git repository and verifies SHA-256 checksums +
- * non-destructive rule preservation for GUI IDE adapters (`trae`, `cursor`, `windsurf`).
+ * non-destructive rule preservation for GUI IDE adapters (`trae`, `cursor`, `windsurf`, `copilot`, `qoder`, `lingma`).
  * NEVER automates GUI clicks, NEVER fakes screenshots, and NEVER mutates `src/adapters/registry.ts`.
  *
  * Usage:
- *   node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf> [--dir <path>]
+ *   node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf|copilot|qoder|lingma> [--dir <path>]
  *   node scripts/prepare-ide-level2-sandbox.mjs --verify <sandboxDir>
  */
 
@@ -39,6 +39,21 @@ const ALLOWED_TOOLS = Object.freeze({
     displayName: 'Windsurf',
     customRuleRel: '.windsurf/rules/user-custom.md',
     managedPaths: ['.windsurf/rules/specrule.md', '.windsurf/skills', '.windsurf/workflows']
+  },
+  copilot: {
+    displayName: 'GitHub Copilot',
+    customRuleRel: '.github/instructions/user-custom.instructions.md',
+    managedPaths: ['.github/copilot-instructions.md', '.github/skills', '.github/prompts']
+  },
+  qoder: {
+    displayName: 'Qoder',
+    customRuleRel: '.qoder/rules/user-custom.md',
+    managedPaths: ['.qoder/rules/specrule.md', '.qoder/skills', '.qoder/commands']
+  },
+  lingma: {
+    displayName: 'Tongyi Lingma',
+    customRuleRel: '.lingma/rules/user-custom.md',
+    managedPaths: ['.lingma/rules/specrule.md', '.agents/skills']
   }
 });
 
@@ -449,7 +464,7 @@ try {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help || (!opts.tool && !opts.verify)) {
     console.log(
-      'Usage:\n  node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf> [--dir <path>]\n  node scripts/prepare-ide-level2-sandbox.mjs --verify <sandboxDir>'
+      'Usage:\n  node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf|copilot|qoder|lingma> [--dir <path>]\n  node scripts/prepare-ide-level2-sandbox.mjs --verify <sandboxDir>'
     );
     process.exit(opts.help ? 0 : 1);
   }

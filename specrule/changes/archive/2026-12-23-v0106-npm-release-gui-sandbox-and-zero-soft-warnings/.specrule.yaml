@@ -1,0 +1,47 @@
+id: v0106-npm-release-gui-sandbox-and-zero-soft-warnings
+title: V0106 Npm Release Gui Sandbox And Zero Soft Warnings
+mode: full
+phase: archive
+createdAt: 2026-12-23T09:48:18.900Z
+updatedAt: 2026-12-23T10:12:22.454Z
+baseSha: c41f4543244b2aaa675af7da76f03e25518c3377
+baseTree: ab8eb8ce780cdd7662169172d61217e9479b15bf
+verifiedAt: 2026-12-23T10:11:07.972Z
+verifiedFingerprint: 488c2142b4e68786
+verifiedArtifactsFingerprint: eb2ac2ab6b98ba7d
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T09:49:33.632Z
+  prodFingerprintAtRed: 0984e9a45ba1929e
+  testFiles:
+    - tests/v0106-npm-gui-sandbox-slim.test.ts
+  failedCount: 3
+probe:
+  probeHash: 620dc6368b49682a
+  codeFingerprint: 488c2142b4e68786
+  specHash: 3dc9d050c8ba189b
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 3104
+  attempts: 1
+  updatedAt: 2026-12-23T10:11:14.033Z
+  probeFiles:
+    - specrule/changes/v0106-npm-release-gui-sandbox-and-zero-soft-warnings/.probes/__sr_probe_v0106_blind_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0106-npm-release-gui-sandbox-and-zero-soft-warnings/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 488c2142b4e68786
+  artifactsFingerprint: eb2ac2ab6b98ba7d
+  updatedAt: 2026-12-23T10:12:16.361Z
+  notes: Cross-model Opus 5.6 blind audit found 1 P0 + 3 P1 + 4 P2; all fixed;
+    unmodified blind probe flipped 2F/2P to 4/4 PASS (620dc6368b49682a) and
+    promoted; 154 src files 0 soft warnings (max 692 lines) and 0 cycles;
+    Roundtable v76 (Opus 5.6 x Fable 5.2 x Neon) unanimous GO.

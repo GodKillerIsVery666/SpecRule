@@ -1020,6 +1020,24 @@ SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility p
 - **WHEN** 调用多模块建议器并触发 `PROBE_RUNNER_REQUIRED` 或 `specrule doctor`
 - **THEN** 4 类多模块/C++ 仓库均返回并列候选的 `probeTargetDir` + 安全 `probeCommand` YAML 片段（标注来源文件、不含 `-q`/`|| exit 0`/`-DskipTests`）且 `specrule/config.yaml` 字节未变；单模块与空 `<modules>` 仓库不误报多模块建议；版本锁与 `CHANGELOG.md` 同步至 `v0.10.5`。
 
+### Requirement: v0.10.6 npm Official Publishing Readiness, GUI Sandbox Expansion & Zero Soft-Warning Codebase
+The system SHALL provide reproducible npm publishing automation with tarball integrity verification, expand the 60-second human-in-the-loop GUI IDE Level-2 sandbox harness to `copilot`, `qoder`, and `lingma`, and keep 100% of `src/` TypeScript modules strictly under the 700-line soft budget with zero runtime circular dependencies.
+
+#### Scenario [S1]: npm OIDC + NPM_TOKEN dual-path release workflow & tarball guard
+- **GIVEN** `package.json`, `.github/workflows/release.yml`, and `docs/publishing-npm.md`
+- **WHEN** auditing npm publishing readiness and tarball contents
+- **THEN** `package.json` declares `"publishConfig": { "access": "public", "provenance": true }`, `release.yml` validates tarball inclusions/exclusions and supports both OIDC Trusted Publishing (`NPM_OIDC_ENABLED`) and `NPM_TOKEN` with `npm view` idempotency, and `docs/publishing-npm.md` documents the setup without prematurely claiming live npm availability in `README.md`.
+
+#### Scenario [S2]: GUI IDE 60s Level-2 sandbox supports copilot, qoder & lingma without corrupting user custom rules
+- **GIVEN** `scripts/prepare-ide-level2-sandbox.mjs`
+- **WHEN** preparing and verifying isolated sandboxes for `copilot`, `qoder`, and `lingma` (and rejecting unsupported tool IDs)
+- **THEN** each sandbox initializes cleanly, SHA-256 locks all managed adapter files, preserves user custom rules intact on `--verify`, and keeps unverified adapters honestly marked `community` in `src/adapters/registry.ts`.
+
+#### Scenario [S3]: Zero >=700-line soft warnings across 100% of src/ with zero circular dependencies and preserved facade exports
+- **GIVEN** the refactored `src/` modules (`jvm-probe.ts`, `diff-audit.ts`, `spec-parser.ts`, `csharp-lexer.ts`, `test-counter.ts` and their extracted leaf modules)
+- **WHEN** running `npm run lint:size`, `npm run lint:cycles`, and importing all existing exports from `dist/`
+- **THEN** `lint:size` reports 0 files `>= 700` lines, `lint:cycles` reports 0 runtime cycles and 0 case mismatches, all legacy exports remain 100% intact, and `v0.10.6` version metadata + `CHANGELOG.md` are synced.
+
 ### Invariant: 全链路 SDD×TDD 确定性门禁（RED 守恒、唯一 `[Sn]` 追溯、契约测试防删、`strict` 盲探针与 `specHash`）不得被静默绕过，且所有命令与 Hook 必须跨 Windows/macOS/Linux 原生运行。
 
 ### Invariant: 确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。
@@ -1083,3 +1101,6 @@ SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility p
 
 ### Invariant:
 - 参数化测试提取与计数 MUST 保守且绝不放水（禁止将 `describe.each`/`skip`/`todo` 计为有效测试）；多模块 `manual-cmd` 建议器与活规范膨胀提醒 MUST 严格只读（绝不自动写入 `config.yaml`、绝不替用户选择模块、绝不删改任何活规范 `Invariant` 或 `contractTests` 基线）。
+
+### Invariant:
+- `release.yml` 必须在 npm 未配置凭据时优雅跳过 npm 发布而不阻断 GitHub Release，且绝不允许将 `tests/`、`specrule/` 或 `.git/` 打包进 npm tarball；未通过真机 Level-2 实测的 GUI 适配器绝不升格为 `verified`。
