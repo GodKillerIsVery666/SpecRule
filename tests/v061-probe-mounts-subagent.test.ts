@@ -277,7 +277,7 @@ describe('v0.6.1: Polyglot Probe Mounting, Python unittest Fallback & Subagent P
 
     const skillDirs = fs.readdirSync(path.join(pkgRoot, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory());
     expect(skillDirs.length).toBe(10);
-    expect(createProgram().commands.length).toBeLessThanOrEqual(23);
+    expect(createProgram().commands.length).toBeLessThanOrEqual(25);
   });
 
   it('[P5] refuses executing untrusted verification.probeCommand from config.yaml until locally trusted', () => {

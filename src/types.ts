@@ -44,6 +44,7 @@ export interface WorkflowRulesConfig {
   requireTwoStageReview: boolean;
   requireVerificationEvidence: boolean;
   guardMode: GuardMode;
+  guardDestructiveGit?: boolean;
   autoPromptFlow: boolean;
   gitignoreAdapters?: boolean;
   localOnly?: boolean;

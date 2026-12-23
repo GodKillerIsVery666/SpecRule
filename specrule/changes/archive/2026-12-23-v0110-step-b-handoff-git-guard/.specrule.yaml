@@ -1,0 +1,45 @@
+id: v0110-step-b-handoff-git-guard
+title: V0110 Step B Handoff Git Guard
+mode: full
+phase: archive
+createdAt: 2026-12-23T11:49:07.764Z
+updatedAt: 2026-12-23T12:12:50.169Z
+baseSha: 50bc287edef9fd0c5f781d247da1052ad53c19ff
+baseTree: 2ab7e5d5f18ee3e0084ede8a7bb665f3f3625be7
+verifiedAt: 2026-12-23T12:12:19.329Z
+verifiedFingerprint: d0d13f77ea4f18c4
+verifiedArtifactsFingerprint: c0f3c186eff644cc
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T11:50:35.375Z
+  prodFingerprintAtRed: 18862908c1210a83
+  testFiles:
+    - tests/v0110-step-b-handoff-git-guard.test.ts
+  failedCount: 4
+probe:
+  probeHash: f3be8c4a53e0bad3
+  codeFingerprint: d0d13f77ea4f18c4
+  specHash: 51b5b995bf862086
+  exitCode: 0
+  caseCount: 3
+  assertionCount: 11
+  durationMs: 3193
+  attempts: 1
+  updatedAt: 2026-12-23T12:10:12.102Z
+  probeFiles:
+    - specrule/changes/v0110-step-b-handoff-git-guard/.probes/__sr_probe_v0110_step_b_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0110-step-b-handoff-git-guard/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: d0d13f77ea4f18c4
+  artifactsFingerprint: c0f3c186eff644cc
+  updatedAt: 2026-12-23T12:12:45.574Z
+  notes: 四模型圆桌v83全票4/4 GO；Helium独立盲审10项+复抽2项全部闭合，未改探针f3be8c4a53e0bad3由3/3 FAIL转3/3
+    PASS并晋升，78/78套件全绿，lint:size 0软警告，lint:cycles 0循环。

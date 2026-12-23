@@ -33,19 +33,13 @@ const READONLY_STORE_PATTERNS = [
 let activeGuardMode = 'warn';
 
 function tryRealpath(p) {
-  try {
-    return fs.realpathSync.native(p);
-  } catch {
-    return null;
-  }
+  try { return fs.realpathSync.native(p); } catch { return null; }
 }
 
 function walkUpForSpecRuleRoot(startDir) {
   let cur = path.resolve(startDir);
   while (true) {
-    if (fs.existsSync(path.join(cur, 'specrule', 'config.yaml'))) {
-      return cur;
-    }
+    if (fs.existsSync(path.join(cur, 'specrule', 'config.yaml'))) return cur;
     const parent = path.dirname(cur);
     if (parent === cur) return null;
     cur = parent;
@@ -56,10 +50,7 @@ function findSpecRuleRoot(startDir) {
   const logicalHit = walkUpForSpecRuleRoot(startDir);
   if (logicalHit) return logicalHit;
   const realStart = tryRealpath(startDir);
-  if (realStart && realStart !== path.resolve(startDir)) {
-    return walkUpForSpecRuleRoot(realStart);
-  }
-  return null;
+  return realStart && realStart !== path.resolve(startDir) ? walkUpForSpecRuleRoot(realStart) : null;
 }
 
 function readProtocolFallback(protocolPath) {
@@ -67,21 +58,11 @@ function readProtocolFallback(protocolPath) {
   try {
     const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
     if (parsed && typeof parsed === 'object') {
-      const mode =
-        parsed.guardMode === 'off' ||
-        parsed.guardMode === 'warn' ||
-        parsed.guardMode === 'block'
-          ? parsed.guardMode
-          : null;
-      const message =
-        typeof parsed.guardMessage === 'string' && parsed.guardMessage.trim()
-          ? parsed.guardMessage.trim()
-          : '';
+      const mode = parsed.guardMode === 'off' || parsed.guardMode === 'warn' || parsed.guardMode === 'block' ? parsed.guardMode : null;
+      const message = typeof parsed.guardMessage === 'string' && parsed.guardMessage.trim() ? parsed.guardMessage.trim() : '';
       return { mode, message };
     }
-  } catch {
-    // Ignore corrupt protocol.json
-  }
+  } catch { /* Ignore corrupt protocol.json */ }
   return { mode: null, message: '' };
 }
 
@@ -98,16 +79,19 @@ function parseLiveConfigYaml(raw) {
   let foundGuardMode = false;
   let validGuardMode = null;
   let invalidGuardModeRaw = null;
+  let guardDestructiveGit = false;
   let language = '';
 
   const checkGuardModeValue = (rawVal) => {
     foundGuardMode = true;
     const cleaned = rawVal.replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '').toLowerCase();
-    if (cleaned === 'off' || cleaned === 'warn' || cleaned === 'block') {
-      validGuardMode = cleaned;
-    } else {
-      invalidGuardModeRaw = cleaned;
-    }
+    if (cleaned === 'off' || cleaned === 'warn' || cleaned === 'block') validGuardMode = cleaned;
+    else invalidGuardModeRaw = cleaned;
+  };
+  const checkDestructiveGitValue = (rawVal) => {
+    const cleaned = rawVal.replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+    if (cleaned === 'true') guardDestructiveGit = true;
+    else if (cleaned === 'false') guardDestructiveGit = false;
   };
 
   for (const rawLine of lines) {
@@ -139,32 +123,29 @@ function parseLiveConfigYaml(raw) {
         language = langMatch[1].trim().replace(/^['"]|['"]$/g, '');
         continue;
       }
-      // Flow-style `workflow: { guardMode: block, ... }`
       const flowWf = trimmed.match(/^workflow\s*:\s*\{([\s\S]*)\}\s*(?:#.*)?$/);
       if (flowWf) {
         const inner = flowWf[1];
         const gmFlow = inner.match(/(?:^|[,\s])guardMode\s*:\s*([^,}\n]+)/i);
         if (gmFlow) checkGuardModeValue(gmFlow[1]);
+        const dgFlow = inner.match(/(?:^|[,\s])guardDestructiveGit\s*:\s*([^,}\n]+)/i);
+        if (dgFlow) checkDestructiveGitValue(dgFlow[1]);
         continue;
       }
-      if (/^workflow\s*:\s*(?:#.*)?$/.test(trimmed)) {
-        inWorkflow = true;
-        workflowIndent = indent;
-        continue;
-      }
+      if (/^workflow\s*:\s*(?:#.*)?$/.test(trimmed)) { inWorkflow = true; workflowIndent = indent; continue; }
       continue;
     }
 
     // Inside `workflow:` block
     if (inWorkflow) {
       const gmMatch = trimmed.match(/^guardMode\s*:\s*(.*)$/i);
-      if (gmMatch) {
-        checkGuardModeValue(gmMatch[1]);
-      }
+      if (gmMatch) checkGuardModeValue(gmMatch[1]);
+      const dgMatch = trimmed.match(/^guardDestructiveGit\s*:\s*(.*)$/i);
+      if (dgMatch) checkDestructiveGitValue(dgMatch[1]);
     }
   }
 
-  return { foundGuardMode, validGuardMode, invalidGuardModeRaw, language };
+  return { foundGuardMode, validGuardMode, invalidGuardModeRaw, guardDestructiveGit, language };
 }
 
 function readGuardSettings(repoRoot) {
@@ -210,46 +191,27 @@ function readGuardSettings(repoRoot) {
   const storeMessage = isZh
     ? '[SpecRule Guard] 检测到修改只读外部规范存储缓存（`specrule/.stores/` 或 `specrule/stores.lock`）。请勿直接编辑缓存文件；如需同步请运行 `specrule sync --stores`。'
     : '[SpecRule Guard] Detected write to read-only external spec store cache (`specrule/.stores/` or `specrule/stores.lock`). Do not edit cached store files directly; run `specrule sync --stores` to refresh.';
-  return { mode, message: proto.message || defaultMessage, storeMessage };
+  const gitMessage = isZh
+    ? '[SpecRule Guard] 检测到不可逆高危 Git 命令（`workflow.guardDestructiveGit: true`）。请改用安全命令（如 `git reset --soft`、`git clean -nd`、`git push --force-with-lease`、`git branch -d`）或由人工确认执行。'
+    : '[SpecRule Guard] Detected destructive Git command (`workflow.guardDestructiveGit: true`). Prefer safe alternatives (`git reset --soft`, `git clean -nd`, `git push --force-with-lease`, `git branch -d`) or confirm manually.';
+  return { mode, guardDestructiveGit: parsed.guardDestructiveGit, message: proto.message || defaultMessage, storeMessage, gitMessage };
 }
 
 function getToolInputObject(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const input =
-    payload.tool_input ??
-    payload.toolInput ??
-    payload.arguments ??
-    payload.input ??
-    null;
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  return input;
+  const input = payload.tool_input ?? payload.toolInput ?? payload.arguments ?? payload.input ?? null;
+  return input && typeof input === 'object' && !Array.isArray(input) ? input : null;
 }
 
 function extractTargetPaths(payload) {
   const input = getToolInputObject(payload);
   if (!input) return [];
   const results = [];
-  const pushIfValid = (val) => {
-    if (typeof val === 'string' && val.trim().length > 0) {
-      results.push(val);
-    }
-  };
-  for (const c of [
-    input.file_path,
-    input.filePath,
-    input.path,
-    input.Path,
-    input.TargetFile,
-    input.notebook_path,
-    input.notebookPath
-  ]) {
-    pushIfValid(c);
-  }
+  const pushIfValid = (val) => { if (typeof val === 'string' && val.trim().length > 0) results.push(val); };
+  for (const c of [input.file_path, input.filePath, input.path, input.Path, input.TargetFile, input.notebook_path, input.notebookPath]) pushIfValid(c);
   if (Array.isArray(input.edits)) {
     for (const item of input.edits) {
-      if (item && typeof item === 'object') {
-        pushIfValid(item.file_path ?? item.filePath ?? item.path ?? item.Path);
-      }
+      if (item && typeof item === 'object') pushIfValid(item.file_path ?? item.filePath ?? item.path ?? item.Path);
     }
   }
   return results;
@@ -317,74 +279,40 @@ function splitShellSegments(command) {
   let cur = '';
   let quote = '';
   let escaped = false;
+  const flush = () => { if (cur.trim()) segments.push(cur.trim()); cur = ''; };
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
-    if (escaped) {
-      cur += ch;
-      escaped = false;
-      continue;
-    }
+    if (escaped) { cur += ch; escaped = false; continue; }
     if (quote === '"') {
-      if (ch === '\\') {
-        cur += ch;
-        escaped = true;
-        continue;
-      }
+      if (ch === '\\') { cur += ch; escaped = true; continue; }
       if (ch === '"') quote = '';
       cur += ch;
       continue;
     }
-    if (quote === "'") {
-      if (ch === "'") quote = '';
+    if (quote === "'" || quote === '`') {
+      if (ch === quote) quote = '';
       cur += ch;
       continue;
     }
-    if (quote === '`') {
-      if (ch === '`') quote = '';
-      cur += ch;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      quote = ch;
-      cur += ch;
-      continue;
-    }
-    if (ch === ';' || ch === '\n' || ch === '\r') {
-      if (cur.trim()) segments.push(cur.trim());
-      cur = '';
-      continue;
-    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; cur += ch; continue; }
+    if (ch === ';' || ch === '\n' || ch === '\r') { flush(); continue; }
     if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) {
-      if (cur.trim()) segments.push(cur.trim());
-      cur = '';
-      i++;
-      continue;
+      flush(); i++; continue;
     }
-    // Never split `>|` (noclobber force-overwrite redirection)!
+    // Preserve `>|` noclobber and `>&`/`<&`/`&>` fd redirections
     if (ch === '|') {
-      if (i > 0 && command[i - 1] === '>') {
-        cur += ch;
-        continue;
-      }
-      if (cur.trim()) segments.push(cur.trim());
-      cur = '';
-      continue;
+      if (i > 0 && command[i - 1] === '>') { cur += ch; continue; }
+      flush(); continue;
     }
-    // Split standalone `&` (cmd.exe / shell backgrounding), preserving `>&`, `<&`, `&>`!
     if (ch === '&') {
       const prev = i > 0 ? command[i - 1] : '';
       const next = i + 1 < command.length ? command[i + 1] : '';
-      if (prev === '>' || prev === '<' || next === '>') {
-        cur += ch;
-        continue;
-      }
-      if (cur.trim()) segments.push(cur.trim());
-      cur = '';
-      continue;
+      if (prev === '>' || prev === '<' || next === '>') { cur += ch; continue; }
+      flush(); continue;
     }
     cur += ch;
   }
-  if (cur.trim()) segments.push(cur.trim());
+  flush();
   return segments;
 }
 
@@ -395,42 +323,20 @@ function tokenizeShellSegment(segment) {
   let escaped = false;
   for (let i = 0; i < segment.length; i++) {
     const ch = segment[i];
-    if (escaped) {
-      cur += ch;
-      escaped = false;
-      continue;
-    }
+    if (escaped) { cur += ch; escaped = false; continue; }
     if (quote === '"') {
       if (ch === '\\' && i + 1 < segment.length && (segment[i + 1] === '"' || segment[i + 1] === '\\')) {
-        escaped = true;
-        continue;
+        escaped = true; continue;
       }
-      if (ch === '"') {
-        quote = '';
-        continue;
-      }
-      cur += ch;
-      continue;
+      if (ch === '"') { quote = ''; continue; }
+      cur += ch; continue;
     }
     if (quote === "'") {
-      if (ch === "'") {
-        quote = '';
-        continue;
-      }
-      cur += ch;
-      continue;
+      if (ch === "'") { quote = ''; continue; }
+      cur += ch; continue;
     }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (cur) {
-        tokens.push(cur);
-        cur = '';
-      }
-      continue;
-    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (/\s/.test(ch)) { if (cur) { tokens.push(cur); cur = ''; } continue; }
     cur += ch;
   }
   if (cur) tokens.push(cur);
@@ -701,6 +607,118 @@ function inspectShellCommandForProtectedWrite(repoRoot, baseCwd, command, depth 
   return null;
 }
 
+function extractCommandSubstitutions(cmd) {
+  const out = [];
+  let sq = false, dq = false;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    if (ch === '\\' && !sq && i + 1 < cmd.length) { i++; continue; }
+    if (ch === "'" && !dq) { sq = !sq; continue; }
+    if (ch === '"' && !sq) { dq = !dq; continue; }
+    if (sq) continue;
+    if (ch === '$' && cmd[i + 1] === '(') {
+      let d = 1, j = i + 2;
+      while (j < cmd.length && d > 0) {
+        if (cmd[j] === '\\' && j + 1 < cmd.length) { j += 2; continue; }
+        if (cmd[j] === '(') d++; else if (cmd[j] === ')') d--;
+        j++;
+      }
+      if (d === 0) out.push(cmd.slice(i + 2, j - 1));
+      i = j - 1;
+    } else if (ch === '`') {
+      let j = i + 1;
+      while (j < cmd.length && cmd[j] !== '`') j += cmd[j] === '\\' && j + 1 < cmd.length ? 2 : 1;
+      if (j < cmd.length) out.push(cmd.slice(i + 1, j));
+      i = j;
+    }
+  }
+  return out;
+}
+
+function inspectDestructiveGitCommand(command, depth = 0) {
+  if (depth > 3 || !command || !command.trim()) return null;
+  for (const sub of extractCommandSubstitutions(command)) {
+    const hit = inspectDestructiveGitCommand(sub, depth + 1);
+    if (hit) return hit;
+  }
+  for (const seg of splitShellSegments(command)) {
+    const tokens = tokenizeShellSegment(seg);
+    let idx = 0;
+    while (idx < tokens.length) {
+      const t = tokens[idx];
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) { idx++; continue; }
+      const low = t.toLowerCase();
+      if (low === 'env' || low === 'sudo' || low === 'command') {
+        idx++;
+        while (idx < tokens.length && tokens[idx].startsWith('-')) {
+          const f = tokens[idx++];
+          if (f === '--') break;
+          if (low === 'env' && (f === '-S' || f === '--split-string' || f.startsWith('--split-string='))) {
+            const inner = f.startsWith('--split-string=') ? [f.slice(15), ...tokens.slice(idx)].join(' ') : tokens.slice(idx).join(' ');
+            const hit = inspectDestructiveGitCommand(inner, depth + 1);
+            if (hit) return hit;
+            idx = tokens.length;
+            break;
+          }
+          if ((low === 'env' && /^(?:-[uC]|--unset|--chdir)$/.test(f)) || (low === 'sudo' && /^(?:-[ugChpt]|--user|--group)$/.test(f))) idx++;
+        }
+        continue;
+      }
+      break;
+    }
+    if (idx >= tokens.length) continue;
+    const head = path.basename(tokens[idx]).toLowerCase();
+    const args = tokens.slice(idx + 1);
+    if (SHELL_WRAPPER_BINS.has(head)) {
+      for (let ai = 0; ai < args.length; ai++) {
+        if (/^(?:-[A-Za-z]*c[A-Za-z]*|\/[ck]|-command|-cmd)$/i.test(args[ai]) && ai + 1 < args.length) {
+          const hit = inspectDestructiveGitCommand(args.slice(ai + 1).join(' '), depth + 1);
+          if (hit) return hit;
+          break;
+        }
+      }
+      continue;
+    }
+    if (head !== 'git' && head !== 'git.exe') continue;
+    let gi = 0;
+    while (gi < args.length) {
+      const a = args[gi];
+      if (/^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/.test(a)) { gi += 2; continue; }
+      if (a.startsWith('-')) { gi++; continue; }
+      break;
+    }
+    if (gi >= args.length) continue;
+    const sub = args[gi].toLowerCase();
+    const subArgs = args.slice(gi + 1);
+    const dd = subArgs.indexOf('--');
+    const optArgs = dd === -1 ? subArgs : subArgs.slice(0, dd);
+    if (sub === 'reset' && optArgs.includes('--hard')) return { kind: 'git', target: seg };
+    if (sub === 'clean') {
+      const isDry = optArgs.some((a) => a === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(a));
+      const isForce = optArgs.some((a) => a === '--force' || /^-[A-Za-z]*f[A-Za-z]*$/.test(a));
+      if (isForce && !isDry) return { kind: 'git', target: seg };
+    }
+    if (sub === 'push') {
+      if (optArgs.some((a) => a === '--force' || /^-[A-Za-z]*f[A-Za-z]*$/.test(a))) return { kind: 'git', target: seg };
+      const posArgs = [];
+      for (let pi = 0; pi < optArgs.length; pi++) {
+        const a = optArgs[pi];
+        if (/^(?:-o|--push-option|--repo|--receive-pack|--exec)$/.test(a)) { pi++; continue; }
+        if (!a.startsWith('-')) posArgs.push(a);
+      }
+      if (dd !== -1) posArgs.push(...subArgs.slice(dd + 1));
+      if (posArgs.some((a) => /^\+\S/.test(a))) return { kind: 'git', target: seg };
+    }
+    if (sub === 'branch') {
+      const hasUpperD = optArgs.some((a) => /^-[A-Za-z]*D[A-Za-z]*$/.test(a));
+      const hasDel = optArgs.some((a) => a === '--delete' || /^-[A-Za-z]*d[A-Za-z]*$/.test(a));
+      const hasForce = optArgs.some((a) => a === '--force' || /^-[A-Za-z]*f[A-Za-z]*$/.test(a));
+      if (hasUpperD || (hasDel && hasForce)) return { kind: 'git', target: seg };
+    }
+  }
+  return null;
+}
+
 function normalizeWinDriveCase(p) {
   if (process.platform !== 'win32') return p;
   return p.replace(/^[A-Z]:/, (m) => m.toLowerCase());
@@ -769,55 +787,32 @@ function resolveRepoRelativePosix(repoRoot, baseCwd, rawTarget) {
 }
 
 function emitBlock(reason) {
-  if (plainMode) {
-    process.stderr.write(`${reason}\n`);
-    process.exit(2);
-  } else {
-    process.stdout.write(
-      `${JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PreToolUse',
-          permissionDecision: 'deny',
-          permissionDecisionReason: reason
-        }
-      })}\n`
-    );
-  }
+  if (plainMode) { process.stderr.write(`${reason}\n`); process.exit(2); }
+  process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })}\n`);
 }
 
 async function readBoundedStdin(maxBytes) {
-  if (process.stdin.isTTY) {
-    return { raw: '', oversized: false, totalBytes: 0 };
-  }
+  if (process.stdin.isTTY) return { raw: '', oversized: false, totalBytes: 0 };
   const chunks = [];
-  let totalBytes = 0;
-  let oversized = false;
+  let totalBytes = 0, oversized = false;
   for await (const chunk of process.stdin) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
     totalBytes += buf.length;
     if (totalBytes > maxBytes) {
       oversized = true;
-      try {
-        process.stdin.destroy();
-      } catch {
-        // ignore
-      }
+      try { process.stdin.destroy(); } catch {}
       break;
     }
     chunks.push(buf);
   }
-  return {
-    raw: oversized ? '' : Buffer.concat(chunks).toString('utf8'),
-    oversized,
-    totalBytes
-  };
+  return { raw: oversized ? '' : Buffer.concat(chunks).toString('utf8'), oversized, totalBytes };
 }
 
 async function main() {
   const repoRoot = findSpecRuleRoot(cwd);
   if (!repoRoot) return;
 
-  const { mode, message, storeMessage } = readGuardSettings(repoRoot);
+  const { mode, guardDestructiveGit, message, storeMessage, gitMessage } = readGuardSettings(repoRoot);
   activeGuardMode = mode;
   if (mode === 'off') return;
 
@@ -864,11 +859,12 @@ async function main() {
     const shellCmd = extractShellCommand(parsed);
     if (shellCmd) {
       hit = inspectShellCommandForProtectedWrite(repoRoot, cwd, shellCmd);
+      if (!hit && guardDestructiveGit) hit = inspectDestructiveGitCommand(shellCmd);
     }
   }
   if (!hit) return;
 
-  const baseMsg = hit.kind === 'store' ? storeMessage : message;
+  const baseMsg = hit.kind === 'store' ? storeMessage : hit.kind === 'git' ? gitMessage : message;
   const detail = `${baseMsg} (Target: "${hit.target}")`;
 
   if (mode === 'block') {

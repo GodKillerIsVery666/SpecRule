@@ -78,7 +78,7 @@ SpecRule synchronizes tool-specific skills, subagent `references/` templates, `/
 >
 > **Transparent Enforcement Tiers (`L0` / `L1` / `L2`, exposed via `specrule tools --json`)**:
 > - **`L2` Native Host Hooks (`L2-native-hooks`, 2 adapters: `claude`, `antigravity`)**: Native plugin manifests + `SessionStart` / `PreToolUse` lifecycle hooks for automatic living-spec injection and conflicting-directory interception.
-> - **`L1` Cross-Host Git Hooks (`L1-git-hooks`, planned)**: Host-agnostic opt-in Git `pre-commit` & destructive-command guardrails bringing local enforcement to any client.
+> - **`L1` Cross-Host Git Hooks (`L1-git-hooks`, opt-in)**: Run `specrule git-guard install` to add a non-destructive managed `pre-commit` guard blocking `.probes/`, conflicting dirs, and `.stores/` (skips safely when Husky or custom `core.hooksPath` is detected); `PreToolUse`-capable hosts also support opt-in `workflow.guardDestructiveGit: true`.
 > - **`L0` Soft Rules & Skills (`L0-soft-rules`, remaining 22 adapters)**: Static rules, skills, and slash commands guiding the agent to invoke SpecRule's CLI verification gates (no native host hook interception).
 
 ### Tier 1 — Flagship Core & Open Standard (6 `verified` adapters)

@@ -18,6 +18,7 @@ workflow:
   requireTwoStageReview: true
   requireVerificationEvidence: true
   guardMode: warn
+  guardDestructiveGit: false
   autoPromptFlow: true
   gitignoreAdapters: false
   localOnly: false

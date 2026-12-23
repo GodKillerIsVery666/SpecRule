@@ -438,6 +438,28 @@ export function createProgram(): Command {
     });
 
   program
+    .command('handoff [change-id]')
+    .description('Generate a strictly read-only session handoff summary (stdout, --json, or --temp outside repo)')
+    .option('--temp', 'Write handoff markdown to the OS temporary directory (zero repo pollution)')
+    .option('--out <file>', 'Write handoff markdown to an explicit non-protected file path')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action(async (changeId, opts) => {
+      const { runHandoffCommand } = await import('./commands/handoff.js');
+      runHandoffCommand(changeId, opts);
+    });
+
+  program
+    .command('git-guard [action]')
+    .description('Manage optional cross-host L1 Git pre-commit guard (install | uninstall | status)')
+    .option('--json', 'Output machine-readable JSON')
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action(async (action, opts) => {
+      const { runGitGuardCommand } = await import('./commands/git-guard.js');
+      runGitGuardCommand(action ?? 'status', opts);
+    });
+
+  program
     .command('migrate-openspec')
     .description('Import an existing openspec/ repository cleanly into specrule/')
     .option('--dry-run', 'Preview migration counts without writing files')
@@ -454,7 +476,7 @@ export function createProgram(): Command {
       'Command Tiers (in Natural Dialogue mode, your AI agent invokes these automatically):',
       '  Daily Core (5):     init, new, verify, finish, status',
       '  Review & Probes:    probe, review, diff, validate, archive, abandon, mode',
-      '  Workspace & Scale:  worktree, sync, context, phase, list, view, doctor, tools, update, uninstall, migrate-openspec',
+      '  Workspace & Scale:  worktree, sync, context, phase, list, view, handoff, git-guard, doctor, tools, update, uninstall, migrate-openspec',
       ''
     ].join('\n')
   );

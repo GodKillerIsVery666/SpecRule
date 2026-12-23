@@ -49,7 +49,8 @@ export type SpecRuleErrorCode =
   | 'REQUIRE_INVALID_RULE'
   | 'REQUIRE_RULE_TAMPER'
   | 'ARCHIVE_SKIP_SPECS_BLOCKED'
-  | 'BASELINE_TAMPERED';
+  | 'BASELINE_TAMPERED'
+  | 'INVALID_ARGUMENT';
 
 export class SpecRuleError extends Error {
   readonly code: SpecRuleErrorCode;

@@ -78,7 +78,7 @@ SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）�
 >
 > **透明约束分级（L0 / L1 / L2，详见 `specrule tools --json`）**：
 > - **`L2` 宿主原生拦截（`L2-native-hooks`，当前 2 个：`claude`、`antigravity`）**：通过原生插件与 `SessionStart` / `PreToolUse` 生命周期钩子自动注入活规范不变量并拦截冲突目录写入。
-> - **`L1` 跨宿主 Git 钩子（`L1-git-hooks`，规划中）**：与宿主解耦的可选本地 Git `pre-commit` 与危险命令守卫，使任意工具获得一致硬拦截。
+> - **`L1` 跨宿主 Git 钩子（`L1-git-hooks`，可选启用）**：通过 `specrule git-guard install` 为任意工具提供无损托管 `pre-commit`（禁提交 `.probes/`、冲突目录与只读 `.stores/`，遇 Husky/自定义 `core.hooksPath` 自动安全跳过）；`PreToolUse` 宿主另可显式开启 `workflow.guardDestructiveGit: true` 拦截高危 Git 命令。
 > - **`L0` 软规则模板 + 技能（`L0-soft-rules`，其余 22 个适配器）**：通过静态规则、技能与斜杠命令引导 Agent 遵循流程并在后台执行 `specrule` CLI 校验闭环（无宿主原生 hook 拦截）。
 
 ### 第一梯队 — 核心主力与通用标准（6 个真机实测 `verified`）
@@ -184,6 +184,8 @@ specrule init --yes --tools all --lang zh-CN
 | `specrule sync <id> [--dry-run]` | 幂等地将稳定 Delta Specs 中途同步到主规范库并更新 `spec-index.json` |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | 原子合并主规范、更新 `spec-index.json`、清理 `.probes/`、静默全库 `validate --all` 并归档 |
 | `specrule view [--html [file]] [--json]` | 渲染终端全局看板，或导出零依赖离线单文件 HTML 工程总览报表 |
+| `specrule handoff [id] [--temp\|--json]` | 严格只读生成跨会话交接摘要（默认输出 stdout 或系统临时目录，零仓库污染，含 `specHash`/新鲜度与不变量） |
+| `specrule git-guard <install\|uninstall\|status>` | 跨宿主可选 L1 Git `pre-commit` 守卫（托管段无损包装，禁提交 `.probes/` 与冲突目录，遇 Husky 自动跳过） |
 | `specrule doctor [--json]` | 诊断 Node/Git 环境、SHA-256 技能内容一致性、孤儿目录、跨变更冲突与竞争目录 |
 | `specrule tools [--json]` | 查看全部 24 个支持工具清单（含 `已实测`/`社区适配` 成熟度与配置状态） |
 | `specrule migrate-openspec [--dry-run]` | 兼容工具：无损将已有 `openspec/` 目录导入至 `specrule/` |

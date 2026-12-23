@@ -41,7 +41,7 @@ export function runToolsCommand(options: ToolsCommandOptions): void {
         {
           enforcementTiers: {
             'L0-soft-rules': 'Static rules/skills/commands relying on agent adherence + CLI gates',
-            'L1-git-hooks': 'Planned cross-host optional Git pre-commit / destructive-cmd guardrails',
+            'L1-git-hooks': 'Opt-in cross-host Git pre-commit guard via `specrule git-guard install` (blocks .probes/ & conflicting dirs)',
             'L2-native-hooks': 'Native host SessionStart + PreToolUse lifecycle hooks (claude, antigravity)'
           },
           tools: data
@@ -91,8 +91,8 @@ export function runToolsCommand(options: ToolsCommandOptions): void {
   console.log(
     ansi.dim(
       lang === 'zh-CN'
-        ? '约束分级说明：L2 原生拦截 = SessionStart/PreToolUse 宿主钩子（claude/antigravity）；L0 软规则 = 静态规则+技能模板配合后台 CLI 门禁；L1 = 跨宿主可选 Git 钩子（规划中）。\n'
-        : 'Enforcement tiers: L2 native hooks = host SessionStart/PreToolUse interception (claude/antigravity); L0 soft rules = static rules/skills + CLI gates; L1 = optional cross-host Git hooks (planned).\n'
+        ? '约束分级说明：L2 原生拦截 = SessionStart/PreToolUse 宿主钩子（claude/antigravity）；L1 跨宿主 Git 守卫 = 可选 `specrule git-guard install`；L0 软规则 = 静态规则+技能模板配合后台 CLI 门禁。\n'
+        : 'Enforcement tiers: L2 native hooks = host SessionStart/PreToolUse interception (claude/antigravity); L1 cross-host Git guard = opt-in `specrule git-guard install`; L0 soft rules = static rules/skills + CLI gates.\n'
     )
   );
 }

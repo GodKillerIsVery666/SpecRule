@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T11:49:05.913Z",
+  "updatedAt": "2026-12-23T12:12:50.179Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -35,6 +35,8 @@
         "src/commands/finish/helpers.ts",
         "src/commands/finish/orchestrator.ts",
         "src/commands/finish/strict-and-archive.ts",
+        "src/commands/git-guard.ts",
+        "src/commands/handoff.ts",
         "src/commands/init.ts",
         "src/commands/list.ts",
         "src/commands/migrate.ts",
@@ -75,6 +77,8 @@
         "src/core/git-commits-anchor.ts",
         "src/core/git-commits-core.ts",
         "src/core/git-commits.ts",
+        "src/core/git-guard.ts",
+        "src/core/handoff.ts",
         "src/core/lexer-helpers.ts",
         "src/core/lexer.ts",
         "src/core/managed-block.ts",
@@ -209,13 +213,13 @@
         "src/dist/helper.ts",
         "src/mod-a/a.ts",
         "src/mod-b/b.ts",
+        "src/ok.ts",
         "src/orders.mjs",
         "src/other/foo.mjs",
         "src/payments/calc.ts",
         "src/payments/checkout.ts",
         "src/reconcile/LedgerPager.java",
-        "src/users/export.mjs",
-        "src/utils/tokenizer.ts"
+        "src/users/export.mjs"
       ],
       "invariants": [
         "全链路 SDD×TDD 确定性门禁（RED 守恒、唯一 `[Sn]` 追溯、契约测试防删、`strict` 盲探针与 `specHash`）不得被静默绕过，且所有命令与 Hook 必须跨 Windows/macOS/Linux 原生运行。",
@@ -250,6 +254,7 @@
         "参数化测试提取与计数 MUST 保守且绝不放水（禁止将 `describe.each`/`skip`/`todo` 计为有效测试）；多模块 `manual-cmd` 建议器与活规范膨胀提醒 MUST 严格只读（绝不自动写入 `config.yaml`、绝不替用户选择模块、绝不删改任何活规范 `Invariant` 或 `contractTests` 基线）。",
         "`release.yml` 必须在 npm 未配置凭据时优雅跳过 npm 发布而不阻断 GitHub Release，且绝不允许将 `tests/`、`specrule/` 或 `.git/` 打包进 npm tarball；未通过真机 Level-2 实测的 GUI 适配器绝不升格为 `verified`。",
         "零原生依赖、零循环依赖与确定性安全守恒",
+        "L1 Git 守卫零覆盖且 handoff 绝对只读",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -326,7 +331,10 @@
         "零依赖多语言词法器五项裂纹止血: `src/core/lexer.ts` MUST 修复 Python 三引号转义截断、Rust/Kotlin 嵌套块注释、Go 原生反引号与 JS/TS `${...}` 模板插值混淆、关键字前导正则误判及 C# 11+ 四引号原始字符串解析，并保持默认 C-family ...",
         "多框架断言识别、可扩展配置与多行防篡改守卫: `assertion-scan.ts` MUST 内置支持 Mockito `verify(`、FluentAssertions `.Should().<Method>` 与 JS `expect.assertions`/`expect.soft`/`expect.exte...",
         "活规范索引防膨胀与参数化重构友好契约守卫: `store-sync.ts` MUST 将单能力域 `aliases` 封顶为最近 32 条；`checkLivingContractIntegrity` MUST 在严格防止真实删测与伪参数化缩水的前提下，放行等效覆盖的参数化测试重构。",
-        "适配器 L0/L1/L2 软硬分级透明化与零膨胀技能升级: `specrule tools` 与中英文 README MUST 诚实标示适配器约束层级（L0 软规则 / L1 可选 Git 钩子 / L2 宿主原生拦截）与词法护栏工程边界；核心技能 MUST 以零运行时成本吸收 `grilling` 四铁律（含 `quick` 豁免..."
+        "适配器 L0/L1/L2 软硬分级透明化与零膨胀技能升级: `specrule tools` 与中英文 README MUST 诚实标示适配器约束层级（L0 软规则 / L1 可选 Git 钩子 / L2 宿主原生拦截）与词法护栏工程边界；核心技能 MUST 以零运行时成本吸收 `grilling` 四铁律（含 `quick` 豁免...",
+        "零仓库污染只读交接命令 specrule handoff: `specrule handoff [change-id]` MUST 以严格只读方式汇总活跃变更阶段、任务进度、`evidenceStatus`、`specHash` 与验证指纹新鲜度、活规范不变量、Git 工作区脏文件概览与下一步建议，默认输出至 stdout（支持 `...",
+        "跨宿主可选 L1 Git pre-commit 护栏（绝不覆盖用户既有钩子）: `specrule git-guard <install|uninstall|status>` MUST 通过可幂等卸载的托管标记段为普通 Git 仓库安装跨平台 `pre-commit` 守卫（拦截提交 `specrule/changes/*/.probes/*`、`do...",
+        "PreToolUse 显式可选危险 Git 命令护栏: `workflow.guardDestructiveGit`（默认 `false`）在 `specrule/config.yaml` 显式设为 `true` 时，`hooks/pre-tool-guard.mjs` MUST 拦截高危不可逆 Git 命令（`git rese..."
       ],
       "keywords": [
         "--all-slices",
@@ -350,6 +358,7 @@
         "--loader",
         "--local",
         "--notes",
+        "--plain",
         "--promote",
         "--red",
         "--refresh-review",
@@ -357,6 +366,7 @@
         "--skip-specs",
         "--slice",
         "--symlink",
+        "--temp",
         "--test",
         "--test-dir",
         "--test-name-pattern",
@@ -386,9 +396,11 @@
         ".for",
         ".git",
         ".git/info/exclude",
+        ".git/leak.md",
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
         ".gitignore",
+        ".husky",
         ".kt",
         ".lock",
         ".mvn",
@@ -566,8 +578,10 @@
         "catch",
         "ceilings",
         "change",
+        "change-id",
         "change-manager",
         "change-manager.ts",
+        "changeid",
         "changelog",
         "changelog.md",
         "changes",
@@ -607,6 +621,7 @@
         "command",
         "commands",
         "comment",
+        "commit",
         "commits",
         "committed",
         "community",
@@ -637,6 +652,7 @@
         "contracttests",
         "copilot",
         "core",
+        "core.hookspath",
         "countassertionsintestcontent",
         "counter",
         "counterversion",
@@ -676,6 +692,7 @@
         "delta",
         "demo",
         "denied",
+        "deny",
         "dependency",
         "describe",
         "describe.each",
@@ -751,6 +768,7 @@
         "eval",
         "evidence",
         "evidence.md",
+        "evidencestatus",
         "evil",
         "exceeded",
         "exclude",
@@ -840,6 +858,7 @@
         "green",
         "grilling",
         "guard",
+        "guarddestructivegit",
         "guardmode",
         "guardrail",
         "guardrail_violation",
@@ -847,6 +866,7 @@
         "guards",
         "gui",
         "guidance",
+        "handoff",
         "hard",
         "hardening",
         "haspartial",
@@ -866,8 +886,10 @@
         "hooks.json",
         "hooks/pre-tool-guard.mjs",
         "hooks/session-start.mjs",
+        "hookspath",
         "http",
         "http.server",
+        "husky",
         "hygiene",
         "ide",
         "idempotent",
@@ -939,6 +961,7 @@
         "lastverifiedfingerprint",
         "latest",
         "launcher",
+        "leak",
         "ledger",
         "ledgerpager",
         "ledgerpager.java",
@@ -1035,6 +1058,7 @@
         "new-item",
         "newrel",
         "next",
+        "nextstep",
         "no-source",
         "node",
         "node_modules",
@@ -1119,6 +1143,7 @@
         "pkg",
         "pkg/",
         "pkg/auth_test.go",
+        "plain",
         "plan",
         "plan.computedtier",
         "planner",
@@ -1137,6 +1162,7 @@
         "post",
         "pre",
         "pre-1.0",
+        "pre-commit",
         "pre-tool-guard.mjs",
         "prepare",
         "preservation",
@@ -1367,6 +1393,7 @@
         "specrule/.stores/org/spec.md",
         "specrule/changes/",
         "specrule/changes/abandoned/",
+        "specrule/changes/c1/.probes/a.test.ts",
         "specrule/changes/demo/proposal.md",
         "specrule/config.yaml",
         "specrule/feat-wt",
@@ -1426,6 +1453,7 @@
         "src/mod-a/a.ts",
         "src/mod-b/b.ts",
         "src/oauth2client.java",
+        "src/ok.ts",
         "src/orders.mjs",
         "src/other/foo.mjs",
         "src/parser_test.cpp",
@@ -1494,6 +1522,7 @@
         "taxtests",
         "tdd",
         "tee",
+        "temp",
         "tenant",
         "test",
         "test-counter.ts",
@@ -1617,6 +1646,7 @@
         "verification",
         "verification.extraassertionpatterns",
         "verification.testcommand",
+        "verificationfreshness",
         "verified",
         "verify",
         "verify.js",
@@ -1645,6 +1675,7 @@
         "with",
         "without",
         "workflow",
+        "workflow.guarddestructivegit",
         "workflow.quickforbiddenpaths",
         "workflow.requiretdd",
         "workflow.riskglobs",
@@ -1680,6 +1711,7 @@
         "只读外部",
         "可扩展配置与多行防篡改守卫",
         "同源断言计数",
+        "命令护栏",
         "命名空间包",
         "围栏代码块与托管块安全解析",
         "多框架断言识别",
@@ -1692,6 +1724,7 @@
         "幂等校验与防绕过边界",
         "废弃变更与工作树切片的原子",
         "探针执行信任边界与升级防覆盖",
+        "显式可选危险",
         "核心引擎模块化拆解与薄",
         "次归档防膨胀守卫与多模块",
         "活规范上下文截断优先级保底与零噪音术语表提示",
@@ -1705,12 +1738,14 @@
         "箭头函数与",
         "纯装饰器",
         "结构化",
+        "绝不覆盖用户既有钩子",
         "缺失命名导出编译期",
         "自动盲探针与新鲜",
         "行零历史棘轮清零与薄门面完全向后兼容",
         "表驱动编译型",
         "识别与防伪造校验",
         "豁免与审后受限刷新无死锁协作",
+        "跨宿主可选",
         "跨机协作基线锚点与异机",
         "跨行局部断言增量",
         "路径安全降级",
@@ -1718,6 +1753,7 @@
         "适配器",
         "适配器诚实成熟度分层标识",
         "防巨型文件回潮",
+        "零仓库污染只读交接命令",
         "零依赖多语言词法器五项裂纹止血",
         "零运行时循环依赖",
         "高危安全与数据损毁阻断门禁"
@@ -1761,6 +1797,11 @@
         {
           "file": "tests/probe-v0106-npm-release-gui-sandbox-and-zero-soft-warnings-v0106_blind_audit.test.ts",
           "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/probe-v0110-step-b-handoff-git-guard-v0110_step_b_audit.test.ts",
+          "baselineTestCount": 3,
           "counterVersion": 2
         },
         {
@@ -1834,6 +1875,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0110-step-b-handoff-git-guard.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v040-features.test.ts",
           "baselineTestCount": 5,
           "counterVersion": 2
@@ -1871,7 +1917,8 @@
         },
         {
           "file": "tests/v060-worktree-stores.test.ts",
-          "baselineTestCount": 14
+          "baselineTestCount": 14,
+          "counterVersion": 2
         },
         {
           "file": "tests/v061-live-fixes.test.ts",
@@ -2024,6 +2071,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0110-step-b-handoff-git-guard",
+          "summary": "V0110 Step B Handoff Git Guard",
+          "updatedAt": "2026-12-23T12:12:50.179Z"
+        },
+        {
           "changeId": "wave1-v0107-hardening",
           "summary": "Wave1 V0107 Hardening",
           "updatedAt": "2026-12-23T11:36:10.941Z"
@@ -2032,14 +2084,9 @@
           "changeId": "v0106-npm-release-gui-sandbox-and-zero-soft-warnings",
           "summary": "V0106 Npm Release Gui Sandbox And Zero Soft Warnings",
           "updatedAt": "2026-12-23T10:12:22.463Z"
-        },
-        {
-          "changeId": "v0105-legacy-syntax-longevity-and-multimodule-snippets",
-          "summary": "v0.10.5 Legacy Syntax Hardening, Week-3 Longevity Guards & Multi-Module Manual-Cmd Advisor",
-          "updatedAt": "2026-12-23T09:47:52.154Z"
         }
       ],
-      "updatedAt": "2026-12-23T11:36:10.941Z"
+      "updatedAt": "2026-12-23T12:12:50.179Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",
@@ -2060,8 +2107,11 @@
         "src/commands/context.ts",
         "src/commands/doctor.ts",
         "src/commands/finish.ts",
+        "src/commands/git-guard.ts",
+        "src/commands/handoff.ts",
         "src/commands/init.ts",
         "src/commands/new.ts",
+        "src/commands/tools.ts",
         "src/commands/uninstall.ts",
         "src/commands/update.ts",
         "src/commands/worktree.ts",
@@ -2069,6 +2119,8 @@
         "src/core/config.ts",
         "src/core/errors.ts",
         "src/core/fingerprint.ts",
+        "src/core/git-guard.ts",
+        "src/core/handoff.ts",
         "src/core/lexer.ts",
         "src/core/managed-block.ts",
         "src/core/probe-runner.ts",
@@ -2127,9 +2179,7 @@
         "--show-prefix",
         "--symlink",
         "--tools",
-        "--touch",
         "--verify",
-        "../escape",
         ".agents/",
         ".agents/plugins/",
         ".agents/plugins/specrule/",
@@ -2158,8 +2208,6 @@
         ".github/workflows/release.yml",
         ".gitignore",
         ".qoder-plugin/plugin.json",
-        ".specrule/",
-        ".stores/",
         ".trae/rules/specrule.md",
         ".trae/rules/user-custom.md",
         ".zcode-plugin/plugin.json",
@@ -2187,8 +2235,6 @@
         "antigravity",
         "architecture",
         "architecture.md",
-        "auth",
-        "auth/spec.md",
         "automated",
         "bash",
         "blocks",
@@ -2204,7 +2250,6 @@
         "closed",
         "codex",
         "community",
-        "computeworkspacefingerprint",
         "config",
         "config.tools",
         "config.yaml",
@@ -2233,7 +2278,6 @@
         "edit",
         "editor",
         "environment",
-        "escape",
         "exclude",
         "execute",
         "experimental",
@@ -2248,6 +2292,7 @@
         "gemini.md",
         "generation",
         "git",
+        "git-guard",
         "github",
         "gitignore",
         "glob",
@@ -2256,6 +2301,7 @@
         "guard",
         "gui",
         "guidance",
+        "handoff",
         "hardening",
         "help",
         "honest",
@@ -2305,7 +2351,6 @@
         "personal",
         "plain",
         "plans",
-        "platform",
         "plugin",
         "plugins",
         "pre",
@@ -2350,10 +2395,8 @@
         "skill",
         "skills",
         "skills/",
-        "skills/specrule-execute/skill.md",
         "skills/specrule-propose/skill.md",
         "skills/specrule-using/skill.md",
-        "skills/specrule-worktree/skill.md",
         "source",
         "spec",
         "spec-index.json",
@@ -2380,13 +2423,11 @@
         "switching",
         "symlink",
         "sync",
-        "syncspecstores",
         "tmp",
         "tool",
         "tool_adapters",
         "tool_name",
         "tools",
-        "touch",
         "trae",
         "uninstall",
         "uninstallation",
@@ -2398,14 +2439,12 @@
         "v0.10.1",
         "v0.5.2",
         "v0.5.9",
-        "v0.6.0",
         "v090",
         "verification",
         "verified",
         "verify",
         "view",
         "view_file",
-        "warn",
         "web",
         "win32",
         "win32-x64",
@@ -2451,6 +2490,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/probe-v0110-step-b-handoff-git-guard-v0110_step_b_audit.test.ts",
+          "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v0100-jvm-part-b.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
@@ -2463,6 +2507,11 @@
         {
           "file": "tests/v0110-step-a-adapters.test.ts",
           "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0110-step-b-handoff-git-guard.test.ts",
+          "baselineTestCount": 5,
           "counterVersion": 2
         },
         {
@@ -2483,7 +2532,13 @@
         },
         {
           "file": "tests/v060-worktree-stores.test.ts",
-          "baselineTestCount": 14
+          "baselineTestCount": 14,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v061-probe-mounts-subagent.test.ts",
+          "baselineTestCount": 10,
+          "counterVersion": 2
         },
         {
           "file": "tests/v080-stability-and-dx.test.ts",
@@ -2498,6 +2553,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0110-step-b-handoff-git-guard",
+          "summary": "V0110 Step B Handoff Git Guard",
+          "updatedAt": "2026-12-23T12:12:50.179Z"
+        },
+        {
           "changeId": "v0110-step-a-adapters",
           "summary": "V0110 Step A Adapters",
           "updatedAt": "2026-12-23T11:49:05.913Z"
@@ -2506,14 +2566,9 @@
           "changeId": "v0101-trae-verified",
           "summary": "V0101 Trae Verified",
           "updatedAt": "2026-12-23T06:48:21.131Z"
-        },
-        {
-          "changeId": "add-v060-worktree-and-stores",
-          "summary": "v0.6.0 Worktree 写集并发编排与多仓只读 Stores",
-          "updatedAt": "2026-12-18T17:08:57.160Z"
         }
       ],
-      "updatedAt": "2026-12-23T11:49:05.913Z"
+      "updatedAt": "2026-12-23T12:12:50.179Z"
     }
   }
 }

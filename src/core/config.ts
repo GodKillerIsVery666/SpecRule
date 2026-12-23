@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG: SpecRuleConfig = {
     requireTwoStageReview: true,
     requireVerificationEvidence: true,
     guardMode: 'warn',
+    guardDestructiveGit: false,
     autoPromptFlow: true,
     gitignoreAdapters: false,
     localOnly: false,
@@ -83,6 +84,7 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
     staleDays: rawStaleDays,
     extraArtifacts: rawExtraArtifacts,
     guardMode: rawGuardMode,
+    guardDestructiveGit: rawGuardDestructiveGit,
     autoPromptFlow: rawAutoPromptFlow,
     gitignoreAdapters: rawGitignoreAdapters,
     localOnly: rawLocalOnly,
@@ -153,6 +155,10 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
           ? rawRequireVerificationEvidence
           : DEFAULT_CONFIG.workflow.requireVerificationEvidence,
       guardMode: isGuardMode(rawGuardMode) ? rawGuardMode : DEFAULT_CONFIG.workflow.guardMode,
+      guardDestructiveGit:
+        typeof rawGuardDestructiveGit === 'boolean'
+          ? rawGuardDestructiveGit
+          : Boolean(DEFAULT_CONFIG.workflow.guardDestructiveGit),
       autoPromptFlow:
         typeof rawAutoPromptFlow === 'boolean'
           ? rawAutoPromptFlow
