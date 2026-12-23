@@ -392,8 +392,9 @@ export function verifyGradleStdoutExecution(
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n');
 
+  // Match ONLY actual test-execution tasks (case-sensitive, never `:processTestResources`, `:compileTestJava`, or `:testClasses`)
   if (
-    /(?:^|\n)[ \t]*>\s*Task\s+[^\n]*(?::?test|[a-z][A-Za-z0-9_]*Test|test[A-Z][A-Za-z0-9_]*)[ \t]+(?:NO-SOURCE|SKIPPED|UP-TO-DATE|FROM-CACHE|FAILED)\b/i.test(
+    /^[ \t]*>\s*Task\s+(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:test|[a-z][A-Za-z0-9_]*Test|test[A-Z](?!Classes\b)[A-Za-z0-9_]*)[ \t]+(?:NO-SOURCE|SKIPPED|UP-TO-DATE|FROM-CACHE|FAILED)\b/m.test(
       cleanOut
     )
   ) {
@@ -409,7 +410,7 @@ export function verifyGradleStdoutExecution(
 
   const taskHeaderRe = requireRootTest
     ? /^[ \t]*>\s*Task\s+:?test[ \t]*$/gm
-    : /^[ \t]*>\s*Task\s+(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:test|[a-z][A-Za-z0-9_]*Test|test[A-Z][A-Za-z0-9_]*)[ \t]*$/gm;
+    : /^[ \t]*>\s*Task\s+(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:test|[a-z][A-Za-z0-9_]*Test|test[A-Z](?!Classes\b)[A-Za-z0-9_]*)[ \t]*$/gm;
   let lastTestTaskIdx = -1;
   for (const m of cleanOut.matchAll(taskHeaderRe)) {
     lastTestTaskIdx = m.index ?? lastTestTaskIdx;

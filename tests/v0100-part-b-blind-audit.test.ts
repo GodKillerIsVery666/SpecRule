@@ -145,12 +145,28 @@ describe('v0.10.0 Part B Blind Audit permanent security regressions (6 P0 + 2 P1
       verifyGradleProbeXmlResults(validDir, [fqn], 'BUILD SUCCESSFUL\n> Task :test\n').ok
     ).toBe(false);
     expect(verifyGradleProbeXmlResults(validDir, [fqn], okOut).ok).toBe(true);
+    // Real Gradle 9 output (`> Task :processTestResources NO-SOURCE` + `> Task :test` + `BUILD SUCCESSFUL`) must PASS
+    const gradle9RealOut = [
+      '> Task :compileJava',
+      '> Task :processResources NO-SOURCE',
+      '> Task :classes',
+      '> Task :compileTestJava',
+      '> Task :processTestResources NO-SOURCE',
+      '> Task :testClasses',
+      '> Task :test',
+      '',
+      'BUILD SUCCESSFUL in 7s'
+    ].join('\n');
+    expect(verifyGradleProbeXmlResults(validDir, [fqn], gradle9RealOut).ok).toBe(true);
     // Non-root configured `:sub:test` stdout guard rejects SKIPPED and accepts clean `:sub:test`
     expect(
       verifyGradleStdoutExecution('> Task :sub:test SKIPPED\nBUILD SUCCESSFUL in 1s\n', false).ok
     ).toBe(false);
     expect(
-      verifyGradleStdoutExecution('> Task :sub:test\nBUILD SUCCESSFUL in 1s\n', false).ok
+      verifyGradleStdoutExecution(
+        '> Task :sub:processTestResources NO-SOURCE\n> Task :sub:test\nBUILD SUCCESSFUL in 1s\n',
+        false
+      ).ok
     ).toBe(true);
     // Non-Git workspace fingerprint stays invariant when Gradle creates `build/` and `.gradle/`
     const nonGitGradle = makeBaseGradleRepo();
