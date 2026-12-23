@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { findMatchingParenEnd, stripCommentsAndStrings, stripCommentsPreservingLiterals } from '../lexer.js';
+import { collectCSharpProdTypeNames, maskCSharpCommentsAndStrings } from './csharp-probe.js';
 import { RUST_NON_PROD_CRATES } from './types.js';
 
 export function isNormalizedTestsPath(specifier: string): boolean {
@@ -55,8 +56,10 @@ export function hasForbiddenTestsImport(raw: string, relPath = ''): boolean {
   const isJsTs = !relPath || /\.[cm]?[jt]sx?$/i.test(lower);
   const isGo = lower.endsWith('.go');
   const isCpp = /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/i.test(lower);
+  const isCsharp = lower.endsWith('.cs');
   const style: 'python' | 'c-family' = isPy ? 'python' : 'c-family';
-  const { code, masked } = buildOffsetAlignedCodeMask(raw, style, lower.endsWith('.rs'));
+  const { code, masked: baseMasked } = buildOffsetAlignedCodeMask(raw, style, lower.endsWith('.rs'));
+  const masked = isCsharp ? maskCSharpCommentsAndStrings(raw) : baseMasked;
 
   // 1. JS/TS static imports (`import ... from 'x'`, `export ... from 'x'`, side-effect `import 'x'`),
   //    `require('x')`, `require.resolve('x')`, dynamic `import('x')`, `vi.mock`/`jest.mock`
@@ -159,6 +162,16 @@ export function hasForbiddenTestsImport(raw: string, relPath = ''): boolean {
     }
   }
 
+  // 5. C# `using` directives targeting `*.Tests` / `*.Test` / `Tests.*` test namespaces
+  if (isCsharp) {
+    for (const m of masked.matchAll(/^[ \t]*using[ \t]+(?:static[ \t]+)?([A-Za-z_][A-Za-z0-9_.]*)[ \t]*;/gm)) {
+      const ns = m[1] ?? '';
+      if (ns && /(?:^|\.)(?:Tests?|__Tests__)(?:\.|$)/i.test(ns)) {
+        return true;
+      }
+    }
+  }
+
   return false;
 }
 
@@ -217,7 +230,8 @@ export function probeReferencesProdCode(raw: string, projectRoot?: string, relPa
   const isCsharpFile = !relPath || lower.endsWith('.cs');
   const isJvmFile = !relPath || /\.(?:java|kt)$/i.test(lower);
   const style: 'python' | 'c-family' = isPythonFile ? 'python' : 'c-family';
-  const { code, masked } = buildOffsetAlignedCodeMask(raw, style, lower.endsWith('.rs'));
+  const { code, masked: baseMasked } = buildOffsetAlignedCodeMask(raw, style, lower.endsWith('.rs'));
+  const masked = lower.endsWith('.cs') ? maskCSharpCommentsAndStrings(raw) : baseMasked;
 
   // JS / TS imports (static, multiline, side-effect `import './...'`, `require`, dynamic `import()`)
   if (isJsTsFile) {
@@ -319,12 +333,30 @@ export function probeReferencesProdCode(raw: string, projectRoot?: string, relPa
       }
     }
   }
-  // C# `using AppNamespace;` (excluding System / Xunit / NUnit / Microsoft.VisualStudio)
+  // C# `using AppNamespace;` (excluding System / test frameworks / *.Tests namespaces)
+  // or same-namespace reference to a declared non-test C# production type
   if (isCsharpFile) {
     for (const m of masked.matchAll(/^[ \t]*using[ \t]+(?:static[ \t]+)?([A-Za-z_][A-Za-z0-9_.]*)[ \t]*;/gm)) {
       const ns = m[1] ?? '';
-      if (ns && !/^(?:System|Xunit|NUnit|Microsoft\.VisualStudio|FluentAssertions|Moq)(?:\.|$)/i.test(ns)) {
+      if (
+        ns &&
+        !/^(?:System|Xunit|NUnit|MSTest|TUnit|Microsoft\.VisualStudio|Microsoft\.NET\.Test\.Sdk|FluentAssertions|Shouldly|Moq|NSubstitute|FakeItEasy)(?:\.|$)/i.test(
+          ns
+        ) &&
+        !/(?:^|\.)(?:Tests?|__Tests__)(?:\.|$)/i.test(ns)
+      ) {
         return true;
+      }
+    }
+    if (projectRoot && relPath && lower.endsWith('.cs')) {
+      const prodTypes = collectCSharpProdTypeNames(projectRoot);
+      const selfStem = path.basename(relPath, '.cs');
+      for (const typeName of prodTypes) {
+        if (typeName === selfStem) continue;
+        const re = new RegExp(`\\b${typeName}\\b`);
+        if (re.test(masked)) {
+          return true;
+        }
       }
     }
   }

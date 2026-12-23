@@ -16,6 +16,7 @@ const NON_GIT_SKIP_DIRS = new Set([
   'venv',
   '__pycache__',
   'target',
+  'obj',
   '.next',
   '.nuxt',
   'coverage'
@@ -251,6 +252,7 @@ function walkNonGitFiles(
     }
     if (lst.isDirectory()) {
       if (NON_GIT_SKIP_DIRS.has(entry.name)) continue;
+      if (/(?:^|\/)bin\/(?:Debug|Release)$/i.test(rel)) continue;
       try {
         const dirReal = fs.realpathSync.native(abs);
         if (!isRealPathInsideRoot(rootReal, dirReal)) {

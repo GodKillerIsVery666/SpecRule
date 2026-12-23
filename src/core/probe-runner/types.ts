@@ -57,4 +57,5 @@ export interface ProbeRunnerPlan {
   createdDirs: string[];
   env?: NodeJS.ProcessEnv;
   isUnittestFallback?: boolean;
+  isDotnetNative?: boolean;
 }

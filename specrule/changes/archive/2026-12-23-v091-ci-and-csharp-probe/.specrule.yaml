@@ -1,0 +1,48 @@
+id: v091-ci-and-csharp-probe
+title: V091 Ci And Csharp Probe
+mode: full
+phase: archive
+createdAt: 2026-12-23T01:14:12.509Z
+updatedAt: 2026-12-23T01:44:30.185Z
+baseSha: 240f973814cccf0c12f52571931bca5de33b9178
+baseTree: a59272b3df2c956d2a95556edfe69536a056b226
+verifiedAt: 2026-12-23T01:44:24.656Z
+verifiedFingerprint: eb0a12e602ea5c88
+verifiedArtifactsFingerprint: ddd2ddea1bcd8bee
+verifiedCommandsDigest: ee6408ef5ab52de2
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T01:37:55.504Z
+  prodFingerprintAtRed: 208a9d59acb0d04f
+  testFiles:
+    - tests/v091-ci-and-csharp-probe.test.ts
+  failedCount: 4
+probe:
+  probeHash: 21c35ad34caafc4e
+  codeFingerprint: eb0a12e602ea5c88
+  specHash: afabfe04db421ae6
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 1610
+  attempts: 1
+  updatedAt: 2026-12-23T01:42:04.690Z
+  probeFiles:
+    - specrule/changes/v091-ci-and-csharp-probe/.probes/__sr_probe_v091_security.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v091-ci-and-csharp-probe/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: eb0a12e602ea5c88
+  artifactsFingerprint: ddd2ddea1bcd8bee
+  updatedAt: 2026-12-23T01:44:28.309Z
+  notes: "v0.9.1: PR-scoped ci.yml concurrency + 5-job macOS Node 22 matrix, live
+    3-OS Go RED->GREEN + probe, hardened C# single-csproj native auto-probe
+    (blind audit Probe Hash 21c35ad34caafc4e: 2 P0 + 5 P1 + 4 P2 fixed &
+    locked), v0.7/v0.8->v0.9 upgrade compat tests, and two-level GUI IDE
+    verification protocol + honest Trae CN Level-1 record"

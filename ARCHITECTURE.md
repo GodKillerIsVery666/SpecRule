@@ -29,7 +29,7 @@ SpecRule/
 ├── src/
 │   ├── core/                     # Modularized engine (41 cohesive <=800-line submodules behind thin facades)
 │   │   ├── red-receipt/          # 14 submodules: LanguageDriver (8 langs), lexical block/import/helper guards, RED->GREEN conservation
-│   │   ├── probe-runner/         # 7 submodules: isolated blind probe audit, multi-lang runner detection, safe mount & --promote
+│   │   ├── probe-runner/         # 9 submodules: isolated blind probe audit, multi-lang runner detection (incl. C# single-.csproj native), safe mount & --promote
 │   │   ├── worktree-manager/     # 6 submodules: slice write-set globs, lifecycle, cross-machine path safety & atomic cleanup
 │   │   ├── change-manager/       # 8 submodules: lifecycle, review snapshot/refresh, defer policy & archive sync
 │   │   ├── traceability/         # 5 submodules: [Sn] scenario scan, multi-lang test counter & Rust/polyglot diff audit

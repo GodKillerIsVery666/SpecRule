@@ -39,8 +39,15 @@ function detectCmakeAndCtest(): { available: boolean; version: string } {
   return { available: true, version: (ct.stdout ?? '').trim().split(/\r?\n/)[0] ?? '' };
 }
 
+function detectGoToolchain(): { available: boolean; version: string } {
+  const res = spawnSync('go', ['version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  if (res.status !== 0) return { available: false, version: '' };
+  return { available: true, version: (res.stdout ?? '').trim().split(/\r?\n/)[0] ?? '' };
+}
+
 const dotnetSdk = detectDotnetSdk();
 const ctestTool = detectCmakeAndCtest();
+const goTool = detectGoToolchain();
 
 afterEach(() => {
   while (tempDirs.length > 0) {
@@ -67,11 +74,12 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
     ]);
     const nativeProbeIds = drivers.filter((d) => d.autoProbe === 'native').map((d) => d.id);
     const manualProbeIds = drivers.filter((d) => d.autoProbe === 'manual-cmd').map((d) => d.id);
-    expect(nativeProbeIds).toEqual(['js', 'python', 'go', 'rust']);
-    expect(manualProbeIds).toEqual(['java', 'kotlin', 'csharp', 'cpp']);
+    expect(nativeProbeIds).toEqual(['js', 'python', 'go', 'rust', 'csharp']);
+    expect(manualProbeIds).toEqual(['java', 'kotlin', 'cpp']);
     // Honest runtime capability telemetry (never silently fakes live execution when SDK is absent)
     expect(typeof dotnetSdk.available).toBe('boolean');
     expect(typeof ctestTool.available).toBe('boolean');
+    expect(typeof goTool.available).toBe('boolean');
 
     // Compiled project manifests & build outputs under tests/ must never be mistaken for test source files
     expect(isTestSourcePath('tests/QuotaTests/QuotaTests.csproj')).toBe(false);
@@ -316,6 +324,163 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
         timeout: 90000
       });
       expect(greenRes.status, `GREEN stderr: ${greenRes.stderr}\nstdout: ${greenRes.stdout}`).toBe(0);
+
+      // Zero-config native C# blind probe (no --cmd, no probeTargetDir, verifies single-.csproj auto-discovery + cleanup)
+      const csProbeDir = path.join(dir, 'specrule', 'changes', 'live-dotnet', '.probes');
+      fs.mkdirSync(csProbeDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(csProbeDir, 'SrProbeQuotaTests.cs'),
+        [
+          'using Xunit;',
+          'namespace QuotaTests;',
+          'public class SrProbeQuotaTests {',
+          '    [Fact]',
+          '    public void S1_ProbeRejectsOverdraw() {',
+          '        // [S1]',
+          '        Assert.Equal(-1, QuotaGuard.Consume(5, 10));',
+          '    }',
+          '    [Fact]',
+          '    public void Invariant_ProbeAllowsExactQuota() {',
+          '        // [Invariant]',
+          '        Assert.Equal(0, QuotaGuard.Consume(5, 5));',
+          '    }',
+          '}'
+        ].join('\n') + '\n',
+        'utf8'
+      );
+      const probeRes = spawnSync(process.execPath, [cliBin, 'probe', 'live-dotnet'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, NO_COLOR: '1' },
+        timeout: 90000
+      });
+      expect(probeRes.status, `PROBE stderr: ${probeRes.stderr}\nstdout: ${probeRes.stdout}`).toBe(0);
+      expect(
+        fs.readdirSync(path.join(dir, 'tests', 'QuotaTests')).filter((f) => f.startsWith('SrProbeExec_'))
+      ).toEqual([]);
+    }
+  );
+
+  it.skipIf(!goTool.available)(
+    '[S1] [S2] live Go RED->GREEN closure using trusted-base `go test -run` + native Go blind probe (zero external deps)',
+    () => {
+      const dir = mkRepo('sr-v091-live-go-');
+      fs.mkdirSync(path.join(dir, 'pkg', 'quota'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'go.mod'), 'module example.com/quota-live\n\ngo 1.21\n', 'utf8');
+      fs.writeFileSync(
+        path.join(dir, 'pkg', 'quota', 'quota.go'),
+        'package quota\n\nfunc Consume(rem, amt int) int {\n\treturn rem - amt\n}\n',
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'pkg', 'quota', 'quota_test.go'),
+        [
+          'package quota',
+          '',
+          'import "testing"',
+          '',
+          '// [S1]',
+          'func TestQuotaRejectsOverdraw(t *testing.T) {',
+          '\tif got := Consume(5, 10); got != -1 {',
+          '\t\tt.Fatalf("expected -1, got %d", got)',
+          '\t}',
+          '}'
+        ].join('\n') + '\n',
+        'utf8'
+      );
+
+      const baseCmd = 'go test ./...';
+      saveConfig(dir, {
+        ...loadConfig(dir),
+        language: 'en',
+        verification: { testCommand: baseCmd }
+      });
+      trustVerificationCommands(dir, [baseCmd]);
+      fastCommitAll(dir, 'init go repo');
+
+      createChange(dir, { id: 'live-go', mode: 'full', capability: 'quota', noTasks: true });
+      fs.writeFileSync(
+        path.join(dir, 'specrule', 'changes', 'live-go', 'proposal.md'),
+        '# Proposal: live-go\n\nReject quota overdraw in `pkg/quota/quota.go`.\n',
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'specrule', 'changes', 'live-go', 'specs', 'quota', 'spec.md'),
+        [
+          '# Delta Spec: quota',
+          '## ADDED Requirements',
+          '### Requirement: Overdraw guard',
+          '- `Consume` MUST return `-1` when `amt > rem`.',
+          '#### Scenario: [S1] Reject overdraw',
+          '- GIVEN `rem=5, amt=10`',
+          '- WHEN `Consume(5, 10)`',
+          '- THEN returns `-1`',
+          '### Invariant: Never overdraw',
+          '- Result is never negative except sentinel `-1`.'
+        ].join('\n') + '\n',
+        'utf8'
+      );
+
+      const redRes = spawnSync(
+        process.execPath,
+        [cliBin, 'verify', 'live-go', '--red', '--test', 'go test ./pkg/quota -run TestQuotaRejectsOverdraw'],
+        { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' }, timeout: 90000 }
+      );
+      expect(redRes.status, `GO RED stderr: ${redRes.stderr}\nstdout: ${redRes.stdout}`).toBe(0);
+
+      fs.writeFileSync(
+        path.join(dir, 'pkg', 'quota', 'quota.go'),
+        'package quota\n\nfunc Consume(rem, amt int) int {\n\tif amt > rem {\n\t\treturn -1\n\t}\n\treturn rem - amt\n}\n',
+        'utf8'
+      );
+      const greenRes = spawnSync(process.execPath, [cliBin, 'verify', 'live-go'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, NO_COLOR: '1' },
+        timeout: 90000
+      });
+      expect(greenRes.status, `GO GREEN stderr: ${greenRes.stderr}\nstdout: ${greenRes.stdout}`).toBe(0);
+
+      // Native Go blind probe mounting + automatic cleanup
+      const goProbeDir = path.join(dir, 'specrule', 'changes', 'live-go', '.probes');
+      fs.mkdirSync(goProbeDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(goProbeDir, 'sr_probe_quota_test.go'),
+        [
+          '// specrule-probe-dir: pkg/quota',
+          'package quota_test',
+          '',
+          'import (',
+          '\t"testing"',
+          '\t"example.com/quota-live/pkg/quota"',
+          ')',
+          '',
+          '// [S1]',
+          'func TestSRProbeRejectsOverdraw(t *testing.T) {',
+          '\tif got := quota.Consume(5, 10); got != -1 {',
+          '\t\tt.Fatalf("expected -1, got %d", got)',
+          '\t}',
+          '}',
+          '',
+          '// [Invariant]',
+          'func TestSRProbeAllowsExact(t *testing.T) {',
+          '\tif got := quota.Consume(5, 5); got != 0 {',
+          '\t\tt.Fatalf("expected 0, got %d", got)',
+          '\t}',
+          '}'
+        ].join('\n') + '\n',
+        'utf8'
+      );
+      const probeRes = spawnSync(process.execPath, [cliBin, 'probe', 'live-go'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, NO_COLOR: '1' },
+        timeout: 90000
+      });
+      expect(probeRes.status, `GO PROBE stderr: ${probeRes.stderr}\nstdout: ${probeRes.stdout}`).toBe(0);
+      expect(
+        fs.readdirSync(path.join(dir, 'pkg', 'quota')).filter((f) => f.startsWith('sr_probe_exec_'))
+      ).toEqual([]);
     }
   );
 });

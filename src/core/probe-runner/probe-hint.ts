@@ -6,7 +6,7 @@ import { listDeltaSpecCapabilities } from '../validator.js';
 import { detectProjectProbeLang, probeFileHint } from './static-audit.js';
 import { PROBES_DIR_NAME } from './types.js';
 
-type ChosenProbeStack = 'py' | 'rs' | 'go' | 'js' | 'other';
+type ChosenProbeStack = 'py' | 'rs' | 'go' | 'cs' | 'js' | 'other';
 
 function readPackageTypeModule(projectRoot: string): { isEsm: boolean; hasTsOrVitest: boolean } {
   const pkgPath = path.join(projectRoot, 'package.json');
@@ -53,6 +53,9 @@ function selectProbeStackAndFilename(
   }
   if (normFiles.some((f) => f.endsWith('.go'))) {
     return { stack: 'go', filename: 'sr_probe_adversarial_test.go' };
+  }
+  if (normFiles.some((f) => f.endsWith('.cs'))) {
+    return { stack: 'cs', filename: 'SrProbeAdversarialTests.cs' };
   }
   if (normFiles.some((f) => /\.(?:[cm]?ts|tsx)$/.test(f))) {
     return { stack: 'js', filename: '__sr_probe_adversarial.test.ts' };
@@ -121,6 +124,9 @@ function buildImportHint(
       const dir = path.posix.dirname(goTargets[0]!);
       return `add \`// specrule-probe-dir: ${dir === '.' ? '.' : dir}\` at top of probe`;
     }
+  }
+  if (stack === 'cs') {
+    return 'declare `public class SrProbeAdversarialTests` (non-partial) with `[Fact]`/`[Test]`/`[TestMethod]` targeting your production namespace';
   }
   return `target production file(s): ${prioritizeSrcTargets(allTargets).slice(0, 3).join(', ')}`;
 }

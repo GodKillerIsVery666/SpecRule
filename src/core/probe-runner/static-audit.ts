@@ -169,7 +169,7 @@ export function probeFileHint(lang: ProbeHintLang): string {
     case 'rust':
       return '.probes/__sr_probe_adversarial.rs';
     case 'csharp':
-      return '.probes/__sr_probe_adversarial.cs';
+      return '.probes/SrProbeAdversarialTests.cs';
     case 'java':
       return '.probes/SrProbeAdversarialTest.java';
     case 'cpp':

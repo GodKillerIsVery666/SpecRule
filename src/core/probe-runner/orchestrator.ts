@@ -9,6 +9,7 @@ import { SpecRuleError } from '../errors.js';
 import { computeWorkspaceFingerprint } from '../fingerprint.js';
 import { CHANGE_META_FILE, getChangeDir, isValidChangeId, toPosixPath } from '../paths.js';
 import { readChangeMetadata } from '../validator.js';
+import { discoverSingleCSharpTestProject, isDotnetZeroTestOutput } from './csharp-probe.js';
 import { cleanupMountedArtifacts, resolveContainedProbeTargetDir } from './mount-helpers.js';
 import { listProbeFiles } from './receipt-store.js';
 import { detectProbeRunnerCommand, execCommandWithTimeout } from './runner-detect.js';
@@ -58,7 +59,16 @@ export async function runChangeProbes(
     config,
     options.command
   );
-  const { command, runnerKind, argv, tempFiles, createdDirs, env, isUnittestFallback } = runnerPlan;
+  const {
+    command,
+    runnerKind,
+    argv,
+    tempFiles,
+    createdDirs,
+    env,
+    isUnittestFallback,
+    isDotnetNative
+  } = runnerPlan;
 
   let runResult: { exitCode: number; timedOut: boolean; durationMs: number; output: string };
   try {
@@ -78,6 +88,13 @@ export async function runChangeProbes(
       ...runResult,
       exitCode: 5,
       output: `${runResult.output}\nPROBE_INVALID: unittest discovered 0 tests (use unittest.TestCase subclasses or install pytest).`
+    };
+  }
+  if (isDotnetNative && runResult.exitCode === 0 && isDotnetZeroTestOutput(runResult.output)) {
+    runResult = {
+      ...runResult,
+      exitCode: 5,
+      output: `${runResult.output}\nPROBE_INVALID: dotnet test executed 0 matching probe tests (ensure a public non-partial test class with [Fact]/[Test]/[TestMethod] exists).`
     };
   }
 
@@ -201,6 +218,24 @@ function buildPromotedProbeFileName(rel: string, changeId: string): string {
     const suf = toSnakeIdentifier(rest, 'case');
     return `${capStemLength(`probe_${cid}_${suf}`, 90)}_test.go`;
   }
+  if (/\.cs$/i.test(origBase)) {
+    const rest = origBase
+      .replace(/^(?:__sr_probe_|SrProbe)/i, '')
+      .replace(/(?:Tests?)?\.cs$/i, '');
+    const toPascal = (raw: string, fallback: string): string => {
+      const parts = raw
+        .replace(/[^A-Za-z0-9]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((p) => p[0]!.toUpperCase() + p.slice(1));
+      const joined = parts.join('') || fallback;
+      return /^[0-9]/.test(joined) ? `P${joined}` : joined;
+    };
+    const cid = toPascal(changeId, 'Chg');
+    const suf = toPascal(rest, 'Case');
+    return `${capStemLength(`Probe${cid}${suf}Tests`, 96)}.cs`;
+  }
   return origBase.replace(/^__sr_probe_/i, `probe-${changeId}-`);
 }
 
@@ -222,8 +257,19 @@ export function promoteChangeProbes(
     );
   }
 
-  // Containment & symlink check on `tests/` directory (never follows symlinks/junctions outside repo)
-  const { absDir: testsDir, createdDirs } = resolveContainedProbeTargetDir(projectRoot, 'tests', {
+  // Containment & symlink check on target test directory (for single-.csproj C# repos outside `tests/`,
+  // promote directly into the discovered test project dir so `dotnet test` compiles it cleanly).
+  let promoteTargetRel = 'tests';
+  if (probeFiles.every((p) => p.toLowerCase().endsWith('.cs'))) {
+    const csProj = discoverSingleCSharpTestProject(projectRoot, null);
+    if (csProj) {
+      const relProjDir = toPosixPath(path.relative(projectRoot, csProj.targetDir));
+      if (relProjDir && relProjDir !== '.') {
+        promoteTargetRel = relProjDir;
+      }
+    }
+  }
+  const { absDir: testsDir, createdDirs } = resolveContainedProbeTargetDir(projectRoot, promoteTargetRel, {
     allowCreate: true
   });
 

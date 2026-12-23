@@ -7,7 +7,7 @@
 
 > **一句话介绍**：SpecRule 是一套面向 AI 编程智能体的开源 **SDD + TDD 一体化工程规范引擎**——通过可执行活规范、可机检 TDD 红绿凭证、场景到测试追溯、风险分档审查与高危盲探针，确保 AI 写代码“做得对、做得好”，原生支持 24 个国内外主流 AI 编程工具（零命令自然对话 + 全表面单语言一致输出）。
 >
-> **稳定节奏与入口说明（`v0.8.x`）**：自 `v0.8.0` 起转为里程碑稳态发版（`0.8.x` 保持架构冻结，仅按批发布安全/回归 patch；`1.0` 前内部模块 API 不承诺向后兼容）。日常使用直接用自然语言与 AI 对话即可，无需死记 23 个子命令（后台核心闭环仅 5 个命令：`init` / `new` / `verify` / `finish` / `status`，其余均为按需调用的高阶治理与运维命令）。贡献者日常本地开发可先运行 `npm run test:fast`（~10 秒），全量 `npm test` 包含 48 个真实 Git/Worktree 端到端套件（约 3–5 分钟）。
+> **稳定节奏与入口说明（`v0.9.x`）**：自 `v0.8.0` 起转为里程碑稳态发版（`0.9.x` 专注确定性治理闭环与回归收口；`1.0` 前内部模块 API 不承诺向后兼容）。日常使用直接用自然语言与 AI 对话即可，无需死记 23 个子命令（后台核心闭环仅 5 个命令：`init` / `new` / `verify` / `finish` / `status`，其余均为按需调用的高阶治理与运维命令）。贡献者日常本地开发可先运行 `npm run test:fast`（~10 秒），全量 `npm test` 包含 56 个端到端与治理套件（本地约 2 分钟）。
 
 **SDD（规范驱动开发）× TDD（测试驱动开发）** —— 以确定性 CLI 门禁驱动 AI 编程的高质量交付闭环。
 
@@ -74,7 +74,7 @@ specrule/
 
 SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）与幂等托管块（`<!-- SPECRULE:START/END -->`，绝不覆盖用户原有规则）提供按需工具适配：默认按当前运行时环境变量与仓库已有目录**按需生成**（仅对共享技能目录或开启 `--symlink` 的工具同步 `.agents/skills/`），避免多余厂商目录。
 
-> **诚实成熟度说明**：当前共 **5 个核心主力（Claude Code / OpenAI Codex CLI / Antigravity / Gemini CLI / Universal）已完成真机端到端实测（`verified`，实证记录见 [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)）**；其余 **19 个国际与国产工具属于实验性社区适配（`community / experimental`，未真机端到端实测，`specrule tools --json` 中标注 `experimental: true`）**，欢迎实战反馈与 PR 升格。
+> **诚实成熟度说明**：当前共 **5 个核心主力（Claude Code / OpenAI Codex CLI / Antigravity / Gemini CLI / Universal）已完成真机端到端实测（`verified`，实证记录见 [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)）**；其余 **19 个国际与国产工具属于实验性社区适配（`community / experimental`，未获真实 GUI 会话加载证据前绝不注水标为 `verified`，见 [`docs/verification/gui-ide-verification-protocol.md`](./docs/verification/gui-ide-verification-protocol.md)）**，欢迎实战反馈与 PR 升格。
 
 ### 第一梯队 — 核心主力与通用标准（5 个真机实测 `verified`）
 - **Claude Code**（`claude`）：`.claude/skills/`（含子 Agent 模板 `references/`）、`/sr:*` 斜杠命令（`.claude/commands/sr/`）、跨平台 `SessionStart` + `PreToolUse` 钩子（`.claude/hooks/` + 自动无损合并 `.claude/settings.json`）、`CLAUDE.md`，并内置原生 `.claude-plugin/plugin.json` 与 `marketplace.json`
@@ -101,8 +101,8 @@ SpecRule 采用轻量零依赖词法状态机（跳过字符串/URL/模板/注�
 | **Python** | `pyproject.toml`（`pytest` / `ruff`） | `def test_*`（含 `unittest.TestCase`） | 裸 `assert` / `self.assert*` / `pytest.raises` | `pytest` 自动运行；无 `pytest` 或配置 `unittest` 时自动零残留回退 `python -B -m unittest discover` |
 | **Go** | `go.mod`（`go test` / `go vet` / `go build`） | `func Test*` / `t.Run` | `t.Error`/`t.Fatal` / `require.*`/`assert.*` | 包目录临时副本 `go test`（`finally` 自动清理） |
 | **Rust** | `Cargo.toml`（`cargo test`/`clippy`/`build`） | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | 零配置挂载 `tests/sr_probe_exec_*.rs` 并运行 `cargo test --test`（零改 `Cargo.toml`，`finally` 自动清理） |
-| **C / C++** | `CMakeLists.txt`（`ctest` / `cmake --build`） | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE`（支持受信任 `ctest -R` 单目标 RED） | `manual-cmd`：`probeTargetDir` / `// specrule-probe-dir:` 临时挂载 + `--cmd` / 受信任 `probeCommand`（禁覆盖、`finally` 清理） |
-| **C# / .NET** | `*.sln` / `*.csproj`（`dotnet test`/`build`） | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*`（支持受信任 `dotnet test --filter` 单目标 RED） | `manual-cmd`：`probeTargetDir` / `// specrule-probe-dir:` 临时挂载 + `--cmd "dotnet test --filter SrProbe"` / `probeCommand` |
+| **C / C++** | `CMakeLists.txt`（`ctest` / `cmake --build`） | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE`（支持受信任 `ctest -R` 单目标 RED） | `manual-cmd`（长期诚实边界：绝不入侵改写 `CMakeLists.txt`，通过 `probeTargetDir` + `--cmd` / 受信任 `probeCommand` 执行并自动清理） |
+| **C# / .NET** | `*.sln` / `*.csproj`（`dotnet test`/`build`） | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*`（支持受信任 `dotnet test --filter` 单目标 RED） | `native`（单测试 SDK-style `.csproj` 零配置自动挂载并 `shell: false` 运行 `dotnet test --filter`，禁 `partial`/类名碰撞与 0 测试假绿；多项目自动 fail-closed 要求 `probeTargetDir`） |
 | **Java / Kotlin** | `pom.xml` / `build.gradle*`（`mvn`/`gradle`） | `@Test` | `Assertions.*` / `Assert.*`（支持受信任 `mvn -Dtest=` / `gradle --tests` 单目标 RED） | `manual-cmd`：`probeTargetDir` 临时挂载（自动对齐 `public class` 文件名并禁覆盖既有文件）+ `--cmd "mvn test -Dtest=SrProbe*"` |
 | **其他任意语言**（Zig/Swift/Ruby/PHP/Lua…） | 在 `specrule/config.yaml` 配置任意命令 | 测试文件注释写 `@spec S1` 通用兜底 | 文件级 SHA-256 守恒 | `--cmd "<原生测试命令>"` |
 

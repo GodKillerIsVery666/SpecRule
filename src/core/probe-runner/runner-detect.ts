@@ -7,6 +7,12 @@ import { SpecRuleError } from '../errors.js';
 import { getChangeDir, toPosixPath } from '../paths.js';
 import { terminateProcessTree } from '../process-monitor.js';
 import {
+  assertNoCSharpClassCollision,
+  DOTNET_EN_LOCALE_ENV,
+  extractCSharpProbeTestClasses,
+  planNativeCSharpProbe
+} from './csharp-probe.js';
+import {
   buildCompiledProbeRunnerHint,
   cleanupMountedArtifacts,
   computeMountedFileName,
@@ -332,10 +338,28 @@ export function detectProbeRunnerCommand(
     // Check trust gate / runner command BEFORE writing any temporary mounted file
     const explicitOrCfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config, customCmd);
     if (!explicitOrCfgCmd) {
+      if (compiledProbes.every((p) => p.toLowerCase().endsWith('.cs'))) {
+        const nativeCSharpPlan = planNativeCSharpProbe(projectRoot, mountTargets);
+        if (nativeCSharpPlan) {
+          return nativeCSharpPlan;
+        }
+      }
       throw new SpecRuleError(
         'PROBE_RUNNER_REQUIRED',
         buildCompiledProbeRunnerHint(changeId, compiledProbes[0]!)
       );
+    }
+
+    // When configured/custom command explicitly invokes `dotnet test` on C# probes,
+    // enforce the same anti-partial / anti-collision / zero-test / English-locale guards.
+    const isConfiguredDotnetTest =
+      compiledProbes.every((p) => p.toLowerCase().endsWith('.cs')) &&
+      /^\s*dotnet(?:\.exe)?\s+test\b/i.test(explicitOrCfgCmd.command);
+    if (isConfiguredDotnetTest) {
+      for (const item of mountTargets) {
+        const probeClasses = extractCSharpProbeTestClasses(item.raw);
+        assertNoCSharpClassCollision(projectRoot, item.targetDir ?? projectRoot, probeClasses);
+      }
     }
 
     const tempFiles: string[] = [];
@@ -381,7 +405,8 @@ export function detectProbeRunnerCommand(
       command: explicitOrCfgCmd.command,
       runnerKind: explicitOrCfgCmd.runnerKind,
       tempFiles,
-      createdDirs
+      createdDirs,
+      ...(isConfiguredDotnetTest ? { env: DOTNET_EN_LOCALE_ENV, isDotnetNative: true } : {})
     };
   }
 

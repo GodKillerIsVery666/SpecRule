@@ -53,6 +53,10 @@ describe('documentation & release metadata consistency guard', () => {
       path.join(repoRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
     );
+    const ciYml = fs.readFileSync(
+      path.join(repoRoot, '.github', 'workflows', 'ci.yml'),
+      'utf8'
+    );
 
     expect(contribMd).toContain('npm run lint:size');
     expect(contribMd).toContain('npm run test:fast');
@@ -64,6 +68,10 @@ describe('documentation & release metadata consistency guard', () => {
     expect(claudePlugin.version).toBe(pkg.version);
     expect(marketplace.metadata.version).toBe(pkg.version);
     expect(marketplace.plugins[0]?.version).toBe(pkg.version);
+
+    // CI workflow must guard against macOS arm64 queue starvation via PR-only concurrency and 5-job matrix
+    expect(ciYml).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    expect(ciYml).toMatch(/exclude:\s*\r?\n\s*-\s*os:\s*macos-latest\s*\r?\n\s*node-version:\s*20\b/);
 
     // Release workflow must require 3-OS cross-platform verification + file-size guard + tag==version check before publishing
     expect(releaseYml).toContain('needs: verify');

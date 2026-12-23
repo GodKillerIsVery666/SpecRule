@@ -126,11 +126,11 @@ const DRIVERS: readonly LanguageDriver[] = [
     displayName: 'C# / .NET',
     extensions: ['.cs'],
     commentStyle: 'c-family',
-    defaultProbeFileHint: '.probes/__sr_probe_adversarial.cs',
+    defaultProbeFileHint: '.probes/SrProbeAdversarialTests.cs',
     testFilePatterns: [/Tests?\.cs$/i],
     redSpecializationRunners: ['dotnet test'],
     redSpecialization: 'supported',
-    autoProbe: 'manual-cmd',
+    autoProbe: 'native',
     specializeRedCommand: specializeDotnetRed
   },
   {
