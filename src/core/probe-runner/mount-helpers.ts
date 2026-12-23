@@ -6,6 +6,7 @@ import { SpecRuleError } from '../errors.js';
 import { stripCommentsPreservingLiterals } from '../lexer.js';
 import { toPosixPath } from '../paths.js';
 import { isCommandSetTrusted } from '../trust.js';
+import { extractJvmTypesWithPackage } from './jvm-lexer.js';
 import { FORBIDDEN_MOUNT_SEGMENTS, WIN_RESERVED_DEVICE_RE } from './types.js';
 
 export function isExecutableWorking(bin: string, args: string[] = ['--version']): boolean {
@@ -94,10 +95,7 @@ export function stripStringLiteralsForScan(source: string): string {
 }
 
 export function extractJavaPackage(rawContent: string): string | null {
-  const noComments = stripCommentsPreservingLiterals(rawContent, 'c-family');
-  const noStrings = stripStringLiteralsForScan(noComments);
-  const m = noStrings.match(/^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;/m);
-  return m?.[1] ?? null;
+  return extractJvmTypesWithPackage(rawContent, false).pkg;
 }
 
 export function cleanupMountedArtifacts(tempFiles: string[], createdDirs: string[]): void {
@@ -296,13 +294,15 @@ export function computeMountedFileName(ext: string, rawContent: string, randHex:
     case '.cs':
       return `SrProbeExec_${randHex}.cs`;
     case '.java': {
-      const noComments = stripCommentsPreservingLiterals(rawContent, 'c-family');
-      const noStrings = stripStringLiteralsForScan(noComments);
-      const pubMatch = noStrings.match(
-        /^\s*public\s+(?:(?:final|abstract|sealed|non-sealed)\s+)*(?:class|interface|enum|record)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/m
+      const { types } = extractJvmTypesWithPackage(rawContent, false);
+      const pubType = types.find(
+        (t) =>
+          !t.isNested &&
+          t.modifiers.includes('public') &&
+          (t.kind === 'class' || t.kind === 'interface' || t.kind === 'enum' || t.kind === 'record')
       );
-      if (pubMatch?.[1]) {
-        const cls = pubMatch[1];
+      if (pubType) {
+        const cls = pubType.name;
         if (WIN_RESERVED_DEVICE_RE.test(cls)) {
           throw new SpecRuleError(
             'PROBE_INVALID',

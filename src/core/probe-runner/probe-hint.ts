@@ -6,7 +6,7 @@ import { listDeltaSpecCapabilities } from '../validator.js';
 import { detectProjectProbeLang, probeFileHint } from './static-audit.js';
 import { PROBES_DIR_NAME } from './types.js';
 
-type ChosenProbeStack = 'py' | 'rs' | 'go' | 'cs' | 'js' | 'other';
+type ChosenProbeStack = 'py' | 'rs' | 'go' | 'cs' | 'java' | 'js' | 'other';
 
 function readPackageTypeModule(projectRoot: string): { isEsm: boolean; hasTsOrVitest: boolean } {
   const pkgPath = path.join(projectRoot, 'package.json');
@@ -56,6 +56,9 @@ function selectProbeStackAndFilename(
   }
   if (normFiles.some((f) => f.endsWith('.cs'))) {
     return { stack: 'cs', filename: 'SrProbeAdversarialTests.cs' };
+  }
+  if (normFiles.some((f) => f.endsWith('.java'))) {
+    return { stack: 'java', filename: 'SrProbeAdversarialTest.java' };
   }
   if (normFiles.some((f) => /\.(?:[cm]?ts|tsx)$/.test(f))) {
     return { stack: 'js', filename: '__sr_probe_adversarial.test.ts' };
@@ -127,6 +130,9 @@ function buildImportHint(
   }
   if (stack === 'cs') {
     return 'declare `public class SrProbeAdversarialTests` (non-partial) with `[Fact]`/`[Test]`/`[TestMethod]` targeting your production namespace';
+  }
+  if (stack === 'java') {
+    return 'declare `public class SrProbeAdversarialTest` in the matching `package` with JUnit `@Test` methods targeting your production class';
   }
   return `target production file(s): ${prioritizeSrcTargets(allTargets).slice(0, 3).join(', ')}`;
 }

@@ -10,6 +10,11 @@ import { computeWorkspaceFingerprint } from '../fingerprint.js';
 import { CHANGE_META_FILE, getChangeDir, isValidChangeId, toPosixPath } from '../paths.js';
 import { readChangeMetadata } from '../validator.js';
 import { discoverSingleCSharpTestProject, isDotnetZeroTestOutput } from './csharp-probe.js';
+import {
+  extractJvmTypesWithPackage,
+  isMavenSurefireZeroTestOutput,
+  resolveMavenPromoteDirRel
+} from './jvm-probe.js';
 import { cleanupMountedArtifacts, resolveContainedProbeTargetDir } from './mount-helpers.js';
 import { listProbeFiles } from './receipt-store.js';
 import { detectProbeRunnerCommand, execCommandWithTimeout } from './runner-detect.js';
@@ -67,7 +72,8 @@ export async function runChangeProbes(
     createdDirs,
     env,
     isUnittestFallback,
-    isDotnetNative
+    isDotnetNative,
+    isMavenNative
   } = runnerPlan;
 
   let runResult: { exitCode: number; timedOut: boolean; durationMs: number; output: string };
@@ -95,6 +101,13 @@ export async function runChangeProbes(
       ...runResult,
       exitCode: 5,
       output: `${runResult.output}\nPROBE_INVALID: dotnet test executed 0 matching probe tests (ensure a public non-partial test class with [Fact]/[Test]/[TestMethod] exists).`
+    };
+  }
+  if (isMavenNative && runResult.exitCode === 0 && isMavenSurefireZeroTestOutput(runResult.output)) {
+    runResult = {
+      ...runResult,
+      exitCode: 5,
+      output: `${runResult.output}\nPROBE_INVALID: Maven Surefire executed 0 matching probe tests (ensure a top-level concrete test class with @Test methods exists and is not skipped).`
     };
   }
 
@@ -192,7 +205,7 @@ function capStemLength(stem: string, maxLen: number): string {
   return `${stem.slice(0, Math.max(8, maxLen - 9)).replace(/_+$/, '')}_${suffix}`;
 }
 
-function buildPromotedProbeFileName(rel: string, changeId: string): string {
+function buildPromotedProbeFileName(rel: string, changeId: string, rawContent?: string): string {
   const origBase = path.basename(rel);
   if (/\.py$/i.test(origBase)) {
     const rest = origBase
@@ -236,6 +249,33 @@ function buildPromotedProbeFileName(rel: string, changeId: string): string {
     const suf = toPascal(rest, 'Case');
     return `${capStemLength(`Probe${cid}${suf}Tests`, 96)}.cs`;
   }
+  if (/\.(?:java|kt)$/i.test(origBase)) {
+    const ext = origBase.toLowerCase().endsWith('.kt') ? '.kt' : '.java';
+    if (ext === '.java' && rawContent) {
+      const pub = extractJvmTypesWithPackage(rawContent, false).types.find(
+        (t) => !t.isNested && t.modifiers.includes('public')
+      );
+      if (pub && /^[A-Za-z_][A-Za-z0-9_]*$/.test(pub.name)) {
+        return `${pub.name}.java`;
+      }
+    }
+    const rest = origBase
+      .replace(/^(?:__sr_probe_|SrProbe)/i, '')
+      .replace(/(?:Tests?)?\.(?:java|kt)$/i, '');
+    const toPascal = (raw: string, fallback: string): string => {
+      const parts = raw
+        .replace(/[^A-Za-z0-9]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((p) => p[0]!.toUpperCase() + p.slice(1));
+      const joined = parts.join('') || fallback;
+      return /^[0-9]/.test(joined) ? `P${joined}` : joined;
+    };
+    const cid = toPascal(changeId, 'Chg');
+    const suf = toPascal(rest, 'Case');
+    return `${capStemLength(`Probe${cid}${suf}Test`, 96)}${ext}`;
+  }
   return origBase.replace(/^__sr_probe_/i, `probe-${changeId}-`);
 }
 
@@ -268,6 +308,11 @@ export function promoteChangeProbes(
         promoteTargetRel = relProjDir;
       }
     }
+  } else if (probeFiles.length === 1 && /\.(?:java|kt)$/i.test(probeFiles[0]!)) {
+    const mvnDir = resolveMavenPromoteDirRel(projectRoot, probeFiles[0]!);
+    if (mvnDir) {
+      promoteTargetRel = mvnDir;
+    }
   }
   const { absDir: testsDir, createdDirs } = resolveContainedProbeTargetDir(projectRoot, promoteTargetRel, {
     allowCreate: true
@@ -296,7 +341,8 @@ export function promoteChangeProbes(
   try {
     for (const rel of probeFiles) {
       const absSrc = path.join(projectRoot, ...rel.split('/'));
-      const rawBase = buildPromotedProbeFileName(rel, changeId);
+      const raw = fs.readFileSync(absSrc, 'utf8');
+      const rawBase = buildPromotedProbeFileName(rel, changeId, raw);
       const baseName = path.basename(rawBase);
       const stem = baseName.split('.')[0] ?? '';
       if (
@@ -322,7 +368,6 @@ export function promoteChangeProbes(
 
       const absDst = path.join(testsDir, baseName);
       const toRel = toPosixPath(path.relative(projectRoot, absDst));
-      const raw = fs.readFileSync(absSrc, 'utf8');
       // Adjust 4-level deep relative imports (`specrule/changes/<id>/.probes/`) -> 1-level `tests/`
       // Covers static `from`, side-effect `import '...'`, `require(...)`, `require.resolve(...)`,
       // dynamic `import(...)`, and `vi.mock(...)` / `jest.mock(...)`

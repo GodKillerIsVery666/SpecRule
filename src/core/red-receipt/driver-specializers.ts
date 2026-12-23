@@ -36,6 +36,7 @@ export type RedSpecializationFailureCode =
 export interface RedCommandSpecializationResult {
   exe: string;
   args: string[];
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface RedCommandSpecializationContext {

@@ -8,6 +8,7 @@ import {
   type RedCommandSpecializationContext,
   type RedDriverAttemptResult
 } from './driver-specializers.js';
+import { buildSanitizedJvmEnv, resolveSystemJvmToolOutsideRepo } from './jvm-launcher.js';
 import { RED_SHELL_METACHAR_RE } from './types.js';
 
 const SAFE_DOTNET_FILTER_RE = /^[A-Za-z0-9_.=~ -]{1,200}$/;
@@ -173,11 +174,19 @@ function specializeJvmCommon(ctx: RedCommandSpecializationContext): RedDriverAtt
     if (filterCount === 0) {
       return { applicable: true, matched: false, reasonCode: 'MISSING_FILTER_TARGET', reason: 'mvn test specialization requires at least one -Dtest= target.' };
     }
-    const mvnExe = resolveSystemExecutableOutsideRepo('mvn', projectRoot);
-    if (!mvnExe) {
-      return { applicable: true, matched: false, reasonCode: 'BINARY_NOT_FOUND', reason: 'System mvn executable not found outside repository (on Windows, mvn.cmd requires --trust).' };
+    const mvnLauncher = resolveSystemJvmToolOutsideRepo('mvn', projectRoot);
+    if (!mvnLauncher) {
+      return { applicable: true, matched: false, reasonCode: 'BINARY_NOT_FOUND', reason: 'System mvn executable or verified Windows java/plexus-classworlds launcher not found outside repository.' };
     }
-    return { applicable: true, matched: true, result: { exe: mvnExe, args: scopedTokens.slice(1) } };
+    return {
+      applicable: true,
+      matched: true,
+      result: {
+        exe: mvnLauncher.exe,
+        args: [...mvnLauncher.prefixArgs, ...scopedTokens.slice(1)],
+        env: buildSanitizedJvmEnv()
+      }
+    };
   }
 
   // Gradle (`gradle [subproj:]test` -> `--tests <Class.method>`, supports inner class `Outer$InnerTest`)
@@ -228,11 +237,19 @@ function specializeJvmCommon(ctx: RedCommandSpecializationContext): RedDriverAtt
     if (filterCount === 0) {
       return { applicable: true, matched: false, reasonCode: 'MISSING_FILTER_TARGET', reason: 'gradle test specialization requires at least one --tests target.' };
     }
-    const gradleExe = resolveSystemExecutableOutsideRepo('gradle', projectRoot);
-    if (!gradleExe) {
-      return { applicable: true, matched: false, reasonCode: 'BINARY_NOT_FOUND', reason: 'System gradle executable not found outside repository (on Windows, gradle.bat requires --trust).' };
+    const gradleLauncher = resolveSystemJvmToolOutsideRepo('gradle', projectRoot);
+    if (!gradleLauncher) {
+      return { applicable: true, matched: false, reasonCode: 'BINARY_NOT_FOUND', reason: 'System gradle executable or verified Windows java/gradle-launcher not found outside repository.' };
     }
-    return { applicable: true, matched: true, result: { exe: gradleExe, args: scopedTokens.slice(1) } };
+    return {
+      applicable: true,
+      matched: true,
+      result: {
+        exe: gradleLauncher.exe,
+        args: [...gradleLauncher.prefixArgs, ...scopedTokens.slice(1)],
+        env: buildSanitizedJvmEnv()
+      }
+    };
   }
 
   return { applicable: false };

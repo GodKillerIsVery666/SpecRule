@@ -415,7 +415,7 @@ export function runRedCommand(
   command: string,
   cwd: string,
   timeoutMs = 60_000,
-  safeDirectExec?: { exe: string; args: string[] }
+  safeDirectExec?: { exe: string; args: string[]; env?: NodeJS.ProcessEnv }
 ): Promise<{ exitCode: number; timedOut: boolean; output: string }> {
   return new Promise((resolve) => {
     const child = safeDirectExec
@@ -424,6 +424,7 @@ export function runRedCommand(
           shell: false,
           detached: process.platform !== 'win32',
           windowsHide: true,
+          ...(safeDirectExec.env ? { env: safeDirectExec.env } : {}),
           stdio: ['ignore', 'pipe', 'pipe']
         })
       : spawn(command, {

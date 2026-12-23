@@ -284,7 +284,7 @@ export function parseTrustedBaseRedSpecialization(
   projectRoot: string,
   scopedCmd: string,
   trustedConfigTestCmd: string
-): { exe: string; args: string[] } | null {
+): { exe: string; args: string[]; env?: NodeJS.ProcessEnv } | null {
   const diag = diagnoseTrustedBaseRedSpecialization(projectRoot, scopedCmd, trustedConfigTestCmd);
   return diag.matched && diag.result ? diag.result : null;
 }

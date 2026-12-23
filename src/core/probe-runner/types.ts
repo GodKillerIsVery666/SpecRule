@@ -58,4 +58,5 @@ export interface ProbeRunnerPlan {
   env?: NodeJS.ProcessEnv;
   isUnittestFallback?: boolean;
   isDotnetNative?: boolean;
+  isMavenNative?: boolean;
 }

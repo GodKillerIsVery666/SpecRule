@@ -207,14 +207,14 @@ describe('v0.9.0 LanguageDriver compiled RED specialization closure & diagnostic
     for (const d of drivers) {
       expect(d.redSpecialization).toBe('supported');
       expect(typeof d.specializeRedCommand).toBe('function');
-      if (['js', 'python', 'go', 'rust', 'csharp'].includes(d.id)) {
+      if (['js', 'python', 'go', 'rust', 'java', 'csharp'].includes(d.id)) {
         expect(d.autoProbe).toBe('native');
       } else {
         expect(d.autoProbe).toBe('manual-cmd');
       }
     }
     expect(getLanguageDriverById('csharp')?.autoProbe).toBe('native');
-    expect(getLanguageDriverById('java')?.autoProbe).toBe('manual-cmd');
+    expect(getLanguageDriverById('java')?.autoProbe).toBe('native');
     expect(getLanguageDriverById('kotlin')?.autoProbe).toBe('manual-cmd');
     expect(getLanguageDriverById('cpp')?.autoProbe).toBe('manual-cmd');
   });

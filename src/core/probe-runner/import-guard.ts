@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findMatchingParenEnd, stripCommentsAndStrings, stripCommentsPreservingLiterals } from '../lexer.js';
 import { collectCSharpProdTypeNames, maskCSharpCommentsAndStrings } from './csharp-probe.js';
+import { hasJavaAsciiUnicodeEscape, maskJvmCommentsAndStrings } from './jvm-lexer.js';
 import { RUST_NON_PROD_CRATES } from './types.js';
 
 export function isNormalizedTestsPath(specifier: string): boolean {
@@ -57,9 +58,17 @@ export function hasForbiddenTestsImport(raw: string, relPath = ''): boolean {
   const isGo = lower.endsWith('.go');
   const isCpp = /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)$/i.test(lower);
   const isCsharp = lower.endsWith('.cs');
+  const isJvm = /\.(?:java|kt)$/i.test(lower);
+  if (lower.endsWith('.java') && hasJavaAsciiUnicodeEscape(raw)) {
+    return true;
+  }
   const style: 'python' | 'c-family' = isPy ? 'python' : 'c-family';
   const { code, masked: baseMasked } = buildOffsetAlignedCodeMask(raw, style, lower.endsWith('.rs'));
-  const masked = isCsharp ? maskCSharpCommentsAndStrings(raw) : baseMasked;
+  const masked = isCsharp
+    ? maskCSharpCommentsAndStrings(raw)
+    : isJvm
+      ? maskJvmCommentsAndStrings(raw, lower.endsWith('.kt'))
+      : baseMasked;
 
   // 1. JS/TS static imports (`import ... from 'x'`, `export ... from 'x'`, side-effect `import 'x'`),
   //    `require('x')`, `require.resolve('x')`, dynamic `import('x')`, `vi.mock`/`jest.mock`
@@ -172,6 +181,16 @@ export function hasForbiddenTestsImport(raw: string, relPath = ''): boolean {
     }
   }
 
+  // 6. Java / Kotlin `import` directives targeting `*.tests.*` / `*.test.*` / `tests.*` test packages
+  if (isJvm) {
+    for (const m of masked.matchAll(/^[ \t]*import[ \t]+(?:static[ \t]+)?([A-Za-z_][A-Za-z0-9_.*]*)[ \t]*;?/gm)) {
+      const imp = m[1] ?? '';
+      if (imp && /(?:^|\.)(?:tests?|__tests__)(?:\.|$)/i.test(imp)) {
+        return true;
+      }
+    }
+  }
+
   return false;
 }
 
@@ -231,7 +250,11 @@ export function probeReferencesProdCode(raw: string, projectRoot?: string, relPa
   const isJvmFile = !relPath || /\.(?:java|kt)$/i.test(lower);
   const style: 'python' | 'c-family' = isPythonFile ? 'python' : 'c-family';
   const { code, masked: baseMasked } = buildOffsetAlignedCodeMask(raw, style, lower.endsWith('.rs'));
-  const masked = lower.endsWith('.cs') ? maskCSharpCommentsAndStrings(raw) : baseMasked;
+  const masked = lower.endsWith('.cs')
+    ? maskCSharpCommentsAndStrings(raw)
+    : /\.(?:java|kt)$/i.test(lower)
+      ? maskJvmCommentsAndStrings(raw, lower.endsWith('.kt'))
+      : baseMasked;
 
   // JS / TS imports (static, multiline, side-effect `import './...'`, `require`, dynamic `import()`)
   if (isJsTsFile) {
@@ -362,11 +385,17 @@ export function probeReferencesProdCode(raw: string, projectRoot?: string, relPa
   }
   // Java / Kotlin `import com.example.app...;` (STRICTLY scoped to .java/.kt so Python `import os.path` never matches!)
   if (isJvmFile) {
+    if (lower.endsWith('.java') && hasJavaAsciiUnicodeEscape(raw)) {
+      return false;
+    }
     for (const m of masked.matchAll(/^[ \t]*import[ \t]+(?:static[ \t]+)?([A-Za-z_][A-Za-z0-9_.*]*)[ \t]*;?/gm)) {
       const imp = m[1] ?? '';
       if (
         imp.includes('.') &&
-        !/^(?:java|javax|jakarta|kotlin|org\.junit|org\.assertj|org\.mockito|org\.hamcrest)(?:\.|$)/i.test(imp)
+        !/^(?:java|javax|jakarta|kotlin|org\.junit|org\.testng|org\.assertj|org\.mockito|org\.hamcrest|org\.easymock|org\.spockframework|io\.kotest|io\.mockk|com\.google\.common\.truth)(?:\.|$)/i.test(
+          imp
+        ) &&
+        !/(?:^|\.)(?:tests?|__tests__)(?:\.|$)/i.test(imp)
       ) {
         return true;
       }

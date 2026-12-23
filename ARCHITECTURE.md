@@ -27,9 +27,9 @@ SpecRule/
 ├── examples/                     # Complete bilingual end-to-end change examples (zh & en)
 ├── specrule/                     # SpecRule's own dogfooded Living Specs
 ├── src/
-│   ├── core/                     # Modularized engine (41 cohesive <=800-line submodules behind thin facades)
-│   │   ├── red-receipt/          # 14 submodules: LanguageDriver (8 langs), lexical block/import/helper guards, RED->GREEN conservation
-│   │   ├── probe-runner/         # 9 submodules: isolated blind probe audit, multi-lang runner detection (incl. C# single-.csproj native), safe mount & --promote
+│   ├── core/                     # Modularized engine (49 cohesive <=800-line submodules behind thin facades)
+│   │   ├── red-receipt/          # 18 submodules: LanguageDriver (8 langs), out-of-repo JVM launcher, lexical guards, RED->GREEN conservation
+│   │   ├── probe-runner/         # 12 submodules: isolated blind probe audit, multi-lang native runners (incl. C# & Maven JVM), safe mount & --promote
 │   │   ├── worktree-manager/     # 6 submodules: slice write-set globs, lifecycle, cross-machine path safety & atomic cleanup
 │   │   ├── change-manager/       # 8 submodules: lifecycle, review snapshot/refresh, defer policy & archive sync
 │   │   ├── traceability/         # 5 submodules: [Sn] scenario scan, multi-lang test counter & Rust/polyglot diff audit

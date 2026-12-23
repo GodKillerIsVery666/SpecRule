@@ -6,12 +6,18 @@ import type { SpecRuleConfig } from '../../types.js';
 import { SpecRuleError } from '../errors.js';
 import { getChangeDir, toPosixPath } from '../paths.js';
 import { terminateProcessTree } from '../process-monitor.js';
+import { buildJvmEnvStripOverlay } from '../red-receipt/jvm-launcher.js';
 import {
   assertNoCSharpClassCollision,
   DOTNET_EN_LOCALE_ENV,
   extractCSharpProbeTestClasses,
   planNativeCSharpProbe
 } from './csharp-probe.js';
+import {
+  assertNoJvmClassCollision,
+  extractJvmProbeTestClasses,
+  planNativeMavenProbe
+} from './jvm-probe.js';
 import {
   buildCompiledProbeRunnerHint,
   cleanupMountedArtifacts,
@@ -344,6 +350,12 @@ export function detectProbeRunnerCommand(
           return nativeCSharpPlan;
         }
       }
+      if (compiledProbes.every((p) => /\.(?:java|kt)$/i.test(p))) {
+        const nativeMavenPlan = planNativeMavenProbe(projectRoot, mountTargets, config);
+        if (nativeMavenPlan) {
+          return nativeMavenPlan;
+        }
+      }
       throw new SpecRuleError(
         'PROBE_RUNNER_REQUIRED',
         buildCompiledProbeRunnerHint(changeId, compiledProbes[0]!)
@@ -359,6 +371,57 @@ export function detectProbeRunnerCommand(
       for (const item of mountTargets) {
         const probeClasses = extractCSharpProbeTestClasses(item.raw);
         assertNoCSharpClassCollision(projectRoot, item.targetDir ?? projectRoot, probeClasses);
+      }
+    }
+
+    // When configured/custom command explicitly invokes Maven test lifecycle/goals on Java/Kotlin
+    // probes (token-based to avoid false matches like `-Ptest-env`, supporting quoted/full paths
+    // and mvn(.cmd|.bat|.exe)/mvnw), enforce JVM unicode/collision/env-strip/Surefire 0-test guards
+    // and reject `-q`/`--quiet` which would suppress Surefire Results output.
+    const cmdTokens: string[] = [];
+    const tokRe = /"([^"]*)"|'([^']*)'|(\S+)/g;
+    let tokMatch: RegExpExecArray | null;
+    while ((tokMatch = tokRe.exec(explicitOrCfgCmd.command)) !== null) {
+      cmdTokens.push(tokMatch[1] ?? tokMatch[2] ?? tokMatch[3] ?? '');
+    }
+    const firstCmdBase = path.posix.basename((cmdTokens[0] ?? '').replace(/\\/g, '/')).toLowerCase();
+    const isMavenCmdExe = /^(?:mvn(?:\.(?:cmd|bat|exe))?|mvnw(?:\.(?:cmd|bat))?)$/.test(firstCmdBase);
+    const MVN_VAL_FLAGS = new Set([
+      '-P', '-pl', '-f', '-s', '-gs', '-t', '-l', '-rf', '-T',
+      '--file', '--settings', '--global-settings', '--projects',
+      '--activate-profiles', '--toolchains', '--log-file', '--resume-from', '--threads'
+    ]);
+    let hasMavenTestGoal = false;
+    let hasMavenQuietFlag = false;
+    if (isMavenCmdExe) {
+      for (let ti = 1; ti < cmdTokens.length; ti++) {
+        const tok = cmdTokens[ti]!;
+        if (tok === '-q' || tok === '--quiet') {
+          hasMavenQuietFlag = true;
+          continue;
+        }
+        if (MVN_VAL_FLAGS.has(tok)) {
+          ti++;
+          continue;
+        }
+        if (tok.startsWith('-')) continue;
+        if (/^(?:test|verify|package|integration-test|surefire:test|failsafe:integration-test)$/i.test(tok)) {
+          hasMavenTestGoal = true;
+        }
+      }
+    }
+    const isConfiguredMavenTest =
+      compiledProbes.every((p) => /\.(?:java|kt)$/i.test(p)) && isMavenCmdExe && hasMavenTestGoal;
+    if (isConfiguredMavenTest) {
+      if (hasMavenQuietFlag) {
+        throw new SpecRuleError(
+          'PROBE_INVALID',
+          'PROBE_INVALID: Maven probeCommand cannot use -q/--quiet because SpecRule requires Surefire Results output to verify non-zero test execution. Remove -q/--quiet.'
+        );
+      }
+      for (const item of mountTargets) {
+        const probeClasses = extractJvmProbeTestClasses(item.raw, item.ext === '.kt');
+        assertNoJvmClassCollision(projectRoot, probeClasses);
       }
     }
 
@@ -406,7 +469,8 @@ export function detectProbeRunnerCommand(
       runnerKind: explicitOrCfgCmd.runnerKind,
       tempFiles,
       createdDirs,
-      ...(isConfiguredDotnetTest ? { env: DOTNET_EN_LOCALE_ENV, isDotnetNative: true } : {})
+      ...(isConfiguredDotnetTest ? { env: DOTNET_EN_LOCALE_ENV, isDotnetNative: true } : {}),
+      ...(isConfiguredMavenTest ? { env: buildJvmEnvStripOverlay(), isMavenNative: true } : {})
     };
   }
 
@@ -493,11 +557,29 @@ export function execCommandWithTimeout(
 ): Promise<{ exitCode: number; timedOut: boolean; durationMs: number; output: string }> {
   const t0 = Date.now();
   return new Promise((resolve) => {
+    let childEnv: NodeJS.ProcessEnv = process.env;
+    if (extraEnv) {
+      const merged: NodeJS.ProcessEnv = { ...process.env };
+      for (const [k, v] of Object.entries(extraEnv)) {
+        if (v === undefined) {
+          delete merged[k];
+          if (process.platform === 'win32') {
+            const lower = k.toLowerCase();
+            for (const mk of Object.keys(merged)) {
+              if (mk.toLowerCase() === lower) delete merged[mk];
+            }
+          }
+        } else {
+          merged[k] = v;
+        }
+      }
+      childEnv = merged;
+    }
     const spawnOpts = {
       cwd,
       detached: process.platform !== 'win32',
       windowsHide: true,
-      env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
+      env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe']
     };
     const child = argv

@@ -1,0 +1,46 @@
+id: v0100-jvm-part-a
+title: V0100 Jvm Part A
+mode: full
+phase: archive
+createdAt: 2026-12-23T03:16:52.978Z
+updatedAt: 2026-12-23T03:55:40.756Z
+baseSha: 8f84136774ba5110ab94847168f7507d7268c13b
+baseTree: 2737b82300ca313decfd8f69a615efc819fa047b
+verifiedAt: 2026-12-23T03:55:35.573Z
+verifiedFingerprint: a2204ac977725bc3
+verifiedArtifactsFingerprint: 0ddcdc6b6f626460
+verifiedCommandsDigest: ee6408ef5ab52de2
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T03:18:39.805Z
+  prodFingerprintAtRed: da9f0071d423a213
+  testFiles:
+    - tests/v0100-jvm-part-a.test.ts
+  failedCount: 4
+probe:
+  probeHash: 2d99f1230e9e2a24
+  codeFingerprint: a2204ac977725bc3
+  specHash: a8dcfca9792d6280
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 1490
+  attempts: 1
+  updatedAt: 2026-12-23T03:52:21.755Z
+  probeFiles:
+    - specrule/changes/v0100-jvm-part-a/.probes/__sr_probe_v0100_part_a_sec.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0100-jvm-part-a/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: a2204ac977725bc3
+  artifactsFingerprint: 0ddcdc6b6f626460
+  updatedAt: 2026-12-23T03:55:38.910Z
+  notes: Roundtable v67 unanimous GO (Opus 5.6 + Fable 5.2 + Neon); blind audit
+    Probe Hash 2d99f1230e9e2a24 verified 4/4 PASS (11/11); 14 blind-audit fixes
+    + Gradle 8.14+/9.x cli-main launcher + CI live warm-up hardened.

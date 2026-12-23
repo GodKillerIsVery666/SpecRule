@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "changeId": "v0100-jvm-part-a",
+  "recordedAt": "2026-12-23T03:18:39.805Z",
+  "command": "npx vitest run tests/v0100-jvm-part-a.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "da9f0071d423a213",
+  "baseShaAtRed": "8f84136774ba5110ab94847168f7507d7268c13b",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0100-jvm-part-a.test.ts:\u001b[2m198:19\u001b[22m\u001b[39m\n    \u001b[90m196|\u001b[39m       \u001b[32m'utf8'\u001b[39m\n    \u001b[90m197|\u001b[39m     )\u001b[33m;\u001b[39m\n    \u001b[90m198|\u001b[39m     \u001b[34mexpect\u001b[39m(ciYml)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'actions/cache@v4'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                   \u001b[31m^\u001b[39m\n    \u001b[90m199|\u001b[39m     \u001b[34mexpect\u001b[39m(ciYml)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'.m2/repository'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m200|\u001b[39m     \u001b[34mexpect\u001b[39m(ciYml)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'.gradle/caches'\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 11:18:38\n\u001b[2m   Duration \u001b[22m 843ms\u001b[2m (transform 49%, import 44%, tests 5%, worker 2%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0100-jvm-part-a.test.ts",
+      "sha256": "e445a5507e868dcc213dec590228792079d527c76ed4e4a099af59796c12172e",
+      "assertionCount": 41,
+      "blocks": [
+        {
+          "id": "[S1] establishes permanent 0.n.x rolling milestone policy with zero pre-1.0 promises across README and SECURITY",
+          "normalizedBody": "it('[S1] establishes permanent 0.n.x rolling milestone policy with zero pre-1.0 promises across README and SECURITY', () => { const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8'); const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8'); const securityMd = fs.readFileSync(path.join(repoRoot, 'SECURITY.md'), 'utf8'); expect(readmeZh).not.toMatch(/`?1\\.0`?\\s*前/); expect(readmeEn).not.toMatch(/pre-`?1\\.0`?/i); expect(readmeZh).toContain('0.n.x'); expect(readmeEn).toContain('0.n.x'); expect(securityMd).toContain('0.n.x'); expect(readmeZh).toMatch(/公开契约|稳定契约/); expect(readmeEn).toMatch(/stable.*contract/i); })",
+          "assertionTokens": [
+            "expect(readmeZh).not.toMatch(/`?1\\.0`?\\s*前/)",
+            "expect(readmeEn).not.toMatch(/pre-`?1\\.0`?/i)",
+            "expect(readmeZh).toContain('0.n.x')",
+            "expect(readmeEn).toContain('0.n.x')",
+            "expect(securityMd).toContain('0.n.x')",
+            "expect(readmeZh).toMatch(/公开契约|稳定契约/)",
+            "expect(readmeEn).toMatch(/stable.*contract/i)"
+          ],
+          "headerContext": "it('[S1] establishes permanent 0.n.x rolling milestone policy with zero pre-1.0 promises across README and SECURITY', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] wires hardened out-of-repo JVM shell:false launcher with env stripping into compiled specializers",
+          "normalizedBody": "it('[S2] wires hardened out-of-repo JVM shell:false launcher with env stripping into compiled specializers', () => { const launcherPath = path.join(repoRoot, 'src', 'core', 'red-receipt', 'jvm-launcher.ts'); expect(fs.existsSync(launcherPath)).toBe(true); const launcherSrc = fs.readFileSync(launcherPath, 'utf8'); expect(launcherSrc).toContain('resolveSystemJvmToolOutsideRepo'); expect(launcherSrc).toContain('resolveWindowsMavenLauncher'); expect(launcherSrc).toContain('resolveWindowsGradleLauncher'); expect(launcherSrc).toContain('buildSanitizedJvmEnv'); expect(launcherSrc).toContain('JAVA_TOOL_OPTIONS'); expect(launcherSrc).toContain('_JAVA_OPTIONS'); expect(launcherSrc).toContain('plexus-classworlds'); expect(launcherSrc).toContain('gradle-launcher'); const compiledSrc = fs.readFileSync( path.join(repoRoot, 'src', 'core', 'red-receipt', 'compiled-specializers.ts'), 'utf8' ); expect(compiledSrc).toContain('resolveSystemJvmToolOutsideRepo'); expect(compiledSrc).toContain('buildSanitizedJvmEnv'); })",
+          "assertionTokens": [
+            "expect(fs.existsSync(launcherPath)).toBe(true)",
+            "expect(launcherSrc).toContain('resolveSystemJvmToolOutsideRepo')",
+            "expect(launcherSrc).toContain('resolveWindowsMavenLauncher')",
+            "expect(launcherSrc).toContain('resolveWindowsGradleLauncher')",
+            "expect(launcherSrc).toContain('buildSanitizedJvmEnv')",
+            "expect(launcherSrc).toContain('JAVA_TOOL_OPTIONS')",
+            "expect(launcherSrc).toContain('_JAVA_OPTIONS')",
+            "expect(launcherSrc).toContain('plexus-classworlds')",
+            "expect(launcherSrc).toContain('gradle-launcher')",
+            "expect(compiledSrc).toContain('resolveSystemJvmToolOutsideRepo')",
+            "expect(compiledSrc).toContain('buildSanitizedJvmEnv')"
+          ],
+          "headerContext": "it('[S2] wires hardened out-of-repo JVM shell:false launcher with env stripping into compiled specializers', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] enables Java Maven single-module native auto-probe while failing closed on multi-module, .mvn hooks, unicode escapes, text-block spoofing, and class collisions",
+          "normalizedBody": "it('[S3] enables Java Maven single-module native auto-probe while failing closed on multi-module, .mvn hooks, unicode escapes, text-block spoofing, and class collisions', () => { expect(getLanguageDriverById('java')?.autoProbe).toBe('native'); expect(getLanguageDriverById('kotlin')?.autoProbe).toBe('manual-cmd'); expect(getLanguageDriverById('cpp')?.autoProbe).toBe('manual-cmd'); const textBlockSpoof = [ 'package com.example;', 'import org.junit.jupiter.api.Test;', 'public class SrProbeSpoofTest {', ' static final String S = \"\"\"', 'import com.example.prod.QuotaGuard;', '\"\"\";', ' @Test void s1() {}', '}' ].join('\\n'); expect(probeReferencesProdCode(textBlockSpoof, undefined, 'SrProbeSpoofTest.java')).toBe(false); const dir = mkRepo('sr-v0100-mvn-probe-'); fs.mkdirSync(path.join(dir, 'src', 'main', 'java', 'com', 'example'), { recursive: true }); fs.mkdirSync(path.join(dir, 'src', 'test', 'java', 'com', 'example'), { recursive: true }); fs.writeFileSync(path.join(dir, 'pom.xml'), SINGLE_MODULE_POM, 'utf8'); fs.writeFileSync( path.join(dir, 'src', 'main', 'java', 'com', 'example', 'QuotaGuard.java'), 'package com.example;\\npublic class QuotaGuard { public static int consume(int rem, int amt) { return amt > rem ? -1 : rem - amt; } }\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'src', 'test', 'java', 'com', 'example', 'QuotaGuardTest.java'), 'package com.example;\\nimport org.junit.jupiter.api.Test;\\npublic class QuotaGuardTest { @Test void ok() {} }\\n', 'utf8' ); saveConfig(dir, { ...loadConfig(dir), language: 'en', verification: { testCommand: 'mvn test' } }); createChange(dir, { id: 'jvm-probe', mode: 'full', capability: 'quota', noTasks: true }); const guidance = buildStrictProbeActionGuidance({ projectRoot: dir, changeId: 'jvm-probe', relBrief: 'specrule/changes/jvm-probe/.review-brief.md', productionFiles: ['src/main/java/com/example/QuotaGuard.java'], finishRerunMd: '`specrule finish jvm-probe`' }); expect(guidance.probeRelPath).toBe('specrule/changes/jvm-probe/.probes/SrProbeAdversarialTest.java'); expect(guidance.nextCmd).toContain('SrProbeAdversarialTest'); const probeRel = 'specrule/changes/jvm-probe/.probes/SrProbeQuotaTest.java'; const probeAbs = path.join(dir, ...probeRel.split('/')); fs.mkdirSync(path.dirname(probeAbs), { recursive: true }); fs.writeFileSync( probeAbs, [ 'package com.example;', 'import org.junit.jupiter.api.Test;', '// \\\\u002a trick', 'public class SrProbeQuotaTest { @Test void s1() {} }' ].join('\\n'), 'utf8' ); expect(() => detectProbeRunnerCommand(dir, 'jvm-probe', [probeRel], loadConfig(dir))).toThrow( /PROBE_INVALID.*unicode/i ); fs.writeFileSync( probeAbs, 'package com.example;\\nimport org.junit.jupiter.api.Test;\\npublic class QuotaGuardTest { @Test void s1() {} }\\n', 'utf8' ); expect(() => detectProbeRunnerCommand(dir, 'jvm-probe', [probeRel], loadConfig(dir))).toThrow( /PROBE_INVALID.*collid/i ); fs.writeFileSync( probeAbs, 'package com.example;\\nimport org.junit.jupiter.api.Test;\\npublic class SrProbeQuotaTest { @Test void s1() {} }\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'pom.xml'), SINGLE_MODULE_POM.replace('</project>', ' <modules><module>sub</module></modules>\\n</project>'), 'utf8' ); expect(() => detectProbeRunnerCommand(dir, 'jvm-probe', [probeRel], loadConfig(dir))).toThrow( /PROBE_RUNNER_REQUIRED/ ); fs.writeFileSync(path.join(dir, 'pom.xml'), SINGLE_MODULE_POM, 'utf8'); fs.mkdirSync(path.join(dir, '.mvn'), { recursive: true }); fs.writeFileSync(path.join(dir, '.mvn', 'extensions.xml'), '<extensions />', 'utf8'); expect(() => detectProbeRunnerCommand(dir, 'jvm-probe', [probeRel], loadConfig(dir))).toThrow( /PROBE_RUNNER_REQUIRED/ ); })",
+          "assertionTokens": [
+            "expect(getLanguageDriverById('java')?.autoProbe).toBe('native')",
+            "expect(getLanguageDriverById('kotlin')?.autoProbe).toBe('manual-cmd')",
+            "expect(getLanguageDriverById('cpp')?.autoProbe).toBe('manual-cmd')",
+            "expect(probeReferencesProdCode(textBlockSpoof, undefined, 'SrProbeSpoofTest.java')).toBe(false)",
+            "expect(guidance.probeRelPath).toBe('specrule/changes/jvm-probe/.probes/SrProbeAdversarialTest.java')",
+            "expect(guidance.nextCmd).toContain('SrProbeAdversarialTest')",
+            "expect(() => detectProbeRunnerCommand(dir, 'jvm-probe', [probeRel], loadConfig(dir))).toThrow(",
+            "expect(() => detectProbeRunnerCommand(dir, 'jvm-probe', [probeRel], loadConfig(dir))).toThrow(",
+            "expect(() => detectProbeRunnerCommand(dir, 'jvm-probe', [probeRel], loadConfig(dir))).toThrow(",
+            "expect(() => detectProbeRunnerCommand(dir, 'jvm-probe', [probeRel], loadConfig(dir))).toThrow("
+          ],
+          "headerContext": "it('[S3] enables Java Maven single-module native auto-probe while failing closed on multi-module, .mvn hooks, unicode escapes, text-block spoofing, and class collisions', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] configures Maven/Gradle CI caches in ci.yml & release.yml and wires live 3-OS JVM test suite",
+          "normalizedBody": "it('[S4] configures Maven/Gradle CI caches in ci.yml & release.yml and wires live 3-OS JVM test suite', () => { const ciYml = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8'); const releaseYml = fs.readFileSync( path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8' ); expect(ciYml).toContain('actions/cache@v4'); expect(ciYml).toContain('.m2/repository'); expect(ciYml).toContain('.gradle/caches'); expect(releaseYml).toContain('actions/cache@v4'); expect(releaseYml).toContain('.m2/repository'); expect(releaseYml).toContain('.gradle/caches'); const jvmLivePath = path.join(repoRoot, 'tests', 'v0100-jvm-live.test.ts'); expect(fs.existsSync(jvmLivePath)).toBe(true); const jvmLiveSrc = fs.readFileSync(jvmLivePath, 'utf8'); expect(jvmLiveSrc).toContain('detectMavenToolchain'); expect(jvmLiveSrc).toContain('detectGradleToolchain'); expect(jvmLiveSrc).toContain('-Dtest='); expect(jvmLiveSrc).toContain('--tests'); expect(jvmLiveSrc).toContain('--no-daemon'); expect(jvmLiveSrc).toContain('--offline'); })",
+          "assertionTokens": [
+            "expect(ciYml).toContain('actions/cache@v4')",
+            "expect(ciYml).toContain('.m2/repository')",
+            "expect(ciYml).toContain('.gradle/caches')",
+            "expect(releaseYml).toContain('actions/cache@v4')",
+            "expect(releaseYml).toContain('.m2/repository')",
+            "expect(releaseYml).toContain('.gradle/caches')",
+            "expect(fs.existsSync(jvmLivePath)).toBe(true)",
+            "expect(jvmLiveSrc).toContain('detectMavenToolchain')",
+            "expect(jvmLiveSrc).toContain('detectGradleToolchain')",
+            "expect(jvmLiveSrc).toContain('-Dtest=')",
+            "expect(jvmLiveSrc).toContain('--tests')",
+            "expect(jvmLiveSrc).toContain('--no-daemon')",
+            "expect(jvmLiveSrc).toContain('--offline')"
+          ],
+          "headerContext": "it('[S4] configures Maven/Gradle CI caches in ci.yml & release.yml and wires live 3-OS JVM test suite', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { createChange } from '../src/core/change-manager.js'",
+        "import { loadConfig, saveConfig } from '../src/core/config.js'",
+        "import { buildStrictProbeActionGuidance } from '../src/core/probe-runner.js'",
+        "import { probeReferencesProdCode } from '../src/core/probe-runner/import-guard.js'",
+        "import { detectProbeRunnerCommand } from '../src/core/probe-runner/runner-detect.js'",
+        "import { getLanguageDriverById } from '../src/core/red-receipt.js'",
+        "import { fastInitGit } from './helpers/fast-git.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "buildStrictProbeActionGuidance",
+        "createChange",
+        "describe",
+        "detectProbeRunnerCommand",
+        "expect",
+        "fastInitGit",
+        "fs",
+        "getLanguageDriverById",
+        "it",
+        "loadConfig",
+        "os",
+        "path",
+        "probeReferencesProdCode",
+        "saveConfig"
+      ],
+      "outsideSkeleton": "import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { createChange } from '../src/core/change-manager.js' import { loadConfig, saveConfig } from '../src/core/config.js' import { buildStrictProbeActionGuidance } from '../src/core/probe-runner.js' import { probeReferencesProdCode } from '../src/core/probe-runner/import-guard.js' import { detectProbeRunnerCommand } from '../src/core/probe-runner/runner-detect.js' import { getLanguageDriverById } from '../src/core/red-receipt.js' import { fastInitGit } from './helpers/fast-git.js' const repoRoot = path.resolve(process.cwd()) const tempDirs: string[] = [] function mkRepo(prefix: string): string { const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix))) tempDirs.push(dir) fastInitGit(dir) fs.mkdirSync(path.join(dir, 'specrule', 'changes'), { recursive: true }) fs.mkdirSync(path.join(dir, 'specrule', 'specs'), { recursive: true }) return dir } const SINGLE_MODULE_POM = [ '<project xmlns=\"http://maven.apache.org/POM/4.0.0\">', ' <modelVersion>4.0.0</modelVersion>', ' <groupId>com.example</groupId>', ' <artifactId>quota-app</artifactId>', ' <version>1.0.0</version>', ' <dependencies>', ' <dependency>', ' <groupId>org.junit.jupiter</groupId>', ' <artifactId>junit-jupiter</artifactId>', ' <version>5.10.2</version>', ' <scope>test</scope>', ' </dependency>', ' </dependencies>', '</project>' ].join('\\n') afterEach(() => { while (tempDirs.length > 0) { try { fs.rmSync(tempDirs.pop()!, { recursive: true, force: true }) } catch { } } }) describe('v0.10.0 Part A: 0.n.x policy, out-of-repo JVM launcher, Maven native probe, and 3-OS JVM CI', () => { <<SR_BLOCK:[S1] establishes permanent 0.n.x rolling milestone policy with zero pre-1.0 promises across README and SECURITY>> <<SR_BLOCK:[S2] wires hardened out-of-repo JVM shell:false launcher with env stripping into compiled specializers>> <<SR_BLOCK:[S3] enables Java Maven single-module native auto-probe while failing closed on multi-module, .mvn hooks, unicode escapes, text-block spoofing, and class collisions>> <<SR_BLOCK:[S4] configures Maven/Gradle CI caches in ci.yml & release.yml and wires live 3-OS JVM test suite>> })"
+    }
+  ]
+}

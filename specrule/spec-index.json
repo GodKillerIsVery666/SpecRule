@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T01:44:30.188Z",
+  "updatedAt": "2026-12-23T03:55:40.759Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -64,6 +64,8 @@
         "src/core/probe-runner/csharp-lexer.ts",
         "src/core/probe-runner/csharp-probe.ts",
         "src/core/probe-runner/import-guard.ts",
+        "src/core/probe-runner/jvm-lexer.ts",
+        "src/core/probe-runner/jvm-probe.ts",
         "src/core/probe-runner/mount-helpers.ts",
         "src/core/probe-runner/orchestrator.ts",
         "src/core/probe-runner/probe-hint.ts",
@@ -84,6 +86,7 @@
         "src/core/red-receipt/helper-strip.ts",
         "src/core/red-receipt/import-lexer.ts",
         "src/core/red-receipt/js-python-specializers.ts",
+        "src/core/red-receipt/jvm-launcher.ts",
         "src/core/red-receipt/language-drivers.ts",
         "src/core/red-receipt/output-classifier.ts",
         "src/core/red-receipt/skeleton-guard.ts",
@@ -192,6 +195,7 @@
         "零静默绕过且不破坏既有 4 语言特化与跨平台安全边界: 新增编译型 `LanguageDriver` 特化 MUST 严格限定为只读单目标过滤参数（`shell: false`、系统 PATH 仓外可执行文件解析），绝不得削弱既有 Vitest / Cargo / Pytest / Go 的信任守卫、`node_modules` 外部符号链接阻断、或跨 Windows/macOS/Linux 原生运行契约。",
         "单文件 RED 特化绝不绕过 `shell: false` 与 `realpath` 仓库边界校验，且活规范双向护栏（`forbid`/`require`）在注释剥离态执行并严禁作用域覆盖 `specrule/` 或测试文件自身。",
         "任何编译型自动盲探针严禁修改用户构建文件（`.csproj`/`CMakeLists.txt`）或放宽 `shell: false`，遇到多测试项目歧义、类名冲突或 0 测试通过必须 fail-closed；未获真实 GUI 客户端加载证据绝不将实验性 IDE 适配器标为 `verified`。",
+        "JVM 启动器与 Maven 自动探针严禁使用 `shell: true`、严禁无授信执行仓内 `./mvnw`/`./gradlew` 或读取仓内 `.mvn/jvm.config`，所有外部二进制与 JAR 路径必须经 `fs.realpathSync.native` 校验位于系统安装根内且严格在仓库外部；多模块 POM、类名碰撞与 Surefire 0-测试通过必须 fail-closed。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -256,7 +260,8 @@
         "完备受信任单文件 RED 特化与裸路径安全展开: `diagnoseTrustedBaseRedSpecialization` MUST 完整支持 `LanguageDriver` 已声明的 `node --test`（含空格/等号 `--test-name-pattern`）、`jest`（仓库 `node_module...",
         "STRICT 盲探针一次命中精准契约提示: 当 `specrule finish` 命中 `STRICT` 阻断并输出 `PROBE_EVIDENCE_REQUIRED` 时，提示文案与 JSON `next` MUST 精确列出本次变更的推荐 `.probes/` 目标文件名（匹配项目 JS/ESM/TS/Pyth...",
         "双向作用域活规范机械护栏: `src/core/spec-guardrails.ts`（由 `spec-index.ts` 重导出）MUST 支持 `<!-- specrule-forbid: /regex/flags [in <glob>] | reason -->` 可选路径限定与 `<!-- s...",
-        "Deterministic CI Concurrency, Go Live Verification, C# Single-Project Native Auto-Probe, Upgrade Compatibility, and Honest GUI IDE Verification Protocol: SpecRule SHALL guard `.github/workflows/ci.yml` against macOS ARM64 queue starvation via PR-scoped `concurrency` and a 5-job matrix (`exc..."
+        "Deterministic CI Concurrency, Go Live Verification, C# Single-Project Native Auto-Probe, Upgrade Compatibility, and Honest GUI IDE Verification Protocol: SpecRule SHALL guard `.github/workflows/ci.yml` against macOS ARM64 queue starvation via PR-scoped `concurrency` and a 5-job matrix (`exc...",
+        "Permanent 0.n.x Milestone Compatibility Policy, Out-of-Repo JVM Shell-False Launcher, Maven Single-Module Native Auto-Probe, and Live 3-OS JVM CI: SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility policy across bilingual docs and `SECURITY.md` (committing..."
       ],
       "keywords": [
         "--all-slices",
@@ -305,8 +310,12 @@
         ".csproj",
         ".git",
         ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
         ".gitignore",
         ".lock",
+        ".mvn",
+        ".mvn/extensions.xml",
+        ".mvn/jvm.config",
         ".probes/",
         ".probes/__sr_probe_auth.test.ts",
         ".probes/__sr_probe_gate.rs",
@@ -327,6 +336,8 @@
         "/repo-evil",
         "/tmp",
         "/users/alice/repo-worktrees/chg",
+        "0.n.x",
+        "1.0",
         "124",
         "125",
         "2-4",
@@ -336,6 +347,7 @@
         "__init__.py",
         "__proto__",
         "__pycache__",
+        "_java_options",
         "_test.go",
         "a/b",
         "a/b/c/d/claude.md",
@@ -466,9 +478,11 @@
         "checkout.ts",
         "chg",
         "chg-a",
+        "ci.yml",
         "class",
         "classification",
         "classifyredoutput",
+        "classworlds",
         "claude",
         "claude.md",
         "clean",
@@ -614,6 +628,7 @@
         "evidence.md",
         "evil",
         "exceeded",
+        "exe",
         "exit",
         "expect",
         "expect_eq",
@@ -624,6 +639,7 @@
         "export",
         "ext",
         "extension",
+        "extensions",
         "extractassertiontokens",
         "extractexplicittestfilesfromcommand",
         "extracttestblocks",
@@ -676,6 +692,8 @@
         "global",
         "governance",
         "gradle",
+        "gradle-launcher",
+        "gradle_opts",
         "gradlew",
         "green",
         "guard",
@@ -737,12 +755,16 @@
         "it.skip",
         "item",
         "java",
+        "java.exe",
+        "java_tool_options",
         "javac",
         "jdk",
+        "jdk_java_options",
         "jest",
         "jest.mock",
         "json",
         "junction",
+        "jvm",
         "jwt",
         "jwtverifier",
         "kotlin",
@@ -753,6 +775,7 @@
         "large",
         "lastverifiedfingerprint",
         "latest",
+        "launcher",
         "ledger",
         "ledgerpager",
         "ledgerpager.java",
@@ -796,6 +819,8 @@
         "manual-cmd",
         "markdown",
         "matrix",
+        "maven",
+        "maven_opts",
         "max",
         "max_timeout",
         "maxtimeoutms",
@@ -810,6 +835,7 @@
         "metadata",
         "micro",
         "migration",
+        "milestone",
         "missing",
         "missing_scenario",
         "mixedcaserepo",
@@ -825,6 +851,7 @@
         "mounting",
         "multi",
         "multiedit",
+        "mvn",
         "name",
         "names",
         "native",
@@ -861,6 +888,7 @@
         "openspec/changes/",
         "options",
         "options.cwd",
+        "opts",
         "orders",
         "ordinary",
         "org",
@@ -903,6 +931,7 @@
         "paymentservice",
         "paymentservice.cs",
         "pep",
+        "permanent",
         "phase",
         "pkg",
         "pkg/",
@@ -912,6 +941,9 @@
         "planner",
         "plans",
         "player",
+        "plexus",
+        "plexus-classworlds",
+        "policy",
         "polish",
         "pollution",
         "polyglot",
@@ -920,6 +952,7 @@
         "positive",
         "post",
         "pre",
+        "pre-1.0",
         "pre-tool-guard.mjs",
         "preservation",
         "pretooluse",
@@ -990,6 +1023,8 @@
         "refresh",
         "refreshreviewafterimportantfix",
         "registry",
+        "release",
+        "release.yml",
         "remove",
         "remove-item",
         "removechangeworktree",
@@ -1059,6 +1094,8 @@
         "second-pass",
         "secret",
         "secretary",
+        "security",
+        "security.md",
         "securityfilter",
         "separate",
         "server",
@@ -1253,6 +1290,7 @@
         "tests/settlement.test.ts",
         "tests/test_signed_auth.py",
         "tests/unit/auth/test_guard.py",
+        "tests/v0100-jvm-live.test.ts",
         "tests/v090-compiled-live-red.test.ts",
         "tests/v2-parser.test.ts",
         "tests/webhook-format.test.ts",
@@ -1323,6 +1361,7 @@
         "v0.8",
         "v0.9",
         "v0.9.x",
+        "v0100",
         "v090",
         "validate",
         "validatechange",
@@ -1427,6 +1466,26 @@
         {
           "file": "tests/probe-harden-v065-escalation-i18n-trace-v065_adversarial.test.ts",
           "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0100-jvm-launcher-and-maven-probe.test.ts",
+          "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0100-jvm-live.test.ts",
+          "baselineTestCount": 1,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0100-jvm-part-a.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0100-part-a-blind-audit.test.ts",
+          "baselineTestCount": 6,
           "counterVersion": 2
         },
         {
@@ -1620,6 +1679,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0100-jvm-part-a",
+          "summary": "V0100 Jvm Part A",
+          "updatedAt": "2026-12-23T03:55:40.759Z"
+        },
+        {
           "changeId": "v091-ci-and-csharp-probe",
           "summary": "V091 Ci And Csharp Probe",
           "updatedAt": "2026-12-23T01:44:30.188Z"
@@ -1628,14 +1692,9 @@
           "changeId": "v090-strong-governance",
           "summary": "V090 Strong Governance",
           "updatedAt": "2026-12-22T13:09:26.160Z"
-        },
-        {
-          "changeId": "close-v090-drivers-and-test-speed",
-          "summary": "Close V090 Drivers And Test Speed",
-          "updatedAt": "2026-12-22T07:10:33.373Z"
         }
       ],
-      "updatedAt": "2026-12-23T01:44:30.188Z"
+      "updatedAt": "2026-12-23T03:55:40.759Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

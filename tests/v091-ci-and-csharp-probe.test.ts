@@ -89,9 +89,9 @@ describe('v0.9.1 deterministic CI, Go live matrix, C# native auto-probe, migrati
   });
 
   it('[S3] upgrades C# single SDK-style test .csproj to native auto-probe while failing closed on ambiguity, partial classes, and class collisions', () => {
-    // 1. LanguageDriver honesty: C# -> native; Java/Kotlin/C++ remain manual-cmd
+    // 1. LanguageDriver honesty: C# & Java -> native; Kotlin/C++ remain manual-cmd
     expect(getLanguageDriverById('csharp')?.autoProbe).toBe('native');
-    expect(getLanguageDriverById('java')?.autoProbe).toBe('manual-cmd');
+    expect(getLanguageDriverById('java')?.autoProbe).toBe('native');
     expect(getLanguageDriverById('kotlin')?.autoProbe).toBe('manual-cmd');
     expect(getLanguageDriverById('cpp')?.autoProbe).toBe('manual-cmd');
 

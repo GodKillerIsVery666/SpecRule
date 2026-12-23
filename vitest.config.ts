@@ -27,6 +27,7 @@ if (typeof Map.groupBy !== 'function') {
  */
 const HEAVY_SUITE_RANK: Record<string, number> = {
   'v090-compiled-live-red.test.ts': 0,
+  'v0100-jvm-live.test.ts': 0,
   'v062-monorepo-paths.test.ts': 1,
   'v073-cross-model-hardening.test.ts': 2,
   'v040-features.test.ts': 3,

@@ -106,7 +106,7 @@ const DRIVERS: readonly LanguageDriver[] = [
     testFilePatterns: [/Tests?\.java$/i],
     redSpecializationRunners: ['mvn test', 'gradle test'],
     redSpecialization: 'supported',
-    autoProbe: 'manual-cmd',
+    autoProbe: 'native',
     specializeRedCommand: specializeJvmRed
   },
   {

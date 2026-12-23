@@ -74,8 +74,8 @@ describe('v0.9.0 compiled-language live RED->GREEN end-to-end verification', () 
     ]);
     const nativeProbeIds = drivers.filter((d) => d.autoProbe === 'native').map((d) => d.id);
     const manualProbeIds = drivers.filter((d) => d.autoProbe === 'manual-cmd').map((d) => d.id);
-    expect(nativeProbeIds).toEqual(['js', 'python', 'go', 'rust', 'csharp']);
-    expect(manualProbeIds).toEqual(['java', 'kotlin', 'cpp']);
+    expect(nativeProbeIds).toEqual(['js', 'python', 'go', 'rust', 'java', 'csharp']);
+    expect(manualProbeIds).toEqual(['kotlin', 'cpp']);
     // Honest runtime capability telemetry (never silently fakes live execution when SDK is absent)
     expect(typeof dotnetSdk.available).toBe('boolean');
     expect(typeof ctestTool.available).toBe('boolean');

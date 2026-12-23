@@ -45,7 +45,7 @@ export async function recordRedReceipt(
   options: {
     testCommand?: string;
     timeoutMs?: number;
-    safeDirectExec?: { exe: string; args: string[] };
+    safeDirectExec?: { exe: string; args: string[]; env?: NodeJS.ProcessEnv };
   } = {}
 ): Promise<RedReceipt> {
   // Block recording TDD RED inside a registered SpecRule slice worktree (including detached HEAD
