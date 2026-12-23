@@ -286,7 +286,7 @@ jobs:
           cp "$TARBALL" specrule.tgz
           echo "TARBALL=$TARBALL" >> "$GITHUB_ENV"
           LISTING=$(tar -tzf "$TARBALL")
-          for required_file in "package/bin/specrule.js" "package/dist/index.js" "package/.claude-plugin/plugin.json"; do
+          for required_file in "package/bin/specrule.js" "package/dist/index.js" "package/.claude-plugin/plugin.json" "package/.zcode-plugin/plugin.json" "package/.qoder-plugin/plugin.json"; do
             if ! grep -Fxq "$required_file" <<< "$LISTING"; then
               echo "Missing required file in npm tarball: $required_file" >&2
               exit 1

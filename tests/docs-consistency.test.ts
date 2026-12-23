@@ -46,6 +46,12 @@ describe('documentation & release metadata consistency guard', () => {
     const claudePlugin = JSON.parse(
       fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8')
     ) as { version: string };
+    const zcodePlugin = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, '.zcode-plugin', 'plugin.json'), 'utf8')
+    ) as { version: string };
+    const qoderPlugin = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8')
+    ) as { version: string };
     const marketplace = JSON.parse(
       fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'marketplace.json'), 'utf8')
     ) as { metadata: { version: string }; plugins: Array<{ version: string }> };
@@ -66,6 +72,8 @@ describe('documentation & release metadata consistency guard', () => {
 
     // Plugin manifests must stay version-locked with package.json
     expect(claudePlugin.version).toBe(pkg.version);
+    expect(zcodePlugin.version).toBe(pkg.version);
+    expect(qoderPlugin.version).toBe(pkg.version);
     expect(marketplace.metadata.version).toBe(pkg.version);
     expect(marketplace.plugins[0]?.version).toBe(pkg.version);
 

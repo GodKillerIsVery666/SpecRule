@@ -1,0 +1,47 @@
+id: v0110-step-a-adapters
+title: V0110 Step A Adapters
+mode: full
+phase: archive
+createdAt: 2026-12-23T11:39:40.603Z
+updatedAt: 2026-12-23T11:49:05.907Z
+baseSha: aadcbbe1481b0e4d7d16970aefeda87c4a361547
+baseTree: 41e44e3394d6c4b4b1b5023ffe615d6be6bab825
+verifiedAt: 2026-12-23T11:48:35.048Z
+verifiedFingerprint: 2f57e339582b33e0
+verifiedArtifactsFingerprint: 243a988b99d59278
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T11:41:23.238Z
+  prodFingerprintAtRed: d23beff7d1d407d4
+  testFiles:
+    - tests/v0110-step-a-adapters.test.ts
+  failedCount: 4
+probe:
+  probeHash: 9713cbd636a727f1
+  codeFingerprint: 2f57e339582b33e0
+  specHash: 62d7e17422d4e48b
+  exitCode: 0
+  caseCount: 3
+  assertionCount: 9
+  durationMs: 3883
+  attempts: 1
+  updatedAt: 2026-12-23T11:45:58.569Z
+  probeFiles:
+    - specrule/changes/v0110-step-a-adapters/.probes/__sr_probe_v0110_step_a_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0110-step-a-adapters/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: 2f57e339582b33e0
+  artifactsFingerprint: 243a988b99d59278
+  updatedAt: 2026-12-23T11:49:01.432Z
+  notes: Helium blind audit found 0 P0/P1 and 4 P2 polish items (empty tool_name
+    fallback, read-only shell smuggling, falsy 0/false env flags, sandbox
+    forbidden hooks check); all 4 fixed, probe 9713cbd636a727f1 passed 3/3 and
+    promoted; 76/76 suites + lint:size + lint:cycles + doctor green.

@@ -3,11 +3,11 @@
  * Human-in-the-Loop 60-Second GUI IDE Level-2 Verification Sandbox Harness
  *
  * Strictly prepares an isolated temporary Git repository and verifies SHA-256 checksums +
- * non-destructive rule preservation for GUI IDE adapters (`trae`, `cursor`, `windsurf`, `copilot`, `qoder`, `lingma`).
+ * non-destructive rule preservation for GUI/CLI IDE adapters (`trae`, `cursor`, `windsurf`, `copilot`, `qoder`, `lingma`, `dsh`, `zcode`).
  * NEVER automates GUI clicks, NEVER fakes screenshots, and NEVER mutates `src/adapters/registry.ts`.
  *
  * Usage:
- *   node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf|copilot|qoder|lingma> [--dir <path>]
+ *   node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf|copilot|qoder|lingma|dsh|zcode> [--dir <path>]
  *   node scripts/prepare-ide-level2-sandbox.mjs --verify <sandboxDir>
  */
 
@@ -54,6 +54,18 @@ const ALLOWED_TOOLS = Object.freeze({
     displayName: 'Tongyi Lingma',
     customRuleRel: '.lingma/rules/user-custom.md',
     managedPaths: ['.lingma/rules/specrule.md', '.agents/skills']
+  },
+  dsh: {
+    displayName: 'DeepSeek Harness (DSH)',
+    customRuleRel: 'AGENTS.local.md',
+    managedPaths: ['.dsh/skills', 'AGENTS.md'],
+    forbiddenPaths: ['.dsh/hooks']
+  },
+  zcode: {
+    displayName: 'ZCode (Z.ai)',
+    customRuleRel: '.zcode/user-custom.md',
+    managedPaths: ['.zcode/skills', 'AGENTS.md'],
+    forbiddenPaths: ['.zcode/hooks']
   }
 });
 
@@ -436,6 +448,13 @@ function verifySandbox(targetDir) {
         .map((e) => e.name)
     : [];
 
+  const forbiddenPathsFound = [];
+  for (const rel of spec.forbiddenPaths ?? []) {
+    if (fs.existsSync(path.join(sandboxDir, ...rel.split('/')))) {
+      forbiddenPathsFound.push(rel);
+    }
+  }
+
   const summary = {
     mode: 'verify',
     toolId: manifest.toolId,
@@ -445,17 +464,25 @@ function verifySandbox(targetDir) {
     checksumsValid: mismatchedFiles.length === 0,
     mismatchedFiles,
     userCustomRuleIntact,
+    zeroIntrusionHooksClean: forbiddenPathsFound.length === 0,
+    forbiddenPathsFound,
     doctorExitCode: doctorRes.status ?? 1,
     observedActiveChanges: observedChanges,
     observedArchivedChanges: archivedChanges,
     readyForHumanLevel2PromotionLog:
       mismatchedFiles.length === 0 &&
       userCustomRuleIntact &&
+      forbiddenPathsFound.length === 0 &&
       (doctorRes.status ?? 1) === 0 &&
       (observedChanges.length > 0 || archivedChanges.length > 0)
   };
   console.log(JSON.stringify(summary, null, 2));
-  if (!summary.checksumsValid || !summary.userCustomRuleIntact || summary.doctorExitCode !== 0) {
+  if (
+    !summary.checksumsValid ||
+    !summary.userCustomRuleIntact ||
+    !summary.zeroIntrusionHooksClean ||
+    summary.doctorExitCode !== 0
+  ) {
     process.exit(1);
   }
 }
@@ -464,7 +491,7 @@ try {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help || (!opts.tool && !opts.verify)) {
     console.log(
-      'Usage:\n  node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf|copilot|qoder|lingma> [--dir <path>]\n  node scripts/prepare-ide-level2-sandbox.mjs --verify <sandboxDir>'
+      'Usage:\n  node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf|copilot|qoder|lingma|dsh|zcode> [--dir <path>]\n  node scripts/prepare-ide-level2-sandbox.mjs --verify <sandboxDir>'
     );
     process.exit(opts.help ? 0 : 1);
   }

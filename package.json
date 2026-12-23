@@ -56,6 +56,8 @@
     "plugin.json",
     "hooks.json",
     ".claude-plugin/",
+    ".zcode-plugin/",
+    ".qoder-plugin/",
     "README.md",
     "README_en.md",
     "CHANGELOG.md",

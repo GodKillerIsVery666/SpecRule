@@ -255,13 +255,47 @@ function extractTargetPaths(payload) {
   return results;
 }
 
+const READ_ONLY_TOOL_NAMES = new Set([
+  'read', 'read_file', 'read_image', 'view', 'view_file', 'view_file_outline',
+  'view_code_item', 'glob', 'grep', 'grep_search', 'find', 'find_by_name', 'ls', 'list_dir'
+]);
+const TEXT_EDITOR_TOOL_NAMES = new Set([
+  'str_replace_editor', 'text_editor', 'text_editor_20250124', 'text_editor_20250429'
+]);
+
+const TEXT_EDITOR_SUBCOMMANDS = new Set(['view', 'create', 'str_replace', 'insert', 'undo_edit']);
+
+function getNormalizedToolName(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return '';
+  for (const cand of [payload.tool_name, payload.toolName, payload.tool]) {
+    if (typeof cand === 'string' && cand.trim()) return cand.trim().toLowerCase();
+  }
+  return '';
+}
+
+function isReadOnlyToolCall(payload) {
+  const toolName = getNormalizedToolName(payload);
+  if (!toolName) return false;
+  const input = getToolInputObject(payload);
+  if (READ_ONLY_TOOL_NAMES.has(toolName)) {
+    return !(input && (input.command || input.CommandLine || input.cmd || input.edits));
+  }
+  if (!TEXT_EDITOR_TOOL_NAMES.has(toolName)) return false;
+  return typeof input?.command === 'string' && input.command.trim().toLowerCase() === 'view';
+}
+
 function extractShellCommand(payload) {
   const input = getToolInputObject(payload);
   if (!input) return '';
+  if (
+    TEXT_EDITOR_TOOL_NAMES.has(getNormalizedToolName(payload)) &&
+    typeof input.command === 'string' &&
+    TEXT_EDITOR_SUBCOMMANDS.has(input.command.trim().toLowerCase())
+  ) {
+    return '';
+  }
   for (const c of [input.command, input.CommandLine, input.cmd, input.script]) {
-    if (typeof c === 'string' && c.trim().length > 0) {
-      return c;
-    }
+    if (typeof c === 'string' && c.trim().length > 0) return c;
   }
   return '';
 }
@@ -524,44 +558,14 @@ function extractNestedStringLiterals(text, depth = 0) {
 }
 
 const SHELL_WRITE_VERBS = new Set([
-  'tee',
-  'set-content',
-  'add-content',
-  'out-file',
-  'new-item',
-  'remove-item',
-  'clear-content',
-  'copy-item',
-  'move-item',
-  'rename-item',
-  'cp',
-  'mv',
-  'rm',
-  'rmdir',
-  'del',
-  'erase',
-  'touch',
-  'mkdir',
-  'md',
-  'ni',
-  'ri',
-  'sc',
-  'ac'
+  'tee', 'set-content', 'add-content', 'out-file', 'new-item', 'remove-item', 'clear-content',
+  'copy-item', 'move-item', 'rename-item', 'cp', 'mv', 'rm', 'rmdir', 'del', 'erase',
+  'touch', 'mkdir', 'md', 'ni', 'ri', 'sc', 'ac'
 ]);
 
 const SHELL_WRAPPER_BINS = new Set([
-  'bash',
-  'sh',
-  'zsh',
-  'dash',
-  'ash',
-  'ksh',
-  'cmd',
-  'cmd.exe',
-  'powershell',
-  'powershell.exe',
-  'pwsh',
-  'pwsh.exe'
+  'bash', 'sh', 'zsh', 'dash', 'ash', 'ksh', 'cmd', 'cmd.exe',
+  'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe'
 ]);
 
 function checkCandidatePath(repoRoot, baseCwd, rawCandidate) {
@@ -843,6 +847,8 @@ async function main() {
     }
     return;
   }
+
+  if (isReadOnlyToolCall(parsed)) return;
 
   let hit = null;
   const targetPaths = extractTargetPaths(parsed);

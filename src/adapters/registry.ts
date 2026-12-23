@@ -426,7 +426,9 @@ const RUNTIME_ENV_SIGNATURES: Array<{ toolId: string; envKeys: string[] }> = [
   { toolId: 'windsurf', envKeys: ['WINDSURF_SESSION', 'WINDSURF_AGENT'] },
   { toolId: 'opencode', envKeys: ['OPENCODE', 'OPENCODE_SESSION'] },
   { toolId: 'gemini', envKeys: ['GEMINI_CLI'] },
-  { toolId: 'dsh', envKeys: ['DSH_SESSION', 'DSH_PROFILE'] },
+  { toolId: 'dsh', envKeys: ['DSH_SESSION', 'DSH_PROFILE', 'DSH_PLUGIN_ROOT'] },
+  { toolId: 'zcode', envKeys: ['ZCODE_PLUGIN_ROOT', 'ZCODE_SESSION_ID', 'ZCODE_WORKSPACE', 'ZCODE_PROJECT_DIR'] },
+  { toolId: 'qoder', envKeys: ['QODER_PLUGIN_ROOT', 'QODER_PRODUCT_ID', 'QODER_SESSION_ID', 'QODER_WORKSPACE'] },
   { toolId: 'pi', envKeys: ['PI_CODING_AGENT'] },
   { toolId: 'amp', envKeys: ['AMP_THREAD_ID', 'AMP_CURRENT_THREAD_ID'] },
   { toolId: 'cline', envKeys: ['CLINE_TASK_ID'] },
@@ -436,7 +438,12 @@ const RUNTIME_ENV_SIGNATURES: Array<{ toolId: string; envKeys: string[] }> = [
 export function detectActiveAgentTools(env: NodeJS.ProcessEnv = process.env): string[] {
   const found: string[] = [];
   for (const sig of RUNTIME_ENV_SIGNATURES) {
-    if (sig.envKeys.some((key) => Boolean(env[key]?.trim()))) {
+    if (
+      sig.envKeys.some((key) => {
+        const val = env[key]?.trim().toLowerCase();
+        return Boolean(val) && val !== '0' && val !== 'false';
+      })
+    ) {
       found.push(sig.toolId);
     }
   }
