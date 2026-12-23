@@ -1,0 +1,48 @@
+id: v0105-legacy-syntax-longevity-and-multimodule-snippets
+title: v0.10.5 Legacy Syntax Hardening, Week-3 Longevity Guards & Multi-Module
+  Manual-Cmd Advisor
+mode: full
+phase: archive
+createdAt: 2026-12-23T09:19:09.642Z
+updatedAt: 2026-12-23T09:47:52.146Z
+baseSha: 02ee85fe5fdda00126846cc79c6925757c56ffe7
+baseTree: 4a80961c2386ed4c72154f810756d9f1e582f141
+verifiedAt: 2026-12-23T09:46:17.557Z
+verifiedFingerprint: 3ebbd551116ad8a3
+verifiedArtifactsFingerprint: 9083b91091c304a6
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T09:24:35.701Z
+  prodFingerprintAtRed: dee0296a19b193de
+  testFiles:
+    - tests/v0105-legacy-syntax-longevity.test.ts
+  failedCount: 4
+probe:
+  probeHash: 48d1fdc33e49f3e3
+  codeFingerprint: 3ebbd551116ad8a3
+  specHash: 845f2b11e60af614
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 2229
+  attempts: 1
+  updatedAt: 2026-12-23T09:46:24.571Z
+  probeFiles:
+    - specrule/changes/v0105-legacy-syntax-longevity-and-multimodule-snippets/.probes/__sr_probe_v0105_blind_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0105-legacy-syntax-longevity-and-multimodule-snippets/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 3ebbd551116ad8a3
+  artifactsFingerprint: 9083b91091c304a6
+  updatedAt: 2026-12-23T09:47:30.330Z
+  notes: Independent blind audit found 12 real defects (5 P0, 4 P1, 3 P2), all
+    fixed; unmodified blind probe flipped 4/4 FAIL to 4/4 PASS
+    (48d1fdc33e49f3e3) and promoted; Roundtable v75 (Opus 5.6 x Fable 5.2 x
+    Neon) unanimous GO.

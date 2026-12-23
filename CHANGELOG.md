@@ -5,6 +5,19 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.5] - 2026-12-23
+
+### Hardened & Added (Legacy Syntax Lexer Fixes, Week-3 30-Archive Longevity Guards & Read-Only Multi-Module `manual-cmd` Advisor)
+- **JS/TS Parameterized Test Extraction & Counting (`src/core/red-receipt/block-extract.ts`, `src/core/traceability/test-counter.ts`, `src/core/traceability/scenario-scan.ts`)**:
+  - Added full lexical support for `it.each(...)` / `test.each(...)`, tagged-template `` it.each`...` `` / `` test.each`...` ``, `.for(...)`, chained live modifiers (`.only`, `.concurrent`, `.sequential`, `.fails`), and TypeScript generics (`.each<Row>(...)`) across TDD RED block extraction, test-case counting, and `[Sn]` scenario traceability (conservatively 1 block / 1 count per call).
+  - Strictly excludes `describe.each`, `.skip` / `.skipIf` / `.todo` (including chained `.concurrent.skip.each`), `xit`/`xtest`, comments, and string/template/regex fixture literals.
+- **C# Conditional Compilation Brace Balancing (`src/core/probe-runner/csharp-lexer.ts`)**:
+  - Added preprocessor branch stack tracking (`#if` / `#elif` / `#else` / `#endif`) and directive-line exclusion (`#region`, `#pragma`, `#warning`, `#if false` dead-code skipping) in `extractCSharpTypesWithNamespaces` so mutually exclusive conditional branches opening `{` never drift `braceDepth` and misclassify subsequent top-level test classes as `isNested: true`, while keeping genuine nested classes nested and 4-quote raw strings intact.
+- **Week-3 Longevity Stress Verification & Read-Only Living-Spec Hygiene (`src/core/spec-index/context-and-integrity.ts`, `src/commands/doctor-spec-index.ts`, `src/commands/doctor.ts`)**:
+  - Added read-time normalized invariant deduplication in `querySpecContext`, verified 30 consecutive real archives into a single living spec stay bounded (`querySpecContext <= 80` lines, `renderTopInvariantsBanner <= 8` lines) with intact `contractTests` baselines, and surfaced an advisory read-only `Living spec hygiene (anti-bloat)` `warn` check in `specrule doctor` (`> 400` lines, `> 20` invariants, or duplicate invariants; NEVER mutated by `specrule doctor --fix`).
+- **Read-Only Multi-Module `manual-cmd` Config Snippet Advisor (`src/core/probe-runner/multimodule-advisor.ts`, `src/core/probe-runner/mount-helpers.ts`, `src/core/probe-runner/runner-detect.ts`, `src/commands/doctor.ts`)**:
+  - Added zero-mutation workspace detection for Maven multi-module (`pom.xml` non-empty `<modules>`), Gradle multi-project (`settings.gradle(.kts)` `include`/`includeFlat`), C# multi-project solutions / Unity, and C/C++ `CMakeLists.txt` — emitting copy-paste `probeTargetDir` + `probeCommand` YAML snippets in both `PROBE_RUNNER_REQUIRED` hints and `specrule doctor` while ignoring single-module repos and empty `<modules>`, enforcing path/symlink sanitization, and never emitting `-q`, `-DskipTests`, or `|| exit 0`.
+
 ## [0.10.4] - 2026-12-23
 
 ### Consolidated Release (Includes `v0.10.1`–`v0.10.3`)

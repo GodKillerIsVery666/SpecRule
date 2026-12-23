@@ -176,13 +176,13 @@ export function detectProbeRunnerCommand(
             mountedInRootTests = false;
             continue;
           }
-          throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rel));
+          throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rel, projectRoot));
         }
 
         if (!isRootTests) {
           mountedInRootTests = false;
           if (!explicitOrCfgCmd) {
-            throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rel));
+            throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rel, projectRoot));
           }
         }
 
@@ -213,7 +213,7 @@ export function detectProbeRunnerCommand(
     }
     if (!mountedInRootTests || stems.length === 0) {
       cleanupMountedArtifacts(tempFiles, createdDirs);
-      throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rsProbes[0]!));
+      throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rsProbes[0]!, projectRoot));
     }
     const cargoArgs = ['test', ...stems.flatMap((s) => ['--test', s])];
     return {
@@ -373,7 +373,7 @@ export function detectProbeRunnerCommand(
       }
       throw new SpecRuleError(
         'PROBE_RUNNER_REQUIRED',
-        buildCompiledProbeRunnerHint(changeId, compiledProbes[0]!)
+        buildCompiledProbeRunnerHint(changeId, compiledProbes[0]!, projectRoot)
       );
     }
 

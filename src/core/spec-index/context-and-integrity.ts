@@ -120,6 +120,20 @@ function collectActiveChangeOverlaps(
   return overlaps.sort((a, b) => a.changeId.localeCompare(b.changeId));
 }
 
+function deduplicateInvariantsReadTime(invariants: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const inv of invariants) {
+    const trimmed = inv.trim();
+    if (!trimmed) continue;
+    const key = normalizeInvariantKey(trimmed);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 export function querySpecContext(
   projectRoot: string,
   rawPaths: string[] = [],
@@ -151,7 +165,7 @@ export function querySpecContext(
         ...(entry.source ? { source: entry.source } : {}),
         ...(entry.readOnly ? { readOnly: entry.readOnly } : {}),
         matchReason: 'workspace overview',
-        invariants: entry.invariants,
+        invariants: deduplicateInvariantsReadTime(entry.invariants),
         contractTests: entry.contractTests ?? [],
         recentDecisions: entry.recentDecisions,
         indexedPaths: entry.paths
@@ -178,7 +192,7 @@ export function querySpecContext(
           ...(entry.source ? { source: entry.source } : {}),
           ...(entry.readOnly ? { readOnly: entry.readOnly } : {}),
           matchReason: reason,
-          invariants: entry.invariants,
+          invariants: deduplicateInvariantsReadTime(entry.invariants),
           contractTests: entry.contractTests ?? [],
           recentDecisions: entry.recentDecisions,
           indexedPaths: entry.paths

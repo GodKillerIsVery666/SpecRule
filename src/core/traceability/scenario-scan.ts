@@ -17,10 +17,10 @@ import { collectChangeScenarios } from './spec-tags.js';
 import { SKIP_DIRS, type ScenarioTraceMatch, type TraceabilityReport } from './types.js';
 
 export const TEST_DECL_REGEX =
-  /^\s*(?:(?:it|test|describe)(?:\.(?:only|each))?\s*\(|(?:async\s+)?def\s+test_[a-zA-Z0-9_]+\s*\(|func\s+Test[a-zA-Z0-9_]+\s*\(|t\.Run\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]|(?:TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO|START_TEST)\s*\(|(?:@(?!Disabled\b|Ignore\b)[A-Za-z_][A-Za-z0-9_.]*(?:\([^)]*\))?\s+)*(?:(?:public|protected|static|final|synchronized|strictfp)\s+)*void\s+test_[a-zA-Z0-9_]+\s*\((?:\s*void\s*)?\)(?![^{]*;)|\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)/;
+  /^\s*(?:(?:it|test|describe)(?:\s*\.\s*(?:only|concurrent|sequential|fails))*(?:\s*\.\s*(?:each|for)\s*(?:<[\s\S]*>\s*)?)?(?:\(|`)|(?:async\s+)?def\s+test_[a-zA-Z0-9_]+\s*\(|func\s+Test[a-zA-Z0-9_]+\s*\(|t\.Run\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]|(?:TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO|START_TEST)\s*\(|(?:@(?!Disabled\b|Ignore\b)[A-Za-z_][A-Za-z0-9_.]*(?:\([^)]*\))?\s+)*(?:(?:public|protected|static|final|synchronized|strictfp)\s+)*void\s+test_[a-zA-Z0-9_]+\s*\((?:\s*void\s*)?\)(?![^{]*;)|\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)/;
 
 export const SKIP_DECL_REGEX =
-  /(?:\b(?:it|test|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[ignore\]|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
+  /(?:\b(?:it|test|describe)(?:\s*\.\s*(?:only|concurrent|sequential|fails))*\s*\.\s*(?:skip|skipIf|todo)\b|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[ignore\]|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
 
 
 export function listAllTestFiles(projectRoot: string): string[] {
@@ -409,8 +409,14 @@ export function scanScenarioTraceability(
 
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]!;
-        const isSkip = SKIP_DECL_REGEX.test(line);
-        const isDecl = TEST_DECL_REGEX.test(line) || isSkip;
+        const isJsMultilineChain =
+          /^\s*(?:it|test)\s*$/.test(line) &&
+          i + 1 < lines.length &&
+          /^\s*\.\s*(?:only|concurrent|sequential|fails|skip|skipIf|each|for)\b/.test(lines[i + 1]!);
+        const isSkip =
+          SKIP_DECL_REGEX.test(line) ||
+          (isJsMultilineChain && SKIP_DECL_REGEX.test(`${line.trim()}${lines[i + 1]!.trim()}`));
+        const isDecl = TEST_DECL_REGEX.test(line) || isSkip || isJsMultilineChain;
 
         // Universal fallback: explicit `@spec <ID>` on ANY comment line inside a recognized test file
         // works across all languages (including Lua, Zig, Swift, Ruby, PHP, etc.) without false blocking.
@@ -529,7 +535,35 @@ export function scanScenarioTraceability(
         const pythonDocTags = isPythonFile
           ? extractPythonDocstringTags(lines, i, extractTags)
           : [];
-        const tags = [...extractTags(line), ...precedingTags, ...pythonDocTags];
+        // Multi-line JS/TS parameterized test.each`...`('[S1] ...') / it\n.each([...])(\n  '[S1] ...') title lookahead
+        const jsParamLookaheadTags: string[] = [];
+        const isJsParamDecl =
+          isJsMultilineChain ||
+          /^\s*(?:it|test)(?:\s*\.\s*(?:only|concurrent|sequential|fails|skip|skipIf))*\s*\.\s*(?:each|for)\b/.test(line);
+        if (isJsParamDecl) {
+          const maxAhead = Math.min(lines.length - 1, i + 30);
+          let sawTitleCallOpen = false;
+          for (let fwd = i + 1; fwd <= maxAhead; fwd++) {
+            const nxt = lines[fwd]!;
+            if (/^\s*(?:it|test|describe)\b/.test(nxt)) break;
+            if (sawTitleCallOpen) {
+              if (/^\s*['"`]/.test(nxt)) {
+                jsParamLookaheadTags.push(...extractTags(nxt));
+                break;
+              }
+              if (nxt.trim()) break;
+              continue;
+            }
+            if (/(?:`|\))\s*\(\s*['"`]/.test(nxt)) {
+              jsParamLookaheadTags.push(...extractTags(nxt));
+              break;
+            }
+            if (/(?:`|\))\s*\(\s*$/.test(nxt)) {
+              sawTitleCallOpen = true;
+            }
+          }
+        }
+        const tags = [...extractTags(line), ...precedingTags, ...pythonDocTags, ...jsParamLookaheadTags];
 
         for (const tag of tags) {
           seenAnyTag.add(tag);

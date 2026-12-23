@@ -268,17 +268,118 @@ export function maskCSharpCommentsAndStrings(raw: string): string {
   };
 
   let i = 0;
+  let atLineStart = true;
   while (i < len) {
+    // ECMA-334 §6.5.5 / §6.5.10: `#region`, `#endregion`, `#warning`, `#error` carry raw
+    // pp-message text to EOL and MUST NOT start `/* ... */` comments or string literals.
+    if (atLineStart && src[i] === '#') {
+      let lineEnd = src.indexOf('\n', i);
+      if (lineEnd === -1) lineEnd = len;
+      const ppSlice = src.slice(i, lineEnd);
+      if (/^#\s*(?:region|endregion|warning|error)\b/.test(ppSlice)) {
+        out.push(ppSlice);
+        i = lineEnd;
+        if (i < len && src[i] === '\n') {
+          out.push('\n');
+          i++;
+        }
+        atLineStart = true;
+        continue;
+      }
+    }
     const nextIdx = tryScanCommentOrLiteral(i);
     if (nextIdx !== -1) {
+      atLineStart = nextIdx > 0 && src[nextIdx - 1] === '\n';
       i = nextIdx;
       continue;
     }
-    out.push(src[i]!);
+    const ch = src[i]!;
+    out.push(ch);
+    if (ch === '\n') atLineStart = true;
+    else if (ch !== ' ' && ch !== '\t' && ch !== '\r') atLineStart = false;
     i++;
   }
 
   return out.join('');
+}
+
+interface CSharpScanState {
+  fileScopedNs: string | null;
+  braceDepth: number;
+  parenDepth: number;
+  bracketDepth: number;
+  blockNsStack: Array<{ depth: number; name: string }>;
+  typeBraceStack: number[];
+  pendingBlockNs: string | null;
+  pendingTypeBody: boolean;
+  pendingModifiers: string[];
+  pendingNsCollect: boolean;
+  pendingNsParts: string[];
+}
+
+interface CSharpPpFrame {
+  entry: CSharpScanState;
+  condNorm: string;
+  hasElse: boolean;
+  skipActive: boolean;
+  branchTaken: boolean;
+  branchEndStates: Array<{ condNorm: string; state: CSharpScanState }>;
+}
+
+const CS_PP_LINE_RE =
+  /^\s*#\s*(if|elif|else|endif|region|endregion|pragma|nullable|define|undef|line|error|warning)\b(.*)$/;
+
+function cloneScanState(s: CSharpScanState): CSharpScanState {
+  return {
+    fileScopedNs: s.fileScopedNs,
+    braceDepth: s.braceDepth,
+    parenDepth: s.parenDepth,
+    bracketDepth: s.bracketDepth,
+    blockNsStack: s.blockNsStack.map((b) => ({ ...b })),
+    typeBraceStack: [...s.typeBraceStack],
+    pendingBlockNs: s.pendingBlockNs,
+    pendingTypeBody: s.pendingTypeBody,
+    pendingModifiers: [...s.pendingModifiers],
+    pendingNsCollect: s.pendingNsCollect,
+    pendingNsParts: [...s.pendingNsParts]
+  };
+}
+
+function unwrapOuterParens(rawExpr: string): string {
+  let expr = rawExpr.trim();
+  while (expr.startsWith('(') && expr.endsWith(')')) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let i = 0; i < expr.length; i++) {
+      if (expr[i] === '(') depth++;
+      else if (expr[i] === ')') {
+        depth--;
+        if (depth === 0 && i < expr.length - 1) {
+          wrapsWhole = false;
+          break;
+        }
+      }
+    }
+    if (!wrapsWhole || depth !== 0) break;
+    expr = expr.slice(1, -1).trim();
+  }
+  return expr;
+}
+
+function normalizePpCondKey(rawExpr: string): string {
+  return unwrapOuterParens(rawExpr).replace(/\s+/g, '');
+}
+
+function negatePpCondKey(normCond: string): string {
+  if (!normCond) return '';
+  return normCond.startsWith('!') ? normCond.slice(1) : `!${normCond}`;
+}
+
+function classifyStaticPpCond(rawExpr: string): 'true' | 'false' | 'dynamic' {
+  const expr = unwrapOuterParens(rawExpr).replace(/\s+/g, '');
+  if (expr === 'false' || expr === '!true' || expr === '0') return 'false';
+  if (expr === 'true' || expr === '!false' || expr === '1') return 'true';
+  return 'dynamic';
 }
 
 export function extractCSharpTypesWithNamespaces(rawSource: string): {
@@ -286,147 +387,290 @@ export function extractCSharpTypesWithNamespaces(rawSource: string): {
   hasPartial: boolean;
 } {
   const masked = maskCSharpCommentsAndStrings(rawSource);
-  const hasPartial = /\bpartial\s+(?:(?:sealed|abstract|static|readonly|ref)\s+)*(?:class|record|struct)\b/.test(
-    masked
-  );
-
+  const lines = masked.split('\n');
   const types: CSharpTypeDecl[] = [];
-  let fileScopedNs: string | null = null;
-  const blockNsStack: Array<{ depth: number; name: string }> = [];
-  const typeBraceStack: number[] = [];
-  let braceDepth = 0;
-  let parenDepth = 0;
-  let bracketDepth = 0;
+  const seenTypeKeys = new Set<string>();
+  let state: CSharpScanState = {
+    fileScopedNs: null,
+    braceDepth: 0,
+    parenDepth: 0,
+    bracketDepth: 0,
+    blockNsStack: [],
+    typeBraceStack: [],
+    pendingBlockNs: null,
+    pendingTypeBody: false,
+    pendingModifiers: [],
+    pendingNsCollect: false,
+    pendingNsParts: []
+  };
 
-  const tokenRe = /[{}();,:.\[\]]|[A-Za-z_][A-Za-z0-9_]*/g;
-  const tokens: string[] = [];
-  for (const m of masked.matchAll(tokenRe)) {
-    tokens.push(m[0]!);
-  }
-
-  let pendingBlockNs: string | null = null;
-  let pendingTypeBody = false;
+  const ppStack: CSharpPpFrame[] = [];
+  const unmatchedOpenDelta = new Map<string, number>();
+  const activeLinesForPartial: string[] = [];
+  const tokenRe = /[{}();,:.\[\]=]|@?[A-Za-z_][A-Za-z0-9_]*/g;
+  const isCurrentlySkipped = (): boolean => ppStack.some((f) => f.skipActive);
 
   const currentNamespace = (): string => {
     const parts: string[] = [];
-    if (fileScopedNs) parts.push(fileScopedNs);
-    for (const b of blockNsStack) parts.push(b.name);
+    if (state.fileScopedNs) parts.push(state.fileScopedNs);
+    for (const b of state.blockNsStack) parts.push(b.name);
     return parts.join('.');
   };
 
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i]!;
-    if (tok === '(') {
-      parenDepth++;
-      continue;
-    }
-    if (tok === ')') {
-      parenDepth = Math.max(0, parenDepth - 1);
-      continue;
-    }
-    if (tok === '[') {
-      bracketDepth++;
-      continue;
-    }
-    if (tok === ']') {
-      bracketDepth = Math.max(0, bracketDepth - 1);
-      continue;
-    }
-    if (tok === '{') {
-      braceDepth++;
-      if (parenDepth === 0 && bracketDepth === 0) {
-        if (pendingBlockNs) {
-          blockNsStack.push({ depth: braceDepth, name: pendingBlockNs });
-          pendingBlockNs = null;
+  for (const line of lines) {
+    const ppMatch = line.match(CS_PP_LINE_RE);
+    if (ppMatch) {
+      const directive = ppMatch[1]!;
+      const rest = ppMatch[2] ?? '';
+      if (directive === 'if') {
+        const parentSkipped = isCurrentlySkipped();
+        const cond = classifyStaticPpCond(rest);
+        ppStack.push({
+          entry: cloneScanState(state),
+          condNorm: normalizePpCondKey(rest),
+          hasElse: false,
+          skipActive: parentSkipped || cond === 'false',
+          branchTaken: !parentSkipped && cond === 'true',
+          branchEndStates: []
+        });
+      } else if (directive === 'elif') {
+        if (ppStack.length > 0) {
+          const top = ppStack[ppStack.length - 1]!;
+          const parentSkipped = ppStack.slice(0, -1).some((f) => f.skipActive);
+          if (!top.skipActive) {
+            top.branchEndStates.push({ condNorm: top.condNorm, state: cloneScanState(state) });
+          }
+          top.condNorm = normalizePpCondKey(rest);
+          const cond = classifyStaticPpCond(rest);
+          if (parentSkipped || top.branchTaken || cond === 'false') {
+            top.skipActive = true;
+          } else {
+            top.skipActive = false;
+            if (cond === 'true') top.branchTaken = true;
+          }
+          state = cloneScanState(top.entry);
         }
-        if (pendingTypeBody) {
-          typeBraceStack.push(braceDepth);
-          pendingTypeBody = false;
+      } else if (directive === 'else') {
+        if (ppStack.length > 0) {
+          const top = ppStack[ppStack.length - 1]!;
+          const parentSkipped = ppStack.slice(0, -1).some((f) => f.skipActive);
+          if (!top.skipActive) {
+            top.branchEndStates.push({ condNorm: top.condNorm, state: cloneScanState(state) });
+          }
+          top.hasElse = true;
+          top.condNorm = negatePpCondKey(top.condNorm);
+          top.skipActive = parentSkipped || top.branchTaken;
+          state = cloneScanState(top.entry);
+        }
+      } else if (directive === 'endif') {
+        if (ppStack.length > 0) {
+          const top = ppStack.pop()!;
+          if (!top.skipActive) {
+            top.branchEndStates.push({ condNorm: top.condNorm, state: cloneScanState(state) });
+          }
+          if (top.branchEndStates.length === 0) {
+            state = cloneScanState(top.entry);
+          } else if (top.hasElse || top.branchEndStates.length >= 2) {
+            // Multiple mutually exclusive branches: pick minimum braceDepth to prevent drift
+            // and record any positive extra-open delta on skipped alternative conditions
+            // so paired `#if COND } #endif` closures never under-decrement enclosing classes.
+            let chosen = top.branchEndStates[0]!;
+            for (const cand of top.branchEndStates.slice(1)) {
+              if (cand.state.braceDepth < chosen.state.braceDepth) chosen = cand;
+            }
+            for (const cand of top.branchEndStates) {
+              const extra = cand.state.braceDepth - chosen.state.braceDepth;
+              if (extra > 0 && cand.condNorm) {
+                unmatchedOpenDelta.set(
+                  cand.condNorm,
+                  (unmatchedOpenDelta.get(cand.condNorm) ?? 0) + extra
+                );
+              }
+            }
+            state = cloneScanState(chosen.state);
+          } else {
+            const only = top.branchEndStates[0]!;
+            const delta = only.state.braceDepth - top.entry.braceDepth;
+            if (delta < 0 && only.condNorm) {
+              const pending = unmatchedOpenDelta.get(only.condNorm) ?? 0;
+              if (pending >= -delta) {
+                unmatchedOpenDelta.set(only.condNorm, pending + delta);
+                state = cloneScanState(top.entry);
+              } else {
+                state = cloneScanState(only.state);
+              }
+            } else {
+              state = cloneScanState(only.state);
+            }
+          }
         }
       }
-      continue;
-    }
-    if (tok === '}') {
-      while (typeBraceStack.length > 0 && typeBraceStack[typeBraceStack.length - 1] === braceDepth) {
-        typeBraceStack.pop();
-      }
-      while (blockNsStack.length > 0 && blockNsStack[blockNsStack.length - 1]!.depth === braceDepth) {
-        blockNsStack.pop();
-      }
-      braceDepth = Math.max(0, braceDepth - 1);
-      continue;
-    }
-    if (tok === ';') {
-      if (parenDepth === 0 && bracketDepth === 0) {
-        pendingTypeBody = false;
-        pendingBlockNs = null;
-      }
+      // All preprocessor directive lines (#if/#region/#pragma/#warning/...) are excluded from C# code tokens
       continue;
     }
 
-    if (tok === 'namespace' && typeBraceStack.length === 0 && parenDepth === 0 && bracketDepth === 0) {
-      const segs: string[] = [];
-      let k = i + 1;
-      if (k < tokens.length && SAFE_CS_IDENT_RE.test(tokens[k]!)) {
-        segs.push(tokens[k]!);
-        k++;
-        while (k + 1 < tokens.length && tokens[k] === '.' && SAFE_CS_IDENT_RE.test(tokens[k + 1]!)) {
-          segs.push(tokens[k + 1]!);
-          k += 2;
-        }
-      }
-      const nsName = segs.join('.');
-      const terminator = tokens[k];
-      if (nsName && SAFE_CS_FQN_RE.test(nsName)) {
-        if (terminator === ';') {
-          if (braceDepth === 0) fileScopedNs = nsName;
-          i = k;
-        } else if (terminator === '{') {
-          pendingBlockNs = nsName;
-          i = k - 1;
-        }
-      }
+    if (isCurrentlySkipped()) {
       continue;
     }
+    activeLinesForPartial.push(line);
 
-    if (
-      parenDepth === 0 &&
-      bracketDepth === 0 &&
-      (tok === 'class' || tok === 'record' || tok === 'struct' || tok === 'interface' || tok === 'enum')
-    ) {
-      const prev = i > 0 ? tokens[i - 1]! : '';
-      if (prev === ':' || prev === ',' || prev === 'record') continue;
+    const tokens: string[] = [];
+    for (const m of line.matchAll(tokenRe)) {
+      tokens.push(m[0]!);
+    }
 
-      let nameIdx = i + 1;
-      if (tok === 'record' && (tokens[nameIdx] === 'class' || tokens[nameIdx] === 'struct')) {
-        nameIdx++;
-      }
-      const name = tokens[nameIdx];
-      if (!name || !SAFE_CS_IDENT_RE.test(name)) continue;
-
-      const modifiers: string[] = [];
-      for (let j = i - 1; j >= 0; j--) {
-        const cand = tokens[j]!;
-        if (CS_MODIFIERS.has(cand)) {
-          modifiers.unshift(cand);
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]!;
+      if (state.pendingNsCollect) {
+        if (tok === ';' || tok === '{') {
+          const nsName = state.pendingNsParts.join('');
+          state.pendingNsCollect = false;
+          state.pendingNsParts = [];
+          if (nsName && SAFE_CS_FQN_RE.test(nsName)) {
+            if (tok === ';') {
+              if (state.braceDepth === 0) state.fileScopedNs = nsName;
+              continue;
+            }
+            state.pendingBlockNs = nsName;
+            // Fall through to handle `{` below
+          }
+        } else if (tok === '.' || SAFE_CS_IDENT_RE.test(tok)) {
+          state.pendingNsParts.push(tok);
+          continue;
         } else {
-          break;
+          state.pendingNsCollect = false;
+          state.pendingNsParts = [];
         }
       }
 
-      const ns = currentNamespace();
-      const fqn = ns ? `${ns}.${name}` : name;
-      types.push({
-        kind: tok,
-        name,
-        fqn,
-        modifiers,
-        isNested: typeBraceStack.length > 0
-      });
-      pendingTypeBody = true;
-      i = nameIdx;
+      if (tok === '(') {
+        state.parenDepth++;
+        continue;
+      }
+      if (tok === ')') {
+        state.parenDepth = Math.max(0, state.parenDepth - 1);
+        continue;
+      }
+      if (tok === '[') {
+        state.bracketDepth++;
+        continue;
+      }
+      if (tok === ']') {
+        state.bracketDepth = Math.max(0, state.bracketDepth - 1);
+        continue;
+      }
+      if (tok === '{') {
+        state.braceDepth++;
+        if (state.parenDepth === 0 && state.bracketDepth === 0) {
+          state.pendingModifiers = [];
+          if (state.pendingBlockNs) {
+            state.blockNsStack.push({ depth: state.braceDepth, name: state.pendingBlockNs });
+            state.pendingBlockNs = null;
+          }
+          if (state.pendingTypeBody) {
+            state.typeBraceStack.push(state.braceDepth);
+            state.pendingTypeBody = false;
+          }
+        }
+        continue;
+      }
+      if (tok === '}') {
+        while (
+          state.typeBraceStack.length > 0 &&
+          state.typeBraceStack[state.typeBraceStack.length - 1] === state.braceDepth
+        ) {
+          state.typeBraceStack.pop();
+        }
+        while (
+          state.blockNsStack.length > 0 &&
+          state.blockNsStack[state.blockNsStack.length - 1]!.depth === state.braceDepth
+        ) {
+          state.blockNsStack.pop();
+        }
+        state.braceDepth = Math.max(0, state.braceDepth - 1);
+        state.pendingModifiers = [];
+        continue;
+      }
+      if (tok === ';') {
+        if (state.parenDepth === 0 && state.bracketDepth === 0) {
+          state.pendingTypeBody = false;
+          state.pendingBlockNs = null;
+          state.pendingModifiers = [];
+        }
+        continue;
+      }
+
+      if (state.parenDepth > 0 || state.bracketDepth > 0) {
+        continue;
+      }
+
+      if (tok === 'namespace' && state.typeBraceStack.length === 0) {
+        state.pendingModifiers = [];
+        state.pendingNsCollect = true;
+        state.pendingNsParts = [];
+        continue;
+      }
+
+      if (CS_MODIFIERS.has(tok)) {
+        state.pendingModifiers.push(tok);
+        continue;
+      }
+
+      if (tok === 'class' || tok === 'record' || tok === 'struct' || tok === 'interface' || tok === 'enum') {
+        const prev = i > 0 ? tokens[i - 1]! : '';
+        if (prev === ':' || prev === ',' || prev === 'record' || prev === 'from' || prev === 'var') {
+          state.pendingModifiers = [];
+          continue;
+        }
+
+        let nameIdx = i + 1;
+        if (tok === 'record' && (tokens[nameIdx] === 'class' || tokens[nameIdx] === 'struct')) {
+          nameIdx++;
+        }
+        const name = tokens[nameIdx];
+        const nextAfterName = tokens[nameIdx + 1] ?? '';
+        if (
+          !name ||
+          name.startsWith('@') ||
+          !SAFE_CS_IDENT_RE.test(name) ||
+          name === 'in' ||
+          nextAfterName === '='
+        ) {
+          state.pendingModifiers = [];
+          continue;
+        }
+
+        const modifiers = [...state.pendingModifiers];
+        state.pendingModifiers = [];
+
+        const ns = currentNamespace();
+        const fqn = ns ? `${ns}.${name}` : name;
+        const isNested = state.typeBraceStack.length > 0;
+        const dedupeKey = `${tok}:${fqn}:${isNested ? '1' : '0'}`;
+        if (!seenTypeKeys.has(dedupeKey)) {
+          seenTypeKeys.add(dedupeKey);
+          types.push({
+            kind: tok,
+            name,
+            fqn,
+            modifiers,
+            isNested
+          });
+        }
+        state.pendingTypeBody = true;
+        i = nameIdx;
+        continue;
+      }
+
+      // Any non-modifier, non-type token resets pending modifiers
+      state.pendingModifiers = [];
     }
   }
+
+  const hasPartial =
+    /\bpartial\s+(?:(?:sealed|abstract|static|readonly|ref)\s+)*(?:class|record|struct)\b/.test(
+      activeLinesForPartial.join('\n')
+    );
 
   return { types, hasPartial };
 }

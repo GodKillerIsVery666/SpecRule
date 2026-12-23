@@ -16,11 +16,30 @@ import {
   getSpecIndexPath
 } from '../core/spec-index/helpers.js';
 import { buildStoreIndexEntries } from '../core/spec-index/store-sync.js';
+import { extractInvariantsFromMarkdown, normalizeInvariantKey } from '../core/traceability/spec-tags.js';
 import type {
   ContractTestBaseline,
   SpecIndexEntry,
   SpecIndexFile
 } from '../core/spec-index/types.js';
+
+export const LIVING_SPEC_LINE_WARN_THRESHOLD = 400;
+export const LIVING_SPEC_INVARIANT_WARN_THRESHOLD = 20;
+
+export interface LivingSpecHygieneFinding {
+  capability: string;
+  specPath: string;
+  lineCount: number;
+  uniqueInvariants: number;
+  duplicateInvariants: number;
+  reasons: string[];
+}
+
+export interface LivingSpecsHygieneHealth {
+  status: 'ok' | 'warn';
+  findings: LivingSpecHygieneFinding[];
+  detail: string;
+}
 
 export interface SpecIndexHealth {
   status: 'ok' | 'warn' | 'fail';
@@ -485,5 +504,84 @@ export function repairSpecIndexSafely(
   return {
     writtenPath: toPosixPath(path.relative(projectRoot, indexPath)),
     capabilitiesCount: livingCaps.length
+  };
+}
+
+/**
+ * Read-only Week-3 longevity / anti-bloat inspection across `specrule/specs/<cap>/spec.md`.
+ * Flags living specs exceeding soft line/invariant thresholds or containing duplicate normalized
+ * invariants. Advisory ONLY (`warn`); NEVER auto-mutated by `specrule doctor --fix`.
+ */
+export function inspectLivingSpecsHygiene(projectRoot: string): LivingSpecsHygieneHealth {
+  const { capabilities: livingCaps } = scanLivingSpecCapabilities(projectRoot);
+  if (livingCaps.length === 0) {
+    return {
+      status: 'ok',
+      findings: [],
+      detail: 'Clean (no living specs yet)'
+    };
+  }
+
+  const findings: LivingSpecHygieneFinding[] = [];
+  const specsDir = getLivingSpecsDir(projectRoot);
+
+  for (const cap of livingCaps) {
+    const specFile = path.join(specsDir, cap, 'spec.md');
+    if (hasUnsafeSymlinkPath(projectRoot, specFile)) continue;
+    let markdown = '';
+    try {
+      markdown = fs.readFileSync(specFile, 'utf8');
+    } catch {
+      continue;
+    }
+    const normalizedMd = markdown.replace(/\r\n/g, '\n').replace(/\n$/, '');
+    const lineCount = normalizedMd ? normalizedMd.split('\n').length : 0;
+    const rawInvs = extractInvariantsFromMarkdown(markdown, { deduplicate: false });
+    const seen = new Set<string>();
+    let duplicateInvariants = 0;
+    for (const inv of rawInvs) {
+      const key = normalizeInvariantKey(inv);
+      if (!key) continue;
+      if (seen.has(key)) duplicateInvariants++;
+      else seen.add(key);
+    }
+    const uniqueInvariants = seen.size;
+    const reasons: string[] = [];
+    if (lineCount > LIVING_SPEC_LINE_WARN_THRESHOLD) {
+      reasons.push(`${lineCount} lines (>${LIVING_SPEC_LINE_WARN_THRESHOLD})`);
+    }
+    if (uniqueInvariants > LIVING_SPEC_INVARIANT_WARN_THRESHOLD) {
+      reasons.push(`${uniqueInvariants} invariants (>${LIVING_SPEC_INVARIANT_WARN_THRESHOLD})`);
+    }
+    if (duplicateInvariants > 0) {
+      reasons.push(`${duplicateInvariants} duplicate invariant(s)`);
+    }
+    if (reasons.length > 0) {
+      findings.push({
+        capability: cap,
+        specPath: `specrule/specs/${cap}/spec.md`,
+        lineCount,
+        uniqueInvariants,
+        duplicateInvariants,
+        reasons
+      });
+    }
+  }
+
+  if (findings.length === 0) {
+    return {
+      status: 'ok',
+      findings: [],
+      detail: `Healthy (${livingCaps.length} living spec(s), all <=${LIVING_SPEC_LINE_WARN_THRESHOLD} lines / <=${LIVING_SPEC_INVARIANT_WARN_THRESHOLD} invariants, 0 duplicate invariants)`
+    };
+  }
+
+  const summary = findings
+    .map((f) => `${f.capability} [${f.reasons.join(', ')}]`)
+    .join('; ');
+  return {
+    status: 'warn',
+    findings,
+    detail: `Advisory SPEC_BLOAT warning (read-only; never auto-edited by --fix): ${summary} — consider consolidating redundant prose or splitting capabilities.`
   };
 }

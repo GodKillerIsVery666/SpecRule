@@ -20,6 +20,7 @@ import {
   toPosixPath,
   UNIVERSAL_SKILLS_DIR
 } from '../core/paths.js';
+import { detectMultiModuleManualProbeAdvice } from '../core/probe-runner/multimodule-advisor.js';
 import { loadCachedStoreSpecs } from '../core/stores.js';
 import {
   auditCompetingPlanDirs,
@@ -35,6 +36,7 @@ import {
   inspectSpecIndexHealth,
   runDoctorAutoFix
 } from './doctor-fix.js';
+import { inspectLivingSpecsHygiene } from './doctor-spec-index.js';
 
 export interface DoctorCheck {
   name: string;
@@ -476,6 +478,25 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
     status: indexHealth.status,
     detail: indexHealth.detail
   });
+
+  const hygieneHealth = inspectLivingSpecsHygiene(projectRoot);
+  checks.push({
+    name: 'Living spec hygiene (anti-bloat)',
+    status: hygieneHealth.status,
+    detail: hygieneHealth.detail
+  });
+
+  const multiModAdvice = detectMultiModuleManualProbeAdvice(projectRoot);
+  if (multiModAdvice.detected) {
+    const hasConfiguredProbeCmd = Boolean(config.verification.probeCommand?.trim());
+    checks.push({
+      name: 'Multi-module probe config (manual-cmd)',
+      status: hasConfiguredProbeCmd ? 'ok' : 'warn',
+      detail: hasConfiguredProbeCmd
+        ? `Configured (${multiModAdvice.kind} via ${multiModAdvice.sourceFile}; verification.probeCommand is set)`
+        : `${multiModAdvice.summary}\n${multiModAdvice.yamlSnippet}`
+    });
+  }
 
   if (config.stores && config.stores.length > 0) {
     const storeState = loadCachedStoreSpecs(projectRoot, config);

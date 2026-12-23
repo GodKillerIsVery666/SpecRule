@@ -7,6 +7,10 @@ import { stripCommentsPreservingLiterals } from '../lexer.js';
 import { toPosixPath } from '../paths.js';
 import { isCommandSetTrusted } from '../trust.js';
 import { extractJvmTypesWithPackage } from './jvm-lexer.js';
+import {
+  detectMultiModuleManualProbeAdvice,
+  formatMultiModuleAdviceBlock
+} from './multimodule-advisor.js';
 import { FORBIDDEN_MOUNT_SEGMENTS, WIN_RESERVED_DEVICE_RE } from './types.js';
 
 export function isExecutableWorking(bin: string, args: string[] = ['--version']): boolean {
@@ -260,7 +264,11 @@ export function resolveTrustedProbeCommand(
   return { command: cfgProbeCmd, runnerKind: 'configured' };
 }
 
-export function buildCompiledProbeRunnerHint(changeId: string, relPath: string): string {
+export function buildCompiledProbeRunnerHint(
+  changeId: string,
+  relPath: string,
+  projectRoot?: string
+): string {
   const ext = path.extname(relPath).toLowerCase();
   const cmdHint =
     ext === '.rs'
@@ -278,11 +286,17 @@ export function buildCompiledProbeRunnerHint(changeId: string, relPath: string):
         : ext === '.rs'
           ? 'tests'
           : 'tests';
-  return (
+  const baseHint =
     `PROBE_RUNNER_REQUIRED: Native runner required for "${relPath}" (never falls back to node --test).\n` +
     `  Option 1 (Run probe): configure \`verification.probeTargetDir: "${dirExample}"\` (or add \`// specrule-probe-dir: ${dirExample}\` in probe) and run \`specrule probe ${changeId} --cmd "${cmdHint}"\` (or set trusted \`verification.probeCommand\`).\n` +
-    `  Option 2 (Explicit audit downgrade): \`specrule review ${changeId} --stage1 pass --stage2 pass --tier standard --override-tier "No local compiled probe runner" --reviewer host --notes "<summary>"\``
-  );
+    `  Option 2 (Explicit audit downgrade): \`specrule review ${changeId} --stage1 pass --stage2 pass --tier standard --override-tier "No local compiled probe runner" --reviewer host --notes "<summary>"\``;
+  if (projectRoot) {
+    const advice = detectMultiModuleManualProbeAdvice(projectRoot);
+    if (advice.detected) {
+      return `${baseHint}\n${formatMultiModuleAdviceBlock(advice)}`;
+    }
+  }
+  return baseHint;
 }
 
 export function computeMountedFileName(ext: string, rawContent: string, randHex: string): string {

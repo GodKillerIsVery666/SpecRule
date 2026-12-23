@@ -70,26 +70,117 @@ export function maskCommentsPreservingOffsets(
     }
 
     // c-family
-    if (ch === '"' || ch === "'" || ch === '`') {
-      out[i] = ch;
-      i++;
-      while (i < n) {
-        out[i] = text[i]!;
-        if (text[i] === '\\' && i + 1 < n) {
-          out[i + 1] = text[i + 1]!;
-          i += 2;
+    const copyQuotedPreservingOffsets = (startIdx: number, q: '"' | "'"): number => {
+      out[startIdx] = q;
+      let k = startIdx + 1;
+      while (k < n) {
+        out[k] = text[k]!;
+        if (text[k] === '\\' && k + 1 < n) {
+          out[k + 1] = text[k + 1]!;
+          k += 2;
           continue;
         }
-        if (text[i] === ch) {
-          i++;
+        if (text[k] === q || text[k] === '\n') {
+          k++;
           break;
         }
-        if (ch !== '`' && text[i] === '\n') {
-          i++;
-          break;
-        }
-        i++;
+        k++;
       }
+      return k;
+    };
+
+    const copyTemplatePreservingOffsets = (startIdx: number): number => {
+      out[startIdx] = '`';
+      let k = startIdx + 1;
+      while (k < n) {
+        const c = text[k]!;
+        if (c === '\\' && k + 1 < n) {
+          out[k] = c;
+          out[k + 1] = text[k + 1]!;
+          k += 2;
+          continue;
+        }
+        if (c === '`') {
+          out[k] = c;
+          return k + 1;
+        }
+        if (c === '$' && text[k + 1] === '{') {
+          out[k] = '$';
+          out[k + 1] = '{';
+          k += 2;
+          let depth = 1;
+          let innerPrevNonWs = '{';
+          while (k < n && depth > 0) {
+            const ic = text[k]!;
+            const inext = text[k + 1];
+            if (ic === '"' || ic === "'") {
+              k = copyQuotedPreservingOffsets(k, ic);
+              innerPrevNonWs = ic;
+              continue;
+            }
+            if (ic === '`') {
+              k = copyTemplatePreservingOffsets(k);
+              innerPrevNonWs = '`';
+              continue;
+            }
+            if (ic === '/' && inext === '/') {
+              while (k < n && text[k] !== '\n') {
+                out[k] = ' ';
+                k++;
+              }
+              continue;
+            }
+            if (ic === '/' && inext === '*') {
+              out[k] = ' ';
+              out[k + 1] = ' ';
+              k += 2;
+              while (k < n) {
+                if (text[k] === '*' && text[k + 1] === '/') {
+                  out[k] = ' ';
+                  out[k + 1] = ' ';
+                  k += 2;
+                  break;
+                }
+                out[k] = text[k] === '\n' ? '\n' : ' ';
+                k++;
+              }
+              continue;
+            }
+            if (ic === '/' && canPrecedeJsRegexLiteral(innerPrevNonWs)) {
+              const reEnd = findJsRegexLiteralEnd(text, k);
+              if (reEnd !== -1) {
+                for (let r = k; r <= reEnd; r++) out[r] = text[r]!;
+                k = reEnd + 1;
+                innerPrevNonWs = '/';
+                continue;
+              }
+            }
+            out[k] = ic;
+            if (ic === '{') {
+              depth++;
+              innerPrevNonWs = '{';
+            } else if (ic === '}') {
+              depth--;
+              innerPrevNonWs = '}';
+            } else if (!/\s/.test(ic)) {
+              innerPrevNonWs = ic;
+            }
+            k++;
+          }
+          continue;
+        }
+        out[k] = c;
+        k++;
+      }
+      return k;
+    };
+
+    if (ch === '"' || ch === "'") {
+      i = copyQuotedPreservingOffsets(i, ch);
+      continue;
+    }
+    if (ch === '`') {
+      i = copyTemplatePreservingOffsets(i);
       continue;
     }
     if (ch === '/' && next === '/') {
@@ -114,6 +205,19 @@ export function maskCommentsPreservingOffsets(
         i++;
       }
       continue;
+    }
+    if (ch === '/') {
+      let p = i - 1;
+      while (p >= 0 && /\s/.test(out[p] ?? text[p]!)) p--;
+      const prevNonWs = p >= 0 ? (out[p] ?? text[p]!) : '';
+      if (canPrecedeJsRegexLiteral(prevNonWs)) {
+        const reEnd = findJsRegexLiteralEnd(text, i);
+        if (reEnd !== -1) {
+          for (let r = i; r <= reEnd; r++) out[r] = text[r]!;
+          i = reEnd + 1;
+          continue;
+        }
+      }
     }
     out[i] = ch;
     i++;

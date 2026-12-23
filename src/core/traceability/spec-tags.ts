@@ -49,7 +49,11 @@ export function normalizeInvariantKey(text: string): string {
  * Extracts explicit `### Invariant:` / `### 不变量:` lines from any SpecRule spec markdown
  * (ignoring HTML placeholder comments and deduplicating in order via NFKC normalization).
  */
-export function extractInvariantsFromMarkdown(markdown: string): string[] {
+export function extractInvariantsFromMarkdown(
+  markdown: string,
+  options: { deduplicate?: boolean } = {}
+): string[] {
+  const deduplicate = options.deduplicate !== false;
   // Mask fenced code blocks & strip closed HTML comments strictly outside code spans
   const withoutComments = stripHtmlCommentsOutsideCode(markdown);
   const lines = withoutComments.replace(/\r\n/g, '\n').split('\n');
@@ -74,10 +78,14 @@ export function extractInvariantsFromMarkdown(markdown: string): string[] {
         ? `${inlineTitle}: ${detail}`
         : inlineTitle || detail;
     if (combined) {
-      const key = normalizeInvariantKey(combined);
-      if (!seen.has(key)) {
-        seen.add(key);
+      if (!deduplicate) {
         invariants.push(combined);
+      } else {
+        const key = normalizeInvariantKey(combined);
+        if (!seen.has(key)) {
+          seen.add(key);
+          invariants.push(combined);
+        }
       }
     }
   }

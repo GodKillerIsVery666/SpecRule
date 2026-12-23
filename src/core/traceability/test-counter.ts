@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { scanJsLiveTestBlockSpans } from '../red-receipt/block-extract.js';
+import { maskCommentsPreservingOffsets } from '../red-receipt/import-lexer.js';
 import { RUST_CHAR_LIT_RE } from './types.js';
 
 export function countTestCasesLegacyV1(content: string): number {
@@ -262,17 +264,70 @@ export function stripCommentsAndStringBodies(code: string, lang: CountLang): str
       }
     }
 
-    // JS/TS/Go template or backtick raw string `...`
+    // JS/TS/Go template or backtick raw string `...` (JS supports nested `${...}` expressions)
     if ((lang === 'js' || lang === 'go') && ch === '`') {
-      out += '`';
-      let j = i + 1;
-      while (j < len) {
-        if (lang === 'js' && src[j] === '\\') { j += 2; continue; }
-        if (src[j] === '`') break;
-        j++;
-      }
-      appendBlankPreservingNewlines(i + 1, Math.min(j, len));
-      if (j < len && src[j] === '`') { out += '`'; i = j; } else { i = len - 1; }
+      const consumeJsTemplateBody = (startIdx: number): number => {
+        out += '`';
+        let k = startIdx + 1;
+        while (k < len) {
+          const c = src[k]!;
+          if (lang === 'js' && c === '\\' && k + 1 < len) {
+            out += src[k + 1] === '\n' ? '\n' : '  ';
+            k += 2;
+            continue;
+          }
+          if (c === '`') {
+            out += '`';
+            return k;
+          }
+          if (lang === 'js' && c === '$' && src[k + 1] === '{') {
+            out += '  ';
+            k += 2;
+            let braceDepth = 1;
+            while (k < len && braceDepth > 0) {
+              const ic = src[k]!;
+              if (ic === '"' || ic === "'") {
+                out += ' ';
+                k++;
+                while (k < len && src[k] !== '\n') {
+                  if (src[k] === '\\' && k + 1 < len) { out += '  '; k += 2; continue; }
+                  out += ' ';
+                  if (src[k] === ic) { k++; break; }
+                  k++;
+                }
+                continue;
+              }
+              if (ic === '`') {
+                k = consumeJsTemplateBody(k) + 1;
+                continue;
+              }
+              if (ic === '/' && src[k + 1] === '/') {
+                while (k < len && src[k] !== '\n') { out += ' '; k++; }
+                continue;
+              }
+              if (ic === '/' && src[k + 1] === '*') {
+                out += '  ';
+                k += 2;
+                while (k < len) {
+                  if (src[k] === '*' && src[k + 1] === '/') { out += '  '; k += 2; break; }
+                  out += src[k] === '\n' ? '\n' : ' ';
+                  k++;
+                }
+                continue;
+              }
+              if (ic === '{') braceDepth++;
+              else if (ic === '}') braceDepth--;
+              out += ic === '\n' ? '\n' : ' ';
+              k++;
+            }
+            continue;
+          }
+          out += c === '\n' ? '\n' : ' ';
+          k++;
+        }
+        return len - 1;
+      };
+      i = consumeJsTemplateBody(i);
       continue;
     }
 
@@ -354,17 +409,8 @@ export function countTestCases(content: string, filePath?: string): number {
   let count = 0;
 
   if (lang === 'js') {
-    for (const line of lines) {
-      if (
-        /^\s*(?:it|test)\s*\.\s*(?:skip|skipIf|todo)\b|^\s*(?:xit|xtest|describe)\b/.test(line)
-      ) {
-        continue;
-      }
-      if (/^\s*(?:it|test)(?:\s*\.\s*(?:only|each|concurrent))*\s*\(/.test(line)) {
-        count++;
-      }
-    }
-    return count;
+    const masked = maskCommentsPreservingOffsets(content.replace(/\r\n/g, '\n'), 'c-family');
+    return scanJsLiveTestBlockSpans(masked, { allowDynamicTitle: true }).length;
   }
 
   if (lang === 'python') {
