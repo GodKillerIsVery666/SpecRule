@@ -1,0 +1,48 @@
+id: v0100-jvm-part-b
+title: V0100 Jvm Part B
+mode: full
+phase: archive
+createdAt: 2026-12-23T03:55:54.860Z
+updatedAt: 2026-12-23T04:23:57.911Z
+baseSha: 73d973b7f97a921110d7763b2c7b1752761a92e2
+baseTree: b6806e0e672ae67710c3ce64cf73c3190d07af90
+verifiedAt: 2026-12-23T04:23:52.855Z
+verifiedFingerprint: 479f7327e597c144
+verifiedArtifactsFingerprint: 9b53ed63bdfaadf8
+verifiedCommandsDigest: ee6408ef5ab52de2
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T03:57:58.174Z
+  prodFingerprintAtRed: 93b9db4083ebb02a
+  testFiles:
+    - tests/v0100-jvm-part-b.test.ts
+  failedCount: 4
+probe:
+  probeHash: b275b439b24915e2
+  codeFingerprint: 479f7327e597c144
+  specHash: f209579bce67c9e0
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 10
+  durationMs: 3113
+  attempts: 1
+  updatedAt: 2026-12-23T04:20:44.309Z
+  probeFiles:
+    - specrule/changes/v0100-jvm-part-b/.probes/__sr_probe_v0100_part_b_sec.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0100-jvm-part-b/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 479f7327e597c144
+  artifactsFingerprint: 9b53ed63bdfaadf8
+  updatedAt: 2026-12-23T04:23:56.018Z
+  notes: Roundtable v68 unanimous conditional GO (Opus 5.6 + Fable 5.2 + Neon,
+    gated on 5/5 3-OS CI green); blind audit B Probe Hash b275b439b24915e2
+    verified 4/4 PASS (10/10); 6 P0 + 2 P1 + 3 P2 + v68 R1
+    fingerprint/dry-run/Windows-backslash/subproject-stdout/git-sandbox-isolation
+    fixes verified.

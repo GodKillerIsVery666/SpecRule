@@ -86,9 +86,9 @@ describe('v0.10.0 Part A: 0.n.x policy, out-of-repo JVM launcher, Maven native p
   });
 
   it('[S3] enables Java Maven single-module native auto-probe while failing closed on multi-module, .mvn hooks, unicode escapes, text-block spoofing, and class collisions', () => {
-    // 1. LanguageDriver honesty: java -> native (single-module Maven), kotlin & cpp still manual-cmd in Part A
+    // 1. LanguageDriver honesty: java & kotlin -> native (single-module Maven/Gradle), cpp permanent manual-cmd
     expect(getLanguageDriverById('java')?.autoProbe).toBe('native');
-    expect(getLanguageDriverById('kotlin')?.autoProbe).toBe('manual-cmd');
+    expect(getLanguageDriverById('kotlin')?.autoProbe).toBe('native');
     expect(getLanguageDriverById('cpp')?.autoProbe).toBe('manual-cmd');
 
     // 2. Java text-block literal must NOT spoof prod code reference

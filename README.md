@@ -103,7 +103,7 @@ SpecRule 采用轻量零依赖词法状态机（跳过字符串/URL/模板/注�
 | **Rust** | `Cargo.toml`（`cargo test`/`clippy`/`build`） | `#[test]` / `#[tokio::test]` | `assert!` / `assert_eq!` / `assert_ne!` | 零配置挂载 `tests/sr_probe_exec_*.rs` 并运行 `cargo test --test`（零改 `Cargo.toml`，`finally` 自动清理） |
 | **C / C++** | `CMakeLists.txt`（`ctest` / `cmake --build`） | `void test_*` / `TEST` / `TEST_F` / `TEST_CASE` | `TEST_ASSERT_*` / `EXPECT_*` / `ASSERT_*` / `REQUIRE`（支持受信任 `ctest -R` 单目标 RED） | `manual-cmd`（长期诚实边界：绝不入侵改写 `CMakeLists.txt`，通过 `probeTargetDir` + `--cmd` / 受信任 `probeCommand` 执行并自动清理） |
 | **C# / .NET** | `*.sln` / `*.csproj`（`dotnet test`/`build`） | `[Fact]` / `[Theory]` / `[Test]` / `[TestMethod]` | `Assert.*`（支持受信任 `dotnet test --filter` 单目标 RED） | `native`（单测试 SDK-style `.csproj` 零配置自动挂载并 `shell: false` 运行 `dotnet test --filter`，禁 `partial`/类名碰撞与 0 测试假绿；多项目自动 fail-closed 要求 `probeTargetDir`） |
-| **Java / Kotlin** | `pom.xml` / `build.gradle*`（`mvn`/`gradle`） | `@Test` | `Assertions.*` / `Assert.*`（支持受信任 `mvn -Dtest=` / `gradle --tests` 单目标 RED） | `manual-cmd`：`probeTargetDir` 临时挂载（自动对齐 `public class` 文件名并禁覆盖既有文件）+ `--cmd "mvn test -Dtest=SrProbe*"` |
+| **Java / Kotlin** | `pom.xml` / `build.gradle*`（`mvn`/`gradle`） | `@Test` | `Assertions.*` / `Assert.*`（仓外 `shell: false` 启动器，支持受信任 `mvn -Dtest=` / `gradle --tests` 单目标 RED） | `native`（单模块 Maven/Gradle 零配置自动挂载并 `shell: false` 执行，含锚定 Surefire 计数与 Gradle 新鲜 `TEST-<fqn>.xml` 磁盘防伪；多模块/混编自动 fail-closed 回退 `manual-cmd`） |
 | **其他任意语言**（Zig/Swift/Ruby/PHP/Lua…） | 在 `specrule/config.yaml` 配置任意命令 | 测试文件注释写 `@spec S1` 通用兜底 | 文件级 SHA-256 守恒 | `--cmd "<原生测试命令>"` |
 
 ---

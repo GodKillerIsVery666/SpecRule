@@ -11,6 +11,11 @@ import { CHANGE_META_FILE, getChangeDir, isValidChangeId, toPosixPath } from '..
 import { readChangeMetadata } from '../validator.js';
 import { discoverSingleCSharpTestProject, isDotnetZeroTestOutput } from './csharp-probe.js';
 import {
+  resolveGradlePromoteDirRel,
+  verifyGradleProbeXmlResults,
+  verifyGradleStdoutExecution
+} from './gradle-probe.js';
+import {
   extractJvmTypesWithPackage,
   isMavenSurefireZeroTestOutput,
   resolveMavenPromoteDirRel
@@ -73,7 +78,10 @@ export async function runChangeProbes(
     env,
     isUnittestFallback,
     isDotnetNative,
-    isMavenNative
+    isMavenNative,
+    isGradleNative,
+    isGradleStdoutGuard,
+    gradleExpectedFqns
   } = runnerPlan;
 
   let runResult: { exitCode: number; timedOut: boolean; durationMs: number; output: string };
@@ -81,7 +89,7 @@ export async function runChangeProbes(
     runResult = await execCommandWithTimeout(
       command,
       projectRoot,
-      options.timeoutMs ?? 60_000,
+      options.timeoutMs ?? (isGradleNative || isGradleStdoutGuard ? 120_000 : 60_000),
       env,
       argv
     );
@@ -109,6 +117,29 @@ export async function runChangeProbes(
       exitCode: 5,
       output: `${runResult.output}\nPROBE_INVALID: Maven Surefire executed 0 matching probe tests (ensure a top-level concrete test class with @Test methods exists and is not skipped).`
     };
+  }
+  if (isGradleNative && runResult.exitCode === 0) {
+    const gradleXmlCheck = verifyGradleProbeXmlResults(
+      projectRoot,
+      gradleExpectedFqns ?? [],
+      runResult.output
+    );
+    if (!gradleXmlCheck.ok) {
+      runResult = {
+        ...runResult,
+        exitCode: 5,
+        output: `${runResult.output}\nPROBE_INVALID: ${gradleXmlCheck.reason}`
+      };
+    }
+  } else if (isGradleStdoutGuard && runResult.exitCode === 0) {
+    const gradleStdCheck = verifyGradleStdoutExecution(runResult.output, false);
+    if (!gradleStdCheck.ok) {
+      runResult = {
+        ...runResult,
+        exitCode: 5,
+        output: `${runResult.output}\nPROBE_INVALID: ${gradleStdCheck.reason}`
+      };
+    }
   }
 
   const fpAfter = computeWorkspaceFingerprint(projectRoot, {
@@ -309,9 +340,11 @@ export function promoteChangeProbes(
       }
     }
   } else if (probeFiles.length === 1 && /\.(?:java|kt)$/i.test(probeFiles[0]!)) {
-    const mvnDir = resolveMavenPromoteDirRel(projectRoot, probeFiles[0]!);
-    if (mvnDir) {
-      promoteTargetRel = mvnDir;
+    const jvmDir =
+      resolveMavenPromoteDirRel(projectRoot, probeFiles[0]!) ??
+      resolveGradlePromoteDirRel(projectRoot, probeFiles[0]!);
+    if (jvmDir) {
+      promoteTargetRel = jvmDir;
     }
   }
   const { absDir: testsDir, createdDirs } = resolveContainedProbeTargetDir(projectRoot, promoteTargetRel, {

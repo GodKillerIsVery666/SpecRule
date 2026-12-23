@@ -385,6 +385,57 @@ describe('v0.10.0 live 3-OS JVM (Maven & Gradle) offline RED->GREEN & Maven nati
         timeout: 150_000
       });
       expect(greenRes.status, `GRADLE GREEN stderr: ${greenRes.stderr}\nstdout: ${greenRes.stdout}`).toBe(0);
+
+      // Zero-config native Gradle blind probe (no --cmd, no probeTargetDir; verifies fresh TEST-<fqn>.xml + cleans temp file)
+      const probeDir = path.join(dir, 'specrule', 'changes', 'live-gradle', '.probes');
+      fs.mkdirSync(probeDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(probeDir, 'SrProbeGradleQuotaTest.java'),
+        [
+          'package com.example;',
+          'import static org.junit.jupiter.api.Assertions.assertEquals;',
+          'import org.junit.jupiter.api.Test;',
+          'public class SrProbeGradleQuotaTest {',
+          '  // [S1]',
+          '  @Test',
+          '  void s1_probeRejectsOverdraw() {',
+          '    assertEquals(-1, QuotaGuard.consume(5, 10));',
+          '  }',
+          '  // [Invariant]',
+          '  @Test',
+          '  void invariant_probeExactQuota() {',
+          '    assertEquals(0, QuotaGuard.consume(5, 5));',
+          '  }',
+          '}'
+        ].join('\n') + '\n',
+        'utf8'
+      );
+      const probeRes = spawnSync(process.execPath, [cliBin, 'probe', 'live-gradle'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, NO_COLOR: '1' },
+        timeout: 150_000
+      });
+      expect(
+        probeRes.status,
+        `GRADLE PROBE stderr: ${probeRes.stderr}\nstdout: ${probeRes.stdout}`
+      ).toBe(0);
+      expect(
+        fs.existsSync(
+          path.join(dir, 'src', 'test', 'java', 'com', 'example', 'SrProbeGradleQuotaTest.java')
+        )
+      ).toBe(false);
+      expect(
+        fs.existsSync(
+          path.join(
+            dir,
+            'build',
+            'test-results',
+            'test',
+            'TEST-com.example.SrProbeGradleQuotaTest.xml'
+          )
+        )
+      ).toBe(true);
     },
     300_000
   );

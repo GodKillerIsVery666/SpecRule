@@ -6,7 +6,7 @@ import { listDeltaSpecCapabilities } from '../validator.js';
 import { detectProjectProbeLang, probeFileHint } from './static-audit.js';
 import { PROBES_DIR_NAME } from './types.js';
 
-type ChosenProbeStack = 'py' | 'rs' | 'go' | 'cs' | 'java' | 'js' | 'other';
+type ChosenProbeStack = 'py' | 'rs' | 'go' | 'cs' | 'java' | 'kt' | 'js' | 'other';
 
 function readPackageTypeModule(projectRoot: string): { isEsm: boolean; hasTsOrVitest: boolean } {
   const pkgPath = path.join(projectRoot, 'package.json');
@@ -59,6 +59,9 @@ function selectProbeStackAndFilename(
   }
   if (normFiles.some((f) => f.endsWith('.java'))) {
     return { stack: 'java', filename: 'SrProbeAdversarialTest.java' };
+  }
+  if (normFiles.some((f) => f.endsWith('.kt'))) {
+    return { stack: 'kt', filename: 'SrProbeAdversarialTest.kt' };
   }
   if (normFiles.some((f) => /\.(?:[cm]?ts|tsx)$/.test(f))) {
     return { stack: 'js', filename: '__sr_probe_adversarial.test.ts' };
@@ -133,6 +136,9 @@ function buildImportHint(
   }
   if (stack === 'java') {
     return 'declare `public class SrProbeAdversarialTest` in the matching `package` with JUnit `@Test` methods targeting your production class';
+  }
+  if (stack === 'kt') {
+    return 'declare `class SrProbeAdversarialTest` in the matching `package` with JUnit `@Test` methods targeting your production class';
   }
   return `target production file(s): ${prioritizeSrcTargets(allTargets).slice(0, 3).join(', ')}`;
 }

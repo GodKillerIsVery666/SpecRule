@@ -16,6 +16,8 @@ const NON_GIT_SKIP_DIRS = new Set([
   'venv',
   '__pycache__',
   'target',
+  'build',
+  '.gradle',
   'obj',
   '.next',
   '.nuxt',

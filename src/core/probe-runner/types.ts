@@ -46,7 +46,7 @@ export const WIN_RESERVED_DEVICE_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i
 export const RUST_NON_PROD_CRATES =
   /^(?:std|core|alloc|proc_macro|test|tests|tokio|serde|serde_json|anyhow|thiserror|pretty_assertions|proptest|rstest|mockall|tempfile)$/i;
 
-export type ProbeHintLang = 'python' | 'go' | 'rust' | 'csharp' | 'java' | 'cpp' | 'js';
+export type ProbeHintLang = 'python' | 'go' | 'rust' | 'csharp' | 'java' | 'kotlin' | 'cpp' | 'js';
 
 
 export interface ProbeRunnerPlan {
@@ -59,4 +59,7 @@ export interface ProbeRunnerPlan {
   isUnittestFallback?: boolean;
   isDotnetNative?: boolean;
   isMavenNative?: boolean;
+  isGradleNative?: boolean;
+  isGradleStdoutGuard?: boolean;
+  gradleExpectedFqns?: string[];
 }

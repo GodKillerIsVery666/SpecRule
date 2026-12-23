@@ -172,6 +172,8 @@ export function probeFileHint(lang: ProbeHintLang): string {
       return '.probes/SrProbeAdversarialTests.cs';
     case 'java':
       return '.probes/SrProbeAdversarialTest.java';
+    case 'kotlin':
+      return '.probes/SrProbeAdversarialTest.kt';
     case 'cpp':
       return '.probes/__sr_probe_adversarial.cpp';
     default:
@@ -186,7 +188,15 @@ export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
     if (/\bcargo\b/.test(cmds)) return 'rust';
     if (/\bgo\s+test\b/.test(cmds)) return 'go';
     if (/\bdotnet\b/.test(cmds)) return 'csharp';
-    if (/\b(?:mvn|gradle|gradlew|javac)\b|\bjava\s+(?:-|[a-z0-9_./\\])/.test(cmds)) return 'java';
+    if (/\b(?:mvn|gradle|gradlew|javac)\b|\bjava\s+(?:-|[a-z0-9_./\\])/.test(cmds)) {
+      if (
+        fs.existsSync(path.join(projectRoot, 'src', 'main', 'kotlin')) ||
+        fs.existsSync(path.join(projectRoot, 'src', 'test', 'kotlin'))
+      ) {
+        return 'kotlin';
+      }
+      return 'java';
+    }
     if (/\bctest\b/.test(cmds)) return 'cpp';
     if (/(?:^|[;&|]\s*|\s)(?:pytest|python3?|py)(?:\.exe)?(?:\s|$)|\bunittest\b/.test(cmds)) {
       return 'python';
@@ -208,6 +218,12 @@ export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
     fs.existsSync(path.join(projectRoot, 'build.gradle')) ||
     fs.existsSync(path.join(projectRoot, 'build.gradle.kts'))
   ) {
+    if (
+      fs.existsSync(path.join(projectRoot, 'src', 'main', 'kotlin')) ||
+      fs.existsSync(path.join(projectRoot, 'src', 'test', 'kotlin'))
+    ) {
+      return 'kotlin';
+    }
     return 'java';
   }
   if (fs.existsSync(path.join(projectRoot, 'CMakeLists.txt'))) return 'cpp';
@@ -219,6 +235,7 @@ export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
   }
   const counts: Record<ProbeHintLang, number> = {
     java: 0,
+    kotlin: 0,
     rust: 0,
     go: 0,
     csharp: 0,
@@ -252,13 +269,14 @@ export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
   const tallyFileName = (fileName: string) => {
     const lower = fileName.toLowerCase();
     if (
-      /(?:\.(?:test|spec)\.[a-z0-9]+$|^test_.*\.py$|_test\.(?:py|go|rs|c|cc|cpp|cxx)$|(?:tests?|spec)\.cs$|(?:tests?|it)\.java$|tests?\.(?:c|cc|cpp|cxx)$|\.config\.[cm]?[jt]s$)/i.test(
+      /(?:\.(?:test|spec)\.[a-z0-9]+$|^test_.*\.py$|_test\.(?:py|go|rs|c|cc|cpp|cxx)$|(?:tests?|spec)\.cs$|(?:tests?|it)\.(?:java|kt)$|tests?\.(?:c|cc|cpp|cxx)$|\.config\.[cm]?[jt]s$)/i.test(
         lower
       )
     ) {
       return;
     }
-    if (/\.(?:java|kt)$/.test(lower)) counts.java++;
+    if (lower.endsWith('.java')) counts.java++;
+    else if (lower.endsWith('.kt')) counts.kotlin++;
     else if (lower.endsWith('.rs')) counts.rust++;
     else if (lower.endsWith('.go')) counts.go++;
     else if (lower.endsWith('.cs')) counts.csharp++;
@@ -346,7 +364,16 @@ export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
     scanDirTree(r, 5);
   }
   const pickBestLang = (): ProbeHintLang | null => {
-    const priorityOrder: ProbeHintLang[] = ['java', 'rust', 'go', 'csharp', 'cpp', 'python', 'js'];
+    const priorityOrder: ProbeHintLang[] = [
+      'java',
+      'kotlin',
+      'rust',
+      'go',
+      'csharp',
+      'cpp',
+      'python',
+      'js'
+    ];
     let bestLang: ProbeHintLang | null = null;
     let bestCount = 0;
     for (const lang of priorityOrder) {

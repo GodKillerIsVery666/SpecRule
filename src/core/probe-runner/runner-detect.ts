@@ -14,8 +14,14 @@ import {
   planNativeCSharpProbe
 } from './csharp-probe.js';
 import {
+  clearStaleGradleProbeXml,
+  planNativeGradleProbe
+} from './gradle-probe.js';
+import {
   assertNoJvmClassCollision,
   extractJvmProbeTestClasses,
+  extractJvmTypesWithPackage,
+  inspectConfiguredJvmCommand,
   planNativeMavenProbe
 } from './jvm-probe.js';
 import {
@@ -355,6 +361,15 @@ export function detectProbeRunnerCommand(
         if (nativeMavenPlan) {
           return nativeMavenPlan;
         }
+        const nativeGradlePlan = planNativeGradleProbe(
+          projectRoot,
+          mountTargets,
+          config,
+          assertNoJvmClassCollision
+        );
+        if (nativeGradlePlan) {
+          return nativeGradlePlan;
+        }
       }
       throw new SpecRuleError(
         'PROBE_RUNNER_REQUIRED',
@@ -374,46 +389,28 @@ export function detectProbeRunnerCommand(
       }
     }
 
-    // When configured/custom command explicitly invokes Maven test lifecycle/goals on Java/Kotlin
-    // probes (token-based to avoid false matches like `-Ptest-env`, supporting quoted/full paths
-    // and mvn(.cmd|.bat|.exe)/mvnw), enforce JVM unicode/collision/env-strip/Surefire 0-test guards
-    // and reject `-q`/`--quiet` which would suppress Surefire Results output.
-    const cmdTokens: string[] = [];
-    const tokRe = /"([^"]*)"|'([^']*)'|(\S+)/g;
-    let tokMatch: RegExpExecArray | null;
-    while ((tokMatch = tokRe.exec(explicitOrCfgCmd.command)) !== null) {
-      cmdTokens.push(tokMatch[1] ?? tokMatch[2] ?? tokMatch[3] ?? '');
-    }
-    const firstCmdBase = path.posix.basename((cmdTokens[0] ?? '').replace(/\\/g, '/')).toLowerCase();
-    const isMavenCmdExe = /^(?:mvn(?:\.(?:cmd|bat|exe))?|mvnw(?:\.(?:cmd|bat))?)$/.test(firstCmdBase);
-    const MVN_VAL_FLAGS = new Set([
-      '-P', '-pl', '-f', '-s', '-gs', '-t', '-l', '-rf', '-T',
-      '--file', '--settings', '--global-settings', '--projects',
-      '--activate-profiles', '--toolchains', '--log-file', '--resume-from', '--threads'
-    ]);
-    let hasMavenTestGoal = false;
-    let hasMavenQuietFlag = false;
-    if (isMavenCmdExe) {
-      for (let ti = 1; ti < cmdTokens.length; ti++) {
-        const tok = cmdTokens[ti]!;
-        if (tok === '-q' || tok === '--quiet') {
-          hasMavenQuietFlag = true;
-          continue;
-        }
-        if (MVN_VAL_FLAGS.has(tok)) {
-          ti++;
-          continue;
-        }
-        if (tok.startsWith('-')) continue;
-        if (/^(?:test|verify|package|integration-test|surefire:test|failsafe:integration-test)$/i.test(tok)) {
-          hasMavenTestGoal = true;
-        }
-      }
-    }
-    const isConfiguredMavenTest =
-      compiledProbes.every((p) => /\.(?:java|kt)$/i.test(p)) && isMavenCmdExe && hasMavenTestGoal;
+    // Shell-aware configured Maven & Gradle test command guards (handles intra-word quoting,
+    // compound commands, env assignments, lifecycle tasks like `check`/`build`/`*Test`, blocks
+    // `-q/--quiet`/`-Dorg.gradle.logging.level=quiet`/`-x test`, enforces collision/unicode/env-strip).
+    const allJvmProbes = compiledProbes.every((p) => /\.(?:java|kt)$/i.test(p));
+    const jvmCmdInfo = allJvmProbes
+      ? inspectConfiguredJvmCommand(explicitOrCfgCmd.command)
+      : {
+          isMavenTest: false,
+          mavenQuiet: false,
+          isGradleTest: false,
+          hasRootGradleTest: false,
+          gradleQuiet: false,
+          gradleExcludedTest: false,
+          gradleDryRun: false
+        };
+    const isConfiguredMavenTest = jvmCmdInfo.isMavenTest;
+    const isConfiguredGradleTest = jvmCmdInfo.isGradleTest;
+    const hasRootGradleTestTask = jvmCmdInfo.hasRootGradleTest;
+    let configuredGradleFqns: string[] = [];
+
     if (isConfiguredMavenTest) {
-      if (hasMavenQuietFlag) {
+      if (jvmCmdInfo.mavenQuiet) {
         throw new SpecRuleError(
           'PROBE_INVALID',
           'PROBE_INVALID: Maven probeCommand cannot use -q/--quiet because SpecRule requires Surefire Results output to verify non-zero test execution. Remove -q/--quiet.'
@@ -424,6 +421,33 @@ export function detectProbeRunnerCommand(
         assertNoJvmClassCollision(projectRoot, probeClasses);
       }
     }
+    if (isConfiguredGradleTest) {
+      if (jvmCmdInfo.gradleQuiet) {
+        throw new SpecRuleError(
+          'PROBE_INVALID',
+          'PROBE_INVALID: Gradle probeCommand cannot use -q/--quiet or quiet logging because SpecRule requires Gradle task status output to verify fresh test execution.'
+        );
+      }
+      if (jvmCmdInfo.gradleExcludedTest) {
+        throw new SpecRuleError(
+          'PROBE_INVALID',
+          'PROBE_INVALID: Gradle probeCommand cannot exclude the test task (-x test / --exclude-task test).'
+        );
+      }
+      if (jvmCmdInfo.gradleDryRun) {
+        throw new SpecRuleError(
+          'PROBE_INVALID',
+          'PROBE_INVALID: Gradle probeCommand cannot use -m/--dry-run because tests would not execute.'
+        );
+      }
+      const allGradleClasses = [];
+      for (const item of mountTargets) {
+        const probeClasses = extractJvmProbeTestClasses(item.raw, item.ext === '.kt');
+        assertNoJvmClassCollision(projectRoot, probeClasses);
+        allGradleClasses.push(...probeClasses);
+      }
+      configuredGradleFqns = Array.from(new Set(allGradleClasses.map((c) => c.fqn)));
+    }
 
     const tempFiles: string[] = [];
     const createdDirs: string[] = [];
@@ -431,10 +455,13 @@ export function detectProbeRunnerCommand(
       for (const item of mountTargets) {
         if (!item.targetDir || !item.relTargetDir) continue;
         let mountDir = item.targetDir;
-        if (item.ext === '.java') {
-          const javaPkg = extractJavaPackage(item.raw);
-          if (javaPkg) {
-            const pkgSubdir = javaPkg.replace(/\./g, '/');
+        if (item.ext === '.java' || item.ext === '.kt') {
+          const jvmPkg =
+            item.ext === '.java'
+              ? extractJavaPackage(item.raw)
+              : extractJvmTypesWithPackage(item.raw, true).pkg;
+          if (jvmPkg) {
+            const pkgSubdir = jvmPkg.replace(/\./g, '/');
             const normTarget = item.relTargetDir.replace(/\/+$/, '');
             if (normTarget !== pkgSubdir && !normTarget.endsWith(`/${pkgSubdir}`)) {
               const nested = resolveContainedProbeTargetDir(
@@ -451,6 +478,9 @@ export function detectProbeRunnerCommand(
         const fileName = computeMountedFileName(item.ext, item.raw, randHex);
         const tmpAbs = copyProbeExclusively(projectRoot, item.abs, mountDir, fileName);
         tempFiles.push(tmpAbs);
+      }
+      if (isConfiguredGradleTest && hasRootGradleTestTask && configuredGradleFqns.length > 0) {
+        clearStaleGradleProbeXml(projectRoot, configuredGradleFqns);
       }
     } catch (err) {
       cleanupMountedArtifacts(tempFiles, createdDirs);
@@ -470,7 +500,15 @@ export function detectProbeRunnerCommand(
       tempFiles,
       createdDirs,
       ...(isConfiguredDotnetTest ? { env: DOTNET_EN_LOCALE_ENV, isDotnetNative: true } : {}),
-      ...(isConfiguredMavenTest ? { env: buildJvmEnvStripOverlay(), isMavenNative: true } : {})
+      ...(isConfiguredMavenTest ? { env: buildJvmEnvStripOverlay(), isMavenNative: true } : {}),
+      ...(isConfiguredGradleTest
+        ? {
+            env: buildJvmEnvStripOverlay(),
+            ...(hasRootGradleTestTask && configuredGradleFqns.length > 0
+              ? { isGradleNative: true, gradleExpectedFqns: configuredGradleFqns }
+              : { isGradleStdoutGuard: true })
+          }
+        : {})
     };
   }
 

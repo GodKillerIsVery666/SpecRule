@@ -118,7 +118,7 @@ const DRIVERS: readonly LanguageDriver[] = [
     testFilePatterns: [/Tests?\.kt$/i],
     redSpecializationRunners: ['gradle test', 'mvn test'],
     redSpecialization: 'supported',
-    autoProbe: 'manual-cmd',
+    autoProbe: 'native',
     specializeRedCommand: specializeKotlinRed
   },
   {
