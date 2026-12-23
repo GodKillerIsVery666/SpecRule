@@ -1,0 +1,231 @@
+{
+  "version": 1,
+  "changeId": "wave1-v0107-hardening",
+  "recordedAt": "2026-12-23T11:24:01.518Z",
+  "command": "npx vitest run tests/v0107-wave1-hardening.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "3ed0f9ba6303adb4",
+  "baseShaAtRed": "3c951050157ca44a9f4973e37da0ef3a86c2cbde",
+  "failedCount": 11,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0107-wave1-hardening.test.ts:\u001b[2m539:23\u001b[22m\u001b[39m\n    \u001b[90m537|\u001b[39m     const reviewMd = fs.readFileSync(path.join(repoRoot, 'skills', 'sp…\n    \u001b[90m538|\u001b[39m\n    \u001b[90m539|\u001b[39m     \u001b[34mexpect\u001b[39m(exploreMd)\u001b[33m.\u001b[39m\u001b[34mtoMatch\u001b[39m(\u001b[36m/Design Tree|Frontier/i\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                       \u001b[31m^\u001b[39m\n    \u001b[90m540|\u001b[39m     \u001b[34mexpect\u001b[39m(exploreMd)\u001b[33m.\u001b[39m\u001b[34mtoMatch\u001b[39m(\u001b[36m/Facts vs Decisions/i\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m541|\u001b[39m     \u001b[34mexpect\u001b[39m(exploreMd)\u001b[33m.\u001b[39m\u001b[34mtoMatch\u001b[39m(\u001b[36m/2 rounds|<= 2/i\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/11]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m11 failed\u001b[39m\u001b[22m\u001b[90m (11)\u001b[39m\n\u001b[2m   Start at \u001b[22m 19:24:00\n\u001b[2m   Duration \u001b[22m 1.14s\u001b[2m (tests 52%, transform 26%, import 22%, worker 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0107-wave1-hardening.test.ts",
+      "sha256": "a3f42bc731ce6dc7d427df110706c0f6d1af92827b51100d34f6e93ca6fd2c89",
+      "assertionCount": 81,
+      "blocks": [
+        {
+          "id": "[S1] reserves top-priority slots in querySpecContext so storeWarnings, activeOverlaps, and guardrails are never truncated under spec bloat",
+          "normalizedBody": "it('[S1] reserves top-priority slots in querySpecContext so storeWarnings, activeOverlaps, and guardrails are never truncated under spec bloat', () => { const dir = makeTempDir('sr-v0107-s1-'); writeFile( dir, 'specrule/config.yaml', [ 'version: 1', 'language: zh-CN', 'defaultMode: full', 'tools: [universal]', 'stores:', ' - name: missing-shared', ' path: ../non-existent-store-v0107' ].join('\\n') + '\\n' ); for (let i = 1; i <= 30; i++) { const cap = `cap-${String(i).padStart(2, '0')}`; const extraGuardrail = i === 1 ? '\\n<!-- specrule-forbid: /eval\\\\(/ in src/** | Ban dynamic eval in production -->\\n' : ''; writeFile( dir, `specrule/specs/${cap}/spec.md`, [ `# ${cap}`, '', '## Requirements', '', `### Requirement: Cap ${i} Rule`, `Must uphold invariant ${i} across src/${cap}/index.ts.`, '', '## Invariants', '', `### Invariant: Cap ${i} Invariant A`, `Invariant A body for ${cap}.`, `### Invariant: Cap ${i} Invariant B`, `Invariant B body for ${cap}.`, extraGuardrail ].join('\\n') ); } writeFile( dir, 'specrule/changes/active-overlap-1/.specrule.yaml', 'id: active-overlap-1\\ntitle: Overlap\\nmode: full\\nphase: execute\\ncreatedAt: 2026-01-01T00:00:00Z\\nupdatedAt: 2026-01-01T00:00:00Z\\n' ); writeFile( dir, 'specrule/changes/active-overlap-1/specs/cap-01/spec.md', '# Delta Spec: cap-01\\n\\n## ADDED Requirements\\n\\n### Requirement: Extra\\nBody\\n' ); const ctxTight = querySpecContext(dir, [], { lang: 'zh-CN', maxLines: 20 }); expect(ctxTight.renderedLines.length).toBeLessThanOrEqual(20); expect(ctxTight.renderedText).toContain('missing-shared'); expect(ctxTight.renderedText).toContain('active-overlap-1'); expect(ctxTight.renderedText).toContain('Ban dynamic eval in production'); expect(ctxTight.renderedText).toContain('truncated to 20 lines'); const ctxDefault = querySpecContext(dir, [], { lang: 'en', maxLines: 80 }); expect(ctxDefault.renderedLines.length).toBeLessThanOrEqual(80); expect(ctxDefault.renderedText).toContain('missing-shared'); expect(ctxDefault.renderedText).toContain('active-overlap-1'); expect(ctxDefault.renderedText).toContain('Ban dynamic eval in production'); })",
+          "assertionTokens": [
+            "expect(ctxTight.renderedLines.length).toBeLessThanOrEqual(20)",
+            "expect(ctxTight.renderedText).toContain('missing-shared')",
+            "expect(ctxTight.renderedText).toContain('active-overlap-1')",
+            "expect(ctxTight.renderedText).toContain('Ban dynamic eval in production')",
+            "expect(ctxTight.renderedText).toContain('truncated to 20 lines')",
+            "expect(ctxDefault.renderedLines.length).toBeLessThanOrEqual(80)",
+            "expect(ctxDefault.renderedText).toContain('missing-shared')",
+            "expect(ctxDefault.renderedText).toContain('active-overlap-1')",
+            "expect(ctxDefault.renderedText).toContain('Ban dynamic eval in production')"
+          ],
+          "headerContext": "it('[S1] reserves top-priority slots in querySpecContext so storeWarnings, activeOverlaps, and guardrails are never truncated under spec bloat', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] emits a single optional GLOSSARY.md hint only when GLOSSARY.md exists and stays zero-noise otherwise",
+          "normalizedBody": "it('[S2] emits a single optional GLOSSARY.md hint only when GLOSSARY.md exists and stays zero-noise otherwise', () => { const dir = makeTempDir('sr-v0107-s2-'); writeFile( dir, 'specrule/specs/billing/spec.md', '# billing\\n\\n## Requirements\\n\\n### Requirement: Ledger\\nAll amounts are integer cents.\\n' ); const withoutGlossary = querySpecContext(dir, [], { lang: 'zh-CN' }); expect(withoutGlossary.renderedText).not.toMatch(/GLOSSARY\\.md/i); expect(fs.existsSync(path.join(dir, 'specrule', 'GLOSSARY.md'))).toBe(false); expect(fs.existsSync(path.join(dir, 'GLOSSARY.md'))).toBe(false); writeFile(dir, 'specrule/GLOSSARY.md', '# Glossary\\n- **Ledger Entry**: Immutable cent-denominated record.\\n'); const withGlossary = querySpecContext(dir, [], { lang: 'zh-CN' }); expect(withGlossary.renderedText).toContain('specrule/GLOSSARY.md'); })",
+          "assertionTokens": [
+            "expect(withoutGlossary.renderedText).not.toMatch(/GLOSSARY\\.md/i)",
+            "expect(fs.existsSync(path.join(dir, 'specrule', 'GLOSSARY.md'))).toBe(false)",
+            "expect(fs.existsSync(path.join(dir, 'GLOSSARY.md'))).toBe(false)",
+            "expect(withGlossary.renderedText).toContain('specrule/GLOSSARY.md')"
+          ],
+          "headerContext": "it('[S2] emits a single optional GLOSSARY.md hint only when GLOSSARY.md exists and stays zero-noise otherwise', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] fixes Python escaped triple-quote truncation and Rust/Kotlin nested block comments without breaking C-family non-nested comments",
+          "normalizedBody": "it('[S3] fixes Python escaped triple-quote truncation and Rust/Kotlin nested block comments without breaking C-family non-nested comments', () => { const pyCode = 's = \"\"\"hello \\\\\"\\\\\"\\\\\" # kept inside literal\"\"\" # real comment\\nx = 1\\n'; const pyStripped = stripCommentsPreservingLiterals(pyCode, 'python'); expect(pyStripped).toContain('# kept inside literal'); expect(pyStripped).not.toContain('# real comment'); const nestedCode = '/* outer /* inner */ still_comment */ let x = 1;'; const nestedStripped = ( stripCommentsPreservingLiterals as ( code: string, style?: 'c-family' | 'python', options?: { nestedBlockComments?: boolean } ) => string )(nestedCode, 'c-family', { nestedBlockComments: true }); expect(nestedStripped).not.toContain('still_comment'); expect(nestedStripped.trim()).toBe('let x = 1;'); const cCode = '/* a /* b */ const x = 1;'; const cStripped = stripCommentsPreservingLiterals(cCode, 'c-family'); expect(cStripped.trim()).toBe('const x = 1;'); })",
+          "assertionTokens": [
+            "expect(pyStripped).toContain('# kept inside literal')",
+            "expect(pyStripped).not.toContain('# real comment')",
+            "expect(nestedStripped).not.toContain('still_comment')",
+            "expect(nestedStripped.trim()).toBe('let x = 1;')",
+            "expect(cStripped.trim()).toBe('const x = 1;')"
+          ],
+          "headerContext": "it('[S3] fixes Python escaped triple-quote truncation and Rust/Kotlin nested block comments without breaking C-family non-nested comments', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] handles Go raw backticks vs JS template interpolation, keyword-preceded regex literals, C# 11+ 4-quote raw strings, and Rust raw-string offset parity",
+          "normalizedBody": "it('[S4] handles Go raw backticks vs JS template interpolation, keyword-preceded regex literals, C# 11+ 4-quote raw strings, and Rust raw-string offset parity', () => { const goCode = 's := `C:\\\\path\\\\`\\n// comment\\nval := 1\\n'; const goStripped = ( stripCommentsPreservingLiterals as ( code: string, style?: 'c-family' | 'python', options?: { goRawBackticks?: boolean } ) => string )(goCode, 'c-family', { goRawBackticks: true }); expect(goStripped).toContain('`C:\\\\path\\\\`'); expect(goStripped).toContain('val := 1'); expect(goStripped).not.toContain('// comment'); const jsTemplate = 'const s = `outer ${ `inner` /* c1 */ } // kept in outer`; // c2\\nconst y = 2;'; const jsStripped = stripCommentsPreservingLiterals(jsTemplate, 'c-family'); expect(jsStripped).toContain('// kept in outer'); expect(jsStripped).not.toContain('// c2'); expect(jsStripped).toContain('const y = 2;'); const jsRegex = 'function f() { return /https:\\\\/\\\\/a/g; } // real comment\\n'; const jsRegexStripped = stripCommentsPreservingLiterals(jsRegex, 'c-family'); expect(jsRegexStripped).toContain('/https:\\\\/\\\\/a/g'); expect(jsRegexStripped).not.toContain('// real comment'); const jsDiv = 'const v = obj.return / 2; // strip me\\nconst w = 3 / 1;\\n'; const jsDivStripped = stripCommentsPreservingLiterals(jsDiv, 'c-family'); expect(jsDivStripped).not.toContain('// strip me'); expect(jsDivStripped).toContain('const w = 3 / 1;'); const csRaw = 'var s = \"\"\"\"hello \"\"\" // keep inside raw\"\"\"\"; // strip outside\\nvar ok = 1;\\n'; const csStripped = stripCommentsPreservingLiterals(csRaw, 'c-family'); expect(csStripped).toContain('// keep inside raw'); expect(csStripped).not.toContain('// strip outside'); expect(csStripped).toContain('var ok = 1;'); const csBraced = 'void M() { var s = \"\"\"\" { } \"\"\"\"; return; }'; expect(findMatchingBraceEnd(csBraced, csBraced.indexOf('{'))).toBe(csBraced.length); const rustRaw = 'let s = r#\"hi\"#; let y = 2;'; const rustMasked = stripCommentsAndStrings(rustRaw, 'c-family', true); expect(rustMasked).toContain('; let y = 2;'); })",
+          "assertionTokens": [
+            "expect(goStripped).toContain('`C:\\\\path\\\\`')",
+            "expect(goStripped).toContain('val := 1')",
+            "expect(goStripped).not.toContain('// comment')",
+            "expect(jsStripped).toContain('// kept in outer')",
+            "expect(jsStripped).not.toContain('// c2')",
+            "expect(jsStripped).toContain('const y = 2;')",
+            "expect(jsRegexStripped).toContain('/https:\\\\/\\\\/a/g')",
+            "expect(jsRegexStripped).not.toContain('// real comment')",
+            "expect(jsDivStripped).not.toContain('// strip me')",
+            "expect(jsDivStripped).toContain('const w = 3 / 1;')",
+            "expect(csStripped).toContain('// keep inside raw')",
+            "expect(csStripped).not.toContain('// strip outside')",
+            "expect(csStripped).toContain('var ok = 1;')",
+            "expect(findMatchingBraceEnd(csBraced, csBraced.indexOf('{'))).toBe(csBraced.length)",
+            "expect(rustMasked).toContain('; let y = 2;')"
+          ],
+          "headerContext": "it('[S4] handles Go raw backticks vs JS template interpolation, keyword-preceded regex literals, C# 11+ 4-quote raw strings, and Rust raw-string offset parity', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S5] recognizes Mockito verify, FluentAssertions .Should(), JS expect.*, and safe config extraAssertionPatterns while ignoring invalid/ReDoS regexes",
+          "normalizedBody": "it('[S5] recognizes Mockito verify, FluentAssertions .Should(), JS expect.*, and safe config extraAssertionPatterns while ignoring invalid/ReDoS regexes', async () => { const javaMockito = [ 'class SvcTest {', ' @Test void testOrder() {', ' verify(repo).save(order);', ' Mockito.verifyNoInteractions(audit);', ' helper.verify(order);', ' }', '}' ].join('\\n'); expect(countAssertionsInTestContent(javaMockito)).toBe(2); const csFluent = [ 'public class CalcTests {', ' [Fact] public void Adds() {', ' var res = 2 + 2;', ' res.Should().Be(4);', ' noop.Should();', ' }', '}' ].join('\\n'); expect(countAssertionsInTestContent(csFluent)).toBe(1); const jsExpectVariants = [ 'it(\"variants\", () => {', ' expect.assertions(2);', ' expect.soft(1).toBe(1);', ' expect.extend({ toBeEven() { return { pass: true, message: () => \"\" }; } });', '});' ].join('\\n'); expect(countAssertionsInTestContent(jsExpectVariants)).toBe(3); const cfg = createDefaultConfig({ verification: { extraAssertionPatterns: ['\\\\bcheckCase\\\\s*\\\\(', '[invalid-regex', '(a+)+$'] } as never }); expect((cfg.verification as { extraAssertionPatterns?: string[] }).extraAssertionPatterns).toEqual([ '\\\\bcheckCase\\\\s*\\\\(', '[invalid-regex', '(a+)+$' ]); const goCustom = 'func TestTable(t *testing.T) { checkCase(t, got, want) }'; expect(countAssertionsInTestContent(goCustom)).toBe(0); const customCount = ( countAssertionsInTestContent as ( content: string, options?: { extraAssertionPatterns?: string[] } ) => number )(goCustom, { extraAssertionPatterns: ['\\\\bcheckCase\\\\s*\\\\(', '[invalid-regex', '(a+)+$'] }); expect(customCount).toBe(1); const repo = makeTempGitRepo('sr-v0107-s5-red-'); writeFile( repo, 'specrule/config.yaml', [ 'version: 1', 'language: en', 'defaultMode: full', 'tools: [universal]', 'verification:', ' testCommand: \"node --test tests/custom.test.mjs\"', ' extraAssertionPatterns:', ' - \"\\\\\\\\bcheckCase\\\\\\\\s*\\\\\\\\(\"' ].join('\\n') + '\\n' ); writeFile(repo, 'src/calc.mjs', 'export function doubleVal(n) { return n; }\\n'); writeFile( repo, 'tests/custom.test.mjs', [ 'import test from \"node:test\";', 'import { doubleVal } from \"../src/calc.mjs\";', 'function checkCase(got, want) { if (got !== want) throw new Error(`AssertionError: ${got} !== ${want}`); }', 'test(\"[S1] doubles input\", () => {', ' checkCase(doubleVal(3), 6);', '});' ].join('\\n') + '\\n' ); execFileSync('git', ['add', '.'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' }); expect((loadConfig(repo).verification as { extraAssertionPatterns?: string[] }).extraAssertionPatterns).toEqual([ '\\\\bcheckCase\\\\s*\\\\(' ]); createChange(repo, { id: 'custom-assert-e2e', mode: 'full', capability: 'calc', noTasks: true, lang: 'en' }); const receipt = await recordRedReceipt(repo, 'custom-assert-e2e', { testCommand: 'node --test tests/custom.test.mjs' }); expect(receipt.quality).toBe('strong'); expect(receipt.testFiles[0]?.assertionCount).toBeGreaterThanOrEqual(1); writeFile(repo, 'src/calc.mjs', 'export function doubleVal(n) { return n * 2; }\\n'); const greenCheck = verifyRedReceiptAtGreen(repo, 'custom-assert-e2e'); expect(greenCheck.valid).toBe(true); })",
+          "assertionTokens": [
+            "expect(countAssertionsInTestContent(javaMockito)).toBe(2)",
+            "expect(countAssertionsInTestContent(csFluent)).toBe(1)",
+            "expect(countAssertionsInTestContent(jsExpectVariants)).toBe(3)",
+            "expect((cfg.verification as { extraAssertionPatterns?: string[] }).extraAssertionPatterns).toEqual([",
+            "expect(countAssertionsInTestContent(goCustom)).toBe(0)",
+            "expect(customCount).toBe(1)",
+            "expect((loadConfig(repo).verification as { extraAssertionPatterns?: string[] }).extraAssertionPatterns).toEqual([",
+            "expect(receipt.quality).toBe('strong')",
+            "expect(receipt.testFiles[0]?.assertionCount).toBeGreaterThanOrEqual(1)",
+            "expect(greenCheck.valid).toBe(true)"
+          ],
+          "headerContext": "it('[S5] recognizes Mockito verify, FluentAssertions .Should(), JS expect.*, and safe config extraAssertionPatterns while ignoring invalid/ReDoS regexes', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S6] extracts full balanced multiline assertion chains so weakening chained matchers across lines is caught",
+          "normalizedBody": "it('[S6] extracts full balanced multiline assertion chains so weakening chained matchers across lines is caught', () => { const original = [ 'it(\"[S1] computes total\", () => {', ' expect(', ' computeTotal(items)', ' ).toBe(100);', '});' ].join('\\n'); const weakened = [ 'it(\"[S1] computes total\", () => {', ' expect(', ' computeTotal(items)', ' ).not.toBe(100);', '});' ].join('\\n'); const origTokens = extractAssertionTokens(original, 'c-family'); const weakTokens = extractAssertionTokens(weakened, 'c-family'); expect(origTokens).toHaveLength(1); expect(origTokens[0]).toContain('.toBe(100)'); expect(weakTokens).toHaveLength(1); expect(weakTokens[0]).toContain('.not.toBe(100)'); expect(weakTokens[0]).not.toBe(origTokens[0]); const javaMultiline = 'class T { void test_s1() { if (!ok) throw\\n new AssertionError(\"bad\"); } }'; const javaTokens = extractAssertionTokens(javaMultiline, 'c-family'); expect(javaTokens).toHaveLength(1); expect(javaTokens[0]).toContain('AssertionError(\"bad\")'); })",
+          "assertionTokens": [
+            "expect(origTokens).toHaveLength(1)",
+            "expect(origTokens[0]).toContain('.toBe(100)')",
+            "expect(weakTokens).toHaveLength(1)",
+            "expect(weakTokens[0]).toContain('.not.toBe(100)')",
+            "expect(weakTokens[0]).not.toBe(origTokens[0])",
+            "expect(javaTokens).toHaveLength(1)",
+            "expect(javaTokens[0]).toContain('AssertionError(\"bad\")')"
+          ],
+          "headerContext": "it('[S6] extracts full balanced multiline assertion chains so weakening chained matchers across lines is caught', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S7] blocks top-level describe/context/suite shadowing and property tampering in skeleton-guard",
+          "normalizedBody": "it('[S7] blocks top-level describe/context/suite shadowing and property tampering in skeleton-guard', () => { expect( hasTopLevelShadowingOrRebinding('const describe = () => {};\\nit(\"a\", () => expect(1).toBe(1));', [], []) ).toMatch(/describe/); expect( hasTopLevelShadowingOrRebinding('function suite() {}\\nit(\"a\", () => expect(1).toBe(1));', [], []) ).toMatch(/suite/); expect( hasTopLevelShadowingOrRebinding('context = () => {};\\nit(\"a\", () => expect(1).toBe(1));', [], []) ).toMatch(/context/); expect( hasTopLevelShadowingOrRebinding('describe.skip = () => {};\\nit(\"a\", () => expect(1).toBe(1));', [], []) ).toMatch(/monkey-patching|describe/i); })",
+          "assertionTokens": [
+            "expect(",
+            "expect(",
+            "expect(",
+            "expect("
+          ],
+          "headerContext": "it('[S7] blocks top-level describe/context/suite shadowing and property tampering in skeleton-guard', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S8] caps spec-index aliases at 32 per capability while preserving most recent renames/pruned paths",
+          "normalizedBody": "it('[S8] caps spec-index aliases at 32 per capability while preserving most recent renames/pruned paths', () => { const dir = makeTempDir('sr-v0107-s8-'); writeFile( dir, 'specrule/specs/auth/spec.md', '# auth\\n\\n## Requirements\\n\\n### Requirement: Login\\nLives in `src/auth/current.ts`.\\n' ); writeFile(dir, 'src/auth/current.ts', 'export const ok = true;\\n'); const oldAliases = Array.from({ length: 35 }, (_, idx) => `src/auth/old-${String(idx + 1).padStart(2, '0')}.ts`); writeFile( dir, 'specrule/spec-index.json', JSON.stringify( { version: 1, updatedAt: '2026-01-01T00:00:00Z', capabilities: { auth: { capability: 'auth', specPath: 'specrule/specs/auth/spec.md', paths: ['src/auth/deleted-new-1.ts', 'src/auth/deleted-new-2.ts'], dirPrefixes: ['src/auth/'], aliases: oldAliases, invariants: [], keywords: ['auth'], contractTests: [], recentDecisions: [], updatedAt: '2026-01-01T00:00:00Z' } } }, null, 2 ) ); const updated = updateSpecIndex(dir, { changeId: 'cap-aliases', capabilities: ['auth'], summary: 'Prune old aliases' }); const aliases = updated.capabilities.auth?.aliases ?? []; expect(aliases.length).toBeLessThanOrEqual(32); expect(aliases).toContain('src/auth/deleted-new-1.ts'); expect(aliases).toContain('src/auth/deleted-new-2.ts'); })",
+          "assertionTokens": [
+            "expect(aliases.length).toBeLessThanOrEqual(32)",
+            "expect(aliases).toContain('src/auth/deleted-new-1.ts')",
+            "expect(aliases).toContain('src/auth/deleted-new-2.ts')"
+          ],
+          "headerContext": "it('[S8] caps spec-index aliases at 32 per capability while preserving most recent renames/pruned paths', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S9] allows equivalent parameterized test refactors under CONTRACT_TEST_SHRINK while still blocking real deletions and fake 1-row shrinkage",
+          "normalizedBody": "it('[S9] allows equivalent parameterized test refactors under CONTRACT_TEST_SHRINK while still blocking real deletions and fake 1-row shrinkage', () => { const dir = makeTempDir('sr-v0107-s9-'); writeFile(dir, 'src/math.ts', 'export function add(a: number, b: number) { return a + b; }\\n'); writeFile( dir, 'specrule/specs/math/spec.md', [ '# math', '<!-- specrule-contracts: tests/math.test.ts -->', '', '## Requirements', '', '### Requirement: Addition', 'Adds integers in `src/math.ts`.' ].join('\\n') ); writeFile( dir, 'tests/math.test.ts', [ 'import { it, expect } from \"vitest\";', 'it(\"1+1\", () => { expect(1 + 1).toBe(2); });', 'it(\"2+2\", () => { expect(2 + 2).toBe(4); });', 'it(\"3+3\", () => { expect(3 + 3).toBe(6); });' ].join('\\n') ); updateSpecIndex(dir, { changeId: 'init-math', capabilities: ['math'], summary: 'Initial 3 unit tests' }); writeFile( dir, 'tests/math.test.ts', [ 'import { it, expect } from \"vitest\";', 'it.each([', ' [1, 1, 2],', ' [2, 2, 4],', ' [3, 3, 6]', '])(\"adds %i+%i\", (a, b, want) => {', ' expect(a + b).toBe(want);', '});' ].join('\\n') ); const paramPass = checkLivingContractIntegrity(dir, ['src/math.ts']); expect(paramPass.ok).toBe(true); expect(paramPass.violations).toHaveLength(0); writeFile( dir, 'tests/math.test.ts', [ 'import { it, expect } from \"vitest\";', 'it.each([[1, 1, 2]])(\"only 1 row\", (a, b, want) => {', ' expect(a + b).toBe(want);', '});' ].join('\\n') ); const fakeParamFail = checkLivingContractIntegrity(dir, ['src/math.ts']); expect(fakeParamFail.ok).toBe(false); expect(fakeParamFail.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK'); writeFile( dir, 'tests/math.test.ts', 'import { it, expect } from \"vitest\";\\nit(\"only one\", () => { expect(1 + 1).toBe(2); });\\n' ); const plainShrinkFail = checkLivingContractIntegrity(dir, ['src/math.ts']); expect(plainShrinkFail.ok).toBe(false); expect(plainShrinkFail.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK'); writeFile( dir, 'tests/math.test.ts', 'import { it } from \"vitest\";\\nit.each([[1],[2],[3]])(\"empty %i\", () => {});\\n' ); const zeroAssertFail = checkLivingContractIntegrity(dir, ['src/math.ts']); expect(zeroAssertFail.ok).toBe(false); expect(zeroAssertFail.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK'); })",
+          "assertionTokens": [
+            "expect(paramPass.ok).toBe(true)",
+            "expect(paramPass.violations).toHaveLength(0)",
+            "expect(fakeParamFail.ok).toBe(false)",
+            "expect(fakeParamFail.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK')",
+            "expect(plainShrinkFail.ok).toBe(false)",
+            "expect(plainShrinkFail.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK')",
+            "expect(zeroAssertFail.ok).toBe(false)",
+            "expect(zeroAssertFail.violations[0]?.code).toBe('CONTRACT_TEST_SHRINK')"
+          ],
+          "headerContext": "it('[S9] allows equivalent parameterized test refactors under CONTRACT_TEST_SHRINK while still blocking real deletions and fake 1-row shrinkage', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S10] exposes L0/L2 enforcementTier in specrule tools --json and documents L0/L1/L2 tiers & honest lexical framing in both READMEs",
+          "normalizedBody": "it('[S10] exposes L0/L2 enforcementTier in specrule tools --json and documents L0/L1/L2 tiers & honest lexical framing in both READMEs', () => { const logs: string[] = []; const origLog = console.log; console.log = (...args: unknown[]) => logs.push(args.map(String).join(' ')); try { runToolsCommand({ json: true, cwd: repoRoot }); } finally { console.log = origLog; } const parsed = JSON.parse(logs.join('\\n')) as { tools: Array<{ id: string; enforcementTier?: string }>; }; const l2 = parsed.tools.filter((t) => t.enforcementTier === 'L2-native-hooks').map((t) => t.id).sort(); const l0 = parsed.tools.filter((t) => t.enforcementTier === 'L0-soft-rules'); expect(l2).toEqual(['antigravity', 'claude']); expect(l0).toHaveLength(22); const zhReadme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8'); const enReadme = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8'); expect(zhReadme).toContain('L0'); expect(zhReadme).toContain('L2'); expect(zhReadme).toContain('extraAssertionPatterns'); expect(enReadme).toContain('L0'); expect(enReadme).toContain('L2'); expect(enReadme).toContain('extraAssertionPatterns'); })",
+          "assertionTokens": [
+            "expect(l2).toEqual(['antigravity', 'claude'])",
+            "expect(l0).toHaveLength(22)",
+            "expect(zhReadme).toContain('L0')",
+            "expect(zhReadme).toContain('L2')",
+            "expect(zhReadme).toContain('extraAssertionPatterns')",
+            "expect(enReadme).toContain('L0')",
+            "expect(enReadme).toContain('L2')",
+            "expect(enReadme).toContain('extraAssertionPatterns')"
+          ],
+          "headerContext": "it('[S10] exposes L0/L2 enforcementTier in specrule tools --json and documents L0/L1/L2 tiers & honest lexical framing in both READMEs', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S11] upgrades explore/propose/tdd/review skills with grilling laws, anti-over-grilling caps, Seams, and TDD anti-patterns in sync with .agents/skills",
+          "normalizedBody": "it('[S11] upgrades explore/propose/tdd/review skills with grilling laws, anti-over-grilling caps, Seams, and TDD anti-patterns in sync with .agents/skills', () => { const exploreMd = fs.readFileSync(path.join(repoRoot, 'skills', 'specrule-explore', 'SKILL.md'), 'utf8'); const proposeMd = fs.readFileSync(path.join(repoRoot, 'skills', 'specrule-propose', 'SKILL.md'), 'utf8'); const tddMd = fs.readFileSync(path.join(repoRoot, 'skills', 'specrule-tdd', 'SKILL.md'), 'utf8'); const reviewMd = fs.readFileSync(path.join(repoRoot, 'skills', 'specrule-review', 'SKILL.md'), 'utf8'); expect(exploreMd).toMatch(/Design Tree|Frontier/i); expect(exploreMd).toMatch(/Facts vs Decisions/i); expect(exploreMd).toMatch(/2 rounds|<= 2/i); expect(exploreMd).toMatch(/quick/i); expect(proposeMd).toMatch(/Seams/i); expect(tddMd).toMatch(/Anti-Patterns/i); expect(reviewMd).toMatch(/Seams|Anti-Patterns/i); for (const name of ['specrule-explore', 'specrule-propose', 'specrule-tdd', 'specrule-review']) { const srcSkill = fs.readFileSync(path.join(repoRoot, 'skills', name, 'SKILL.md'), 'utf8'); const mirrorSkill = fs.readFileSync(path.join(repoRoot, '.agents', 'skills', name, 'SKILL.md'), 'utf8'); expect(mirrorSkill).toBe(srcSkill); } })",
+          "assertionTokens": [
+            "expect(exploreMd).toMatch(/Design Tree|Frontier/i)",
+            "expect(exploreMd).toMatch(/Facts vs Decisions/i)",
+            "expect(exploreMd).toMatch(/2 rounds|<= 2/i)",
+            "expect(exploreMd).toMatch(/quick/i)",
+            "expect(proposeMd).toMatch(/Seams/i)",
+            "expect(tddMd).toMatch(/Anti-Patterns/i)",
+            "expect(reviewMd).toMatch(/Seams|Anti-Patterns/i)",
+            "expect(mirrorSkill).toBe(srcSkill)"
+          ],
+          "headerContext": "it('[S11] upgrades explore/propose/tdd/review skills with grilling laws, anti-over-grilling caps, Seams, and TDD anti-patterns in sync with .agents/skills', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { runToolsCommand } from '../src/commands/tools.js'",
+        "import { createDefaultConfig, loadConfig } from '../src/core/config.js'",
+        "import { findMatchingBraceEnd, stripCommentsAndStrings, stripCommentsPreservingLiterals } from '../src/core/lexer.js'",
+        "import { countAssertionsInTestContent, extractAssertionTokens, recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js'",
+        "import { hasTopLevelShadowingOrRebinding } from '../src/core/red-receipt/skeleton-guard.js'",
+        "import { checkLivingContractIntegrity, querySpecContext, updateSpecIndex } from '../src/core/spec-index.js'",
+        "import { createChange } from '../src/core/change-manager.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "checkLivingContractIntegrity",
+        "countAssertionsInTestContent",
+        "createChange",
+        "createDefaultConfig",
+        "describe",
+        "execFileSync",
+        "expect",
+        "extractAssertionTokens",
+        "findMatchingBraceEnd",
+        "fs",
+        "hasTopLevelShadowingOrRebinding",
+        "it",
+        "loadConfig",
+        "os",
+        "path",
+        "querySpecContext",
+        "recordRedReceipt",
+        "runToolsCommand",
+        "stripCommentsAndStrings",
+        "stripCommentsPreservingLiterals",
+        "updateSpecIndex",
+        "verifyRedReceiptAtGreen"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { runToolsCommand } from '../src/commands/tools.js' import { createDefaultConfig, loadConfig } from '../src/core/config.js' import { findMatchingBraceEnd, stripCommentsAndStrings, stripCommentsPreservingLiterals } from '../src/core/lexer.js' import { countAssertionsInTestContent, extractAssertionTokens, recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js' import { hasTopLevelShadowingOrRebinding } from '../src/core/red-receipt/skeleton-guard.js' import { checkLivingContractIntegrity, querySpecContext, updateSpecIndex } from '../src/core/spec-index.js' import { createChange } from '../src/core/change-manager.js' const tempDirs: string[] = [] const repoRoot = path.resolve(process.cwd()) function makeTempDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)) tempDirs.push(dir) return dir } function makeTempGitRepo(prefix: string): string { const dir = makeTempDir(prefix) execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'ignore' }) return dir } function writeFile(root: string, rel: string, content: string): void { const abs = path.join(root, ...rel.split('/')) fs.mkdirSync(path.dirname(abs), { recursive: true }) fs.writeFileSync(abs, content, 'utf8') } afterEach(() => { while (tempDirs.length > 0) { const dir = tempDirs.pop()! try { fs.rmSync(dir, { recursive: true, force: true }) } catch {} } }) describe('v0.10.7 Wave 1 kernel hardening, lexical fixes, parameterized contracts, and skill upgrades', () => { <<SR_BLOCK:[S1] reserves top-priority slots in querySpecContext so storeWarnings, activeOverlaps, and guardrails are never truncated under spec bloat>> <<SR_BLOCK:[S2] emits a single optional GLOSSARY.md hint only when GLOSSARY.md exists and stays zero-noise otherwise>> <<SR_BLOCK:[S3] fixes Python escaped triple-quote truncation and Rust/Kotlin nested block comments without breaking C-family non-nested comments>> <<SR_BLOCK:[S4] handles Go raw backticks vs JS template interpolation, keyword-preceded regex literals, C# 11+ 4-quote raw strings, and Rust raw-string offset parity>> <<SR_BLOCK:[S5] recognizes Mockito verify, FluentAssertions .Should(), JS expect.*, and safe config extraAssertionPatterns while ignoring invalid/ReDoS regexes>> <<SR_BLOCK:[S6] extracts full balanced multiline assertion chains so weakening chained matchers across lines is caught>> <<SR_BLOCK:[S7] blocks top-level describe/context/suite shadowing and property tampering in skeleton-guard>> <<SR_BLOCK:[S8] caps spec-index aliases at 32 per capability while preserving most recent renames/pruned paths>> <<SR_BLOCK:[S9] allows equivalent parameterized test refactors under CONTRACT_TEST_SHRINK while still blocking real deletions and fake 1-row shrinkage>> <<SR_BLOCK:[S10] exposes L0/L2 enforcementTier in specrule tools --json and documents L0/L1/L2 tiers & honest lexical framing in both READMEs>> <<SR_BLOCK:[S11] upgrades explore/propose/tdd/review skills with grilling laws, anti-over-grilling caps, Seams, and TDD anti-patterns in sync with .agents/skills>> })"
+    }
+  ]
+}

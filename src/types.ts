@@ -62,6 +62,8 @@ export interface VerificationConfig {
   probeTargetDir?: string;
   /** Optional custom command for executing adversarial probes (protected by local trust gate). */
   probeCommand?: string;
+  /** Optional custom regex patterns recognized as test assertions (ReDoS-guarded). */
+  extraAssertionPatterns?: string[];
   /** Idle silence hang-detection threshold in ms (default 300000 = 5m; 0 disables). */
   idleTimeoutMs?: number;
   /** Optional hard wall-clock ceiling in ms (default 0 = unlimited). */
@@ -287,6 +289,7 @@ export interface ChangeSummary {
 
 export type ToolTier = 'flagship' | 'mainstream' | 'china' | 'universal';
 export type ToolMaturity = 'verified' | 'community';
+export type ToolEnforcementTier = 'L0-soft-rules' | 'L2-native-hooks';
 
 export interface ToolAdapterDefinition {
   id: string;

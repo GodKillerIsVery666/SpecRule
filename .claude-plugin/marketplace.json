@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Official Claude Code Plugin Marketplace for SpecRule (SDD x TDD Deterministic Engineering Framework)",
-    "version": "0.10.6"
+    "version": "0.10.7"
   },
   "plugins": [
     {
       "name": "specrule",
       "source": "./",
       "description": "SDD x TDD deterministic framework for AI coding agents: executable living specs, mechanically verified TDD RED receipts, scenario traceability, risk-tiered review, and isolated blind probes.",
-      "version": "0.10.6",
+      "version": "0.10.7",
       "license": "MIT"
     }
   ]

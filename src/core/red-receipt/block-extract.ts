@@ -4,7 +4,8 @@ import {
   extractAssertionTokens,
   normalizeBlockBody,
   normalizePythonBlockLines,
-  stripStringsForAssertionScan
+  stripStringsForAssertionScan,
+  type AssertionScanOptions
 } from './assertion-scan.js';
 import { detectTestFileCommentStyle, maskCommentsPreservingOffsets } from './import-lexer.js';
 import type { ExtractedBlockSpan, TestBlockSnapshot } from './types.js';
@@ -493,7 +494,10 @@ export function isStrictAppendOnlyBlockConserved(
  * using a zero-dependency comment-masked lexical scanner so commented-out blocks are NEVER
  * extracted as live tests and brace/quote/comment literals never break block boundaries.
  */
-export function extractTestBlocks(content: string): TestBlockSnapshot[] {
+export function extractTestBlocks(
+  content: string,
+  options: AssertionScanOptions = {}
+): TestBlockSnapshot[] {
   const text = content.replace(/\r\n/g, '\n');
   const spans = locateLiveTestBlockSpans(text);
   const blocks: TestBlockSnapshot[] = [];
@@ -503,8 +507,8 @@ export function extractTestBlocks(content: string): TestBlockSnapshot[] {
     const style: 'c-family' | 'python' = sp.blockKind === 'python' ? 'python' : 'c-family';
     blocks.push({
       id: sp.id,
-      normalizedBody: normalizeBlockBody(rawBlock, style),
-      assertionTokens: extractAssertionTokens(rawBlock, style),
+      normalizedBody: normalizeBlockBody(rawBlock, style, options.filePath),
+      assertionTokens: extractAssertionTokens(rawBlock, style, options),
       headerContext: collectHeaderContext(text, sp.start),
       blockKind: sp.blockKind,
       ...(sp.blockKind === 'python'

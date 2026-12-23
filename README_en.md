@@ -75,6 +75,11 @@ See complete worked examples in [`examples/add-jwt-refresh-en/`](./examples/add-
 SpecRule synchronizes tool-specific skills, subagent `references/` templates, `/sr:*` slash commands, cross-platform hooks, native plugins, and safe `<!-- SPECRULE:START/END -->` managed instruction blocks. By default, `specrule init` auto-detects your active agent environment and generates `.agents/skills/` **on demand** only when needed (`skillsDir === null` or `--symlink`).
 
 > **Honest verification status**: **6 core adapters (Claude Code, OpenAI Codex CLI, Antigravity, Gemini CLI, Trae, Universal) are end-to-end `verified`** (including our first Level-2 verified GUI IDE adapter, `Trae CN 3.4.18` — see [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)); the other **18 adapters remain `experimental` / `community`** (`experimental: true` in `specrule tools --json`) until real GUI client session loading evidence is recorded under [`docs/verification/gui-ide-verification-protocol.md`](./docs/verification/gui-ide-verification-protocol.md) — PRs and real-device reports are welcome.
+>
+> **Transparent Enforcement Tiers (`L0` / `L1` / `L2`, exposed via `specrule tools --json`)**:
+> - **`L2` Native Host Hooks (`L2-native-hooks`, 2 adapters: `claude`, `antigravity`)**: Native plugin manifests + `SessionStart` / `PreToolUse` lifecycle hooks for automatic living-spec injection and conflicting-directory interception.
+> - **`L1` Cross-Host Git Hooks (`L1-git-hooks`, planned)**: Host-agnostic opt-in Git `pre-commit` & destructive-command guardrails bringing local enforcement to any client.
+> - **`L0` Soft Rules & Skills (`L0-soft-rules`, remaining 22 adapters)**: Static rules, skills, and slash commands guiding the agent to invoke SpecRule's CLI verification gates (no native host hook interception).
 
 ### Tier 1 — Flagship Core & Open Standard (6 `verified` adapters)
 - **Claude Code** (`claude`): `.claude/skills/`, `/sr:*` slash commands (`.claude/commands/sr/`), cross-platform `SessionStart` + `PreToolUse` hooks (`.claude/hooks/` + safe `.claude/settings.json` merge), `CLAUDE.md`, plus native `.claude-plugin/plugin.json` & `marketplace.json`
@@ -94,7 +99,9 @@ SpecRule synchronizes tool-specific skills, subagent `references/` templates, `/
 
 ## Multi-Language Support Matrix (Zero-Dependency Lexical Scanner)
 
-SpecRule uses a lightweight, zero-dependency lexical scanner (preserving string/URL/template/regex literals before brace matching & comment stripping — no heavy native/WASM tree-sitter binaries) across 8 languages plus a universal `@spec Sn` fallback:
+SpecRule uses a lightweight, zero-dependency lexical scanner (preserving string/URL/template/regex literals before brace matching & comment stripping — no heavy native/WASM tree-sitter binaries) across 8 languages plus a universal `@spec Sn` fallback.
+
+> **Honest Engineering Boundary**: The zero-dependency lexical scanner and RED conservation guardrails are **deterministic engineering guardrails against accidental AI drift, silent test deletion, and assertion weakening** — not a full AST or adversarial security sandbox against deliberate obfuscated bypasses. Built-in patterns cover standard assertions plus Java Mockito `verify(`, C# FluentAssertions `.Should()`, and JS `expect.soft`/`expect.assertions`/`expect.extend`; custom helper assertions (e.g. `checkCase(...)`) can be added via `verification.extraAssertionPatterns` in `specrule/config.yaml` (ReDoS-guarded).
 
 | Language | Auto-Detected Verification | `[Sn]` Traceability & Block Extraction | Assertion & RED Conservation | Adversarial Probes (`specrule probe`) |
 | :--- | :---: | :---: | :---: | :--- |

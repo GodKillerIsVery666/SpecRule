@@ -249,6 +249,101 @@ export function stripTestBlockSpans(content: string): string {
   return out;
 }
 
+function splitTopLevelStatements(code: string): string[] {
+  const masked = stripStringsForAssertionScan(code, 'c-family', true);
+  const stmts: string[] = [];
+  let start = 0;
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i]!;
+    if (ch === '(') paren++;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (ch === '[') bracket++;
+    else if (ch === ']') bracket = Math.max(0, bracket - 1);
+    else if (ch === '{') brace++;
+    else if (ch === '}') brace = Math.max(0, brace - 1);
+    else if ((ch === '\n' || ch === ';') && paren === 0 && bracket === 0 && brace === 0) {
+      const piece = code.slice(start, i).trim();
+      if (piece) stmts.push(piece);
+      start = i + 1;
+    }
+  }
+  const tail = code.slice(start).trim();
+  if (tail) stmts.push(tail);
+  return stmts;
+}
+
+function extractJsBoundNamesFromDecl(stmt: string): string[] {
+  const m = stmt.match(/^(?:export\s+)?(?:const|let|var)\s+([\s\S]+)$/);
+  if (!m) return [];
+  const rest = stripStringsForAssertionScan(m[1]!, 'c-family', true);
+  const names: string[] = [];
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  let segStart = 0;
+  const processDeclarator = (decl: string) => {
+    const t = decl.trim();
+    if (!t) return;
+    const eqIdx = (() => {
+      let p = 0;
+      let b = 0;
+      let c = 0;
+      for (let i = 0; i < t.length; i++) {
+        const ch = t[i]!;
+        if (ch === '(') p++;
+        else if (ch === ')') p = Math.max(0, p - 1);
+        else if (ch === '[') b++;
+        else if (ch === ']') b = Math.max(0, b - 1);
+        else if (ch === '{') c++;
+        else if (ch === '}') c = Math.max(0, c - 1);
+        else if (ch === '=' && t[i + 1] !== '=' && t[i + 1] !== '>' && p === 0 && b === 0 && c === 0) {
+          return i;
+        }
+      }
+      return -1;
+    })();
+    const lhs = (eqIdx === -1 ? t : t.slice(0, eqIdx)).trim();
+    if (/^[A-Za-z_$][\w$]*$/.test(lhs)) {
+      names.push(lhs);
+      return;
+    }
+    if (lhs.startsWith('{') && lhs.endsWith('}')) {
+      for (const part of lhs.slice(1, -1).split(',')) {
+        const cleaned = part.replace(/=[\s\S]*$/, '').replace(/^\.\.\./, '').trim();
+        if (!cleaned) continue;
+        const colonIdx = cleaned.lastIndexOf(':');
+        const target = (colonIdx !== -1 ? cleaned.slice(colonIdx + 1) : cleaned).trim();
+        if (/^[A-Za-z_$][\w$]*$/.test(target)) names.push(target);
+      }
+      return;
+    }
+    if (lhs.startsWith('[') && lhs.endsWith(']')) {
+      for (const part of lhs.slice(1, -1).split(',')) {
+        const target = part.replace(/=[\s\S]*$/, '').replace(/^\.\.\./, '').trim();
+        if (/^[A-Za-z_$][\w$]*$/.test(target)) names.push(target);
+      }
+    }
+  };
+  for (let i = 0; i < rest.length; i++) {
+    const ch = rest[i]!;
+    if (ch === '(') paren++;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (ch === '[') bracket++;
+    else if (ch === ']') bracket = Math.max(0, bracket - 1);
+    else if (ch === '{') brace++;
+    else if (ch === '}') brace = Math.max(0, brace - 1);
+    else if (ch === ',' && paren === 0 && bracket === 0 && brace === 0) {
+      processDeclarator(rest.slice(segStart, i));
+      segStart = i + 1;
+    }
+  }
+  processDeclarator(rest.slice(segStart));
+  return names;
+}
+
 export function hasTopLevelShadowingOrRebinding(
   currentContent: string,
   protectedIds: string[],
@@ -269,19 +364,28 @@ export function hasTopLevelShadowingOrRebinding(
     'assert',
     'expect',
     'test',
-    'it'
+    'it',
+    'describe',
+    'context',
+    'suite'
   ]);
 
-  for (const rawLine of outsideBlocks.split('\n')) {
-    const line = rawLine.trim().replace(/\s+/g, ' ');
+  const statements = style === 'python' ? outsideBlocks.split('\n') : splitTopLevelStatements(outsideBlocks);
+  for (const rawStmt of statements) {
+    const line = rawStmt.trim().replace(/\s+/g, ' ');
     if (!line) continue;
     const noSemi = line.replace(/;$/, '');
     if (origImportSet.has(noSemi)) continue;
-    // Allow genuine NEW import lines that don't shadow protected identifiers
+    // Check all JS var/let/const declarators (including destructuring `{ describe }`, `[describe]`, multi-decl `a=1, describe=...`)
+    for (const bound of extractJsBoundNamesFromDecl(line)) {
+      if (guarded.has(bound)) {
+        return `top-level redeclaration/shadowing of "${bound}"`;
+      }
+    }
     const jsDecl = line.match(
-      /^(?:export\s+)?(?:(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=|(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|class\s+([A-Za-z_$][\w$]*)\b)/
+      /^(?:export\s+)?(?:(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|class\s+([A-Za-z_$][\w$]*)\b)/
     );
-    const declName = jsDecl?.[1] ?? jsDecl?.[2] ?? jsDecl?.[3];
+    const declName = jsDecl?.[1] ?? jsDecl?.[2];
     if (declName && guarded.has(declName)) {
       return `top-level redeclaration/shadowing of "${declName}"`;
     }
@@ -290,7 +394,7 @@ export function hasTopLevelShadowingOrRebinding(
       return `top-level redefinition of "${pyDecl[1]}"`;
     }
     const bareAssign = line.match(
-      /^([A-Za-z_$][\w$]*)\s*(?:(?:\*\*|\/\/|<<|>>|>>>|\|\||&&|\?\?|[+\-*/%&|^@:])?=(?![=>])|\+\+|--)/
+      /^\(*\s*([A-Za-z_$][\w$]*)\s*\)*\s*(?:(?:\*\*|\/\/|<<|>>|>>>|\|\||&&|\?\?|[+\-*/%&|^@:])?=(?![=>])|\+\+|--)/
     );
     if (bareAssign?.[1] && guarded.has(bareAssign[1])) {
       return `top-level reassignment of "${bareAssign[1]}"`;
@@ -299,7 +403,9 @@ export function hasTopLevelShadowingOrRebinding(
     if (walrusMatch?.[1] && guarded.has(walrusMatch[1])) {
       return `top-level walrus rebinding of "${walrusMatch[1]}"`;
     }
-    const propMock = line.match(/^(?:assert|expect)\.[A-Za-z_$][\w$]*\s*=(?!=)/);
+    const propMock = line.match(
+      /^(?:assert|expect|test|it|describe|context|suite)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/
+    );
     if (propMock) {
       return `top-level monkey-patching of assertion helper`;
     }

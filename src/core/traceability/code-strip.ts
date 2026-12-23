@@ -182,6 +182,21 @@ export function stripCommentsAndStringBodies(code: string, lang: CountLang): str
     }
 
     if (lang === 'csharp') {
+      if (ch === '"' && src[i + 1] === '"' && src[i + 2] === '"' && !(i > 0 && src[i - 1] === '@')) {
+        let qCount = 3;
+        while (i + qCount < len && src[i + qCount] === '"') qCount++;
+        const close = '"'.repeat(qCount);
+        const end = src.indexOf(close, i + qCount);
+        let fullEnd = end === -1 ? len : end + qCount;
+        if (end !== -1) {
+          while (fullEnd < len && src[fullEnd] === '"') fullEnd++;
+        }
+        out += close;
+        appendBlankPreservingNewlines(i + qCount, end === -1 ? len : fullEnd - qCount);
+        if (end !== -1) out += close;
+        i = fullEnd - 1;
+        continue;
+      }
       let verbStart = -1;
       if (ch === '@' && next === '"') {
         verbStart = i + 2;

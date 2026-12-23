@@ -75,6 +75,11 @@ specrule/
 SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）与幂等托管块（`<!-- SPECRULE:START/END -->`，绝不覆盖用户原有规则）提供按需工具适配：默认按当前运行时环境变量与仓库已有目录**按需生成**（仅对共享技能目录或开启 `--symlink` 的工具同步 `.agents/skills/`），避免多余厂商目录。
 
 > **诚实成熟度说明**：当前共 **6 个核心主力（Claude Code / OpenAI Codex CLI / Antigravity / Gemini CLI / Trae / Universal）已完成真机端到端实测（`verified`，含首个通过 Level-2 实机 GUI 会话验证的 Trae CN，实证记录见 [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)）**；其余 **18 个国际与国产工具属于实验性社区适配（`community / experimental`，未获真实 GUI 会话加载证据前绝不注水标为 `verified`，见 [`docs/verification/gui-ide-verification-protocol.md`](./docs/verification/gui-ide-verification-protocol.md)）**，欢迎实战反馈与 PR 升格。
+>
+> **透明约束分级（L0 / L1 / L2，详见 `specrule tools --json`）**：
+> - **`L2` 宿主原生拦截（`L2-native-hooks`，当前 2 个：`claude`、`antigravity`）**：通过原生插件与 `SessionStart` / `PreToolUse` 生命周期钩子自动注入活规范不变量并拦截冲突目录写入。
+> - **`L1` 跨宿主 Git 钩子（`L1-git-hooks`，规划中）**：与宿主解耦的可选本地 Git `pre-commit` 与危险命令守卫，使任意工具获得一致硬拦截。
+> - **`L0` 软规则模板 + 技能（`L0-soft-rules`，其余 22 个适配器）**：通过静态规则、技能与斜杠命令引导 Agent 遵循流程并在后台执行 `specrule` CLI 校验闭环（无宿主原生 hook 拦截）。
 
 ### 第一梯队 — 核心主力与通用标准（6 个真机实测 `verified`）
 - **Claude Code**（`claude`）：`.claude/skills/`（含子 Agent 模板 `references/`）、`/sr:*` 斜杠命令（`.claude/commands/sr/`）、跨平台 `SessionStart` + `PreToolUse` 钩子（`.claude/hooks/` + 自动无损合并 `.claude/settings.json`）、`CLAUDE.md`，并内置原生 `.claude-plugin/plugin.json` 与 `marketplace.json`
@@ -94,7 +99,9 @@ SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）�
 
 ## 多语言支持矩阵（零原生依赖词法状态机）
 
-SpecRule 采用轻量零依赖词法状态机（跳过字符串/URL/模板/注释后配平块边界，不引入几十 MB 的原生/WASM 解析器），为以下语言提供开箱即用的自动探测、场景追溯、RED 守恒与探针分派：
+SpecRule 采用轻量零依赖词法状态机（跳过字符串/URL/模板/注释后配平块边界，不引入几十 MB 的原生/WASM 解析器），为以下语言提供开箱即用的自动探测、场景追溯、RED 守恒与探针分派。
+
+> **诚实工程边界说明**：零依赖词法与 RED 守恒机制定位于**防日常 AI 漂移、静默删测与断言削弱的确定性工程护栏**（而非替代完整 AST / 安全沙箱抵抗刻意混淆绕过）。内置支持主流断言及 Mockito `verify(`、C# FluentAssertions `.Should()`、JS `expect.soft`/`expect.assertions`/`expect.extend`；若团队使用自定义表驱动辅助断言（如 `checkCase(...)`），可在 `specrule/config.yaml` 的 `verification.extraAssertionPatterns` 中追加自定义正则（自动做 ReDoS 安全校验）。
 
 | 语言 | 验证命令自动探测 | 场景 `[Sn]` 追溯与块提取 | 断言计数与 RED 守恒 | 盲探针执行（`specrule probe`） |
 | :--- | :---: | :---: | :---: | :--- |

@@ -25,3 +25,10 @@ Group work into **1–3 cohesive module groups**:
    - Run targeted tests to confirm GREEN, then run **`specrule verify <change-id>`** once after all groups complete — CLI mechanically checks RED→GREEN conservation, explicit `[Sn]` scenario traceability, Diff-to-Test negative coverage, and living-spec contract integrity.
 3. **REFACTOR (Under Green Protection)**:
    - Tighten types and remove duplication while keeping every test green and intact.
+
+## Four TDD Anti-Patterns (Behavior Over Implementation)
+
+1. **Over-Mocking & Internal Coupling**: Assert public observable behavior across clean **Seams** — never lock tests to private helper call order or mock away the unit under test.
+2. **Post-Hoc / Weakened RED**: Never implement production code before recording RED or loosen/skip RED assertions to chase green.
+3. **Tautologies & Happy-Path Only**: Never assert constants (`expect(true).toBe(true)`) or skip negative/boundary/error scenarios.
+4. **Oracle Mirroring**: Never copy production formulas verbatim into test assertions — verify against independent concrete expected values & invariants.

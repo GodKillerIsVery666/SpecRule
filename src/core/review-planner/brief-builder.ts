@@ -405,6 +405,11 @@ export function buildReviewBrief(
       autoSignalLines.push(PYTHON_NO_PYTEST_PROBE_HINT);
     }
   }
+  if (plan.computedTier !== 'light') {
+    autoSignalLines.push(
+      'Seams & TDD Anti-Patterns Check: Verify tests assert observable behavior across clean seams (flag over-mocking, private-detail coupling, tautologies, or oracle mirroring).'
+    );
+  }
 
   const rawLines: string[] = [
     `=== SpecRule Review Brief — ${changeId} ===`,

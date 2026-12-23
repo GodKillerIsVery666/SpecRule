@@ -94,6 +94,7 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
   const {
     probeTargetDir: rawProbeTargetDir,
     probeCommand: rawProbeCommand,
+    extraAssertionPatterns: rawExtraAssertionPatterns,
     testCommand: rawTestCommand,
     lintCommand: rawLintCommand,
     buildCommand: rawBuildCommand,
@@ -110,6 +111,12 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
     typeof rawProbeCommand === 'string' && rawProbeCommand.trim()
       ? rawProbeCommand.trim()
       : undefined;
+  const normalizedExtraAssertionPatterns = Array.isArray(rawExtraAssertionPatterns)
+    ? rawExtraAssertionPatterns
+        .filter((p): p is string => typeof p === 'string' && Boolean(p.trim()) && p.trim().length <= 200)
+        .map((p) => p.trim())
+        .slice(0, 32)
+    : undefined;
   const normalizedStores = Array.isArray(rawStores)
     ? normalizeStoresConfig(rawStores)
     : undefined;
@@ -189,6 +196,9 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
           : DEFAULT_CONFIG.verification.buildCommand,
       ...(normalizedProbeTargetDir ? { probeTargetDir: normalizedProbeTargetDir } : {}),
       ...(normalizedProbeCommand ? { probeCommand: normalizedProbeCommand } : {}),
+      ...(normalizedExtraAssertionPatterns && normalizedExtraAssertionPatterns.length > 0
+        ? { extraAssertionPatterns: normalizedExtraAssertionPatterns }
+        : {}),
       idleTimeoutMs:
         typeof rawIdleTimeoutMs === 'number' &&
         Number.isFinite(rawIdleTimeoutMs) &&

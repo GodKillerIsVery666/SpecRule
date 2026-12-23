@@ -83,17 +83,19 @@ export async function recordRedReceipt(
     );
   }
 
+  const extraAssertionPatterns = config.verification.extraAssertionPatterns;
   const testFiles: RedTestFileSnapshot[] = [];
   for (const rel of testRelPaths) {
     const abs = path.join(projectRoot, ...rel.split('/'));
     const content = fs.readFileSync(abs, 'utf8');
     const importMeta = extractImportMetadata(content);
-    const blocks = extractTestBlocks(content);
+    const scanOpts = { extraAssertionPatterns, filePath: rel };
+    const blocks = extractTestBlocks(content, scanOpts);
     const redBlockIds = new Set(blocks.map((b) => b.id));
     testFiles.push({
       relPath: rel,
       sha256: sha256(content),
-      assertionCount: countAssertionsInTestContent(content),
+      assertionCount: countAssertionsInTestContent(content, scanOpts),
       blocks,
       importStatements: importMeta.importStatements,
       importedIdentifiers: importMeta.importedIdentifiers,
@@ -230,6 +232,7 @@ export function verifyRedReceiptAtGreen(
     };
   }
 
+  const extraAssertionPatterns = loadConfig(projectRoot).verification.extraAssertionPatterns;
   const currentProdFp = computeProductionTokenFingerprint(projectRoot);
   const prodChanged = currentProdFp !== receipt.prodFingerprintAtRed;
   const tamperedFiles: string[] = [];
@@ -255,7 +258,8 @@ export function verifyRedReceiptAtGreen(
     //    multiline import swaps, destructuring shadowing, and top-level rebinding);
     // 2. Duplicate RED block IDs are rejected (no Map overwrite!) and every recorded RED test block
     //    is conserved verbatim or via strict token-boundary append-only extension.
-    const currentBlocks = extractTestBlocks(currentContent);
+    const scanOpts = { extraAssertionPatterns, filePath: snap.relPath };
+    const currentBlocks = extractTestBlocks(currentContent, scanOpts);
     const currentById = new Map<string, TestBlockSnapshot[]>();
     for (const b of currentBlocks) {
       const list = currentById.get(b.id) ?? [];
@@ -268,7 +272,7 @@ export function verifyRedReceiptAtGreen(
       list.push(b);
       origById.set(b.id, list);
     }
-    const currentAssertions = countAssertionsInTestContent(currentContent);
+    const currentAssertions = countAssertionsInTestContent(currentContent, scanOpts);
 
     let fileTampered = false;
     if (currentAssertions < snap.assertionCount) {
@@ -301,7 +305,10 @@ export function verifyRedReceiptAtGreen(
       'assert',
       'expect',
       'test',
-      'it'
+      'it',
+      'describe',
+      'context',
+      'suite'
     ]);
     if (snap.outsideSkeleton !== undefined) {
       const nowOutsideSkeleton = computeOutsideSkeleton(currentContent, redBlockIds, {
@@ -581,8 +588,12 @@ export function verifyRedReceiptAtGreen(
           droppedBlocks.push(`${snap.relPath}::${origBlock.id}`);
           continue;
         }
-        const origTokens = origBlock.assertionTokens ?? extractAssertionTokens(origBlock.normalizedBody);
-        const nowTokens = nowBlock.assertionTokens ?? extractAssertionTokens(nowBlock.normalizedBody);
+        const origTokens =
+          origBlock.assertionTokens ??
+          extractAssertionTokens(origBlock.normalizedBody, 'c-family', scanOpts);
+        const nowTokens =
+          nowBlock.assertionTokens ??
+          extractAssertionTokens(nowBlock.normalizedBody, 'c-family', scanOpts);
         if (origTokens.length > 0) {
           const nowPool = [...nowTokens];
           let missing = false;

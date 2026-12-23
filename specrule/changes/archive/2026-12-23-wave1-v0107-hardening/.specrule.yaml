@@ -1,0 +1,47 @@
+id: wave1-v0107-hardening
+title: Wave1 V0107 Hardening
+mode: full
+phase: archive
+createdAt: 2026-12-23T11:06:45.629Z
+updatedAt: 2026-12-23T11:36:10.935Z
+baseSha: 3c951050157ca44a9f4973e37da0ef3a86c2cbde
+baseTree: 1cb4b1fb1dc9522a8335ed71befa3e51b4ca9a6d
+verifiedAt: 2026-12-23T11:34:13.662Z
+verifiedFingerprint: 2498838f26f178c5
+verifiedArtifactsFingerprint: 298116ee2a0a80b5
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T11:24:01.518Z
+  prodFingerprintAtRed: 3ed0f9ba6303adb4
+  testFiles:
+    - tests/v0107-wave1-hardening.test.ts
+  failedCount: 11
+probe:
+  probeHash: 4aca39cf69cba9f6
+  codeFingerprint: 2498838f26f178c5
+  specHash: 17f2bd28b5a5791c
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 1479
+  attempts: 1
+  updatedAt: 2026-12-23T11:31:40.777Z
+  probeFiles:
+    - specrule/changes/wave1-v0107-hardening/.probes/__sr_probe_v0107_blind_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/wave1-v0107-hardening/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 2498838f26f178c5
+  artifactsFingerprint: 298116ee2a0a80b5
+  updatedAt: 2026-12-23T11:36:05.775Z
+  notes: Helium blind audit caught 12 real bugs (1 P0 ReDoS + 6 P1 + 5 P2); all
+    fixed, unmodified probe 4aca39cf69cba9f6 flipped 4/4 FAIL->PASS and
+    promoted; 74/74 suites, lint:size (0 soft warnings), lint:cycles (0 cycles),
+    doctor green; 4-model roundtable v81 unanimous 4/4 GO.

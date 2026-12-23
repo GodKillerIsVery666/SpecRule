@@ -1,4 +1,4 @@
-import type { ToolTier } from '../types.js';
+import type { ToolAdapterDefinition, ToolEnforcementTier, ToolTier } from '../types.js';
 import {
   detectToolsInWorkspace,
   getToolsByTier,
@@ -14,6 +14,12 @@ export interface ToolsCommandOptions {
   cwd?: string;
 }
 
+export function getToolEnforcementTier(tool: ToolAdapterDefinition): ToolEnforcementTier {
+  return tool.pluginStyle === 'claude' || tool.pluginStyle === 'antigravity'
+    ? 'L2-native-hooks'
+    : 'L0-soft-rules';
+}
+
 export function runToolsCommand(options: ToolsCommandOptions): void {
   const projectRoot = options.cwd ?? process.cwd();
   const hasCfg = configExists(projectRoot);
@@ -26,10 +32,24 @@ export function runToolsCommand(options: ToolsCommandOptions): void {
     const data = TOOL_ADAPTERS.map((tool) => ({
       ...tool,
       experimental: tool.maturity !== 'verified',
+      enforcementTier: getToolEnforcementTier(tool),
       detected: detected.has(tool.id),
       configured: configured.has(tool.id)
     }));
-    console.log(JSON.stringify({ tools: data }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          enforcementTiers: {
+            'L0-soft-rules': 'Static rules/skills/commands relying on agent adherence + CLI gates',
+            'L1-git-hooks': 'Planned cross-host optional Git pre-commit / destructive-cmd guardrails',
+            'L2-native-hooks': 'Native host SessionStart + PreToolUse lifecycle hooks (claude, antigravity)'
+          },
+          tools: data
+        },
+        null,
+        2
+      )
+    );
     return;
   }
 
@@ -53,7 +73,12 @@ export function runToolsCommand(options: ToolsCommandOptions): void {
                 ? `${t(lang, 'communityTag')}·实验性/未真机实测`
                 : `${t(lang, 'communityTag')}/experimental (unverified)`
             );
-      const tags: string[] = [maturityTag];
+      const enforcementTier = getToolEnforcementTier(tool);
+      const enforceTag =
+        enforcementTier === 'L2-native-hooks'
+          ? ansi.green(lang === 'zh-CN' ? 'L2 原生拦截' : 'L2 native hooks')
+          : ansi.dim(lang === 'zh-CN' ? 'L0 软规则' : 'L0 soft rules');
+      const tags: string[] = [maturityTag, enforceTag];
       if (configured.has(tool.id)) tags.push(ansi.cyan(t(lang, 'configuredTag')));
       if (detected.has(tool.id)) tags.push(ansi.yellow(t(lang, 'detectedTag')));
       const tagStr = ` [${tags.join(', ')}]`;
@@ -62,4 +87,12 @@ export function runToolsCommand(options: ToolsCommandOptions): void {
     }
     console.log('');
   }
+
+  console.log(
+    ansi.dim(
+      lang === 'zh-CN'
+        ? '约束分级说明：L2 原生拦截 = SessionStart/PreToolUse 宿主钩子（claude/antigravity）；L0 软规则 = 静态规则+技能模板配合后台 CLI 门禁；L1 = 跨宿主可选 Git 钩子（规划中）。\n'
+        : 'Enforcement tiers: L2 native hooks = host SessionStart/PreToolUse interception (claude/antigravity); L0 soft rules = static rules/skills + CLI gates; L1 = optional cross-host Git hooks (planned).\n'
+    )
+  );
 }

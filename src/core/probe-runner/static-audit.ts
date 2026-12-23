@@ -431,6 +431,7 @@ export function staticAuditProbeFiles(
     );
   }
 
+  const extraAssertionPatterns = loadConfig(projectRoot).verification.extraAssertionPatterns;
   const specInfo = collectDeclaredSpecTokens(changeDir);
   const hash = crypto.createHash('sha256');
   let totalCases = 0;
@@ -454,8 +455,8 @@ export function staticAuditProbeFiles(
       );
     }
 
-    const blocks = extractTestBlocks(raw);
-    const assertions = countAssertionsInTestContent(raw);
+    const blocks = extractTestBlocks(raw, { extraAssertionPatterns, filePath: rel });
+    const assertions = countAssertionsInTestContent(raw, { extraAssertionPatterns, filePath: rel });
     totalCases += blocks.length;
     totalAssertions += assertions;
 

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomically } from '../atomic-fs.js';
+import { loadConfig } from '../config.js';
 import { computeArtifactsFingerprint } from '../fingerprint.js';
 import { stripCommentsAndStrings } from '../lexer.js';
 import { CHANGE_META_FILE, getChangeDir, getLivingSpecsDir, getSpecRuleRoot, toPosixPath } from '../paths.js';
@@ -154,6 +155,7 @@ export function collectWorkspaceSnapshot(
   projectRoot: string,
   changeId?: string
 ): ReviewedWorkspaceSnapshot {
+  const extraAssertionPatterns = loadConfig(projectRoot).verification.extraAssertionPatterns;
   const prodFiles: Record<string, string> = {};
   const testFiles: Record<
     string,
@@ -202,12 +204,13 @@ export function collectWorkspaceSnapshot(
               oversizedFiles[rel] = { sha256: sha, size: stat.size, kind: 'test' };
             } else {
               const content = fs.readFileSync(abs, 'utf8');
+              const scanOpts = { extraAssertionPatterns, filePath: rel };
               testFiles[rel] = {
                 testCount: countTestCases(content, rel),
-                assertionCount: countAssertionsInTestContent(content),
+                assertionCount: countAssertionsInTestContent(content, scanOpts),
                 lineCount: content.split(/\r?\n/).length,
                 skipCount: countTestSkipMarkers(content, rel),
-                blocks: extractTestBlocks(content)
+                blocks: extractTestBlocks(content, scanOpts)
               };
             }
           } else if (isProd) {

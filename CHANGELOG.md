@@ -5,6 +5,27 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.7] - 2026-12-23
+
+### Hardened & Added (Wave 1 Kernel Fixes, Multi-Language Lexer & Assertion Upgrades, Parameterized Contract Conservation, L0/L1/L2 Enforcement Transparency & Zero-Bloat Skill Upgrades)
+- **Living-Spec Context Radar Priority Reversal & Zero-Noise Optional Glossary (`src/core/spec-index/context-and-integrity.ts`)**:
+  - Reversed `querySpecContext` truncation priority so high-severity alerts (`storeWarnings`, `activeOverlaps`, and active `specrule-forbid` guardrails) reserve top-priority slots ahead of capability summaries and are never silently truncated under 30+ capability bloat; when critical alerts themselves exceed tight `maxLines`, the truncation notice explicitly reports omitted alerts.
+  - Added zero-noise optional `specrule/GLOSSARY.md` / `GLOSSARY.md` detection (single-line hint only when present; zero output and zero auto-creation when absent).
+- **Zero-Dependency Lexer 5-Crack Closure (`src/core/lexer.ts`, `src/core/lexer-helpers.ts`, `src/core/red-receipt/fingerprint.ts`, `src/core/traceability/code-strip.ts`)**:
+  - Fixed Python escaped triple-quoted string truncation (`"""hello \"\"\" # kept"""`), opt-in nested block comments (`/* outer /* inner */ still */`) for Rust/Kotlin (preserving non-nested C-family semantics), Go raw backticks (`` `C:\path\` ``) vs recursive JS/TS `${...}` template interpolation (including safe unclosed `${` handling), keyword- & newline-block-preceded JS regex literals (`return /a\/b/g`, rejecting member access `obj.return / 2`), and C# 11+ multi-quote raw strings (`""""...""""`, including `>N`-quote endings like `""""hello"""""`).
+  - Removed 15 lines of duplicate dead code, fixed a `stripCommentsAndStrings` Rust raw-string off-by-one, and extracted `src/core/lexer-helpers.ts` to maintain **0 `>= 700`-line soft warnings** across 100% of `src/` and **0 runtime circular dependencies**.
+- **Multi-Framework Assertions, Safe Custom Patterns & Multiline/Skeleton Hardening (`src/core/red-receipt/assertion-scan.ts`, `src/core/red-receipt/skeleton-guard.ts`, `src/core/config.ts`, `src/types.ts`)**:
+  - Added built-in recognition for Java Mockito chained `verify(...).method(...)` / `verifyNoInteractions` / `Mockito.verify*` (without false-matching bare JS/Python `verify(token)`), C# FluentAssertions `.Should().<Method>`, and JS `expect.{assertions,hasAssertions,soft,poll,unreachable,extend}`.
+  - Added `config.yaml#verification.extraAssertionPatterns` with strict ReDoS protection (rejecting nested-group alternation `((a|a))+`, nested quantifiers, backreferences, and `>3` unbounded `*`/`+`/`{m,}` quantifiers).
+  - Upgraded `extractAssertionTokens` to capture full balanced multiline parentheses & chained matchers (catching multiline `.toBe(...)` weakening), fixed JS `${...}` interpolation in `stripStringsForAssertionScan`, and fixed Python string-embedded `(` splitting in `findPythonStatementEnd`.
+  - Hardened `hasTopLevelShadowingOrRebinding` to catch `describe`/`context`/`suite` shadowing, destructuring (`const { describe } = ...`), multi-declarators, parenthesized LHS `(describe) = ...`, multi-statement lines, and bracket monkey-patching (`describe['skip'] = ...`).
+- **Bounded `aliases` & Parameterized-Refactor Friendly `CONTRACT_TEST_SHRINK` (`src/core/spec-index/store-sync.ts`, `src/core/traceability/parameterized-counter.ts`, `src/core/spec-index/context-and-integrity.ts`)**:
+  - Capped `spec-index.json` `aliases` at the 32 most recent entries per capability (both on write and read) without changing on-disk `contractTests` schema.
+  - Added `src/core/traceability/parameterized-counter.ts` so consolidating redundant unit tests into equivalent parameterized tests (`it.each`/`test.each`/`it.for`, `@pytest.mark.parametrize` incl. `argvalues=`, C# `[Theory]`/`[InlineData]`/`[DataRow]`, Java `@ParameterizedTest`/`@CsvSource`/`@ValueSource`, Go `func Test*` table-driven `for ... range` + `t.Run`) passes `checkLivingContractIntegrity`, while strictly blocking plain deletions, 0-assertion shells, fake 1-row tables, JS comment-line table padding, and dead Go loops with unrelated package slices.
+- **L0/L1/L2 Enforcement Transparency & Zero-Bloat Skill Upgrades (`src/commands/tools.ts`, `README.md`, `README_en.md`, `skills/specrule-{explore,propose,tdd,review}/SKILL.md`, `src/core/review-planner/brief-builder.ts`)**:
+  - Exposed explicit `enforcementTier` (`L2-native-hooks` for `claude`/`antigravity`; `L0-soft-rules` for the remaining 22 adapters) in `specrule tools --json` and terminal output, and documented L0/L1/L2 tiers, honest lexical engineering-guardrail positioning, and `verification.extraAssertionPatterns` in both READMEs.
+  - Upgraded `specrule-explore` with structured grilling discipline (Facts vs Decisions, Design Tree + Frontier, `❓ Q1` + `➡️ Recommended` + trade-off anti-anchoring, Frontier Empty Gate) bounded by hard `quick`/clear-task exemption, `<=2` rounds cap, and explicit skip; integrated **Seams** & **4 TDD Anti-Patterns** across `propose`/`tdd`/`review`/`.review-brief.md` with zero runtime overhead.
+
 ## [0.10.6] - 2026-12-23
 
 ### Added & Refined (npm Official Publishing Readiness, 60s GUI IDE Sandbox Expansion & Zero Soft-Warning `src/` Codebase)

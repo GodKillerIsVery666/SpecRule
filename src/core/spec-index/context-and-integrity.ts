@@ -1,14 +1,21 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ResolvedLanguage } from '../../types.js';
+import { loadConfig } from '../config.js';
 import { resolveGitProjectContext, toProjectRelPath } from '../git-commits.js';
 import { getChangeDir, getChangesDir, getLivingSpecsDir, toPosixPath } from '../paths.js';
+import { countAssertionsInTestContent } from '../red-receipt/assertion-scan.js';
 import { isProductionSourcePath, isTestSourcePath } from '../review-planner/risk-rules.js';
 import {
   collectActiveGuardrailSummaries,
   formatActiveGuardrailsBannerLine,
   formatActiveGuardrailsContextLines
 } from '../spec-guardrails.js';
+import {
+  analyzeParameterizedTestCases,
+  hasParameterizedTestConstruct
+} from '../traceability/parameterized-counter.js';
 import {
   countTestCases,
   countTestCasesLegacyV1,
@@ -134,6 +141,20 @@ function deduplicateInvariantsReadTime(invariants: readonly string[]): string[] 
   return result;
 }
 
+function findOptionalGlossaryPath(projectRoot: string): string | null {
+  for (const rel of ['specrule/GLOSSARY.md', 'GLOSSARY.md']) {
+    const abs = path.join(projectRoot, ...rel.split('/'));
+    try {
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        return rel;
+      }
+    } catch {
+      // Ignore unreadable path
+    }
+  }
+  return null;
+}
+
 export function querySpecContext(
   projectRoot: string,
   rawPaths: string[] = [],
@@ -205,7 +226,6 @@ export function querySpecContext(
   const activeOverlaps = collectActiveChangeOverlaps(projectRoot, matchedCapSet);
 
   const isZh = lang === 'zh-CN';
-  const lines: string[] = [];
   const scopeLabel =
     queryPaths.length === 0
       ? isZh
@@ -213,14 +233,47 @@ export function querySpecContext(
         : 'workspace overview'
       : `${queryPaths.slice(0, 6).join(', ')}${queryPaths.length > 6 ? ` (+${queryPaths.length - 6})` : ''}${autoDetectedFromGit ? ' [git]' : ''}`;
 
-  lines.push(
+  const headerLines: string[] = [
     isZh
       ? `[SpecRule 规范雷达] 命中 ${matchedSpecs.length}/${allEntries.length} 项活规范 | 目标: ${scopeLabel}`
       : `[SpecRule Context Radar] Matched ${matchedSpecs.length}/${allEntries.length} living spec(s) | Scope: ${scopeLabel}`
+  ];
+
+  const glossaryRel = findOptionalGlossaryPath(projectRoot);
+  if (glossaryRel) {
+    headerLines.push(
+      isZh
+        ? `[领域术语表] 检测到 \`${glossaryRel}\`（涉及领域术语命名/边界时请先对齐）`
+        : `[Domain Glossary] Found \`${glossaryRel}\` (align domain terminology before modeling specs)`
+    );
+  }
+
+  // Reserve highest priority for storeWarnings, activeOverlaps, and active specrule-forbid guardrails
+  // so spec bloat NEVER silently truncates critical safety & conflict alerts.
+  const criticalAlertLines: string[] = [];
+  for (const sw of storeWarnings) {
+    criticalAlertLines.push(`! ${sw}`);
+  }
+  if (activeOverlaps.length > 0) {
+    const overlapStr = activeOverlaps
+      .map((o) =>
+        o.capabilities.length > 0 ? `${o.changeId}(${o.capabilities.join(',')})` : o.changeId
+      )
+      .join(', ');
+    criticalAlertLines.push(
+      `${isZh ? '活跃变更重叠提醒' : 'Active change overlap'}: ${overlapStr}`
+    );
+  }
+  criticalAlertLines.push(
+    ...formatActiveGuardrailsContextLines(
+      collectActiveGuardrailSummaries(projectRoot, matchedCapSet),
+      isZh
+    )
   );
 
+  const specLines: string[] = [];
   if (matchedSpecs.length === 0) {
-    lines.push(
+    specLines.push(
       isZh
         ? '  (未命中关联活规范；若需全量查看请直接运行 `specrule list --specs`)'
         : '  (No matching living specs; run `specrule list --specs` to inspect all specs)'
@@ -231,51 +284,38 @@ export function querySpecContext(
         m.contractTests.length > 0
           ? ` | contracts: ${m.contractTests.map((c) => `${c.file}(>=${c.baselineTestCount})`).join(', ')}`
           : '';
-      lines.push(`- [${m.capability}] ${m.specPath} (${m.matchReason}${contractsTag})`);
+      specLines.push(`- [${m.capability}] ${m.specPath} (${m.matchReason}${contractsTag})`);
       for (const inv of m.invariants.slice(0, 5)) {
-        lines.push(`    * ${inv}`);
+        specLines.push(`    * ${inv}`);
       }
       if (m.invariants.length > 5) {
-        lines.push(`    * ... (+${m.invariants.length - 5} more — read ${m.specPath})`);
+        specLines.push(`    * ... (+${m.invariants.length - 5} more — read ${m.specPath})`);
       }
       if (m.recentDecisions.length > 0) {
         const decStr = m.recentDecisions
           .map((d) => `${d.changeId}: ${d.summary}`)
           .join(' | ');
-        lines.push(`    @ ${isZh ? '近期决策' : 'Recent'}: ${decStr}`);
+        specLines.push(`    @ ${isZh ? '近期决策' : 'Recent'}: ${decStr}`);
       }
     }
   }
 
-  lines.push(
-    ...formatActiveGuardrailsContextLines(
-      collectActiveGuardrailSummaries(projectRoot, matchedCapSet),
-      isZh
-    )
-  );
-
-  if (activeOverlaps.length > 0) {
-    const overlapStr = activeOverlaps
-      .map((o) =>
-        o.capabilities.length > 0 ? `${o.changeId}(${o.capabilities.join(',')})` : o.changeId
-      )
-      .join(', ');
-    lines.push(
-      `${isZh ? '活跃变更重叠提醒' : 'Active change overlap'}: ${overlapStr}`
-    );
+  let bounded: string[];
+  const totalLines = headerLines.length + criticalAlertLines.length + specLines.length;
+  if (totalLines <= maxLines) {
+    bounded = [...headerLines, ...criticalAlertLines, ...specLines];
+  } else {
+    const alertBudget = Math.max(0, maxLines - headerLines.length - 1);
+    const keptAlerts = criticalAlertLines.slice(0, alertBudget);
+    const omittedAlerts = criticalAlertLines.length - keptAlerts.length;
+    const specBudget = Math.max(0, maxLines - headerLines.length - keptAlerts.length - 1);
+    const keptSpecs = specLines.slice(0, specBudget);
+    const truncNotice =
+      omittedAlerts > 0
+        ? `... [truncated to ${maxLines} lines (${omittedAlerts} critical alert(s) omitted) — increase maxLines or run specrule doctor]`
+        : `... [truncated to ${maxLines} lines — read listed specrule/specs/*/spec.md directly]`;
+    bounded = [...headerLines, ...keptAlerts, ...keptSpecs, truncNotice];
   }
-
-  for (const sw of storeWarnings) {
-    lines.push(`! ${sw}`);
-  }
-
-  const bounded =
-    lines.length > maxLines
-      ? [
-          ...lines.slice(0, maxLines - 1),
-          `... [truncated to ${maxLines} lines — read listed specrule/specs/*/spec.md directly]`
-        ]
-      : lines;
 
   return {
     queryPaths,
@@ -397,12 +437,56 @@ export function checkLivingContractIntegrity(
       }
       const currentCount = countTestCases(currentContent, abs);
       if (currentCount < contract.baselineTestCount) {
-        // Legacy v1 baseline compatibility: if an unversioned v1 baseline drops solely because v2
-        // strips comments/skips while the frozen v1 count has NOT shrunk, allow seamless migration
-        // without false-blocking; real test deletions still fail frozen v1 count and block.
+        // 1. Legacy v1 baseline compatibility
         const isLegacyV1 = (contract.counterVersion ?? 1) < 2;
         const legacyCount = isLegacyV1 ? countTestCasesLegacyV1(currentContent) : currentCount;
-        if (!isLegacyV1 || legacyCount < contract.baselineTestCount) {
+        const legacySatisfied = isLegacyV1 && legacyCount >= contract.baselineTestCount;
+
+        // 2. Parameterized-refactor conservation: allow consolidating N redundant unit tests
+        //    into a genuine parameterized test ONLY when >=1 real assertion survives AND either
+        //    effective parameterized row count >= baselineTestCount OR (for external variable tables
+        //    without an explicit inline table) Git HEAD non-tautology assertions did not shrink.
+        let parameterizedSatisfied = false;
+        if (!legacySatisfied && currentCount >= 1 && hasParameterizedTestConstruct(currentContent, abs)) {
+          const extraAssertionPatterns = loadConfig(projectRoot).verification.extraAssertionPatterns;
+          const currentAssertions = countAssertionsInTestContent(currentContent, {
+            extraAssertionPatterns,
+            filePath: abs
+          });
+          if (currentAssertions >= 1) {
+            const analysis = analyzeParameterizedTestCases(currentContent, abs);
+            if (analysis.effectiveCases >= contract.baselineTestCount) {
+              parameterizedSatisfied = true;
+            } else if (
+              !analysis.hasExplicitInlineTable &&
+              gitCtx.isGit &&
+              gitCtx.hasHead &&
+              currentAssertions >= contract.baselineTestCount
+            ) {
+              const gitRel = gitCtx.relPrefix
+                ? `${gitCtx.relPrefix}${normContractFile}`
+                : normContractFile;
+              try {
+                const headContent = execFileSync('git', ['show', `HEAD:${gitRel}`], {
+                  cwd: gitCtx.repoRoot,
+                  encoding: 'utf8',
+                  stdio: ['ignore', 'pipe', 'ignore']
+                });
+                const headAssertions = countAssertionsInTestContent(headContent, {
+                  extraAssertionPatterns,
+                  filePath: abs
+                });
+                if (headAssertions > 0 && currentAssertions >= headAssertions) {
+                  parameterizedSatisfied = true;
+                }
+              } catch {
+                // File not in HEAD -> stay fail-closed
+              }
+            }
+          }
+        }
+
+        if (!legacySatisfied && !parameterizedSatisfied) {
           violations.push({
             capability: spec.capability,
             file: contract.file,

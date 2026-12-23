@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { detectCommentStyle, stripCommentsPreservingLiterals } from '../lexer.js';
+import { detectLexOptions, stripCommentsPreservingLiterals } from '../lexer.js';
 import { toPosixPath } from '../paths.js';
 import { isProductionSourcePath, isTestSourcePath } from '../review-planner.js';
 import { isContainedInRoot } from './test-discovery.js';
@@ -14,8 +14,12 @@ export function sha256(text: string): string {
 export function normalizeCodeForProdHash(content: string, filePath = ''): string {
   // Lexically strip comments while preserving string/URL/regex literals so comment-only edits
   // cannot forge prod changes AND string URLs like `'https://example.com'` are never truncated.
-  const style = filePath ? detectCommentStyle(filePath) : 'c-family';
-  const stripped = stripCommentsPreservingLiterals(content.replace(/\r\n/g, '\n'), style);
+  const detected = filePath ? detectLexOptions(filePath) : undefined;
+  const stripped = stripCommentsPreservingLiterals(
+    content.replace(/\r\n/g, '\n'),
+    detected?.style ?? 'c-family',
+    detected
+  );
   const lines = stripped
     .split('\n')
     .map((l) => l.trim())

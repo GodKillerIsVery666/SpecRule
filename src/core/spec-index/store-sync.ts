@@ -36,6 +36,8 @@ import type {
   UpdateSpecIndexOptions
 } from './types.js';
 
+export const MAX_ALIASES_PER_CAPABILITY = 32;
+
 /**
  * Atomically updates `specrule/spec-index.json` when specs are synced or archived.
  * Tracks git-changed production files, renames (`-M` aliases), directory prefixes,
@@ -123,9 +125,16 @@ export function updateSpecIndex(
         prunedAliases.push(p);
       }
     }
-    const mergedAliases = Array.from(
-      new Set([...(existing?.aliases ?? []), ...gitTouched.aliases, ...prunedAliases])
-    ).sort();
+    // Preserve newest aliases first and bound per-capability aliases to prevent unbounded index bloat
+    const recentFirstAliases: string[] = [];
+    const seenAlias = new Set<string>();
+    for (const alias of [...gitTouched.aliases, ...prunedAliases, ...(existing?.aliases ?? [])]) {
+      if (!alias || seenAlias.has(alias)) continue;
+      seenAlias.add(alias);
+      recentFirstAliases.push(alias);
+      if (recentFirstAliases.length >= MAX_ALIASES_PER_CAPABILITY) break;
+    }
+    const mergedAliases = recentFirstAliases;
     const dirPrefixes = computeDirPrefixes(mergedPaths);
 
     // Apply audited migrations & retirements for this capability
@@ -326,6 +335,7 @@ export function buildEffectiveEntries(projectRoot: string): {
         }
         map.set(cap, {
           ...existing,
+          aliases: (existing.aliases ?? []).slice(0, MAX_ALIASES_PER_CAPABILITY),
           invariants: invariants.length > 0 ? invariants : existing.invariants,
           keywords: Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort(),
           contractTests: Array.from(mergedContracts.values())
