@@ -24,7 +24,7 @@ jobs:
   wait-for-ci:
     name: Wait for Active CI on Same Commit (Prevent macOS Runner Contention)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     outputs:
       target_tag: ${{ steps.resolve.outputs.target_tag }}
       target_sha: ${{ steps.resolve.outputs.target_sha }}
@@ -99,7 +99,8 @@ jobs:
             HTTP_CODE=$(curl -sS --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 30 \
               -o /tmp/ci-runs.json -w "%{http_code}" \
               -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${TARGET_SHA}&per_page=10" || echo "000")
+              "https://api.github.com/repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${TARGET_SHA}&per_page=30" || true)
+            [ -n "${HTTP_CODE}" ] || HTTP_CODE="000"
             if [ "${HTTP_CODE}" != "200" ]; then
               API_ERRORS=$((API_ERRORS + 1))
               echo "[poll ${i}/${MAX_POLLS}] GitHub API returned HTTP ${HTTP_CODE} (error ${API_ERRORS}/5)" >&2
@@ -149,6 +150,37 @@ jobs:
               exit 0
             fi
             if [[ "${STATE}" == FAILED:* ]]; then
+              FAILED_RUN_ID=$(echo "${STATE}" | cut -d: -f2)
+              JOBS_CODE=$(curl -sS --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 30 \
+                -o /tmp/ci-jobs.json -w "%{http_code}" \
+                -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${REPO}/actions/runs/${FAILED_RUN_ID}/jobs?per_page=100" || true)
+              [ -n "${JOBS_CODE}" ] || JOBS_CODE="000"
+              if [ "${JOBS_CODE}" = "200" ]; then
+                JOB_VERDICT=$(node -e '
+                  const fs = require("fs");
+                  const data = JSON.parse(fs.readFileSync("/tmp/ci-jobs.json", "utf8"));
+                  const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+                  if (jobs.length === 0) { console.log("REAL_FAILURE:empty-jobs"); process.exit(0); }
+                  const nonSuccess = jobs.filter(j => j.conclusion !== "success" && j.conclusion !== "skipped");
+                  const hasRealSuccess = jobs.some(j => j.conclusion === "success");
+                  const allZeroStepStarved = nonSuccess.length > 0 && nonSuccess.every(j =>
+                    j.conclusion === "cancelled" &&
+                    (!j.runner_name || String(j.runner_name).trim() === "") &&
+                    (!Array.isArray(j.steps) || j.steps.length === 0)
+                  );
+                  if (hasRealSuccess && allZeroStepStarved) {
+                    console.log("RUNNER_STARVED:" + nonSuccess.map(j => j.name).join(","));
+                  } else {
+                    console.log("REAL_FAILURE:" + nonSuccess.map(j => `${j.name}=${j.conclusion}`).join(","));
+                  }
+                ')
+                echo "CI run ${FAILED_RUN_ID} job inspection: ${JOB_VERDICT}"
+                if [[ "${JOB_VERDICT}" == RUNNER_STARVED:* ]]; then
+                  echo "Executed CI jobs passed; only unbooted runner-queue cancelled job(s) found (${JOB_VERDICT}). Proceeding to Release 3-OS verify gate."
+                  exit 0
+                fi
+              fi
               echo "Latest CI run failed on commit ${TARGET_SHA} (${STATE}); aborting release before consuming macOS runner." >&2
               exit 1
             fi

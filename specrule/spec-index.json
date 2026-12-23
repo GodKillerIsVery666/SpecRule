@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T13:14:58.520Z",
+  "updatedAt": "2026-12-23T13:53:03.576Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -2154,6 +2154,7 @@
         "Stores 严格只读（绝不向外部仓库写入或推送），所有缓存严格收拢于 `specrule/.stores/` 与 `specrule/stores.lock` 内，命令总数不超过 23 且既有 99 项单测 100% 零回归。",
         "零入侵默认初始化与诚实已验证底线",
         "诚实成熟度红线（仅凭真机 Level-2 证据晋升）",
+        "Release 3-OS 验证门禁不可削弱",
         "Non-Destructive Managed Instruction and Gitignore Blocks: SpecRule SHALL update `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `.github/copilot-instructions.md` exclusively inside `<!-- SPECRULE:STAR...",
         "Single-Source Protocol and Skill References Sync: SpecRule SHALL generate `specrule/protocol.json` from a single protocol renderer for zero-dependency hooks and recursively sync skill `re...",
         "Honest Adapter Maturity Classification: Every registered tool adapter SHALL declare its verification maturity (`verified` vs `community`), surfaced in `specrule tools` and `spec...",
@@ -2168,7 +2169,8 @@
         "ZCode、Qoder 与 DSH 运行时环境自动探测及零入侵默认初始化: `src/adapters/registry.ts` MUST 通过会话级环境变量自动探测 `zcode`、`qoder` 与 `dsh`；默认 `specrule init` MUST 保持零入侵（绝不在工作区强写 `.zcode/hooks` 或 `.dsh/hooks...",
         "ZCode 与 Qoder 仓库根目录原生插件清单版本锁死: 仓库根目录 MUST 提供符合本机实测官方规范的 `.zcode-plugin/plugin.json` 与 `.qoder-plugin/plugin.json`，版本号与 `package.json` 严格锁死，纳入 `package.json#files` 发布白名单...",
         "60 秒真机 Level-2 沙箱完整覆盖 DSH、ZCode 与 Qoder: `scripts/prepare-ide-level2-sandbox.mjs` MUST 支持 `--tool dsh`（保护既有 `AGENTS.local.md` 并校验 `.dsh/skills` + `AGENTS.md`）与 `--tool zcode`（保护既...",
-        "Qoder、DSH 与 ZCode 三端 Level-2 真机取证晋升与 v0.11.0 发版同步: 在 `docs/verification/adapter-verification-v090.md` 完整记录 **Qoder `0.6.11`**、**DeepSeek Harness (DSH) `0.3.0-rc.4`** 与 **ZCode `4.2.1`** 三端..."
+        "Qoder、DSH 与 ZCode 三端 Level-2 真机取证晋升与 v0.11.0 发版同步: 在 `docs/verification/adapter-verification-v090.md` 完整记录 **Qoder `0.6.11`**、**DeepSeek Harness (DSH) `0.3.0-rc.4`** 与 **ZCode `4.2.1`** 三端...",
+        "双语 README 命令数动态锁死与 Release wait-for-ci 队列饿死区分: `tests/docs-consistency.test.ts` MUST 动态读取 `src/cli.ts` 子命令总数，并同时锁死 `ARCHITECTURE.md`、`README.md` 与 `README_en.md` 的子命令计数；`.github/workfl..."
       ],
       "keywords": [
         "--gitignore-adapters",
@@ -2245,6 +2247,7 @@
         "automated",
         "bash",
         "blocks",
+        "cancelled",
         "canonical",
         "changelog",
         "changelog.md",
@@ -2261,6 +2264,7 @@
         "config.tools",
         "config.yaml",
         "configuration",
+        "consistency",
         "context",
         "copilot",
         "core",
@@ -2289,12 +2293,14 @@
         "execute",
         "experimental",
         "fail",
+        "failure",
         "false",
         "file",
         "find",
         "finish",
         "flagship",
         "footprint",
+        "for",
         "gemini",
         "gemini.md",
         "generation",
@@ -2326,6 +2332,7 @@
         "instruction",
         "instructions",
         "invariant",
+        "jobs",
         "json",
         "level",
         "level2",
@@ -2393,6 +2400,8 @@
         "repository",
         "root",
         "rules",
+        "runner",
+        "runner_name",
         "sandbox",
         "scripts",
         "scripts/prepare-ide-level2-sandbox.mjs",
@@ -2424,6 +2433,7 @@
         "specs",
         "src",
         "src/adapters/registry.ts",
+        "src/cli.ts",
         "start",
         "stealth",
         "stores",
@@ -2435,6 +2445,9 @@
         "switching",
         "symlink",
         "sync",
+        "test",
+        "tests",
+        "tests/docs-consistency.test.ts",
         "tmp",
         "tool",
         "tool_adapters",
@@ -2457,6 +2470,8 @@
         "verify",
         "view",
         "view_file",
+        "wait",
+        "wait-for-ci",
         "web",
         "win32",
         "win32-x64",
@@ -2473,6 +2488,7 @@
         "zero",
         "仓库根目录原生插件清单版本锁死",
         "发版同步",
+        "命令数动态锁死与",
         "守卫兼容",
         "小写工具名并放行只读工具调用",
         "沙箱完整覆盖",
@@ -2480,7 +2496,8 @@
         "真机取证晋升与",
         "秒真机",
         "运行时环境自动探测及零入侵默认初始化",
-        "适配器"
+        "适配器",
+        "队列饿死区分"
       ],
       "contractTests": [
         {
@@ -2495,7 +2512,7 @@
         },
         {
           "file": "tests/docs-consistency.test.ts",
-          "baselineTestCount": 3,
+          "baselineTestCount": 4,
           "counterVersion": 2
         },
         {
@@ -2597,6 +2614,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0111-docs-lock-and-release-wait",
+          "summary": "V0111 Docs Lock And Release Wait",
+          "updatedAt": "2026-12-23T13:53:03.576Z"
+        },
+        {
           "changeId": "v0110-adapters-promotion-and-release",
           "summary": "V0110 Adapters Promotion And Release",
           "updatedAt": "2026-12-23T13:14:58.520Z"
@@ -2605,14 +2627,9 @@
           "changeId": "v0110-step-b-handoff-git-guard",
           "summary": "V0110 Step B Handoff Git Guard",
           "updatedAt": "2026-12-23T12:12:50.179Z"
-        },
-        {
-          "changeId": "v0110-step-a-adapters",
-          "summary": "V0110 Step A Adapters",
-          "updatedAt": "2026-12-23T11:49:05.913Z"
         }
       ],
-      "updatedAt": "2026-12-23T13:14:58.520Z"
+      "updatedAt": "2026-12-23T13:53:03.576Z"
     }
   }
 }

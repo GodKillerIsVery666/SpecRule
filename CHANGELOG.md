@@ -5,6 +5,15 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1] - 2026-12-23
+
+### Fixed (Bilingual README Command-Count Lock & Release `wait-for-ci` macOS Runner-Starvation Handling)
+- **Bilingual README & Consistency Guard (`README.md`, `README_en.md`, `tests/docs-consistency.test.ts`)**:
+  - Updated opening command and suite counts from `23` → `25` CLI subcommands (`58+` → `79` suites) in both `README.md` and `README_en.md`, and locked both files dynamically against `src/cli.ts` in `tests/docs-consistency.test.ts` so future CLI changes can never drift silently.
+- **Release `wait-for-ci` Runner-Starvation Guard (`.github/workflows/release.yml`)**:
+  - Upgraded `wait-for-ci` (`timeout-minutes: 30`, `per_page=30`) to inspect `/actions/runs/<id>/jobs?per_page=100` whenever GitHub marks a CI run `failure`: if all executed jobs succeeded and the only non-success job(s) were platform-cancelled before booting (`conclusion === "cancelled"` with empty `runner_name` and `0` steps, as observed during macOS free-tier runner queue starvation in CI #73), `wait-for-ci` logs the diagnosis and hands off cleanly to Release's own 3-OS verification gate, while keeping any real test failure, timeout, mid-run cancellation, or empty job list strictly fail-closed; also fixed `curl ... || echo "000"` status-code concatenation.
+  - **Consolidated Release**: Includes all `v0.11.0` capabilities (Qoder `0.6.11` / DSH `0.3.0-rc.4` / ZCode `4.2.1` Level-2 promotions to `9 verified + 15 community`, read-only `specrule handoff`, opt-in L1 `specrule git-guard`, and opt-in `workflow.guardDestructiveGit`) since `Release v0.11.0` was previously aborted by CI #73 macOS runner queue cancellation.
+
 ## [0.11.0] - 2026-12-23
 
 ### Added & Promoted (Qoder/DSH/ZCode Real-Device Level-2 Promotions to 9 Verified Adapters, Zero-Pollution `handoff`, Cross-Host L1 `git-guard` & Opt-In Destructive Git Guardrail)

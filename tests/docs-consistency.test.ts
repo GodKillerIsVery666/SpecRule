@@ -23,8 +23,10 @@ describe('documentation & release metadata consistency guard', () => {
     expect(pkg.scripts['test:git']).toBeTruthy();
   });
 
-  it('keeps ARCHITECTURE.md adapter count, CLI subcommand count, and modular guard accurate', () => {
+  it('[S1] keeps ARCHITECTURE.md and bilingual READMEs adapter count, CLI subcommand count, and modular guard accurate', () => {
     const archMd = fs.readFileSync(path.join(repoRoot, 'ARCHITECTURE.md'), 'utf8');
+    const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+    const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8');
     const cliSrc = fs.readFileSync(path.join(repoRoot, 'src', 'cli.ts'), 'utf8');
     const commandCount = (cliSrc.match(/\.command\(/g) ?? []).length;
 
@@ -34,6 +36,8 @@ describe('documentation & release metadata consistency guard', () => {
     expect(archMd).toContain(`${TOOL_ADAPTERS.length}-tool adapter registry`);
     expect(archMd).toContain(`${verifiedCount} verified core + ${communityCount} experimental community`);
     expect(archMd).toContain(`${commandCount} CLI subcommands`);
+    expect(readmeZh).toContain(`${commandCount} 个子命令`);
+    expect(readmeEn).toContain(`all ${commandCount} CLI subcommands`);
     expect(archMd).toContain('check-file-size.mjs');
   });
 
@@ -92,5 +96,56 @@ describe('documentation & release metadata consistency guard', () => {
     expect(releaseYml).toContain('npm run lint:size');
     expect(releaseYml).toContain('npm run lint:cycles');
     expect(releaseYml).toContain('Tag/version mismatch');
+  });
+
+  it('[S2] distinguishes zero-step macOS runner queue starvation from real CI failures in release.yml wait-for-ci', () => {
+    const releaseYml = fs.readFileSync(
+      path.join(repoRoot, '.github', 'workflows', 'release.yml'),
+      'utf8'
+    );
+    expect(releaseYml).toContain('/jobs?per_page=100');
+    expect(releaseYml).toContain('RUNNER_STARVED:');
+    expect(releaseYml).toContain('REAL_FAILURE:');
+    expect(releaseYml).not.toContain('|| echo "000"');
+
+    const classifyJobs = (jobs: Array<{ name: string; conclusion: string; runner_name?: string | null; steps?: unknown[] }>) => {
+      if (jobs.length === 0) return 'REAL_FAILURE:empty-jobs';
+      const nonSuccess = jobs.filter((j) => j.conclusion !== 'success' && j.conclusion !== 'skipped');
+      const hasRealSuccess = jobs.some((j) => j.conclusion === 'success');
+      const allZeroStepStarved =
+        nonSuccess.length > 0 &&
+        nonSuccess.every(
+          (j) =>
+            j.conclusion === 'cancelled' &&
+            (!j.runner_name || String(j.runner_name).trim() === '') &&
+            (!Array.isArray(j.steps) || j.steps.length === 0)
+        );
+      return hasRealSuccess && allZeroStepStarved
+        ? `RUNNER_STARVED:${nonSuccess.map((j) => j.name).join(',')}`
+        : `REAL_FAILURE:${nonSuccess.map((j) => `${j.name}=${j.conclusion}`).join(',')}`;
+    };
+
+    // Positive: Linux/Windows passed and only unbooted macOS queue-cancelled -> hand off to Release Gate
+    expect(
+      classifyJobs([
+        { name: 'ubuntu-22', conclusion: 'success', runner_name: 'GH-1', steps: [{}] },
+        { name: 'macos-22', conclusion: 'cancelled', runner_name: '', steps: [] }
+      ])
+    ).toBe('RUNNER_STARVED:macos-22');
+
+    // Negative: real test failure, mid-run cancellation, or empty jobs MUST stay fail-closed
+    expect(
+      classifyJobs([
+        { name: 'ubuntu-22', conclusion: 'success', runner_name: 'GH-1', steps: [{}] },
+        { name: 'windows-22', conclusion: 'failure', runner_name: 'GH-2', steps: [{}] }
+      ])
+    ).toMatch(/^REAL_FAILURE:/);
+    expect(
+      classifyJobs([
+        { name: 'ubuntu-22', conclusion: 'success', runner_name: 'GH-1', steps: [{}] },
+        { name: 'macos-22', conclusion: 'cancelled', runner_name: 'GH-3', steps: [{}] }
+      ])
+    ).toMatch(/^REAL_FAILURE:/);
+    expect(classifyJobs([])).toBe('REAL_FAILURE:empty-jobs');
   });
 });

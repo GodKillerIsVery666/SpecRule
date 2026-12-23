@@ -214,6 +214,17 @@ SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.
 - **WHEN** 校验 `docs/verification/adapter-verification-v090.md`、`package.json`、`.claude-plugin/{plugin,marketplace}.json`、`.zcode-plugin/plugin.json`、`.qoder-plugin/plugin.json`、`SECURITY.md`、`CHANGELOG.md`、`ARCHITECTURE.md`、`README.md` 与 `README_en.md`
 - **THEN** 全部版本号严格锁死为 `0.11.0`、`SECURITY.md` 支持线更新为 `0.11.x`、`CHANGELOG.md` 含 `## [0.11.0]`、证据日志完整记录 Qoder/DSH/ZCode 三端 `quota-overdraft-guard` Level-2 `strong` RED 实证，且中英文文档与架构文档一致反映 `9 verified + 15 community`
 
+### Requirement: 双语 README 命令数动态锁死与 Release wait-for-ci 队列饿死区分
+`tests/docs-consistency.test.ts` MUST 动态读取 `src/cli.ts` 子命令总数，并同时锁死 `ARCHITECTURE.md`、`README.md` 与 `README_en.md` 的子命令计数；`.github/workflows/release.yml` 的 `wait-for-ci` MUST 在 CI run 标为 `failure` 时进一步核验 `/runs/{id}/jobs?per_page=100`，仅在所有已执行 job 全部通过且非绿 job 均为未启动平台排队取消（`cancelled`、`runner_name` 为空、`steps.length === 0`）时放行至 Release 自身 3-OS 门禁，对任何真实失败、超时、中途取消或空 `jobs` 严格阻断。
+
+#### Scenario [S1]: 双语 README 与架构文档子命令数与 src/cli.ts 保持一致
+- **WHEN** 运行 `tests/docs-consistency.test.ts` 校验 `src/cli.ts`、`ARCHITECTURE.md`、`README.md` 与 `README_en.md`
+- **THEN** 三份文档均精确匹配 `src/cli.ts` 的 25 个子命令与 9 verified / 15 community 计数
+
+#### Scenario [S2]: wait-for-ci 仅放行 0 步队列饿死且严格阻断真失败与中途取消
+- **WHEN** 校验 `.github/workflows/release.yml` 的 `wait-for-ci` 分类逻辑在“Linux/Windows 全绿 + macOS 0 步无 runner 取消”与“真实 failure / 有 runner 中途取消 / 空 jobs”四组载荷下的输出
+- **THEN** 前者返回 `RUNNER_STARVED:` 放行至 Release 3-OS 门禁，后三者均返回 `REAL_FAILURE:` 严格 fail-closed 阻断，且无 `|| echo "000"` 脏码拼接
+
 ### Invariant: `--local` 隐身模式严禁修改 `.gitignore` 或任何已被 Git 跟踪的文件；默认团队模式（`localOnly: false`）的全部行为必须与改动前完全一致、零回归。
 
 ### Invariant: 自动环境探测严禁为未检测且未请求的 AI 厂商创建隐藏目录；显式传入 `--tools` 预设及 `--local` 模式的全部既有契约必须 100% 保持兼容。
@@ -227,3 +238,5 @@ SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.
 ### Invariant: 零入侵默认初始化与诚实已验证底线
 
 ### Invariant: 诚实成熟度红线（仅凭真机 Level-2 证据晋升）
+
+### Invariant: Release 3-OS 验证门禁不可削弱
