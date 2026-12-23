@@ -2,37 +2,22 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { listActiveChangeIds, listArchivedChangeIds } from '../change-manager.js';
 import { CHANGE_META_FILE, getArchiveDir, getChangeDir, getChangesDir } from '../paths.js';
 import { parseGitWorktreeListPorcelain } from '../red-receipt.js';
 import { readChangeMetadata } from '../validator.js';
 import {
+  canonicalPathSafe,
   getExpectedWorktreeSiblingBase,
+  isPathInsideDir,
   isSamePathOs,
+  listChangeWorktrees,
   localBranchExists,
   resolveGitDir,
   resolveGitTopLevel
 } from './git-ops.js';
 import { isSafeBranchRef } from './globs-slices.js';
-import { listChangeWorktrees } from './lifecycle.js';
 
-export function canonicalPathSafe(p: string): string {
-  const resolved = path.resolve(p);
-  try {
-    return fs.realpathSync.native(resolved);
-  } catch {
-    return resolved;
-  }
-}
-
-export function isPathInsideDir(targetPath: string, baseDir: string): boolean {
-  const t = canonicalPathSafe(targetPath);
-  const b = canonicalPathSafe(baseDir);
-  const cmpT = process.platform === 'win32' || process.platform === 'darwin' ? t.toLowerCase() : t;
-  const cmpB = process.platform === 'win32' || process.platform === 'darwin' ? b.toLowerCase() : b;
-  if (cmpT === cmpB) return true;
-  return cmpB.endsWith(path.sep) ? cmpT.startsWith(cmpB) : cmpT.startsWith(cmpB + path.sep);
-}
+export { canonicalPathSafe, isPathInsideDir };
 
 function listRegisteredLinkedWorktreePaths(repoRoot: string): string[] {
   const zRes = spawnSync('git', ['worktree', 'list', '--porcelain', '-z'], {

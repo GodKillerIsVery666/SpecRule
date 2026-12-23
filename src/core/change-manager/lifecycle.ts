@@ -43,6 +43,10 @@ import {
   normalizeGlob,
   removeChangeWorktree
 } from '../worktree-manager.js';
+import {
+  listActiveChangeIds,
+  listArchivedChangeIds
+} from './change-ids.js';
 import type {
   AbandonChangeResult,
   AbandonCleanedWorktreeRecord,
@@ -50,6 +54,8 @@ import type {
   CreateChangeResult,
   LivingSpecSummary
 } from './types.js';
+
+export { listActiveChangeIds, listArchivedChangeIds };
 
 export function resolveSafeCapabilitySpecDir(
   changeDir: string,
@@ -305,16 +311,6 @@ export function createChange(
   return { changeId, changeDir, createdFiles };
 }
 
-export function listActiveChangeIds(projectRoot: string): string[] {
-  const dir = getChangesDir(projectRoot);
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name !== 'archive' && entry.name !== 'abandoned')
-    .map((entry) => entry.name)
-    .sort();
-}
-
 export function abandonChange(
   projectRoot: string,
   changeId: string,
@@ -447,17 +443,6 @@ export function abandonChange(
     abandonedAt,
     ...(cleanedWorktrees.length > 0 ? { cleanedWorktrees } : {})
   };
-}
-
-export function listArchivedChangeIds(projectRoot: string): string[] {
-  const dir = getArchiveDir(projectRoot);
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort()
-    .reverse();
 }
 
 /**

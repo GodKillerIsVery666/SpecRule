@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T07:54:40.281Z",
+  "updatedAt": "2026-12-23T08:43:37.802Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -12,6 +12,7 @@
         "hooks/pre-tool-guard.mjs",
         "hooks/session-start.mjs",
         "package.json",
+        "scripts/check-cycles.mjs",
         "scripts/check-file-size.mjs",
         "scripts/extract-changelog.mjs",
         "scripts/prepare-ide-level2-sandbox.mjs",
@@ -57,6 +58,7 @@
         "src/core/atomic-fs.ts",
         "src/core/change-manager.ts",
         "src/core/change-manager/archive-sync.ts",
+        "src/core/change-manager/change-ids.ts",
         "src/core/change-manager/defer-policy.ts",
         "src/core/change-manager/lifecycle.ts",
         "src/core/change-manager/migration.ts",
@@ -69,6 +71,7 @@
         "src/core/errors.ts",
         "src/core/fingerprint.ts",
         "src/core/git-commits-anchor.ts",
+        "src/core/git-commits-core.ts",
         "src/core/git-commits.ts",
         "src/core/lexer.ts",
         "src/core/managed-block.ts",
@@ -107,6 +110,7 @@
         "src/core/red-receipt/output-classifier.ts",
         "src/core/red-receipt/skeleton-guard.ts",
         "src/core/red-receipt/slice-guard.ts",
+        "src/core/red-receipt/specializer-helpers.ts",
         "src/core/red-receipt/test-discovery.ts",
         "src/core/red-receipt/types.ts",
         "src/core/review-planner.ts",
@@ -231,6 +235,7 @@
         "单文件 RED 特化绝不绕过 `shell: false` 与 `realpath` 仓库边界校验，且活规范双向护栏（`forbid`/`require`）在注释剥离态执行并严禁作用域覆盖 `specrule/` 或测试文件自身。",
         "任何编译型自动盲探针严禁修改用户构建文件（`.csproj`/`CMakeLists.txt`）或放宽 `shell: false`，遇到多测试项目歧义、类名冲突或 0 测试通过必须 fail-closed；未获真实 GUI 客户端加载证据绝不将实验性 IDE 适配器标为 `verified`。",
         "JVM 启动器与 Maven 自动探针严禁使用 `shell: true`、严禁无授信执行仓内 `./mvnw`/`./gradlew` 或读取仓内 `.mvn/jvm.config`，所有外部二进制与 JAR 路径必须经 `fs.realpathSync.native` 校验位于系统安装根内且严格在仓库外部；多模块 POM、类名碰撞与 Surefire 0-测试通过必须 fail-closed。",
+        "全仓 `src/` 运行时循环依赖数与大小写敏感相对导入错误数 MUST 永久为 `0`（由 `npm run lint:cycles` 在 CI 与 Release 中零依赖强制阻断），且 `.github/workflows/release.yml` 防争抢改造 MUST NOT 删减任何三平台（Ubuntu/macOS/Windows）验收门禁。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -298,7 +303,8 @@
         "Deterministic CI Concurrency, Go Live Verification, C# Single-Project Native Auto-Probe, Upgrade Compatibility, and Honest GUI IDE Verification Protocol: SpecRule SHALL guard `.github/workflows/ci.yml` against macOS ARM64 queue starvation via PR-scoped `concurrency` and a 5-job matrix (`exc...",
         "Permanent 0.n.x Milestone Compatibility Policy, Out-of-Repo JVM Shell-False Launcher, Maven Single-Module Native Auto-Probe, and Live 3-OS JVM CI: SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility policy across bilingual docs and `SECURITY.md` (committing...",
         "单模块 Gradle Java/Kotlin `native` 自动盲探针与新鲜 JUnit XML 校验: - `LanguageDriver` 中 `kotlin.autoProbe` 必须升级为 `'native'`（7 语言 `native` + C/C++ 永久 `manual-cmd`），且仅对无歧义单模块根 `build.gradle` / `build.gradle...",
-        "全仓 `src/` 100% `<= 800` 行零历史棘轮清零与薄门面完全向后兼容: - `scripts/check-file-size.mjs` 中 `LEGACY_RATCHET_CEILINGS` 不得包含任何 `src/` 路径（仅保留独立单文件副本 `hooks/pre-tool-guard.mjs`），且 `src/` 下所有 `.ts` 文件..."
+        "全仓 `src/` 100% `<= 800` 行零历史棘轮清零与薄门面完全向后兼容: - `scripts/check-file-size.mjs` 中 `LEGACY_RATCHET_CEILINGS` 不得包含任何 `src/` 路径（仅保留独立单文件副本 `hooks/pre-tool-guard.mjs`），且 `src/` 下所有 `.ts` 文件...",
+        "全仓 `src/` 零运行时循环依赖、常驻架构防漂移守卫与 Release 流水线防争抢加固: 遵循既有 `specrule/specs/spec-engine/spec.md` 不变量，全仓 `src/` MUST 保持 0 条运行时循环依赖与 0 条大小写敏感相对导入错误，由零依赖常驻脚本 `scripts/check-cycles.mjs`（`npm run l..."
       ],
       "keywords": [
         "--all-slices",
@@ -347,6 +353,7 @@
         ".claude/commands",
         ".claude/custom.txt",
         ".csproj",
+        ".d.ts",
         ".git",
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
@@ -378,6 +385,7 @@
         "/users/alice/repo-worktrees/chg",
         "0.10.0",
         "0.10.2",
+        "0.10.3",
         "0.10.x",
         "0.n.x",
         "1.0",
@@ -456,6 +464,7 @@
         "assets/scripts/player.cs",
         "attribution",
         "audit",
+        "auditcompetingplandirs",
         "audited",
         "auth",
         "auth_declaration",
@@ -558,6 +567,7 @@
         "command",
         "commands",
         "comment",
+        "commits",
         "committed",
         "community",
         "compare",
@@ -605,6 +615,7 @@
         "cursor",
         "custom",
         "cwd",
+        "cycles",
         "date",
         "debug",
         "debug_skip_signature",
@@ -619,6 +630,7 @@
         "degraded",
         "deleted",
         "delta",
+        "demo",
         "denied",
         "dependency",
         "describe",
@@ -642,8 +654,10 @@
         "disabled_",
         "discover",
         "discovery",
+        "dispatch",
         "display",
         "dist",
+        "dist/",
         "dist/bundle.js",
         "dml",
         "docs",
@@ -654,6 +668,7 @@
         "docs/plans/x.md",
         "docs/spec.md",
         "docs/superplans/",
+        "docs/superplans/y.md",
         "docs/verification/adapter-verification-v090.md",
         "docs/verification/gui-ide-verification-protocol.md",
         "docs/x/../plans/a.md",
@@ -742,6 +757,7 @@
         "gates",
         "getchangeworktreestatus",
         "git",
+        "git-commits",
         "gitctx",
         "gitctx.reporoot",
         "github",
@@ -961,6 +977,7 @@
         "only",
         "openspec",
         "openspec/changes/",
+        "openspec/changes/c/proposal.md",
         "options",
         "options.cwd",
         "opts",
@@ -1130,6 +1147,7 @@
         "return",
         "reuse",
         "review",
+        "review-planner",
         "review-planner.js",
         "review-planner.ts",
         "review.notes",
@@ -1171,6 +1189,7 @@
         "scripts.build",
         "scripts.lint",
         "scripts.test",
+        "scripts/check-cycles.mjs",
         "scripts/check-file-size.mjs",
         "second",
         "second-pass",
@@ -1231,13 +1250,16 @@
         "specrule-worktree",
         "specrule/",
         "specrule/.stores/",
+        "specrule/.stores/ext/spec.md",
         "specrule/.stores/org/spec.md",
         "specrule/changes/",
         "specrule/changes/abandoned/",
+        "specrule/changes/demo/proposal.md",
         "specrule/config.yaml",
         "specrule/feat-wt",
         "specrule/spec-index.json",
         "specrule/specs/",
+        "specrule/specs/spec-engine/spec.md",
         "specrule/stores.lock",
         "specs",
         "specs/",
@@ -1420,6 +1442,8 @@
         "two",
         "txt",
         "typeerror",
+        "ubuntu",
+        "ubuntu-latest",
         "ultra",
         "unbypassable",
         "unclosed",
@@ -1452,6 +1476,7 @@
         "utils",
         "v0.10.0",
         "v0.10.2",
+        "v0.10.3",
         "v0.7",
         "v0.8",
         "v0.9",
@@ -1478,6 +1503,8 @@
         "violation",
         "vitest",
         "vitest.mjs",
+        "wait",
+        "wait-for-ci",
         "waiver",
         "warn",
         "weak",
@@ -1485,6 +1512,7 @@
         "whitelist",
         "win32",
         "windows",
+        "windows-latest",
         "windsurf",
         "with",
         "without",
@@ -1492,6 +1520,7 @@
         "workflow.quickforbiddenpaths",
         "workflow.requiretdd",
         "workflow.riskglobs",
+        "workflow_dispatch",
         "workflows",
         "workspace",
         "worktree",
@@ -1525,9 +1554,11 @@
         "守恒作用域精确判定",
         "完备受信任单文件",
         "审查门禁防降级与归档地板复验",
+        "常驻架构防漂移守卫与",
         "废弃变更与工作树切片的原子",
         "探针执行信任边界与升级防覆盖",
         "核心引擎模块化拆解与薄",
+        "流水线防争抢加固",
         "清理闭环",
         "特化与裸路径安全展开",
         "目录项目语言探测",
@@ -1546,6 +1577,7 @@
         "路径安全降级",
         "适配器诚实成熟度分层标识",
         "防巨型文件回潮",
+        "零运行时循环依赖",
         "高危安全与数据损毁阻断门禁"
       ],
       "contractTests": [
@@ -1566,6 +1598,11 @@
         },
         {
           "file": "tests/probe-harden-v065-escalation-i18n-trace-v065_adversarial.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/probe-v0103-zero-cycles-and-release-resilience-v0103_guards.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
         },
@@ -1607,6 +1644,11 @@
         {
           "file": "tests/v0102-legacy-ratchet-zero.test.ts",
           "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0103-architecture-guards.test.ts",
+          "baselineTestCount": 4,
           "counterVersion": 2
         },
         {
@@ -1800,6 +1842,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0103-zero-cycles-and-release-resilience",
+          "summary": "v0.10.3 Zero-Cycle Architecture Guards & Release Pipeline Resilience",
+          "updatedAt": "2026-12-23T08:43:37.802Z"
+        },
+        {
           "changeId": "v0102-legacy-ratchet-zero",
           "summary": "V0102 Legacy Ratchet Zero",
           "updatedAt": "2026-12-23T07:54:40.281Z"
@@ -1808,14 +1855,9 @@
           "changeId": "v0100-jvm-part-b",
           "summary": "V0100 Jvm Part B",
           "updatedAt": "2026-12-23T04:23:57.914Z"
-        },
-        {
-          "changeId": "v0100-jvm-part-a",
-          "summary": "V0100 Jvm Part A",
-          "updatedAt": "2026-12-23T03:55:40.759Z"
         }
       ],
-      "updatedAt": "2026-12-23T07:54:40.281Z"
+      "updatedAt": "2026-12-23T08:43:37.802Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

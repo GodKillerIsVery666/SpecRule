@@ -7,7 +7,7 @@ import {
   sanitizeTokenForDiag,
   type RedCommandSpecializationContext,
   type RedDriverAttemptResult
-} from './driver-specializers.js';
+} from './specializer-helpers.js';
 import { buildSanitizedJvmEnv, resolveSystemJvmToolOutsideRepo } from './jvm-launcher.js';
 import { RED_SHELL_METACHAR_RE } from './types.js';
 

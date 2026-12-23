@@ -4,15 +4,163 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing Git tag to verify and publish (e.g. v0.10.4)'
+        required: true
+        type: string
 
 permissions:
   contents: write
+  actions: read
   id-token: write
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
+  wait-for-ci:
+    name: Wait for Active CI on Same Commit (Prevent macOS Runner Contention)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      target_tag: ${{ steps.resolve.outputs.target_tag }}
+      target_sha: ${{ steps.resolve.outputs.target_sha }}
+    steps:
+      - name: Validate & Resolve Target Tag SHA
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          DEFAULT_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TARGET_TAG="${REF_NAME}"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            TARGET_TAG="${INPUT_TAG}"
+          fi
+          if ! [[ "${TARGET_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag format: ${TARGET_TAG} (expected vX.Y.Z)" >&2
+            exit 1
+          fi
+          TARGET_SHA="${DEFAULT_SHA}"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            REF_JSON=$(curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 30 \
+              -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${REPO}/git/ref/tags/${TARGET_TAG}")
+            OBJ_TYPE=$(node -e 'const d=JSON.parse(process.argv[1]); console.log(d.object?.type || "");' "${REF_JSON}")
+            OBJ_SHA=$(node -e 'const d=JSON.parse(process.argv[1]); console.log(d.object?.sha || "");' "${REF_JSON}")
+            HOPS=0
+            while [ "${OBJ_TYPE}" = "tag" ]; do
+              HOPS=$((HOPS + 1))
+              if [ "${HOPS}" -gt 8 ]; then
+                echo "Tag dereference depth exceeded for ${TARGET_TAG}" >&2
+                exit 1
+              fi
+              TAG_JSON=$(curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 30 \
+                -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${REPO}/git/tags/${OBJ_SHA}")
+              OBJ_TYPE=$(node -e 'const d=JSON.parse(process.argv[1]); console.log(d.object?.type || "");' "${TAG_JSON}")
+              OBJ_SHA=$(node -e 'const d=JSON.parse(process.argv[1]); console.log(d.object?.sha || "");' "${TAG_JSON}")
+            done
+            if [ "${OBJ_TYPE}" != "commit" ]; then
+              echo "Tag ${TARGET_TAG} resolves to non-commit Git object type: ${OBJ_TYPE}" >&2
+              exit 1
+            fi
+            TARGET_SHA="${OBJ_SHA}"
+          fi
+          if ! [[ "${TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Failed to resolve commit SHA for tag ${TARGET_TAG}" >&2
+            exit 1
+          fi
+          echo "target_tag=${TARGET_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "target_sha=${TARGET_SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Wait for Active CI Run on Same SHA
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+        run: |
+          set -euo pipefail
+          sleep 5
+          MAX_POLLS=60
+          EMPTY_RETRIES=0
+          API_ERRORS=0
+          for ((i=1; i<=MAX_POLLS; i++)); do
+            HTTP_CODE=$(curl -sS --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 30 \
+              -o /tmp/ci-runs.json -w "%{http_code}" \
+              -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${TARGET_SHA}&per_page=10" || echo "000")
+            if [ "${HTTP_CODE}" != "200" ]; then
+              API_ERRORS=$((API_ERRORS + 1))
+              echo "[poll ${i}/${MAX_POLLS}] GitHub API returned HTTP ${HTTP_CODE} (error ${API_ERRORS}/5)" >&2
+              if [ "${HTTP_CODE}" = "403" ] || [ "${HTTP_CODE}" = "401" ]; then
+                echo "GitHub API authorization/rate-limit error (HTTP ${HTTP_CODE}); check permissions: actions: read." >&2
+                exit 1
+              fi
+              if [ "${API_ERRORS}" -ge 5 ]; then
+                echo "Repeated transient GitHub API failures while polling CI; aborting release wait." >&2
+                exit 1
+              fi
+              sleep 15
+              continue
+            fi
+            API_ERRORS=0
+            RUNS_JSON=$(cat /tmp/ci-runs.json)
+            STATE=$(node -e '
+              const data = JSON.parse(process.argv[1]);
+              const runs = (Array.isArray(data.workflow_runs) ? data.workflow_runs : [])
+                .slice()
+                .sort((a, b) => {
+                  const ta = Date.parse(a.created_at || "") || 0;
+                  const tb = Date.parse(b.created_at || "") || 0;
+                  if (tb !== ta) return tb - ta;
+                  return (Number(b.run_number || 0) - Number(a.run_number || 0)) || (Number(b.id || 0) - Number(a.id || 0));
+                });
+              if (runs.length === 0) { console.log("EMPTY"); process.exit(0); }
+              const active = runs.find(r => ["queued","in_progress","waiting","pending","requested"].includes(r.status));
+              if (active) { console.log("ACTIVE:" + active.id + ":" + active.status); process.exit(0); }
+              const latestCompleted = runs.find(r => r.status === "completed");
+              if (!latestCompleted || latestCompleted.conclusion === "success" || latestCompleted.conclusion === "skipped" || latestCompleted.conclusion === "cancelled") {
+                console.log("CLEAR");
+                process.exit(0);
+              }
+              console.log("FAILED:" + latestCompleted.id + ":" + latestCompleted.conclusion);
+            ' "${RUNS_JSON}")
+            echo "[poll ${i}/${MAX_POLLS}] CI state for ${TARGET_SHA}: ${STATE}"
+            if [ "${STATE}" = "EMPTY" ]; then
+              if [ "${EVENT_NAME}" = "push" ] && [ "${EMPTY_RETRIES}" -lt 2 ]; then
+                EMPTY_RETRIES=$((EMPTY_RETRIES + 1))
+                sleep 5
+                continue
+              fi
+              exit 0
+            fi
+            if [ "${STATE}" = "CLEAR" ]; then
+              exit 0
+            fi
+            if [[ "${STATE}" == FAILED:* ]]; then
+              echo "Latest CI run failed on commit ${TARGET_SHA} (${STATE}); aborting release before consuming macOS runner." >&2
+              exit 1
+            fi
+            sleep 20
+          done
+          echo "Timed out waiting for active CI run on ${TARGET_SHA}; proceeding cautiously to Release Gate."
+
   verify:
     name: Cross-platform Release Gate (${{ matrix.os }}, Node ${{ matrix.node-version }})
+    needs: wait-for-ci
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -21,6 +169,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.wait-for-ci.outputs.target_sha }}
 
       - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
@@ -43,27 +193,69 @@ jobs:
 
       - name: Verify Git tag matches package.json version
         shell: bash
+        env:
+          TARGET_TAG: ${{ needs.wait-for-ci.outputs.target_tag }}
         run: |
-          node -e 'const fs=require("fs"); const v=JSON.parse(fs.readFileSync("package.json","utf8")).version; const tag=(process.env.GITHUB_REF_NAME||"").replace(/^v/,""); if(v!==tag){ console.error(`Tag/version mismatch: tag=${tag}, package.json=${v}`); process.exit(1); }'
+          node -e 'const fs=require("fs"); const v=JSON.parse(fs.readFileSync("package.json","utf8")).version; const tag=(process.env.TARGET_TAG||"").replace(/^v/,""); if(v!==tag){ console.error(`Tag/version mismatch: tag=${tag}, package.json=${v}`); process.exit(1); }'
 
-      - name: Typecheck, File-Size Guard, Build & Full Test Suite
-        run: |
-          npm run typecheck
-          npm run lint:size
-          npm run build
-          npm test
-          node ./bin/specrule.js doctor
-          node ./bin/specrule.js validate --all
+      - name: Typecheck
+        shell: bash
+        run: npm run typecheck
+
+      - name: File-size budget guard
+        shell: bash
+        run: npm run lint:size
+
+      - name: Dependency cycle & case-sensitive import guard
+        shell: bash
+        run: npm run lint:cycles
+
+      - name: Build
+        shell: bash
+        run: npm run build
+
+      - name: Full test suite
+        shell: bash
+        run: npm test
+
+      - name: SpecRule doctor
+        shell: bash
+        run: node ./bin/specrule.js doctor
+
+      - name: Validate all specs
+        shell: bash
+        run: node ./bin/specrule.js validate --all
 
   publish:
     name: Publish npm & GitHub Release
     needs: verify
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve validated tag reference
+        id: tagmeta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          TARGET_TAG="${REF_NAME}"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            TARGET_TAG="${INPUT_TAG}"
+          fi
+          if ! [[ "${TARGET_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag format: ${TARGET_TAG}" >&2
+            exit 1
+          fi
+          echo "target_tag=${TARGET_TAG}" >> "${GITHUB_OUTPUT}"
+
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.tagmeta.outputs.target_tag }}
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -72,6 +264,13 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Re-verify Git tag matches package.json version
+        shell: bash
+        env:
+          TARGET_TAG: ${{ steps.tagmeta.outputs.target_tag }}
+        run: |
+          node -e 'const fs=require("fs"); const v=JSON.parse(fs.readFileSync("package.json","utf8")).version; const tag=(process.env.TARGET_TAG||"").replace(/^v/,""); if(v!==tag){ console.error(`Tag/version mismatch: tag=${tag}, package.json=${v}`); process.exit(1); }'
 
       - name: Build distribution
         run: npm run build
@@ -88,21 +287,30 @@ jobs:
       - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARGET_TAG: ${{ steps.tagmeta.outputs.target_tag }}
         run: |
           if [ -n "$NODE_AUTH_TOKEN" ]; then
-            npm publish --access public
+            VERSION="${TARGET_TAG#v}"
+            if npm view "specrule@${VERSION}" version >/dev/null 2>&1; then
+              echo "specrule@${VERSION} is already published on npm; skipping duplicate publish."
+            else
+              npm publish --access public
+            fi
           else
             echo "Skipping npm publish because NPM_TOKEN repository secret is not configured."
           fi
 
       - name: Extract Release Notes from CHANGELOG.md
+        env:
+          TARGET_TAG: ${{ steps.tagmeta.outputs.target_tag }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${TARGET_TAG#v}"
           node scripts/extract-changelog.mjs "$VERSION" > release-notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.tagmeta.outputs.target_tag }}
           body_path: release-notes.md
           generate_release_notes: false
           files: |

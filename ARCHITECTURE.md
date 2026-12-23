@@ -15,7 +15,8 @@ SpecRule is a deterministic **SDD (Spec-Driven Development) × TDD (Test-Driven 
 SpecRule/
 ├── bin/specrule.js               # Executable CLI entry (specrule / sr)
 ├── scripts/
-│   └── check-file-size.mjs       # CI single-file line-count guard (100% src/ <= 800 lines, zero legacy src/ ratchets)
+│   ├── check-file-size.mjs       # CI single-file line-count guard (100% src/ <= 800 lines, 700-line soft warning, zero legacy src/ ratchets)
+│   └── check-cycles.mjs          # CI TS-AST dependency guard (0 runtime cycles + 0 segment-level case-sensitive import mismatches across src/)
 ├── skills/specrule-*/SKILL.md    # 10 canonical Agent Skills (English Logic Core + Language Protocol)
 ├── hooks/
 │   ├── session-start.mjs         # Cross-platform SessionStart bootstrap hook (Win/macOS/Linux)

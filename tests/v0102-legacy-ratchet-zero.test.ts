@@ -136,10 +136,10 @@ describe('v0.10.2 zero-behavior-change decomposition: zero legacy src/ file-size
       fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'marketplace.json'), 'utf8')
     ) as { metadata: { version: string }; plugins: Array<{ version: string }> };
 
-    expect(pkg.version).toBe('0.10.2');
-    expect(plugin.version).toBe('0.10.2');
-    expect(market.metadata.version).toBe('0.10.2');
-    expect(market.plugins[0]?.version).toBe('0.10.2');
+    expect(pkg.version).toMatch(/^0\.10\.(?:[2-9]|\d{2,})$/);
+    expect(plugin.version).toBe(pkg.version);
+    expect(market.metadata.version).toBe(pkg.version);
+    expect(market.plugins[0]?.version).toBe(pkg.version);
 
     const changelog = fs.readFileSync(path.join(repoRoot, 'CHANGELOG.md'), 'utf8');
     expect(changelog).toContain('## [0.10.2]');

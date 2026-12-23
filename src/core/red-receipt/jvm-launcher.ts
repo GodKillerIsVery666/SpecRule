@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveGitProjectContext } from '../git-commits.js';
-import { resolveSystemExecutableOutsideRepo } from './driver-specializers.js';
+import { resolveSystemExecutableOutsideRepo } from './specializer-helpers.js';
 import { isContainedInRoot } from './test-discovery.js';
 
 /**

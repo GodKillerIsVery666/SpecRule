@@ -5,6 +5,19 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.3] - 2026-12-23
+
+### Hardened (Zero Runtime Circular Dependencies Across 100% of `src/`, Permanent Architecture Guards & Release macOS Runner Contention Fix)
+- **Zero-Behavior-Change Elimination of Remaining 9 Pre-Existing `src/` Runtime Circular Dependencies (`src/core/git-commits-core.ts`, `src/core/red-receipt/specializer-helpers.ts`, `src/core/change-manager/change-ids.ts`, `src/core/worktree-manager/git-ops.ts`)**:
+  - Extracted pure leaf modules behind existing thin facades (`git-commits.ts`, `red-receipt/driver-specializers.ts`, `change-manager/lifecycle.ts`, `worktree-manager/{git-ops,ownership,lifecycle,cleanup}.ts`), dropping repository-wide `src/` runtime circular dependencies from **`9 → 0`** (also reducing `worktree-manager/lifecycle.ts` from `710 → 623` lines, well under the new 700-line soft budget).
+- **Permanent Zero-Runtime-Dependency CI Architecture & Drift Guards (`scripts/check-cycles.mjs`, `scripts/check-file-size.mjs`, `tests/v0103-architecture-guards.test.ts`)**:
+  - Added `scripts/check-cycles.mjs` (`npm run lint:cycles`, wired into both `ci.yml` and `release.yml`, powered by TypeScript's own compiler AST devDependency): enforces `0` runtime circular dependencies (including static `import`/`export ... from`, side-effect `import`, and static-literal dynamic `import()`) and `0` segment-by-segment case-sensitive relative import mismatches across all `src/` TypeScript modules.
+  - Added a non-blocking **700-line soft budget warning** to `scripts/check-file-size.mjs` while keeping the `<= 800`-line hard cap intact.
+  - Locked `dist/` ESM runtime export snapshots & `.d.ts` declarations across all **12** modularized facades and added live behavioral parity tests between `hooks/pre-tool-guard.mjs` and core competing-plan / read-only `.stores` rules.
+- **Release Pipeline macOS Queue Contention Fix & Tag Re-Publish Support (`.github/workflows/release.yml`, `.github/workflows/ci.yml`, `tests/docs-consistency.test.ts`)**:
+  - Added zero-cost `wait-for-ci` gate (`ubuntu-latest`) before the 3-OS `verify` matrix so simultaneous `main` + tag pushes never queue two competing `macos-latest` runners past GitHub's 15-minute acquisition limit, while preserving full 3-OS (`ubuntu-latest` / `macos-latest` / `windows-latest`) release verification.
+  - Added `workflow_dispatch` (`tag` input supporting annotated & lightweight tags) and `concurrency` grouping (`cancel-in-progress: false`) so any tagged commit can be cleanly verified and published on demand without re-tagging.
+
 ## [0.10.2] - 2026-12-23
 
 ### Consolidated Release (Includes `v0.10.1` — First Level-2 Real-Device GUI IDE Promotion: `Trae CN 3.4.18` → `verified`)

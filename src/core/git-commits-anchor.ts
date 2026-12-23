@@ -12,7 +12,7 @@ import {
   normalizeCommitSha,
   resolveGitProjectContext,
   resolveGitRevSha
-} from './git-commits.js';
+} from './git-commits-core.js';
 import { CHANGE_META_FILE, getChangeDir, isValidChangeId } from './paths.js';
 
 export function getAnchorRefName(changeId: string): string {

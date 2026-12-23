@@ -11,7 +11,7 @@ import {
   verifyInRepoNonSymlinkTestFile,
   type RedCommandSpecializationContext,
   type RedDriverAttemptResult
-} from './driver-specializers.js';
+} from './specializer-helpers.js';
 import { isContainedInRoot, resolvePythonUnittestDottedTestFile } from './test-discovery.js';
 
 const DISALLOWED_NODE_TEST_FLAG_RE =

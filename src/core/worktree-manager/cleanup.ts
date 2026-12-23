@@ -15,13 +15,13 @@ import {
   getHeadSha,
   gitArgsWithLongPaths,
   isSamePathOs,
+  listChangeWorktrees,
   localBranchExists,
   pruneDeadWorktreeSlices,
   removeWorktreeDirSafely,
   resolveGitTopLevel
 } from './git-ops.js';
 import { isSafeBranchRef, isSafeWorktreeToken } from './globs-slices.js';
-import { listChangeWorktrees } from './lifecycle.js';
 import {
   buildChangeOwnershipIndex,
   canonicalPathSafe,

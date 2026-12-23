@@ -73,12 +73,16 @@ describe('documentation & release metadata consistency guard', () => {
     expect(ciYml).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     expect(ciYml).toMatch(/exclude:\s*\r?\n\s*-\s*os:\s*macos-latest\s*\r?\n\s*node-version:\s*20\b/);
 
-    // Release workflow must require 3-OS cross-platform verification + file-size guard + tag==version check before publishing
-    expect(releaseYml).toContain('needs: verify');
+    // Release workflow must require 3-OS cross-platform verification + architecture guards + macOS contention wait + workflow_dispatch
+    expect(releaseYml).toMatch(/needs:\s*(?:\[[^\]]*\bverify\b[^\]]*\]|verify\b)/);
+    expect(releaseYml).toContain('workflow_dispatch:');
+    expect(releaseYml).toContain('wait-for-ci:');
+    expect(releaseYml).toContain('concurrency:');
     expect(releaseYml).toContain('ubuntu-latest');
     expect(releaseYml).toContain('macos-latest');
     expect(releaseYml).toContain('windows-latest');
     expect(releaseYml).toContain('npm run lint:size');
+    expect(releaseYml).toContain('npm run lint:cycles');
     expect(releaseYml).toContain('Tag/version mismatch');
   });
 });

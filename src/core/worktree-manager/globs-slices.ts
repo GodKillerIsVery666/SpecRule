@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import type { ChangeMetadata } from '../../types.js';
-import { listActiveChangeIds } from '../change-manager.js';
 import { getChangeDir, getChangesDir, toPosixPath } from '../paths.js';
 import { matchesSimpleGlob } from '../review-planner.js';
 import { readChangeMetadata } from '../validator.js';

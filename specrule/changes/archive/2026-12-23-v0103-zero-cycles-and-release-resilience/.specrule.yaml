@@ -1,0 +1,47 @@
+id: v0103-zero-cycles-and-release-resilience
+title: v0.10.3 Zero-Cycle Architecture Guards & Release Pipeline Resilience
+mode: full
+phase: archive
+createdAt: 2026-12-23T08:18:03.858Z
+updatedAt: 2026-12-23T08:43:37.797Z
+baseSha: 844468e4e79bcb17123009016e6e2574b872e42b
+baseTree: ba965e474f030828184ec837a3a4390f5be6977a
+verifiedAt: 2026-12-23T08:42:03.481Z
+verifiedFingerprint: f42b71e2740cbb72
+verifiedArtifactsFingerprint: 9c955276fc7dcc0a
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T08:24:59.134Z
+  prodFingerprintAtRed: 55af502ab2dcd099
+  testFiles:
+    - tests/v0103-architecture-guards.test.ts
+  failedCount: 2
+probe:
+  probeHash: b0523694f4a4a810
+  codeFingerprint: f42b71e2740cbb72
+  specHash: e5edd9c489ae0e73
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 1849
+  attempts: 1
+  updatedAt: 2026-12-23T08:42:08.332Z
+  probeFiles:
+    - specrule/changes/v0103-zero-cycles-and-release-resilience/.probes/__sr_probe_v0103_guards.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0103-zero-cycles-and-release-resilience/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: f42b71e2740cbb72
+  artifactsFingerprint: 9c955276fc7dcc0a
+  updatedAt: 2026-12-23T08:43:34.569Z
+  notes: Roundtable v72 unanimous GO (Opus 5.6 x Fable 5.2 x Neon); blind audit 3
+    P0 + 4 P1 + 3 P2 all fixed and promoted (probe b0523694f4a4a810 flipped
+    3F/1P -> 4/4 PASS 11/11 assertions); 100% src/ 0 runtime cycles and 0 case
+    mismatches (144 files, 836 imports); 66/66 suites PASS.

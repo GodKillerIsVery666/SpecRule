@@ -51,6 +51,9 @@ jobs:
       - name: File-size budget guard
         run: npm run lint:size
 
+      - name: Dependency cycle & case-sensitive import guard
+        run: npm run lint:cycles
+
       - name: Build
         run: npm run build
 

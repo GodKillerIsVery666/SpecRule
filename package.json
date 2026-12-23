@@ -1,6 +1,6 @@
 {
   "name": "specrule",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "description": "SDD (Spec-Driven Development) x TDD (Test-Driven Development) deterministic engineering framework for AI coding agents.",
   "author": {
     "name": "GodKillerIsVery666",
@@ -66,6 +66,7 @@
     "prepare": "node -e \"import('node:fs').then(async fs => { if (fs.existsSync('tsconfig.json') && fs.existsSync('src')) { const { execSync } = await import('node:child_process'); execSync('npm run build', { stdio: 'inherit' }); } })\"",
     "typecheck": "tsc --noEmit",
     "lint:size": "node scripts/check-file-size.mjs",
+    "lint:cycles": "node scripts/check-cycles.mjs",
     "pretest": "npm run build",
     "test": "vitest run",
     "test:fast": "vitest run tests/adapters.test.ts tests/delta-merger.test.ts tests/docs-consistency.test.ts tests/managed-block.test.ts tests/skills.test.ts tests/spec-parser.test.ts tests/v059-lexer-multilang-docs.test.ts tests/v080-modular-architecture.test.ts tests/v080-modular-blind-audit.test.ts tests/v090-language-drivers-closure.test.ts",

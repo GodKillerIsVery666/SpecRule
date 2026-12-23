@@ -9,10 +9,29 @@ import {
   normalizeCommitSha,
   parseGitStatusPorcelainZ
 } from '../git-commits.js';
-import { toPosixPath } from '../paths.js';
+import { getChangeDir, getChangesDir, toPosixPath } from '../paths.js';
 import { parseGitWorktreeListPorcelain } from '../red-receipt.js';
-import { isSafeBranchRef } from './globs-slices.js';
-import { canonicalPathSafe, isPathInsideDir } from './ownership.js';
+import { readChangeMetadata } from '../validator.js';
+import { isSafeBranchRef, isSafeWorktreeToken } from './globs-slices.js';
+import type { GitWorktreeEntry } from './types.js';
+
+export function canonicalPathSafe(p: string): string {
+  const resolved = path.resolve(p);
+  try {
+    return fs.realpathSync.native(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+export function isPathInsideDir(targetPath: string, baseDir: string): boolean {
+  const t = canonicalPathSafe(targetPath);
+  const b = canonicalPathSafe(baseDir);
+  const cmpT = process.platform === 'win32' || process.platform === 'darwin' ? t.toLowerCase() : t;
+  const cmpB = process.platform === 'win32' || process.platform === 'darwin' ? b.toLowerCase() : b;
+  if (cmpT === cmpB) return true;
+  return cmpB.endsWith(path.sep) ? cmpT.startsWith(cmpB) : cmpT.startsWith(cmpB + path.sep);
+}
 
 export function resolveGitTopLevel(cwd: string): string {
   const res = spawnSync('git', ['rev-parse', '--show-toplevel'], {
@@ -330,4 +349,90 @@ export function getCurrentBranch(cwd: string): string {
   } catch {
     return 'HEAD';
   }
+}
+
+export function listChangeWorktrees(
+  projectRoot: string,
+  options: { slice?: string; skipDirtyCheck?: boolean } = {}
+): GitWorktreeEntry[] {
+  const filterSlice = options.slice?.trim() || undefined;
+  if (filterSlice && !isSafeWorktreeToken(filterSlice)) {
+    throw new SpecRuleError(
+      'WORKTREE_ERROR',
+      `Invalid worktree slice name "${filterSlice}".`
+    );
+  }
+
+  const repoRoot = resolveGitTopLevel(projectRoot);
+  const res = spawnSync('git', ['-c', 'core.quotepath=false', 'worktree', 'list', '--porcelain'], {
+    cwd: repoRoot,
+    encoding: 'utf8'
+  });
+  if (res.status !== 0) {
+    throw new SpecRuleError('WORKTREE_ERROR', `git worktree list failed: ${res.stderr.trim()}`);
+  }
+
+  const byBranch = new Map<
+    string,
+    { changeId: string; slice?: string; touchGlobs?: string[] }
+  >();
+  const changesDir = getChangesDir(projectRoot);
+  if (fs.existsSync(changesDir)) {
+    for (const entry of fs.readdirSync(changesDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === 'archive' || entry.name === 'abandoned') continue;
+      const meta = readChangeMetadata(getChangeDir(projectRoot, entry.name), entry.name);
+      if (meta.branch) {
+        byBranch.set(meta.branch, { changeId: entry.name, touchGlobs: meta.touchGlobs });
+      }
+      if (meta.worktreeSlices) {
+        for (const [sliceName, rec] of Object.entries(meta.worktreeSlices)) {
+          byBranch.set(rec.branch, {
+            changeId: entry.name,
+            slice: sliceName,
+            touchGlobs: rec.touchGlobs ?? meta.touchGlobs
+          });
+        }
+      }
+    }
+  }
+
+  const results: GitWorktreeEntry[] = [];
+  let cur: GitWorktreeEntry | null = null;
+  for (const rawLine of (res.stdout ?? '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (cur) {
+        results.push(cur);
+        cur = null;
+      }
+      continue;
+    }
+    if (line.startsWith('worktree ')) {
+      cur = { worktreePath: path.resolve(line.slice('worktree '.length).trim()) };
+    } else if (cur && line.startsWith('HEAD ')) {
+      cur.head = line.slice('HEAD '.length).trim();
+    } else if (cur && line.startsWith('branch ')) {
+      const ref = line.slice('branch '.length).trim();
+      const shortBranch = ref.replace(/^refs\/heads\//, '');
+      cur.branch = shortBranch;
+      const linked = byBranch.get(shortBranch);
+      if (linked) {
+        cur.changeId = linked.changeId;
+        if (linked.slice) cur.slice = linked.slice;
+        cur.touchGlobs = linked.touchGlobs;
+      }
+    }
+  }
+  if (cur) results.push(cur);
+
+  const filtered = filterSlice ? results.filter((wt) => wt.slice === filterSlice) : results;
+  if (!options.skipDirtyCheck) {
+    for (const wt of filtered) {
+      if (fs.existsSync(wt.worktreePath)) {
+        const dirtyRes = getGitDirtyFilesStrict(wt.worktreePath);
+        wt.dirty = dirtyRes.ok ? dirtyRes.files.length > 0 : true;
+      }
+    }
+  }
+  return filtered;
 }

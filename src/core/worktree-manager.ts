@@ -19,12 +19,11 @@ export {
   normalizeGlob,
   parseTaskFileSlices
 } from './worktree-manager/globs-slices.js';
-export { pruneDeadWorktreeSlices } from './worktree-manager/git-ops.js';
+export { listChangeWorktrees, pruneDeadWorktreeSlices } from './worktree-manager/git-ops.js';
 export { isCurrentProjectInsideChangeWorktree } from './worktree-manager/ownership.js';
 export {
   createChangeWorktree,
   getChangeWorktreeStatus,
-  listChangeWorktrees,
   mergeChangeWorktree
 } from './worktree-manager/lifecycle.js';
 export {
