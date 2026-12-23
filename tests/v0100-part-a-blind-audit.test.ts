@@ -213,7 +213,7 @@ describe('v0.10.0 Part A Blind Audit permanent security regressions (2 P0 + 6 P1
     ).toBe(true);
     expect(
       hasForbiddenTestsImport(
-        'package com.app;\nimport com.app.auth.AuthService;\npublic class SrProbeClean {}\n',
+        'package com.app;\nimport org.junit.jupiter.api.Test;\nimport kotlin.test.assertEquals;\nimport com.app.auth.AuthService;\npublic class SrProbeClean {}\n',
         'specrule/changes/x/.probes/SrProbeClean.java'
       )
     ).toBe(false);

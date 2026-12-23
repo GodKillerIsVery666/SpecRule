@@ -182,10 +182,14 @@ export function hasForbiddenTestsImport(raw: string, relPath = ''): boolean {
   }
 
   // 6. Java / Kotlin `import` directives targeting `*.tests.*` / `*.test.*` / `tests.*` test packages
+  //    (allow official test framework imports such as `org.junit.jupiter.api.Test`, `org.junit.Test`, `kotlin.test.*`)
+  const JVM_FRAMEWORK_IMPORT_RE =
+    /^(?:org\.junit\.|junit\.|org\.testng\.|kotlin\.test\.|io\.kotest\.|org\.assertj\.|org\.hamcrest\.|org\.mockito\.|io\.mockk\.|com\.google\.common\.truth\.|org\.spockframework\.|org\.easymock\.)/;
   if (isJvm) {
     for (const m of masked.matchAll(/^[ \t]*import[ \t]+(?:static[ \t]+)?([A-Za-z_][A-Za-z0-9_.*]*)[ \t]*;?/gm)) {
       const imp = m[1] ?? '';
-      if (imp && /(?:^|\.)(?:tests?|__tests__)(?:\.|$)/i.test(imp)) {
+      if (!imp || JVM_FRAMEWORK_IMPORT_RE.test(imp)) continue;
+      if (/(?:^|\.)(?:tests?|__tests__)\./i.test(imp)) {
         return true;
       }
     }
