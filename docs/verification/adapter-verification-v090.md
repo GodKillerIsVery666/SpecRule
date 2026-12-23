@@ -2,7 +2,7 @@
 
 This document records sanitized, reproducible real-device verification evidence for adapter promotions (`experimental` → `verified`) and compiled-language RED specialization tests.
 
-> **Policy**: No adapter may be promoted to `verified` without real-client verification evidence recorded here. Unverified clients (`cursor`, `trae`, `windsurf`, `dsh`, etc.) remain `community` (`experimental: true` in `specrule tools --json`).
+> **Policy**: No adapter may be promoted to `verified` without real-client verification evidence recorded here. Unverified clients (`cursor`, `windsurf`, `dsh`, etc.) remain `community` (`experimental: true` in `specrule tools --json`).
 
 ---
 
@@ -28,14 +28,25 @@ This document records sanitized, reproducible real-device verification evidence 
   3. `specrule doctor --json` → **exit 0** (SHA-256 verified across all synced skills & `GEMINI.md`).
   4. `specrule update` → **exit 0** (idempotent re-sync).
   5. `specrule uninstall` → **exit 0** (stripped managed block from `GEMINI.md`, preserved pre-existing user note, removed `.gemini/skills/specrule-*`).
-- **Decision**: Promoted `gemini` to `maturity: 'verified'` (`experimental: false`). Total verified core adapters: **5** (`claude`, `codex`, `antigravity`, `gemini`, `universal`); remaining **19** adapters stay `community` (`experimental: true`).
+- **Decision**: Promoted `gemini` to `maturity: 'verified'` (`experimental: false`).
+
+## 1B. Real-Device GUI IDE Adapter Verification (`trae` / `Trae CN 3.4.18` → Promoted to `verified` in `v0.10.1`)
+
+- **Date (UTC)**: `2026-12-23T06:29:56Z` – `2026-12-23T06:39:19Z`
+- **Host OS**: `win32-x64` (Node.js `v24.18.1`)
+- **Client**: ByteDance **Trae CN `3.4.18`** (CLI/Electron `1.107.1`, commit `e9a230d57e18d2277818242552b82a145ef27ba0`, x64)
+- **SpecRule Commit**: `53bcbd0` (`v0.10.0`)
+- **Level-1 Filesystem Hygiene (`2026-12-23T01:20:14Z`)**: PASS — `specrule init --tools trae --lang zh-CN --yes` (`10` skills under `.trae/skills/`, `8` commands under `.trae/commands/`, `.trae/rules/specrule.md`), `doctor --json` (`exit 0`), `update` (`exit 0`), `uninstall` (`exit 0`, preserved pre-existing `.trae/rules/user-custom.md` byte-for-byte).
+- **Level-2 Real GUI Session Proof (`scripts/prepare-ide-level2-sandbox.mjs --tool trae` & `--verify`)**:
+  - Opened isolated temporary Git sandbox (`baseSha: b30ef2b0e169b674426b51f6dbb9c81af35ee740`) directly in **Trae CN `3.4.18`** and executed the 3 natural-language prompts (zero user CLI commands).
+  - **Rule & Skill Ingestion Observed**: Trae CN automatically loaded `.trae/rules/specrule.md` & `.trae/skills/*`, responded in Simplified Chinese per `language: zh-CN`, executed zero-command Autopilot SDD×TDD for both `quick` (`2026-12-23-quota-overdraw-guard`) and `full` (`2026-12-23-quota-overdraw-redgreen`), recorded a genuine **`STRONG` RED receipt** (`prodFingerprintAtRed: e08dd0e015c35777`, `failedCount: 1`, real behavioral assertion failure in `tests/quota.test.mjs`), implemented `src/quota.mjs`, mapped `[S1]`/`[S2]` Chinese tests (`3/3` passing in `node --test`), ran `specrule finish` cleanly (`verifiedFingerprint: dc8d940a09945d7d`, `verifiedArtifactsFingerprint: 5ad3ecff36c0b962`), and synced living spec `specrule/specs/quota/spec.md` + `specrule/spec-index.json`.
+  - **Cryptographic Sandbox Audit (`--verify`, `exit 0`)**: `checksumsValid: true` (**23/23** `.trae/` managed files SHA-256 intact, `0` mismatches), `userCustomRuleIntact: true` (`.trae/rules/user-custom.md` byte-for-byte untouched), `doctorExitCode: 0`, `readyForHumanLevel2PromotionLog: true`.
+  - **Verification Scope Disclosure**: Single-device, single-session proof bound to `Trae CN 3.4.18` (`win32-x64`); re-verify on future major Trae client architecture changes.
+- **Decision**: Promoted `trae` to `maturity: 'verified'` (`experimental: false`) in `v0.10.1` — our first Level-2 verified GUI IDE adapter! Total verified core adapters: **6** (`claude`, `codex`, `antigravity`, `gemini`, `trae`, `universal`); remaining **18** adapters stay `community` (`experimental: true`).
 
 ### Adapters Kept `community / experimental` (Honest Non-Promotion Record)
 - **`dsh` (`0.3.0-rc.4`)**: `specrule init --tools dsh` and `doctor` succeeded (`exit 0`), generating `.dsh/skills/` + `AGENTS.md`. However, `dsh --profile headless` exited `1` on this host due to an unconfigured provider model (`UNKNOWN_MODEL`), so end-to-end agent execution was not completed. Per verification policy, `dsh` remains `community` (`experimental: true`).
-- **`trae` (`Trae CN 1.107.1`, commit `e9a230d57e18d2277818242552b82a145ef27ba0`, x64) — Level-1 Filesystem Hygiene Verified (`2026-12-23T01:20:14Z`)**:
-  - Executed on isolated temp Git repo on `win32-x64`: `specrule init --tools trae --lang zh-CN --yes` (`exit 0`, generated `10` skills under `.trae/skills/`, `8` commands under `.trae/commands/`, and `.trae/rules/specrule.md`), `specrule doctor --json` (`exit 0`), `specrule update` (`exit 0`), and `specrule uninstall` (`exit 0`, removed all SpecRule artifacts while preserving pre-existing `.trae/rules/user-custom.md` byte-for-byte).
-  - **Honest Non-Promotion**: Per [`gui-ide-verification-protocol.md`](./gui-ide-verification-protocol.md), Level-1 CLI/filesystem hygiene alone does NOT prove GUI Electron rule/skill ingestion. `trae` intentionally remains `community` (`experimental: true`) until Level-2 real IDE session loading proof is recorded (developers can prepare and verify an isolated 60-second Level-2 sandbox via `node scripts/prepare-ide-level2-sandbox.mjs --tool <trae|cursor|windsurf>`).
-- **`cursor`, `windsurf`, `opencode`, `qwen`, `kimi`, etc.**: Not installed on this verification host; remain `community` (`experimental: true`), guarded by automated tests in `tests/adapters.test.ts`, `tests/docs-consistency.test.ts`, and `tests/v091-ci-and-csharp-probe.test.ts`. Community real-device submissions follow [`gui-ide-verification-protocol.md`](./gui-ide-verification-protocol.md).
+- **`cursor`, `windsurf`, `opencode`, `qwen`, `kimi`, etc.**: Not installed on this verification host; remain `community` (`experimental: true`), guarded by automated tests in `tests/adapters.test.ts`, `tests/docs-consistency.test.ts`, `tests/v091-ci-and-csharp-probe.test.ts`, and `tests/v0101-trae-verified.test.ts`. Community real-device submissions follow [`gui-ide-verification-protocol.md`](./gui-ide-verification-protocol.md) and can use `node scripts/prepare-ide-level2-sandbox.mjs --tool <cursor|windsurf>`.
 
 ---
 

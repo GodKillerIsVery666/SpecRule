@@ -383,8 +383,10 @@ describe('v0.9.1 deterministic CI, Go live matrix, C# native auto-probe, migrati
     expect(verifyDoc).toContain('Trae CN');
     expect(verifyDoc).toMatch(/Level[- ]1/i);
 
-    // Honest anti-inflation lock: GUI IDEs without Level-2 real session loading evidence MUST stay community
-    for (const id of ['trae', 'cursor', 'windsurf']) {
+    // Honest anti-inflation lock: GUI IDEs without Level-2 real session loading evidence MUST stay community;
+    // Trae CN 3.4.18 completed Level-2 verification and was promoted in v0.10.1.
+    expect(TOOL_ADAPTERS.find((t) => t.id === 'trae')?.maturity).toBe('verified');
+    for (const id of ['cursor', 'windsurf']) {
       const adapter = TOOL_ADAPTERS.find((t) => t.id === id);
       expect(adapter?.maturity).toBe('community');
     }

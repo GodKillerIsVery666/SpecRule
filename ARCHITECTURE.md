@@ -34,7 +34,7 @@ SpecRule/
 │   │   ├── change-manager/       # 8 submodules: lifecycle, review snapshot/refresh, defer policy & archive sync
 │   │   ├── traceability/         # 5 submodules: [Sn] scenario scan, multi-lang test counter & Rust/polyglot diff audit
 │   │   └── git-commits-anchor.ts # Baseline anchor capture, cross-machine merge-base degradation & atomic reanchor
-│   ├── adapters/                 # 24-tool adapter registry (5 verified core + 19 experimental community) & idempotent installer
+│   ├── adapters/                 # 24-tool adapter registry (6 verified core + 18 experimental community) & idempotent installer
 │   ├── skills/                   # Skill + reference loader & host-aware slash command renderer
 │   ├── commands/                 # 23 CLI subcommands (5 daily core flow + 18 advanced governance & ops commands)
 │   └── i18n/                     # Bilingual CLI messages (en / zh-CN) + system locale detection

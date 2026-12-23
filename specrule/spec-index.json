@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T04:23:57.914Z",
+  "updatedAt": "2026-12-23T06:48:21.131Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -1815,7 +1815,8 @@
         "Active Agent Environment Detection and On-Demand Canonical Skills Generation: `specrule init` (when `--tools` is omitted) SHALL detect the active AI coding agent from runtime environment variables (`detectActiveAgen...",
         "Adapter Fail-Closed Configuration, Local Stealth Hardening, and Clean Tool Switching: `specrule init`, `specrule update`, and `specrule uninstall` SHALL fail closed on malformed `specrule/config.yaml` and invalid explicit `...",
         "Grouped Core CLI Help, Anti-Anchoring Skill Guidance, Automated Changelog Release Notes, and Honest Support Matrix: `specrule --help` SHALL visually highlight the 5 core daily commands (`init`, `new`, `verify`, `finish`, `doctor`) separately from advanc...",
-        "Read-Only Multi-Repository Shared Spec Stores and Host-Agnostic Parallel Subagent Skills: SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.yaml` (local directory paths or read-only shallow-cloned ..."
+        "Read-Only Multi-Repository Shared Spec Stores and Host-Agnostic Parallel Subagent Skills: SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.yaml` (local directory paths or read-only shallow-cloned ...",
+        "`trae` GUI IDE 适配器 Level-2 真机取证与 `verified` 晋升: - 在 `docs/verification/adapter-verification-v090.md` 完整记录 `Trae CN 3.4.18`（`win32-x64`，SpecRule `v0.10.0` `53bcbd0`）Level-1 与 Level-2 真机实..."
       ],
       "keywords": [
         "--gitignore-adapters",
@@ -1828,6 +1829,7 @@
         "--symlink",
         "--tools",
         "--touch",
+        "--verify",
         "../escape",
         ".agents/",
         ".agents/plugins/",
@@ -1835,6 +1837,8 @@
         ".agents/skills",
         ".agents/skills/",
         ".agents/skills/my-custom-skill/skill.md",
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
         ".claude/",
         ".claude/hooks/specrule-session-start.mjs",
         ".claude/settings.json",
@@ -1854,8 +1858,14 @@
         ".gitignore",
         ".specrule/",
         ".stores/",
+        ".trae/rules/specrule.md",
+        ".trae/rules/user-custom.md",
+        "0.10.1",
+        "0.10.x",
         "0.5.8",
         "0.5.9",
+        "23/23",
+        "53bcbd0",
         "9.9.9",
         "active",
         "adapter",
@@ -1868,6 +1878,8 @@
         "and",
         "anti",
         "antigravity",
+        "architecture",
+        "architecture.md",
         "auth",
         "auth/spec.md",
         "automated",
@@ -1882,6 +1894,7 @@
         "clean",
         "cli",
         "closed",
+        "codex",
         "community",
         "computeworkspacefingerprint",
         "config",
@@ -1898,12 +1911,15 @@
         "detectactiveagenttools",
         "detection",
         "detecttoolsinworkspace",
+        "docs",
+        "docs/verification/adapter-verification-v090.md",
         "doctor",
         "dsh",
         "environment",
         "escape",
         "exclude",
         "execute",
+        "experimental",
         "fail",
         "false",
         "finish",
@@ -1916,12 +1932,14 @@
         "github",
         "gitignore",
         "grouped",
+        "gui",
         "guidance",
         "hardening",
         "help",
         "honest",
         "hooks",
         "host",
+        "ide",
         "index",
         "info",
         "info/exclude",
@@ -1931,10 +1949,12 @@
         "instructions",
         "invariant",
         "json",
+        "level",
         "local",
         "localonly",
         "lock",
         "managed",
+        "marketplace",
         "matrix",
         "maturity",
         "mjs",
@@ -1946,26 +1966,35 @@
         "notes",
         "null",
         "only",
+        "overdraw",
+        "package",
+        "package.json",
         "packages",
         "packages/web",
         "packages/web/",
         "parallel",
         "personal",
         "platform",
+        "plugin",
         "plugins",
         "prefix",
         "pretooluse",
         "propose",
         "protocol",
         "purge",
+        "quota",
+        "quota-overdraw-redgreen",
         "read",
         "readme",
         "readme.md",
         "readme_en.md",
+        "redgreen",
         "references",
         "references/",
+        "registry",
         "release",
         "repository",
+        "rules",
         "secret",
         "session",
         "settings",
@@ -1991,9 +2020,12 @@
         "specrule/specs/",
         "specrule/stores.lock",
         "specs",
+        "src",
+        "src/adapters/registry.ts",
         "start",
         "stealth",
         "stores",
+        "strong",
         "subagent",
         "support",
         "switching",
@@ -2005,26 +2037,58 @@
         "tool_adapters",
         "tools",
         "touch",
+        "trae",
         "uninstall",
         "uninstallation",
         "universal",
         "update",
+        "user",
         "using",
+        "v0.10.0",
+        "v0.10.1",
         "v0.5.2",
         "v0.5.9",
         "v0.6.0",
+        "v090",
+        "verification",
         "verified",
         "verify",
         "warn",
         "web",
+        "win32",
+        "win32-x64",
+        "windsurf",
         "workflows",
         "worktree",
+        "x64",
         "yaml",
         "yml",
         "zcode",
-        "zero"
+        "zero",
+        "真机取证与",
+        "适配器"
       ],
       "contractTests": [
+        {
+          "file": "tests/adapters.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/cli.test.ts",
+          "baselineTestCount": 1,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0100-jvm-part-b.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0101-trae-verified.test.ts",
+          "baselineTestCount": 2,
+          "counterVersion": 2
+        },
         {
           "file": "tests/v056-local-mode.test.ts",
           "baselineTestCount": 6
@@ -2044,9 +2108,24 @@
         {
           "file": "tests/v060-worktree-stores.test.ts",
           "baselineTestCount": 14
+        },
+        {
+          "file": "tests/v080-stability-and-dx.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v091-ci-and-csharp-probe.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "v0101-trae-verified",
+          "summary": "V0101 Trae Verified",
+          "updatedAt": "2026-12-23T06:48:21.131Z"
+        },
         {
           "changeId": "add-v060-worktree-and-stores",
           "summary": "v0.6.0 Worktree 写集并发编排与多仓只读 Stores",
@@ -2056,14 +2135,9 @@
           "changeId": "harden-v059-lexer-multilang-docs",
           "summary": "v0.5.9 词法状态机、多语言闭环与发布文档体系",
           "updatedAt": "2026-12-18T13:38:44.992Z"
-        },
-        {
-          "changeId": "fix-v058-hardening",
-          "summary": "v0.5.8 核心缺陷与安全边界加固",
-          "updatedAt": "2026-12-18T12:16:15.212Z"
         }
       ],
-      "updatedAt": "2026-12-18T17:08:57.160Z"
+      "updatedAt": "2026-12-23T06:48:21.131Z"
     }
   }
 }

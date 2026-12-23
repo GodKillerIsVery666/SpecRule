@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "changeId": "v0101-trae-verified",
+  "recordedAt": "2026-12-23T06:40:36.097Z",
+  "command": "npx vitest run tests/v0101-trae-verified.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "54a31a8df0d140d7",
+  "baseShaAtRed": "53bcbd0500223dfd1a20a8bad2d005aa734b5cc8",
+  "failedCount": 2,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0101-trae-verified.test.ts:\u001b[2m34:25\u001b[22m\u001b[39m\n    \u001b[90m 32|\u001b[39m     ) as { metadata: { version: string }; plugins: Array<{ version: st…\n    \u001b[90m 33|\u001b[39m\n    \u001b[90m 34|\u001b[39m     \u001b[34mexpect\u001b[39m(pkg\u001b[33m.\u001b[39mversion)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'0.10.1'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                         \u001b[31m^\u001b[39m\n    \u001b[90m 35|\u001b[39m     \u001b[34mexpect\u001b[39m(plugin\u001b[33m.\u001b[39mversion)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'0.10.1'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m 36|\u001b[39m     \u001b[34mexpect\u001b[39m(market\u001b[33m.\u001b[39mmetadata\u001b[33m.\u001b[39mversion)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'0.10.1'\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m2 failed\u001b[39m\u001b[22m\u001b[90m (2)\u001b[39m\n\u001b[2m   Start at \u001b[22m 14:40:35\n\u001b[2m   Duration \u001b[22m 251ms\u001b[2m (transform 47%, import 33%, tests 13%, worker 7%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0101-trae-verified.test.ts",
+      "sha256": "992e1f5476440681ec45ade9adb40a28c68db8818bdc9c796c7316ba0319514d",
+      "assertionCount": 17,
+      "blocks": [
+        {
+          "id": "[S1] promotes trae to verified (6 verified core + 18 community) while keeping unverified GUI/CLI clients community",
+          "normalizedBody": "it('[S1] promotes trae to verified (6 verified core + 18 community) while keeping unverified GUI/CLI clients community', () => { const verified = TOOL_ADAPTERS.filter((t) => t.maturity === 'verified').map((t) => t.id); const community = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').map((t) => t.id); expect(TOOL_ADAPTERS.length).toBe(24); expect(verified).toEqual(['claude', 'codex', 'antigravity', 'gemini', 'trae', 'universal']); expect(community.length).toBe(18); expect(TOOL_ADAPTERS.find((t) => t.id === 'trae')?.maturity).toBe('verified'); for (const unverifiedId of ['cursor', 'windsurf', 'dsh']) { expect(TOOL_ADAPTERS.find((t) => t.id === unverifiedId)?.maturity).toBe('community'); } })",
+          "assertionTokens": [
+            "expect(TOOL_ADAPTERS.length).toBe(24)",
+            "expect(verified).toEqual(['claude', 'codex', 'antigravity', 'gemini', 'trae', 'universal'])",
+            "expect(community.length).toBe(18)",
+            "expect(TOOL_ADAPTERS.find((t) => t.id === 'trae')?.maturity).toBe('verified')",
+            "expect(TOOL_ADAPTERS.find((t) => t.id === unverifiedId)?.maturity).toBe('community')"
+          ],
+          "headerContext": "it('[S1] promotes trae to verified (6 verified core + 18 community) while keeping unverified GUI/CLI clients community', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] records Trae CN 3.4.18 Level-2 evidence and syncs 0.10.1 release metadata & 6/18 docs consistently",
+          "normalizedBody": "it('[S2] records Trae CN 3.4.18 Level-2 evidence and syncs 0.10.1 release metadata & 6/18 docs consistently', () => { const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { version: string; }; const plugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const market = JSON.parse( fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'marketplace.json'), 'utf8') ) as { metadata: { version: string }; plugins: Array<{ version: string }> }; expect(pkg.version).toBe('0.10.1'); expect(plugin.version).toBe('0.10.1'); expect(market.metadata.version).toBe('0.10.1'); expect(market.plugins[0]?.version).toBe('0.10.1'); const verifyDoc = fs.readFileSync( path.join(repoRoot, 'docs', 'verification', 'adapter-verification-v090.md'), 'utf8' ); expect(verifyDoc).toContain('Trae CN 3.4.18'); expect(verifyDoc).toContain('quota-overdraw-redgreen'); expect(verifyDoc).toMatch(/Level-2/i); const changelog = fs.readFileSync(path.join(repoRoot, 'CHANGELOG.md'), 'utf8'); expect(changelog).toContain('## [0.10.1]'); const archMd = fs.readFileSync(path.join(repoRoot, 'ARCHITECTURE.md'), 'utf8'); expect(archMd).toContain('6 verified core + 18 experimental community'); const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8'); const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8'); expect(readmeZh).toContain('6 个真机实测'); expect(readmeZh).toContain('18 个实验性社区'); expect(readmeEn).toContain('6 Verified Core + 18 Experimental Community'); })",
+          "assertionTokens": [
+            "expect(pkg.version).toBe('0.10.1')",
+            "expect(plugin.version).toBe('0.10.1')",
+            "expect(market.metadata.version).toBe('0.10.1')",
+            "expect(market.plugins[0]?.version).toBe('0.10.1')",
+            "expect(verifyDoc).toContain('Trae CN 3.4.18')",
+            "expect(verifyDoc).toContain('quota-overdraw-redgreen')",
+            "expect(verifyDoc).toMatch(/Level-2/i)",
+            "expect(changelog).toContain('## [0.10.1]')",
+            "expect(archMd).toContain('6 verified core + 18 experimental community')",
+            "expect(readmeZh).toContain('6 个真机实测')",
+            "expect(readmeZh).toContain('18 个实验性社区')",
+            "expect(readmeEn).toContain('6 Verified Core + 18 Experimental Community')"
+          ],
+          "headerContext": "it('[S2] records Trae CN 3.4.18 Level-2 evidence and syncs 0.10.1 release metadata & 6/18 docs consistently', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import fs from 'node:fs'",
+        "import path from 'node:path'",
+        "import { describe, expect, it } from 'vitest'",
+        "import { TOOL_ADAPTERS } from '../src/adapters/registry.js'"
+      ],
+      "importedIdentifiers": [
+        "TOOL_ADAPTERS",
+        "describe",
+        "expect",
+        "fs",
+        "it",
+        "path"
+      ],
+      "outsideSkeleton": "import fs from 'node:fs' import path from 'node:path' import { describe, expect, it } from 'vitest' import { TOOL_ADAPTERS } from '../src/adapters/registry.js' const repoRoot = path.resolve(process.cwd()) describe('v0.10.1 Trae CN Level-2 real-device promotion to verified', () => { <<SR_BLOCK:[S1] promotes trae to verified (6 verified core + 18 community) while keeping unverified GUI/CLI clients community>> <<SR_BLOCK:[S2] records Trae CN 3.4.18 Level-2 evidence and syncs 0.10.1 release metadata & 6/18 docs consistently>> })"
+    }
+  ]
+}

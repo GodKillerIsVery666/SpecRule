@@ -139,8 +139,9 @@ describe('v0.10.0 Part B: Gradle single-module native blind probe, GUI IDE Level
     const scriptPath = path.join(repoRoot, 'scripts', 'prepare-ide-level2-sandbox.mjs');
     expect(fs.existsSync(scriptPath)).toBe(true);
 
-    // GUI IDE adapters must NOT be falsely promoted without real GUI session evidence
-    for (const id of ['trae', 'cursor', 'windsurf']) {
+    // GUI IDE adapters without Level-2 real session evidence must stay community (Trae promoted after v0.10.1 Level-2 proof)
+    expect(TOOL_ADAPTERS.find((t) => t.id === 'trae')?.maturity).toBe('verified');
+    for (const id of ['cursor', 'windsurf']) {
       const adapter = TOOL_ADAPTERS.find((t) => t.id === id);
       expect(adapter?.maturity).toBe('community');
     }
@@ -195,10 +196,10 @@ describe('v0.10.0 Part B: Gradle single-module native blind probe, GUI IDE Level
     const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8');
 
-    expect(pkg.version).toBe('0.10.0');
-    expect(plugin.version).toBe('0.10.0');
-    expect(market.metadata.version).toBe('0.10.0');
-    expect(market.plugins[0]?.version).toBe('0.10.0');
+    expect(pkg.version).toMatch(/^0\.10\.\d+$/);
+    expect(plugin.version).toBe(pkg.version);
+    expect(market.metadata.version).toBe(pkg.version);
+    expect(market.plugins[0]?.version).toBe(pkg.version);
     expect(security).toContain('| `0.10.x` | Yes |');
     expect(changelog).toContain('## [0.10.0]');
     expect(verifyDoc).toMatch(/Kotlin.*native/i);

@@ -1,0 +1,32 @@
+id: v0101-trae-verified
+title: V0101 Trae Verified
+mode: full
+phase: archive
+createdAt: 2026-12-23T06:39:50.995Z
+updatedAt: 2026-12-23T06:48:21.128Z
+baseSha: 53bcbd0500223dfd1a20a8bad2d005aa734b5cc8
+baseTree: eadb5fcb2994ec5e99ff6dcc60ad8cfa4c4c0693
+verifiedAt: 2026-12-23T06:48:15.321Z
+verifiedFingerprint: 280ab0fcbf8eff3a
+verifiedArtifactsFingerprint: c40fe0c63ceda453
+verifiedCommandsDigest: ee6408ef5ab52de2
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T06:40:36.097Z
+  prodFingerprintAtRed: 54a31a8df0d140d7
+  testFiles:
+    - tests/v0101-trae-verified.test.ts
+  failedCount: 2
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 280ab0fcbf8eff3a
+  artifactsFingerprint: c40fe0c63ceda453
+  updatedAt: 2026-12-23T06:48:19.134Z
+  notes: Roundtable v69 unanimous GO (Opus 5.6 + Fable 5.2 + Neon); real-device
+    Trae CN 3.4.18 Level-2 sandbox verified (23/23 SHA-256 valid, user rule
+    intact, STRONG RED receipt & archived quota-overdraw-redgreen); trae
+    promoted to verified (6 verified core + 18 community).

@@ -1,6 +1,6 @@
 {
   "name": "specrule",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "SDD (Spec-Driven Development) x TDD (Test-Driven Development) deterministic engineering framework for AI coding agents.",
   "author": {
     "name": "GodKillerIsVery666",

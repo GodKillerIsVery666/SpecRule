@@ -64,8 +64,6 @@ SpecRule SHALL support an opt-in `--local` mode on `specrule init` and `specrule
 - **WHEN** `specrule init --yes --local --tools claude,universal` executes
 - **THEN** initialization succeeds without throwing an unhandled error and emits a clear warning that `.git/info/exclude` was skipped because no Git repository was detected
 
-### Invariant: `--local` 隐身模式严禁修改 `.gitignore` 或任何已被 Git 跟踪的文件；默认团队模式（`localOnly: false`）的全部行为必须与改动前完全一致、零回归。
-
 ### Requirement: Active Agent Environment Detection and On-Demand Canonical Skills Generation
 `specrule init` (when `--tools` is omitted) SHALL detect the active AI coding agent from runtime environment variables (`detectActiveAgentTools`) merged with existing workspace tool markers (`detectToolsInWorkspace`) instead of hardcoding `claude,codex,antigravity`. When neither runtime environment nor workspace markers match any tool, `specrule init` SHALL fall back strictly to `universal` (`AGENTS.md` + `.agents/skills/`). Furthermore, `installToolAdapters` SHALL generate `.agents/skills/` ONLY when at least one selected tool relies on `.agents/skills/` (`skillsDir === null`) or `--symlink` is enabled; tools with dedicated skill directories (such as `claude`, `cursor`, `dsh`, `pi`) installed alone MUST NOT create a duplicate `.agents/skills/` folder, and `specrule doctor` SHALL skip the `.agents/skills/` check when no configured tool requires it.
 
@@ -93,8 +91,6 @@ SpecRule SHALL support an opt-in `--local` mode on `specrule init` and `specrule
 - **GIVEN** a workspace where the user explicitly passes `--tools flagship` or `--tools claude,codex` or `--symlink`
 - **WHEN** `specrule init --yes` executes
 - **THEN** all explicitly requested tools are installed and `.agents/skills/` IS generated whenever any selected tool has `skillsDir === null` or `--symlink` is enabled
-
-### Invariant: 自动环境探测严禁为未检测且未请求的 AI 厂商创建隐藏目录；显式传入 `--tools` 预设及 `--local` 模式的全部既有契约必须 100% 保持兼容。
 
 ### Requirement: Adapter Fail-Closed Configuration, Local Stealth Hardening, and Clean Tool Switching
 `specrule init`, `specrule update`, and `specrule uninstall` SHALL fail closed on malformed `specrule/config.yaml` and invalid explicit `--tools` lists without overwriting or deleting existing user files. In `--local` mode, all adapter installation and uninstallation targets (skills, commands, hooks, Antigravity plugin, and `specrule/config.yaml`) SHALL enforce Git-tracked file protection, support Monorepo subdirectory `--show-prefix` exclusion, and cleanly exit local stealth mode via `--no-local` / `--no-gitignore-adapters`. Switching away from shared `.agents/skills/` tools SHALL prune orphaned `specrule-*` directories while preserving user skills, and `antigravity` detection SHALL NOT overlap Gemini CLI workspace markers.
@@ -139,8 +135,6 @@ SpecRule SHALL support an opt-in `--local` mode on `specrule init` and `specrule
 - **WHEN** 执行 `specrule update --tools nonexistent-agent`（或 `specrule init --yes --tools nonexistent-agent`）以及 `specrule --help`
 - **THEN** 全非法 `--tools` 返回非零退出码并保留原 `config.tools` 不变，且 `specrule --help` 正确显示支持 24 个工具（`pi`/`dsh`/`zcode` 描述不再冗余声明 `.agents/skills`）
 
-### Invariant: 任何配置解析失败、全非法 `--tools` 输入或 `--local` 安装/卸载都必须 fail-closed（宁可报错中止并跳过，绝不静默覆盖用户配置或删改任何 Git 已跟踪文件），且既有团队与本地契约 100% 零回归。
-
 ### Requirement: Grouped Core CLI Help, Anti-Anchoring Skill Guidance, Automated Changelog Release Notes, and Honest Support Matrix
 `specrule --help` SHALL visually highlight the 5 core daily commands (`init`, `new`, `verify`, `finish`, `doctor`) separately from advanced/maintenance commands while retaining 100% backward compatibility for all 22 subcommands. Bundled skills SHALL explicitly state that `[S1]`/`[S2]` is only a minimum floor rather than a 2-scenario ceiling. `CHANGELOG.md` SHALL document all releases through `v0.5.9`, `.github/workflows/release.yml` SHALL automatically extract matching release notes from `CHANGELOG.md`, and `README.md` / `README_en.md` SHALL publish honest language and adapter verification matrices.
 
@@ -158,8 +152,6 @@ SpecRule SHALL support an opt-in `--local` mode on `specrule init` and `specrule
 - **GIVEN** 仓库根目录的 `README.md` 与 `README_en.md`
 - **WHEN** 检查两份文档的核心能力与支持矩阵章节
 - **THEN** 均包含 8 语言 + 全语言 `@spec Sn` 支持矩阵、4 个实测主力与 20 个社区适配器诚实分级以及 `--no-local` 说明
-
-### Invariant: 所有既有 22 个 CLI 子命令签名、退出码与适配器安装行为保持 100% 向后兼容；文档与发布说明必须与仓库实际实现严格一致、禁止夸大未实测能力。
 
 ### Requirement: Read-Only Multi-Repository Shared Spec Stores and Host-Agnostic Parallel Subagent Skills
 SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.yaml` (local directory paths or read-only shallow-cloned Git repos reusing host Git credentials) without adding new top-level CLI commands (reusing `specrule update`, `specrule context`, and `specrule doctor`). Store snapshots SHALL live exclusively under `specrule/.stores/<name>/` (excluded from workspace fingerprints and Git tracking) with SHA locks in `specrule/stores.lock`. Synced external `Invariant`s SHALL be injected under the `store:<name>/` namespace across `spec-index.json`, `specrule context`, `specrule new`, and verification briefs. Pull failures on `specrule update` without cache SHALL fail closed, while local consumption (`context`/`verify`/`finish`) SHALL degrade with warnings unless `workflow.storesOnMissing: error`. Bundled `specrule-worktree` and `specrule-execute` skills SHALL codify the host-agnostic parallel subagent decomposition protocol, and total CLI subcommands SHALL NOT exceed 23.
@@ -188,5 +180,28 @@ SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.
 - **GIVEN** 编译后的 `v0.6.0` CLI 与更新后的内置技能文档
 - **WHEN** 检查 `createProgram().commands` 数量、`specrule --help` 分组及 `skills/specrule-worktree/SKILL.md`、`skills/specrule-execute/SKILL.md`
 - **THEN** 顶级子命令总数 `<= 23`（核心 5 命令分组不变），且技能明确定义主对话规划分片 → `[files:]`/`--touch` 写集校验 → 宿主原生子代理隔离 worktree RED→GREEN → `worktree merge` → `finish` 协议
+
+### Requirement: `trae` GUI IDE 适配器 Level-2 真机取证与 `verified` 晋升
+- 在 `docs/verification/adapter-verification-v090.md` 完整记录 `Trae CN 3.4.18`（`win32-x64`，SpecRule `v0.10.0` `53bcbd0`）Level-1 与 Level-2 真机实测证据（含 `--verify` 23/23 文件 SHA-256 完好、`.trae/rules/user-custom.md` 字节级未改、真实 GUI 会话自动加载 `.trae/rules/specrule.md` 与 `.trae/skills/*` 完成 `quota-overdraw-redgreen` 强 RED 凭证录制与归档）后，将 `src/adapters/registry.ts` 中 `trae` 升级为 `maturity: 'verified'`。
+- 全库 24 个适配器必须精确呈现 **6 个 `verified` 核心适配器**（`claude`、`codex`、`antigravity`、`gemini`、`trae`、`universal`）+ **18 个 `community` 实验性适配器**（`cursor`、`windsurf`、`dsh` 等在未取得 Level-2 实机证据前严禁虚标升级）。
+- 发版元数据按 `0.10.x` 小版本迭代同步至 `0.10.1`（`package.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`CHANGELOG.md`），文档与 `specrule tools --json` 保持完全一致。
+
+#### Scenario: [S1] `trae` 晋升为 `verified` 且未取证 GUI 适配器保持 `community`
+- GIVEN `src/adapters/registry.ts` 与 `specrule tools --json`
+- WHEN 核查 24 个适配器的 `maturity` 与 `experimental` 字段
+- THEN `trae` 为 `maturity: 'verified'`（`experimental: false`），全库共 6 个 `verified` + 18 个 `community`，且 `cursor`/`windsurf`/`dsh` 仍严格保持 `community`
+
+#### Scenario: [S2] Level-2 真机证据、文档计数与 `v0.10.1` 版本元数据一致锁定
+- GIVEN `docs/verification/adapter-verification-v090.md`、`README.md`、`README_en.md`、`ARCHITECTURE.md`、`CHANGELOG.md`、`package.json` 与 `.claude-plugin/*.json`
+- WHEN 核验 Level-2 实机取证记录、6/18 适配器计数与 `0.10.1` 版本锁
+- THEN 全部版本号为 `0.10.1`，证据日志含 `Trae CN 3.4.18` Level-2 完整取证（`quota-overdraw-redgreen` / `strong` RED / `23/23` SHA-256），且中英文 README 与 ARCHITECTURE 均准确反映 `6 verified + 18 community`
+
+### Invariant: `--local` 隐身模式严禁修改 `.gitignore` 或任何已被 Git 跟踪的文件；默认团队模式（`localOnly: false`）的全部行为必须与改动前完全一致、零回归。
+
+### Invariant: 自动环境探测严禁为未检测且未请求的 AI 厂商创建隐藏目录；显式传入 `--tools` 预设及 `--local` 模式的全部既有契约必须 100% 保持兼容。
+
+### Invariant: 任何配置解析失败、全非法 `--tools` 输入或 `--local` 安装/卸载都必须 fail-closed（宁可报错中止并跳过，绝不静默覆盖用户配置或删改任何 Git 已跟踪文件），且既有团队与本地契约 100% 零回归。
+
+### Invariant: 所有既有 22 个 CLI 子命令签名、退出码与适配器安装行为保持 100% 向后兼容；文档与发布说明必须与仓库实际实现严格一致、禁止夸大未实测能力。
 
 ### Invariant: Stores 严格只读（绝不向外部仓库写入或推送），所有缓存严格收拢于 `specrule/.stores/` 与 `specrule/stores.lock` 内，命令总数不超过 23 且既有 99 项单测 100% 零回归。

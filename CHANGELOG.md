@@ -5,6 +5,16 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-23
+
+### Verified & Promoted (First Level-2 Real-Device GUI IDE Adapter Promotion: `Trae CN 3.4.18` → `verified`)
+- **Real-Device Level-2 GUI Session Verification & `trae` Promotion (`src/adapters/registry.ts`, `docs/verification/adapter-verification-v090.md`, `README.md`, `README_en.md`, `ARCHITECTURE.md`, `tests/v0101-trae-verified.test.ts`)**:
+  - Verified **`Trae CN 3.4.18`** (`win32-x64`, SpecRule `v0.10.0` `53bcbd0`) end-to-end inside an isolated Level-2 GUI sandbox prepared and audited by `scripts/prepare-ide-level2-sandbox.mjs`:
+    - Real zero-command GUI chat session automatically ingested `.trae/rules/specrule.md` and `.trae/skills/*`, operated in Simplified Chinese per `language: zh-CN`, completed full SDD×TDD execution (`2026-12-23-quota-overdraw-redgreen`, `STRONG` RED receipt `prodFingerprintAtRed: e08dd0e015c35777` → GREEN `verifiedFingerprint: dc8d940a09945d7d`, `3/3` passing tests, archived & synced living spec `specrule/specs/quota/spec.md`).
+    - Cryptographic `--verify` audit exited `0` with **23/23** managed `.trae/` files SHA-256 intact, `.trae/rules/user-custom.md` untouched byte-for-byte, and `specrule doctor --json` exiting `0`.
+  - Promoted **`trae`** from `community` to **`verified`** — SpecRule's first Level-2 verified GUI IDE adapter (**6 `verified` core** [`claude`, `codex`, `antigravity`, `gemini`, `trae`, `universal`] + **18 `experimental / community`**).
+  - Unverified GUI/CLI clients (`cursor`, `windsurf`, `dsh`, etc.) strictly remain `community` (`experimental: true`) under automated anti-inflation tests.
+
 ## [0.10.0] - 2026-12-23
 
 ### Added & Hardened (7+1 Multi-Language Closure: Out-of-Repo `shell: false` JVM Launcher, Single-Module Maven & Gradle `native` Auto-Probes, Live 3-OS JVM Offline CI, Permanent `0.n.x` Policy & GUI IDE Level-2 Sandbox Harness)

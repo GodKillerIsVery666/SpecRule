@@ -211,7 +211,7 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     name: 'Trae',
     nameZh: 'Trae（字节跳动）',
     tier: 'china',
-    maturity: 'community',
+    maturity: 'verified',
     description: 'ByteDance Trae (.trae/skills, .trae/commands, .trae/rules/specrule.md)',
     descriptionZh: '字节跳动 Trae（.trae/skills、斜杠命令与 .trae/rules/specrule.md）',
     detectPaths: ['.trae'],

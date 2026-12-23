@@ -46,7 +46,8 @@ describe('specrule CLI end-to-end', () => {
     };
     expect(toolsJson.tools).toHaveLength(24);
     expect(toolsJson.tools.find((t) => t.id === 'claude')?.maturity).toBe('verified');
-    expect(toolsJson.tools.find((t) => t.id === 'trae')?.maturity).toBe('community');
+    expect(toolsJson.tools.find((t) => t.id === 'trae')?.maturity).toBe('verified');
+    expect(toolsJson.tools.find((t) => t.id === 'cursor')?.maturity).toBe('community');
     const configuredIds = toolsJson.tools.filter((t) => t.configured).map((t) => t.id);
     expect(configuredIds).toEqual(['claude', 'codex', 'antigravity', 'zcode', 'trae']);
 
