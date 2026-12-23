@@ -418,7 +418,8 @@ export function createProgram(): Command {
 
   program
     .command('doctor')
-    .description('Diagnose SpecRule workspace health, adapter sync state, and spec validity')
+    .description('Diagnose SpecRule workspace health, adapter/hook sync state, spec-index drift, and optionally auto-repair whitelisted issues')
+    .option('--fix', 'Safely auto-repair whitelisted drift (managed adapters/hooks, --local exclude block, and spec-index.json preserving contractTests baselines)')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action(async (opts) => {

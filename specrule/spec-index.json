@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T08:43:37.802Z",
+  "updatedAt": "2026-12-23T09:08:08.721Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -28,6 +28,8 @@
         "src/commands/archive.ts",
         "src/commands/context.ts",
         "src/commands/diff.ts",
+        "src/commands/doctor-fix.ts",
+        "src/commands/doctor-spec-index.ts",
         "src/commands/doctor.ts",
         "src/commands/finish.ts",
         "src/commands/finish/helpers.ts",
@@ -236,6 +238,7 @@
         "任何编译型自动盲探针严禁修改用户构建文件（`.csproj`/`CMakeLists.txt`）或放宽 `shell: false`，遇到多测试项目歧义、类名冲突或 0 测试通过必须 fail-closed；未获真实 GUI 客户端加载证据绝不将实验性 IDE 适配器标为 `verified`。",
         "JVM 启动器与 Maven 自动探针严禁使用 `shell: true`、严禁无授信执行仓内 `./mvnw`/`./gradlew` 或读取仓内 `.mvn/jvm.config`，所有外部二进制与 JAR 路径必须经 `fs.realpathSync.native` 校验位于系统安装根内且严格在仓库外部；多模块 POM、类名碰撞与 Surefire 0-测试通过必须 fail-closed。",
         "全仓 `src/` 运行时循环依赖数与大小写敏感相对导入错误数 MUST 永久为 `0`（由 `npm run lint:cycles` 在 CI 与 Release 中零依赖强制阻断），且 `.github/workflows/release.yml` 防争抢改造 MUST NOT 删减任何三平台（Ubuntu/macOS/Windows）验收门禁。",
+        "`specrule doctor --fix` MUST 严格限定白名单范围（仅托管适配器/Hook/排除块同步与保留既有 `contractTests` 基线的 `spec-index.json` 重建），严禁修改业务源码、`tests/`、`.gitignore`（`--local` 下严禁修改任何 Git 已跟踪文件）、竞争计划目录或活跃变更，且绝不绕过任何验证门禁或掩盖剩余 `fail` 退出码。",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -304,7 +307,8 @@
         "Permanent 0.n.x Milestone Compatibility Policy, Out-of-Repo JVM Shell-False Launcher, Maven Single-Module Native Auto-Probe, and Live 3-OS JVM CI: SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility policy across bilingual docs and `SECURITY.md` (committing...",
         "单模块 Gradle Java/Kotlin `native` 自动盲探针与新鲜 JUnit XML 校验: - `LanguageDriver` 中 `kotlin.autoProbe` 必须升级为 `'native'`（7 语言 `native` + C/C++ 永久 `manual-cmd`），且仅对无歧义单模块根 `build.gradle` / `build.gradle...",
         "全仓 `src/` 100% `<= 800` 行零历史棘轮清零与薄门面完全向后兼容: - `scripts/check-file-size.mjs` 中 `LEGACY_RATCHET_CEILINGS` 不得包含任何 `src/` 路径（仅保留独立单文件副本 `hooks/pre-tool-guard.mjs`），且 `src/` 下所有 `.ts` 文件...",
-        "全仓 `src/` 零运行时循环依赖、常驻架构防漂移守卫与 Release 流水线防争抢加固: 遵循既有 `specrule/specs/spec-engine/spec.md` 不变量，全仓 `src/` MUST 保持 0 条运行时循环依赖与 0 条大小写敏感相对导入错误，由零依赖常驻脚本 `scripts/check-cycles.mjs`（`npm run l..."
+        "全仓 `src/` 零运行时循环依赖、常驻架构防漂移守卫与 Release 流水线防争抢加固: 遵循既有 `specrule/specs/spec-engine/spec.md` 不变量，全仓 `src/` MUST 保持 0 条运行时循环依赖与 0 条大小写敏感相对导入错误，由零依赖常驻脚本 `scripts/check-cycles.mjs`（`npm run l...",
+        "`specrule doctor --fix` 安全白名单一键自愈、幂等校验与防绕过边界: `specrule doctor` MUST 默认保持严格只读（未传 `--fix` 时零文件写入），并新增显式 `--fix` 选项执行白名单自愈与修复后强制复检："
       ],
       "keywords": [
         "--all-slices",
@@ -319,6 +323,7 @@
         "--defer-approved",
         "--eval",
         "--filter",
+        "--fix",
         "--force",
         "--import",
         "--inject",
@@ -352,9 +357,12 @@
         ".claude-plugin/plugin.json",
         ".claude/commands",
         ".claude/custom.txt",
+        ".claude/hooks/specrule-pre-tool-guard.mjs",
+        ".claude/skills/specrule-tdd/skill.md",
         ".csproj",
         ".d.ts",
         ".git",
+        ".git/info/exclude",
         ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
         ".gitignore",
@@ -415,6 +423,7 @@
         "adapter",
         "adapter_symlink_escape",
         "adapters",
+        "adapters-and-hooks",
         "add",
         "add-content",
         "added",
@@ -441,6 +450,7 @@
         "app.py",
         "app.sln",
         "app/",
+        "applied",
         "approved",
         "architecture",
         "architecture.md",
@@ -665,6 +675,7 @@
         "docs/./plans/a.md",
         "docs/plans",
         "docs/plans/",
+        "docs/plans/rogue.md",
         "docs/plans/x.md",
         "docs/spec.md",
         "docs/superplans/",
@@ -699,6 +710,7 @@
         "evidence.md",
         "evil",
         "exceeded",
+        "exclude",
         "exe",
         "exit",
         "expect",
@@ -736,6 +748,7 @@
         "finish.js",
         "finish.ts",
         "first",
+        "fix",
         "follow",
         "foo",
         "for",
@@ -813,6 +826,7 @@
         "includeflat",
         "incomplete",
         "index",
+        "info",
         "init",
         "inject",
         "installation",
@@ -1163,6 +1177,7 @@
         "risk",
         "riskglobs",
         "rmsync",
+        "rogue",
         "root",
         "rule",
         "run",
@@ -1225,6 +1240,7 @@
         "skip",
         "skipif",
         "skipped",
+        "skippedmanual",
         "slice",
         "slices",
         "sln",
@@ -1424,6 +1440,7 @@
         "tolerance",
         "too",
         "tool",
+        "tool-adapters",
         "tools",
         "touch",
         "touchglobs",
@@ -1477,6 +1494,7 @@
         "v0.10.0",
         "v0.10.2",
         "v0.10.3",
+        "v0.10.4",
         "v0.7",
         "v0.8",
         "v0.9",
@@ -1552,9 +1570,11 @@
         "围栏代码块与托管块安全解析",
         "多语言盲探针隔离与可发现晋升命名",
         "守恒作用域精确判定",
+        "安全白名单一键自愈",
         "完备受信任单文件",
         "审查门禁防降级与归档地板复验",
         "常驻架构防漂移守卫与",
+        "幂等校验与防绕过边界",
         "废弃变更与工作树切片的原子",
         "探针执行信任边界与升级防覆盖",
         "核心引擎模块化拆解与薄",
@@ -1607,6 +1627,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/probe-v0104-doctor-safe-autofix-v0104_doctor_fix.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v0100-jvm-launcher-and-maven-probe.test.ts",
           "baselineTestCount": 3,
           "counterVersion": 2
@@ -1649,6 +1674,11 @@
         {
           "file": "tests/v0103-architecture-guards.test.ts",
           "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0104-doctor-fix.test.ts",
+          "baselineTestCount": 5,
           "counterVersion": 2
         },
         {
@@ -1842,6 +1872,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0104-doctor-safe-autofix",
+          "summary": "v0.10.4 specrule doctor --fix Safe Whitelisted Auto-Repair",
+          "updatedAt": "2026-12-23T09:08:08.721Z"
+        },
+        {
           "changeId": "v0103-zero-cycles-and-release-resilience",
           "summary": "v0.10.3 Zero-Cycle Architecture Guards & Release Pipeline Resilience",
           "updatedAt": "2026-12-23T08:43:37.802Z"
@@ -1850,14 +1885,9 @@
           "changeId": "v0102-legacy-ratchet-zero",
           "summary": "V0102 Legacy Ratchet Zero",
           "updatedAt": "2026-12-23T07:54:40.281Z"
-        },
-        {
-          "changeId": "v0100-jvm-part-b",
-          "summary": "V0100 Jvm Part B",
-          "updatedAt": "2026-12-23T04:23:57.914Z"
         }
       ],
-      "updatedAt": "2026-12-23T08:43:37.802Z"
+      "updatedAt": "2026-12-23T09:08:08.721Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

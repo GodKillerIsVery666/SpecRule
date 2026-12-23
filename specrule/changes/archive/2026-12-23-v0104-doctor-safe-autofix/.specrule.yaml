@@ -1,0 +1,47 @@
+id: v0104-doctor-safe-autofix
+title: v0.10.4 specrule doctor --fix Safe Whitelisted Auto-Repair
+mode: full
+phase: archive
+createdAt: 2026-12-23T08:44:57.012Z
+updatedAt: 2026-12-23T09:08:08.716Z
+baseSha: 9aa5c2221b69f30af7cc1e10a2f4b748d0303f0b
+baseTree: 721c9f2e03a652bdbf80b790355d7c2a89b35510
+verifiedAt: 2026-12-23T09:06:23.146Z
+verifiedFingerprint: 11ccc269e50f187d
+verifiedArtifactsFingerprint: 75794a2615ccaee7
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T08:51:59.536Z
+  prodFingerprintAtRed: 3bcd3c2d55951e91
+  testFiles:
+    - tests/v0104-doctor-fix.test.ts
+  failedCount: 5
+probe:
+  probeHash: f9a4b5bdec5218ca
+  codeFingerprint: 11ccc269e50f187d
+  specHash: 56ce8fa4ee197669
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 11140
+  attempts: 1
+  updatedAt: 2026-12-23T09:06:38.466Z
+  probeFiles:
+    - specrule/changes/v0104-doctor-safe-autofix/.probes/__sr_probe_v0104_doctor_fix.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0104-doctor-safe-autofix/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 11ccc269e50f187d
+  artifactsFingerprint: 75794a2615ccaee7
+  updatedAt: 2026-12-23T09:08:06.121Z
+  notes: Roundtable v73 unanimous GO (Opus 5.6 x Fable 5.2 x Neon); blind audit 3
+    P0 + 8 P1 + 3 P2 all fixed and promoted (probe f9a4b5bdec5218ca flipped 4/4
+    FAIL -> 4/4 PASS 11/11 assertions); 68/68 suites PASS, 0 cycles, 0 new >=700
+    soft warnings.

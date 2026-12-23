@@ -5,17 +5,36 @@ import type { SkillDocument } from '../types.js';
 import { isGitTrackedFile, resolveGitInfoExcludePath } from '../adapters/installer.js';
 import { getToolById } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
+import { listActiveChangeIds } from '../core/change-manager/change-ids.js';
 import { configExists, loadConfigSafe } from '../core/config.js';
-import { hasManagedBlock, LOCAL_EXCLUDE_BLOCK_START } from '../core/managed-block.js';
-import { UNIVERSAL_SKILLS_DIR, resolveCommandProjectRoot } from '../core/paths.js';
+import {
+  hasManagedBlock,
+  LOCAL_EXCLUDE_BLOCK_END,
+  LOCAL_EXCLUDE_BLOCK_START
+} from '../core/managed-block.js';
+import {
+  getBundledHooksDir,
+  getConfigPath,
+  getSpecRuleRoot,
+  resolveCommandProjectRoot,
+  toPosixPath,
+  UNIVERSAL_SKILLS_DIR
+} from '../core/paths.js';
 import { loadCachedStoreSpecs } from '../core/stores.js';
 import {
   auditCompetingPlanDirs,
+  DEFAULT_STALE_CHANGE_DAYS,
   findCrossChangeConflicts,
+  getChangeStaleDays,
   validateAll
 } from '../core/validator.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 import { loadBundledSkills } from '../skills/loader.js';
+import {
+  hasUnsafeSymlinkPath,
+  inspectSpecIndexHealth,
+  runDoctorAutoFix
+} from './doctor-fix.js';
 
 export interface DoctorCheck {
   name: string;
@@ -24,6 +43,7 @@ export interface DoctorCheck {
 }
 
 export interface DoctorCommandOptions {
+  fix?: boolean;
   json?: boolean;
   lang?: string;
   cwd?: string;
@@ -42,9 +62,36 @@ function sha256Normalized(content: string): string {
     .digest('hex');
 }
 
+function dirHasAnyTrackedFile(projectRoot: string, absDir: string): boolean {
+  if (!fs.existsSync(absDir)) return false;
+  let lst: fs.Stats;
+  try {
+    lst = fs.lstatSync(absDir);
+  } catch {
+    return false;
+  }
+  const rel = toPosixPath(path.relative(projectRoot, absDir));
+  if (lst.isSymbolicLink() || lst.isFile()) {
+    return Boolean(rel && isGitTrackedFile(projectRoot, rel));
+  }
+  if (!lst.isDirectory()) return false;
+  try {
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (dirHasAnyTrackedFile(projectRoot, path.join(absDir, entry.name))) {
+        return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function inspectSkillDirHealth(
+  projectRoot: string,
   absBaseDir: string,
-  bundledSkills: SkillDocument[]
+  bundledSkills: SkillDocument[],
+  localOnly: boolean
 ): SkillDirHealth {
   const missing: string[] = [];
   const drifted: string[] = [];
@@ -54,19 +101,27 @@ function inspectSkillDirHealth(
   for (const skill of bundledSkills) {
     const skillDir = path.join(absBaseDir, skill.id);
     const skillMdPath = path.join(skillDir, 'SKILL.md');
+    const skillMdRel = toPosixPath(path.relative(projectRoot, skillMdPath));
+    const skillMdTrackedSkip = localOnly && isGitTrackedFile(projectRoot, skillMdRel);
+
     if (!fs.existsSync(skillMdPath)) {
-      missing.push(skill.id);
+      if (!skillMdTrackedSkip) missing.push(skill.id);
       continue;
     }
 
     let isDrifted = false;
     try {
-      const installedMd = fs.readFileSync(skillMdPath, 'utf8');
-      if (sha256Normalized(installedMd) !== sha256Normalized(skill.content)) {
-        isDrifted = true;
-      } else {
+      if (!skillMdTrackedSkip) {
+        const installedMd = fs.readFileSync(skillMdPath, 'utf8');
+        if (sha256Normalized(installedMd) !== sha256Normalized(skill.content)) {
+          isDrifted = true;
+        }
+      }
+      if (!isDrifted) {
         for (const ref of skill.references) {
           const refPath = path.join(skillDir, ...ref.relPath.split('/'));
+          const refRel = toPosixPath(path.relative(projectRoot, refPath));
+          if (localOnly && isGitTrackedFile(projectRoot, refRel)) continue;
           if (!fs.existsSync(refPath)) {
             isDrifted = true;
             break;
@@ -95,6 +150,9 @@ function inspectSkillDirHealth(
           entry.name.startsWith('specrule-') &&
           !bundledIds.has(entry.name)
         ) {
+          const absOrphan = path.join(absBaseDir, entry.name);
+          // In --local mode, preserve Git-tracked orphan directories without false warnings/loops
+          if (localOnly && dirHasAnyTrackedFile(projectRoot, absOrphan)) continue;
           orphaned.push(entry.name);
         }
       }
@@ -120,6 +178,109 @@ function formatSkillHealthProblems(health: SkillDirHealth): string[] {
   return parts;
 }
 
+function hasPairedLocalExcludeBlock(content: string): boolean {
+  const startIdx = content.indexOf(LOCAL_EXCLUDE_BLOCK_START);
+  if (startIdx === -1) return false;
+  const endIdx = content.indexOf(LOCAL_EXCLUDE_BLOCK_END, startIdx + LOCAL_EXCLUDE_BLOCK_START.length);
+  return endIdx > startIdx;
+}
+
+function claudeHookListContains(list: unknown, marker: string): boolean {
+  if (!Array.isArray(list)) return false;
+  return list.some((entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const inner = (entry as Record<string, unknown>).hooks;
+    if (!Array.isArray(inner)) return false;
+    return inner.some(
+      (h) =>
+        typeof h === 'object' &&
+        h !== null &&
+        typeof (h as Record<string, unknown>).command === 'string' &&
+        ((h as Record<string, unknown>).command as string).includes(marker)
+    );
+  });
+}
+
+function inspectClaudeHooksAndSettings(
+  projectRoot: string,
+  guardMode: 'off' | 'warn' | 'block',
+  localOnly: boolean
+): string[] {
+  const issues: string[] = [];
+  const bundledHooksDir = getBundledHooksDir();
+  const enableGuard = guardMode !== 'off';
+
+  const requiredHooks: Array<{ rel: string; src: string }> = [
+    {
+      rel: '.claude/hooks/specrule-session-start.mjs',
+      src: path.join(bundledHooksDir, 'session-start.mjs')
+    }
+  ];
+  if (enableGuard) {
+    requiredHooks.push({
+      rel: '.claude/hooks/specrule-pre-tool-guard.mjs',
+      src: path.join(bundledHooksDir, 'pre-tool-guard.mjs')
+    });
+  }
+
+  for (const hp of requiredHooks) {
+    if (localOnly && isGitTrackedFile(projectRoot, hp.rel)) continue;
+    const absHook = path.join(projectRoot, ...hp.rel.split('/'));
+    if (!fs.existsSync(absHook)) {
+      issues.push(`${hp.rel} (missing)`);
+    } else if (fs.existsSync(hp.src)) {
+      try {
+        const actualHash = sha256Normalized(fs.readFileSync(absHook, 'utf8'));
+        const expectedHash = sha256Normalized(fs.readFileSync(hp.src, 'utf8'));
+        if (actualHash !== expectedHash) {
+          issues.push(`${hp.rel} (drifted)`);
+        }
+      } catch {
+        issues.push(`${hp.rel} (unreadable)`);
+      }
+    }
+  }
+
+  if (!enableGuard) {
+    const guardRel = '.claude/hooks/specrule-pre-tool-guard.mjs';
+    if (!(localOnly && isGitTrackedFile(projectRoot, guardRel))) {
+      const absGuard = path.join(projectRoot, ...guardRel.split('/'));
+      if (fs.existsSync(absGuard)) {
+        issues.push(`${guardRel} (residual while guardMode=off)`);
+      }
+    }
+  }
+
+  const settingsRel = localOnly ? '.claude/settings.local.json' : '.claude/settings.json';
+  if (!(localOnly && isGitTrackedFile(projectRoot, settingsRel))) {
+    const settingsPath = path.join(projectRoot, ...settingsRel.split('/'));
+    if (!fs.existsSync(settingsPath)) {
+      issues.push(`${settingsRel} (missing hook registration)`);
+    } else {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
+        const hooksObj =
+          parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.hooks === 'object' && parsed.hooks !== null
+            ? (parsed.hooks as Record<string, unknown>)
+            : {};
+        if (!claudeHookListContains(hooksObj.SessionStart, 'specrule-session-start.mjs')) {
+          issues.push(`${settingsRel} (missing SessionStart hook)`);
+        }
+        const hasGuardReg = claudeHookListContains(hooksObj.PreToolUse, 'specrule-pre-tool-guard.mjs');
+        if (enableGuard && !hasGuardReg) {
+          issues.push(`${settingsRel} (missing PreToolUse hook)`);
+        } else if (!enableGuard && hasGuardReg) {
+          issues.push(`${settingsRel} (residual PreToolUse hook while guardMode=off)`);
+        }
+      } catch {
+        issues.push(`${settingsRel} (invalid JSON)`);
+      }
+    }
+  }
+
+  return issues;
+}
+
 export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
   const checks: DoctorCheck[] = [];
 
@@ -137,6 +298,19 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
       ? '.git detected (worktree & branch workflows supported)'
       : 'Not a git repository (git worktree features unavailable)'
   });
+
+  const cfgPath = getConfigPath(projectRoot);
+  if (
+    hasUnsafeSymlinkPath(projectRoot, getSpecRuleRoot(projectRoot)) ||
+    hasUnsafeSymlinkPath(projectRoot, cfgPath)
+  ) {
+    checks.push({
+      name: 'specrule/config.yaml',
+      status: 'fail',
+      detail: 'Refusing symlinked specrule/ or specrule/config.yaml (remove symlink manually)'
+    });
+    return checks;
+  }
 
   const hasCfg = configExists(projectRoot);
   if (!hasCfg) {
@@ -158,6 +332,7 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
   });
   if (parseError) return checks;
   const bundledSkills = loadBundledSkills();
+  const localOnly = Boolean(config.workflow.localOnly);
 
   const canonicalSkillsDir = path.join(projectRoot, UNIVERSAL_SKILLS_DIR);
   const hasSpecRuleUniversalSkills = (() => {
@@ -179,8 +354,10 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
     hasSpecRuleUniversalSkills;
   if (needsUniversalSkills) {
     const canonicalHealth = inspectSkillDirHealth(
+      projectRoot,
       canonicalSkillsDir,
-      bundledSkills
+      bundledSkills,
+      localOnly
     );
     const canonicalProblems = formatSkillHealthProblems(canonicalHealth);
     checks.push({
@@ -189,24 +366,38 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
       detail:
         canonicalProblems.length === 0
           ? `${bundledSkills.length}/${bundledSkills.length} SpecRule skills synced (SHA-256 verified)`
-          : `${canonicalProblems.join('; ')} — run \`specrule update\``
+          : `${canonicalProblems.join('; ')} — run \`specrule doctor --fix\``
     });
   }
 
-  const localOnly = Boolean(config.workflow.localOnly);
   if (localOnly) {
-    const excludePath = resolveGitInfoExcludePath(projectRoot);
-    const hasLocalBlock =
-      Boolean(excludePath) &&
-      fs.existsSync(excludePath!) &&
-      fs.readFileSync(excludePath!, 'utf8').includes(LOCAL_EXCLUDE_BLOCK_START);
-    checks.push({
-      name: 'Local stealth mode (.git/info/exclude)',
-      status: hasLocalBlock ? 'ok' : 'warn',
-      detail: hasLocalBlock
-        ? 'Active (SpecRule paths excluded locally; .gitignore & tracked files untouched)'
-        : 'Local exclude block missing — run `specrule update --local`'
-    });
+    try {
+      const excludePath = resolveGitInfoExcludePath(projectRoot);
+      if (!excludePath) {
+        checks.push({
+          name: 'Local stealth mode (.git/info/exclude)',
+          status: 'warn',
+          detail: 'Not a git repository — .git/info/exclude unavailable (manual git init required)'
+        });
+      } else {
+        const hasLocalBlock =
+          fs.existsSync(excludePath) &&
+          hasPairedLocalExcludeBlock(fs.readFileSync(excludePath, 'utf8'));
+        checks.push({
+          name: 'Local stealth mode (.git/info/exclude)',
+          status: hasLocalBlock ? 'ok' : 'warn',
+          detail: hasLocalBlock
+            ? 'Active (SpecRule paths excluded locally; .gitignore & tracked files untouched)'
+            : 'Local exclude block missing — run `specrule doctor --fix`'
+        });
+      }
+    } catch (err) {
+      checks.push({
+        name: 'Local stealth mode (.git/info/exclude)',
+        status: 'fail',
+        detail: err instanceof Error ? err.message : String(err)
+      });
+    }
   }
 
   for (const toolId of config.tools) {
@@ -223,8 +414,10 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
     const missingParts: string[] = [];
     if (adapter.skillsDir) {
       const skillHealth = inspectSkillDirHealth(
+        projectRoot,
         path.join(projectRoot, adapter.skillsDir),
-        bundledSkills
+        bundledSkills,
+        localOnly
       );
       const problems = formatSkillHealthProblems(skillHealth);
       if (problems.length > 0) {
@@ -261,15 +454,28 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
       }
     }
 
+    if (adapter.id === 'claude') {
+      missingParts.push(
+        ...inspectClaudeHooksAndSettings(projectRoot, config.workflow.guardMode, localOnly)
+      );
+    }
+
     checks.push({
       name: `Adapter: ${adapter.name}`,
       status: missingParts.length === 0 ? 'ok' : 'warn',
       detail:
         missingParts.length === 0
           ? 'Synced (SHA-256 verified)'
-          : `Out of sync (${missingParts.join(', ')}) — run \`specrule update\``
+          : `Out of sync (${missingParts.join(', ')}) — run \`specrule doctor --fix\``
     });
   }
+
+  const indexHealth = inspectSpecIndexHealth(projectRoot, config);
+  checks.push({
+    name: 'Spec Index (specrule/spec-index.json)',
+    status: indexHealth.status,
+    detail: indexHealth.detail
+  });
 
   if (config.stores && config.stores.length > 0) {
     const storeState = loadCachedStoreSpecs(projectRoot, config);
@@ -336,6 +542,21 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
         : `${competing.length} competing file(s): ${competing.slice(0, 3).join(', ')}`
   });
 
+  const staleThreshold =
+    typeof config.workflow.staleDays === 'number' && config.workflow.staleDays >= 1
+      ? Math.floor(config.workflow.staleDays)
+      : DEFAULT_STALE_CHANGE_DAYS;
+  const staleChanges = listActiveChangeIds(projectRoot)
+    .map((id) => ({ id, days: getChangeStaleDays(projectRoot, id) }))
+    .filter((entry) => entry.days >= staleThreshold);
+  if (staleChanges.length > 0) {
+    checks.push({
+      name: 'Stale active changes',
+      status: 'warn',
+      detail: `${staleChanges.length} stale change(s) (>=${staleThreshold}d): ${staleChanges.map((s) => `${s.id} (${s.days}d)`).join(', ')} — consider \`specrule abandon <id> --reason "..."\``
+    });
+  }
+
   return checks;
 }
 
@@ -343,6 +564,56 @@ export function runDoctorCommand(options: DoctorCommandOptions): void {
   const projectRoot = resolveCommandProjectRoot(options.cwd);
   const { config } = loadConfigSafe(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
+
+  if (options.fix) {
+    const fixResult = runDoctorAutoFix(projectRoot, runDoctorChecks);
+    if (options.json) {
+      console.log(JSON.stringify(fixResult, null, 2));
+      if (!fixResult.healthy || fixResult.errors.length > 0) process.exitCode = 1;
+      return;
+    }
+
+    console.log(`\n${ansi.bold(t(lang, 'doctorTitle'))} (--fix)\n`);
+    if (fixResult.applied.length === 0) {
+      console.log(
+        ansi.dim(
+          lang === 'zh-CN'
+            ? '  (白名单自愈无待修项，未写入任何文件)'
+            : '  (No whitelisted drift to repair — zero files modified)'
+        )
+      );
+    } else {
+      for (const act of fixResult.applied) {
+        console.log(`  ${ansi.green('✔')} ${ansi.bold(`[FIX:${act.id}]`)}`);
+        console.log(`      before: ${ansi.yellow(act.before)}`);
+        console.log(`      after : ${ansi.green(act.after)}`);
+      }
+    }
+    for (const w of fixResult.warnings) {
+      console.warn(ansi.yellow(`  ! ${w}`));
+    }
+    for (const e of fixResult.errors) {
+      console.error(ansi.red(`  ✖ ${e}`));
+    }
+    console.log('');
+    for (const check of fixResult.checks) {
+      const icon =
+        check.status === 'ok'
+          ? ansi.green('✔')
+          : check.status === 'warn'
+            ? ansi.yellow('!')
+            : ansi.red('✖');
+      console.log(`  ${icon} ${ansi.bold(check.name)}: ${check.detail}`);
+    }
+    if (!fixResult.healthy || fixResult.errors.length > 0) {
+      console.error(ansi.red(`\n✖ ${t(lang, 'doctorIssuesFound')}\n`));
+      process.exitCode = 1;
+    } else {
+      console.log(ansi.green(`\n✔ ${t(lang, 'doctorHealthy')}\n`));
+    }
+    return;
+  }
+
   const checks = runDoctorChecks(projectRoot);
   const hasFailures = checks.some((c) => c.status === 'fail');
 

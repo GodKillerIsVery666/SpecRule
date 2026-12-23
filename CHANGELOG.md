@@ -5,6 +5,19 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.4] - 2026-12-23
+
+### Consolidated Release (Includes `v0.10.1`–`v0.10.3`)
+- **Cumulative Milestones Included**: Published together with `v0.10.1` (`Trae CN 3.4.18` Level-2 real-device promotion to `verified`, **6 verified core + 18 experimental community**), `v0.10.2` (**0 legacy `src/` file-size ratchets**, 100% modular `<= 800`-line TypeScript codebase), and `v0.10.3` (**0 `src/` runtime circular dependencies**, TypeScript-AST `lint:cycles` & facade/hook contract guards, and `release.yml` `wait-for-ci` + `workflow_dispatch` macOS contention fix; see individual sections below for full details).
+
+### Added (`specrule doctor --fix` — Strictly Whitelisted, Idempotent, `--local`-Safe Auto-Repair)
+- **Whitelisted Workspace Self-Healing (`src/commands/doctor-fix.ts`, `src/commands/doctor-spec-index.ts`, `src/commands/doctor.ts`, `src/cli.ts`, `tests/v0104-doctor-fix.test.ts`, `tests/probe-v0104-doctor-safe-autofix-v0104_doctor_fix.test.ts`)**:
+  - Kept `specrule doctor` strictly read-only (`dry-run`) by default and expanded diagnostics to detect Claude managed hook SHA-256 drift (`.claude/hooks/specrule-*.mjs`), `.claude/settings(.local).json` `SessionStart`/`PreToolUse` registration drift (including residual guard cleanup when `guardMode: off`, supporting Claude tool aliases), `specrule/spec-index.json` missing/corrupt/invariant/keyword/path/contract/store drift, and stale active changes (`>= staleDays`, advisory only).
+  - Added explicit `specrule doctor --fix` supporting strictly two reversible, idempotent, non-business-code repair actions with `before -> after` reporting and mandatory post-fix re-verification:
+    - **`adapters-and-hooks`**: Resyncs drifted/missing universal skills, tool adapters, managed instruction/rule blocks, Claude hooks/settings, and `--local` paired `.git/info/exclude` blocks while strictly preserving `--local` stealth invariants (zero `.gitignore` or Git-tracked file writes; avoids non-idempotent rewrite loops on non-Git `--local` workspaces or Git-tracked legacy skills; fails closed if `specrule/config.yaml` is Git-tracked under `localOnly: true` or `.git` is a symlink).
+    - **`spec-index`**: Atomically rebuilds missing/corrupt/drifted `specrule/spec-index.json` with segment-by-segment symlink escape protection (`specrule/`, `config.yaml`, `spec-index.json`, `specs/**`, and declared test paths), canonical case/dot-slash `contractTests` deduplication, monotonic preservation of all existing `contractTests` baselines (recovering from `git show HEAD:specrule/spec-index.json` when on-disk JSON was corrupted so `CONTRACT_TEST_SHRINK` baselines can never be silently wiped).
+  - **Explicit Blacklist / Non-Goals**: Never touches business `src/`, `tests/`, `.gitignore` tracked files, competing plan files (`docs/plans/`, `openspec/changes/`), stale active changes, or Git history, never performs remote network fetches, is strictly idempotent (`applied: []` on second run), and preserves non-zero exit codes whenever unfixable failures remain.
+
 ## [0.10.3] - 2026-12-23
 
 ### Hardened (Zero Runtime Circular Dependencies Across 100% of `src/`, Permanent Architecture Guards & Release macOS Runner Contention Fix)
