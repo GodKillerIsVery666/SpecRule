@@ -70,30 +70,33 @@ specrule/
 
 ---
 
-## 6 个真机实测主力工具 + 18 个实验性社区适配器（诚实成熟度分级）
+## 9 个真机实测主力工具 + 15 个实验性社区适配器（诚实成熟度分级）
 
 SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）与幂等托管块（`<!-- SPECRULE:START/END -->`，绝不覆盖用户原有规则）提供按需工具适配：默认按当前运行时环境变量与仓库已有目录**按需生成**（仅对共享技能目录或开启 `--symlink` 的工具同步 `.agents/skills/`），避免多余厂商目录。
 
-> **诚实成熟度说明**：当前共 **6 个核心主力（Claude Code / OpenAI Codex CLI / Antigravity / Gemini CLI / Trae / Universal）已完成真机端到端实测（`verified`，含首个通过 Level-2 实机 GUI 会话验证的 Trae CN，实证记录见 [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)）**；其余 **18 个国际与国产工具属于实验性社区适配（`community / experimental`，未获真实 GUI 会话加载证据前绝不注水标为 `verified`，见 [`docs/verification/gui-ide-verification-protocol.md`](./docs/verification/gui-ide-verification-protocol.md)）**，欢迎实战反馈与 PR 升格。
+> **诚实成熟度说明**：当前共 **9 个核心主力（Claude Code / OpenAI Codex CLI / Antigravity / Gemini CLI / Trae / Qoder / DeepSeek Harness (DSH) / ZCode / Universal）已完成真机端到端实测（`verified`，其中 Trae CN `3.4.18`、Qoder `0.6.11`、DSH `0.3.0-rc.4`、ZCode `4.2.1` 均通过真实 GUI 会话 Level-2 沙箱闭环与 SHA-256 防篡改核验，实证记录见 [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)）**；其余 **15 个国际与国产工具属于实验性社区适配（`community / experimental`，未获真实 GUI 会话加载证据前绝不注水标为 `verified`，见 [`docs/verification/gui-ide-verification-protocol.md`](./docs/verification/gui-ide-verification-protocol.md)）**，欢迎实战反馈与 PR 升格。
 >
 > **透明约束分级（L0 / L1 / L2，详见 `specrule tools --json`）**：
 > - **`L2` 宿主原生拦截（`L2-native-hooks`，当前 2 个：`claude`、`antigravity`）**：通过原生插件与 `SessionStart` / `PreToolUse` 生命周期钩子自动注入活规范不变量并拦截冲突目录写入。
 > - **`L1` 跨宿主 Git 钩子（`L1-git-hooks`，可选启用）**：通过 `specrule git-guard install` 为任意工具提供无损托管 `pre-commit`（禁提交 `.probes/`、冲突目录与只读 `.stores/`，遇 Husky/自定义 `core.hooksPath` 自动安全跳过）；`PreToolUse` 宿主另可显式开启 `workflow.guardDestructiveGit: true` 拦截高危 Git 命令。
 > - **`L0` 软规则模板 + 技能（`L0-soft-rules`，其余 22 个适配器）**：通过静态规则、技能与斜杠命令引导 Agent 遵循流程并在后台执行 `specrule` CLI 校验闭环（无宿主原生 hook 拦截）。
 
-### 第一梯队 — 核心主力与通用标准（6 个真机实测 `verified`）
+### 第一梯队 — 核心主力与通用标准（9 个真机实测 `verified`）
 - **Claude Code**（`claude`）：`.claude/skills/`（含子 Agent 模板 `references/`）、`/sr:*` 斜杠命令（`.claude/commands/sr/`）、跨平台 `SessionStart` + `PreToolUse` 钩子（`.claude/hooks/` + 自动无损合并 `.claude/settings.json`）、`CLAUDE.md`，并内置原生 `.claude-plugin/plugin.json` 与 `marketplace.json`
 - **OpenAI Codex CLI**（`codex`）：原生 `.agents/skills/` + `AGENTS.md`
 - **Antigravity**（`antigravity`）：`.agents/skills/` + 原生 `.agents/plugins/specrule/`（`plugin.json`、精确 schema `hooks.json`、`rules/AGENTS.md`）+ `AGENTS.md`
 - **Gemini CLI**（`gemini`）：`.gemini/skills/`（已真机验证 `gemini 0.65.0` 自动发现 10/10 `[Enabled]` 技能）+ `GEMINI.md`
 - **Trae / Trae CN**（`trae`）：`.trae/skills/` + `.trae/commands/` + `.trae/rules/specrule.md`（首个通过 `Trae CN 3.4.18` Level-1 + Level-2 真机 GUI 会话闭环验证的 IDE 适配器，完整保留用户自定义规则）
+- **Qoder / 阿里**（`qoder`）：`.qoder/skills/` + `.qoder/commands/` + `.qoder/rules/specrule.md` + 原生 `.qoder-plugin/plugin.json`（已通过 `Qoder 0.6.11` Level-2 真机 GUI 闭环验证，23/23 SHA-256 完好）
+- **DeepSeek Harness / DSH**（`dsh`）：`.dsh/skills/` + `AGENTS.md` + `pre-tool-guard.mjs` 小写/只读工具兼容（已通过 `DSH 0.3.0-rc.4` Level-2 真机闭环验证，15/15 SHA-256 完好、完整保留 `AGENTS.local.md`）
+- **ZCode / 智谱 Z.ai**（`zcode`）：`.zcode/skills/` + `AGENTS.md` + 原生 `.zcode-plugin/plugin.json`（已通过 `ZCode 4.2.1` Level-2 真机闭环验证，15/15 SHA-256 完好、完整保留 `.zcode/user-custom.md`）
 - **通用开放标准**（`universal`）：跨工具开放规范（`.agents/skills/` + `AGENTS.md`）
 
 ### 第二梯队 — 国际主流工具（9 个实验性社区适配 `community / experimental`）
 - **OpenCode**（`opencode`）、**Devin**（`devin`，精简控制满足 16 KiB `AGENTS.md` 上下文限制）、**GitHub Copilot**（`copilot`）、**Cursor**（`cursor`，原生 `.cursor/rules/specrule.mdc` + `.cursor/commands/`）、**Windsurf**（`windsurf`，规则 + workflows）、**Cline**（`cline`）、**Roo Code**（`roo`）、**Amp**（`amp`）、**Pi Coding Agent**（`pi`，`.pi/skills` + `AGENTS.md`）
 
-### 第三梯队 — ZCode、DSH 与国产智能体（9 个实验性社区适配 `community / experimental`）
-- **DeepSeek Harness / DSH**（`dsh`，`.dsh/skills` + `AGENTS.md`）、**ZCode / 智谱 Z.ai**（`zcode`，`.zcode/skills` + `AGENTS.md`）、**Qoder / 阿里**（`qoder`，技能 + 命令 + 规则）、**CodeBuddy / 腾讯**（`codebuddy`）、**Qwen Code / 通义千问**（`qwen`）、**Kimi Code CLI / 月之暗面**（`kimi`）、**通义灵码**（`lingma`）、**百度文心快码 Comate**（`comate`）、**心流 iFlow CLI**（`iflow`）
+### 第三梯队 — 其他国产智能体（6 个实验性社区适配 `community / experimental`）
+- **CodeBuddy / 腾讯**（`codebuddy`）、**Qwen Code / 通义千问**（`qwen`）、**Kimi Code CLI / 月之暗面**（`kimi`）、**通义灵码**（`lingma`）、**百度文心快码 Comate**（`comate`）、**心流 iFlow CLI**（`iflow`）
 
 ---
 

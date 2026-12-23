@@ -314,7 +314,7 @@ describe('v0.10.4 specrule doctor --fix safe whitelisted auto-repair', () => {
       fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'marketplace.json'), 'utf8')
     ) as { metadata: { version: string }; plugins: Array<{ version: string }> };
 
-    expect(pkg.version).toMatch(/^0\.10\.(?:[4-9]|\d{2,})$/);
+    expect(pkg.version).toMatch(/^0\.(?:10\.(?:[4-9]|\d{2,})|11\.\d+)$/);
     expect(plugin.version).toBe(pkg.version);
     expect(market.metadata.version).toBe(pkg.version);
     expect(market.plugins[0]?.version).toBe(pkg.version);

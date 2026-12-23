@@ -105,7 +105,8 @@ describe('v0.10.6 npm OIDC publishing readiness, GUI 60s sandbox expansion & zer
       expect(verJson.doctorExitCode).toBe(0);
 
       // Honesty guard: unverified GUI adapters MUST remain community until real-device Level-2 proof
-      expect(getToolById(toolId)?.maturity).toBe('community');
+      // (qoder completed Level-2 verification on Qoder 0.6.11 and was promoted in v0.11.0)
+      expect(getToolById(toolId)?.maturity).toBe(toolId === 'qoder' ? 'verified' : 'community');
     }
 
     // Negative check: unknown tool ID fails closed with non-zero exit
@@ -155,7 +156,7 @@ describe('v0.10.6 npm OIDC publishing readiness, GUI 60s sandbox expansion & zer
       metadata: { version: string };
       plugins: Array<{ version: string }>;
     };
-    expect(pkg.version).toMatch(/^0\.10\.(?:[6-9]|\d{2,})$/);
+    expect(pkg.version).toMatch(/^0\.(?:10\.(?:[6-9]|\d{2,})|11\.\d+)$/);
     expect(plugin.version).toBe(pkg.version);
     expect(market.metadata.version).toBe(pkg.version);
     expect(market.plugins[0]?.version).toBe(pkg.version);

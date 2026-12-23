@@ -196,11 +196,11 @@ describe('v0.10.0 Part B: Gradle single-module native blind probe, GUI IDE Level
     const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8');
 
-    expect(pkg.version).toMatch(/^0\.10\.\d+$/);
+    expect(pkg.version).toMatch(/^0\.(?:10|11)\.\d+$/);
     expect(plugin.version).toBe(pkg.version);
     expect(market.metadata.version).toBe(pkg.version);
     expect(market.plugins[0]?.version).toBe(pkg.version);
-    expect(security).toContain('| `0.10.x` | Yes |');
+    expect(security).toMatch(/\|\s*`0\.(?:10|11)\.x`\s*\|\s*Yes\s*\|/);
     expect(changelog).toContain('## [0.10.0]');
     expect(verifyDoc).toMatch(/Kotlin.*native/i);
     expect(verifyDoc).toMatch(/Java.*native/i);

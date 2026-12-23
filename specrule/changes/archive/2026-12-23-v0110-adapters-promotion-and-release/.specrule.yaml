@@ -1,0 +1,31 @@
+id: v0110-adapters-promotion-and-release
+title: V0110 Adapters Promotion And Release
+mode: full
+phase: archive
+createdAt: 2026-12-23T13:06:40.586Z
+updatedAt: 2026-12-23T13:14:58.511Z
+baseSha: 86aeda522b3f6f3d6df8d9107ea590aa3e6425f7
+baseTree: 61c00023bba1addf4524a3dffda5fd0a51b281a6
+verifiedAt: 2026-12-23T13:13:10.579Z
+verifiedFingerprint: 83de71e721f41712
+verifiedArtifactsFingerprint: 44db802840d619f5
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T13:08:27.739Z
+  prodFingerprintAtRed: 5ac4bd6eda799c25
+  testFiles:
+    - tests/v0110-release-promotion.test.ts
+  failedCount: 2
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 83de71e721f41712
+  artifactsFingerprint: 44db802840d619f5
+  updatedAt: 2026-12-23T13:14:52.448Z
+  notes: 四模型发版终审圆桌v84全票4/4 GO；Qoder 0.6.11、DSH 0.3.0-rc.4、ZCode
+    4.2.1三端真机Level-2实测全部--verify过关且产出STRONG RED，诚实晋升9 verified + 15
+    community，全仓锁死0.11.0，79/79套件全绿，0软警告，0循环依赖。

@@ -5,6 +5,27 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-23
+
+### Added & Promoted (Qoder/DSH/ZCode Real-Device Level-2 Promotions to 9 Verified Adapters, Zero-Pollution `handoff`, Cross-Host L1 `git-guard` & Opt-In Destructive Git Guardrail)
+- **Real-Device Level-2 Adapter Promotions (`qoder`, `dsh`, `zcode` → `verified`; 9 Verified Core + 15 Experimental Community)**:
+  - Completed isolated 60-second real-device Level-2 GUI session verification (`scripts/prepare-ide-level2-sandbox.mjs --verify` exit 0, `STRONG` RED receipt, living-spec archive closure, 100% managed SHA-256 integrity, protected user-rule byte-for-byte preservation, and zero workspace hook intrusion) for three additional clients:
+    - **Qoder `0.6.11`** (`win32-x64`): 23/23 `.qoder/` files SHA-256 intact, `.qoder/rules/user-custom.md` preserved, `quota-overdraft-guard` (`quick`, STRONG RED `9ba544f0bd791ba8`, `3/3` tests PASS).
+    - **DeepSeek Harness (DSH) `0.3.0-rc.4`** (`win32-x64`): 15/15 `.dsh/skills/` + `AGENTS.md` SHA-256 intact, `AGENTS.local.md` preserved, `quota-overdraft-guard` (`full`, STRONG RED `7806c1326c0aad2b`, `5/5` tests PASS, living spec merged).
+    - **ZCode `4.2.1`** (`win32-x64`): 15/15 `.zcode/skills/` + `AGENTS.md` SHA-256 intact, `.zcode/user-custom.md` preserved, `quota-overdraft-guard` (`full`, STRONG RED `acae878973125a6c`, `5/5` tests PASS, living spec merged).
+  - Recorded complete sanitized evidence in `docs/verification/adapter-verification-v090.md` and promoted `dsh`, `zcode`, and `qoder` to `maturity: 'verified'` (**9 verified core + 15 experimental community**; unverified clients such as `cursor`, `windsurf`, `copilot`, and `lingma` remain `community`).
+- **Deep Qoder / DSH / ZCode Adapter Upgrades (`hooks/pre-tool-guard.mjs`, `src/adapters/registry.ts`, `.zcode-plugin/plugin.json`, `.qoder-plugin/plugin.json`)**:
+  - Updated `hooks/pre-tool-guard.mjs` to support DSH lowercase & read-only tools (`read`, `read_image`, `str_replace_editor` with `command: "view"`) while blocking shell-smuggling via read-only/text-editor tool names and preserving strict legacy payload interception.
+  - Added runtime environment auto-detection for `ZCODE_*`, `QODER_*`, and `DSH_PLUGIN_ROOT` (rejecting falsy `'0'`/`'false'`), shipped version-locked native `.zcode-plugin/plugin.json` and `.qoder-plugin/plugin.json` manifests (included in `package.json#files` and `.github/workflows/release.yml` tarball guards), and expanded `scripts/prepare-ide-level2-sandbox.mjs` to support `dsh` and `zcode`.
+- **Zero-Pollution Read-Only `specrule handoff` (`src/core/handoff.ts`, `src/commands/handoff.ts`)**:
+  - Added `specrule handoff [change-id] [--temp] [--out <file>] [--json]` summarizing active change phase, task progress, `specHash`/verification freshness, living-spec invariants, dirty files, and next step to stdout by default (zero repository writes); `--temp` writes strictly under `os.tmpdir()` using a `realpathSync.native` repo key, and `--out` rejects `--temp` conflicts and all protected repository/worktree `.git`/`gitCommonDir`/`.stores`/`.probes`/`config.yaml`/`.specrule.yaml`/conflicting plan paths.
+- **Cross-Host Opt-In L1 `specrule git-guard` (`src/core/git-guard.ts`, `src/commands/git-guard.ts`)**:
+  - Added `specrule git-guard <install|uninstall|status> [--json]` installing a non-destructive managed `pre-commit` block (`--diff-filter=ACMRT` + monorepo `(^|/)` coverage for `.probes/`, `docs/plans`, `docs/superplans`, `openspec/changes`, and `.stores/`), safely skipping repo-root `.husky/`, custom `core.hooksPath`, UTF-8 BOM, missing-shebang, and non-POSIX hooks, and preserving CRLF user hooks byte-for-byte across install/uninstall.
+- **Opt-In Destructive Git Command Guardrail (`workflow.guardDestructiveGit`, default `false`)**:
+  - Added opt-in `workflow.guardDestructiveGit` in `specrule/config.yaml` and `hooks/pre-tool-guard.mjs` (`898 <= 920` lines): when enabled, blocks `git reset --hard`, `git clean -fd`, `git push --force`/`-f`/`+refspec`, `git branch -D`/`--delete --force`/`-df`, and `sh -ec`/`env -i`/`env -S`/`$(...)`/backtick bypasses while honoring `--` end-of-options and allowing safe alternatives (`git clean -nd`, `git push --force-with-lease`, `git reset --soft`).
+- **Release Metadata & Living-Spec Hygiene**:
+  - Transparently evolved the CLI subcommand cap in `specrule/specs/tool-adapters/spec.md` (`<= 23` → `<= 25` for `handoff` + `git-guard`; Core Workflow Daily 5 & 10 bundled skill directories unchanged), bumped active security line in `SECURITY.md` to `0.11.x`, and verified **0 `>= 700`-line `src/` soft warnings**, **0 runtime circular dependencies**, and **79/79** passing test suites.
+
 ## [0.10.7] - 2026-12-23
 
 ### Hardened & Added (Wave 1 Kernel Fixes, Multi-Language Lexer & Assertion Upgrades, Parameterized Contract Conservation, L0/L1/L2 Enforcement Transparency & Zero-Bloat Skill Upgrades)

@@ -203,6 +203,17 @@ SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.
 - **WHEN** 对 `dsh` 与 `zcode` 分别运行 `--tool <id>` 与 `--verify <dir>`，随后人为篡改 `AGENTS.local.md` 或 `.zcode/user-custom.md` 再次运行 `--verify`
 - **THEN** 首次 `--verify` 返回退出码 0、`checksumsValid: true`、`userCustomRuleIntact: true`、`doctorExitCode: 0`；篡改用户自定义规则后 `--verify` 返回非零退出码且 `userCustomRuleIntact: false`
 
+### Requirement: Qoder、DSH 与 ZCode 三端 Level-2 真机取证晋升与 v0.11.0 发版同步
+在 `docs/verification/adapter-verification-v090.md` 完整记录 **Qoder `0.6.11`**、**DeepSeek Harness (DSH) `0.3.0-rc.4`** 与 **ZCode `4.2.1`** 三端真实 GUI 会话 Level-2 实测闭环证据（含 `--verify` SHA-256 全量完好、受保护用户规则字节级未改、`zeroIntrusionHooksClean: true`、真实 `strong` RED 凭证与归档闭环）后，MUST 将 `src/adapters/registry.ts` 中 `dsh`、`zcode`、`qoder` 晋升为 `maturity: 'verified'`（全库 **9 个 `verified` 核心适配器 + 15 个 `community` 实验性适配器**，其余未获 Level-2 实证客户端如 `cursor`/`windsurf`/`copilot`/`lingma` 严禁虚标），并同步全仓 `0.11.0` 版本元数据、安全支持线（`0.11.x`）与双语文档。
+
+#### Scenario [S1]: 三端晋升为 verified（9 verified + 15 community）且未实测客户端严守 community
+- **WHEN** 校验 `src/adapters/registry.ts` 与 `specrule tools --json` 中全部 24 个适配器的 `maturity` 与 `experimental` 字段
+- **THEN** 恰好 9 个 `verified`（`claude`、`codex`、`antigravity`、`gemini`、`dsh`、`zcode`、`trae`、`qoder`、`universal`，`experimental: false`）与 15 个 `community`（`experimental: true`，含 `cursor`、`windsurf`、`copilot`、`lingma`）
+
+#### Scenario [S2]: 三端 Level-2 实证日志完整落盘且 0.11.0 全仓版本锁与 9/15 双语文档一致
+- **WHEN** 校验 `docs/verification/adapter-verification-v090.md`、`package.json`、`.claude-plugin/{plugin,marketplace}.json`、`.zcode-plugin/plugin.json`、`.qoder-plugin/plugin.json`、`SECURITY.md`、`CHANGELOG.md`、`ARCHITECTURE.md`、`README.md` 与 `README_en.md`
+- **THEN** 全部版本号严格锁死为 `0.11.0`、`SECURITY.md` 支持线更新为 `0.11.x`、`CHANGELOG.md` 含 `## [0.11.0]`、证据日志完整记录 Qoder/DSH/ZCode 三端 `quota-overdraft-guard` Level-2 `strong` RED 实证，且中英文文档与架构文档一致反映 `9 verified + 15 community`
+
 ### Invariant: `--local` 隐身模式严禁修改 `.gitignore` 或任何已被 Git 跟踪的文件；默认团队模式（`localOnly: false`）的全部行为必须与改动前完全一致、零回归。
 
 ### Invariant: 自动环境探测严禁为未检测且未请求的 AI 厂商创建隐藏目录；显式传入 `--tools` 预设及 `--local` 模式的全部既有契约必须 100% 保持兼容。
@@ -214,3 +225,5 @@ SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.
 ### Invariant: Stores 严格只读（绝不向外部仓库写入或推送），所有缓存严格收拢于 `specrule/.stores/` 与 `specrule/stores.lock` 内，命令总数不超过 23 且既有 99 项单测 100% 零回归。
 
 ### Invariant: 零入侵默认初始化与诚实已验证底线
+
+### Invariant: 诚实成熟度红线（仅凭真机 Level-2 证据晋升）

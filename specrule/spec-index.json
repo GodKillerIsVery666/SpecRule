@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T12:12:50.179Z",
+  "updatedAt": "2026-12-23T13:14:58.520Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -2153,6 +2153,7 @@
         "所有既有 22 个 CLI 子命令签名、退出码与适配器安装行为保持 100% 向后兼容；文档与发布说明必须与仓库实际实现严格一致、禁止夸大未实测能力。",
         "Stores 严格只读（绝不向外部仓库写入或推送），所有缓存严格收拢于 `specrule/.stores/` 与 `specrule/stores.lock` 内，命令总数不超过 23 且既有 99 项单测 100% 零回归。",
         "零入侵默认初始化与诚实已验证底线",
+        "诚实成熟度红线（仅凭真机 Level-2 证据晋升）",
         "Non-Destructive Managed Instruction and Gitignore Blocks: SpecRule SHALL update `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `.github/copilot-instructions.md` exclusively inside `<!-- SPECRULE:STAR...",
         "Single-Source Protocol and Skill References Sync: SpecRule SHALL generate `specrule/protocol.json` from a single protocol renderer for zero-dependency hooks and recursively sync skill `re...",
         "Honest Adapter Maturity Classification: Every registered tool adapter SHALL declare its verification maturity (`verified` vs `community`), surfaced in `specrule tools` and `spec...",
@@ -2166,7 +2167,8 @@
         "PreToolUse 守卫兼容 DSH 小写工具名并放行只读工具调用: `hooks/pre-tool-guard.mjs` MUST 识别工具名（大小写不敏感），对只读工具（`read`/`read_file`/`read_image`/`view`/`view_file`/`glob`/`grep`/`find`/`ls`/`list_di...",
         "ZCode、Qoder 与 DSH 运行时环境自动探测及零入侵默认初始化: `src/adapters/registry.ts` MUST 通过会话级环境变量自动探测 `zcode`、`qoder` 与 `dsh`；默认 `specrule init` MUST 保持零入侵（绝不在工作区强写 `.zcode/hooks` 或 `.dsh/hooks...",
         "ZCode 与 Qoder 仓库根目录原生插件清单版本锁死: 仓库根目录 MUST 提供符合本机实测官方规范的 `.zcode-plugin/plugin.json` 与 `.qoder-plugin/plugin.json`，版本号与 `package.json` 严格锁死，纳入 `package.json#files` 发布白名单...",
-        "60 秒真机 Level-2 沙箱完整覆盖 DSH、ZCode 与 Qoder: `scripts/prepare-ide-level2-sandbox.mjs` MUST 支持 `--tool dsh`（保护既有 `AGENTS.local.md` 并校验 `.dsh/skills` + `AGENTS.md`）与 `--tool zcode`（保护既..."
+        "60 秒真机 Level-2 沙箱完整覆盖 DSH、ZCode 与 Qoder: `scripts/prepare-ide-level2-sandbox.mjs` MUST 支持 `--tool dsh`（保护既有 `AGENTS.local.md` 并校验 `.dsh/skills` + `AGENTS.md`）与 `--tool zcode`（保护既...",
+        "Qoder、DSH 与 ZCode 三端 Level-2 真机取证晋升与 v0.11.0 发版同步: 在 `docs/verification/adapter-verification-v090.md` 完整记录 **Qoder `0.6.11`**、**DeepSeek Harness (DSH) `0.3.0-rc.4`** 与 **ZCode `4.2.1`** 三端..."
       ],
       "keywords": [
         "--gitignore-adapters",
@@ -2216,9 +2218,14 @@
         ".zcode/user-custom.md",
         "0.10.1",
         "0.10.x",
+        "0.11.0",
+        "0.11.x",
+        "0.3.0-rc.4",
         "0.5.8",
         "0.5.9",
+        "0.6.11",
         "23/23",
+        "4.2.1",
         "53bcbd0",
         "9.9.9",
         "active",
@@ -2322,6 +2329,7 @@
         "json",
         "level",
         "level2",
+        "lingma",
         "list",
         "list_dir",
         "local",
@@ -2341,6 +2349,7 @@
         "notes",
         "null",
         "only",
+        "overdraft",
         "overdraw",
         "package",
         "package.json",
@@ -2367,6 +2376,7 @@
         "qoder_plugin_root",
         "qoder_product_id",
         "quota",
+        "quota-overdraft-guard",
         "quota-overdraw-redgreen",
         "read",
         "read_file",
@@ -2387,6 +2397,8 @@
         "scripts",
         "scripts/prepare-ide-level2-sandbox.mjs",
         "secret",
+        "security",
+        "security.md",
         "session",
         "settings",
         "shared",
@@ -2460,10 +2472,12 @@
         "zcode_session_id",
         "zero",
         "仓库根目录原生插件清单版本锁死",
+        "发版同步",
         "守卫兼容",
         "小写工具名并放行只读工具调用",
         "沙箱完整覆盖",
         "真机取证与",
+        "真机取证晋升与",
         "秒真机",
         "运行时环境自动探测及零入侵默认初始化",
         "适配器"
@@ -2501,6 +2515,36 @@
         },
         {
           "file": "tests/v0101-trae-verified.test.ts",
+          "baselineTestCount": 2,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0102-legacy-ratchet-zero.test.ts",
+          "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0103-architecture-guards.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0104-doctor-fix.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0105-legacy-syntax-longevity.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0106-npm-gui-sandbox-slim.test.ts",
+          "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0110-release-promotion.test.ts",
           "baselineTestCount": 2,
           "counterVersion": 2
         },
@@ -2553,6 +2597,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0110-adapters-promotion-and-release",
+          "summary": "V0110 Adapters Promotion And Release",
+          "updatedAt": "2026-12-23T13:14:58.520Z"
+        },
+        {
           "changeId": "v0110-step-b-handoff-git-guard",
           "summary": "V0110 Step B Handoff Git Guard",
           "updatedAt": "2026-12-23T12:12:50.179Z"
@@ -2561,14 +2610,9 @@
           "changeId": "v0110-step-a-adapters",
           "summary": "V0110 Step A Adapters",
           "updatedAt": "2026-12-23T11:49:05.913Z"
-        },
-        {
-          "changeId": "v0101-trae-verified",
-          "summary": "V0101 Trae Verified",
-          "updatedAt": "2026-12-23T06:48:21.131Z"
         }
       ],
-      "updatedAt": "2026-12-23T12:12:50.179Z"
+      "updatedAt": "2026-12-23T13:14:58.520Z"
     }
   }
 }

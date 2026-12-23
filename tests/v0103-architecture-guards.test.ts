@@ -359,7 +359,7 @@ describe('v0.10.3 zero-cycle architecture guards, hook parity & release resilien
     expect(warnRes.warnings!.some((w) => w.rel === 'src/approaching.ts' && w.lines === 720)).toBe(true);
 
     // Forward-compatible v0.10.3+ version parity lock + CHANGELOG entry
-    expect(pkg.version).toMatch(/^0\.10\.(?:[3-9]|\d{2,})$/);
+    expect(pkg.version).toMatch(/^0\.(?:10\.(?:[3-9]|\d{2,})|11\.\d+)$/);
     expect(plugin.version).toBe(pkg.version);
     expect(market.metadata.version).toBe(pkg.version);
     expect(market.plugins[0]?.version).toBe(pkg.version);

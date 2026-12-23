@@ -11,16 +11,26 @@ describe('v0.10.1 Trae CN Level-2 real-device promotion to verified', () => {
     const community = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').map((t) => t.id);
 
     expect(TOOL_ADAPTERS.length).toBe(24);
-    expect(verified).toEqual(['claude', 'codex', 'antigravity', 'gemini', 'trae', 'universal']);
-    expect(community.length).toBe(18);
+    expect(verified).toEqual([
+      'claude',
+      'codex',
+      'antigravity',
+      'gemini',
+      'dsh',
+      'zcode',
+      'trae',
+      'qoder',
+      'universal'
+    ]);
+    expect(community.length).toBe(15);
     expect(TOOL_ADAPTERS.find((t) => t.id === 'trae')?.maturity).toBe('verified');
 
-    for (const unverifiedId of ['cursor', 'windsurf', 'dsh']) {
+    for (const unverifiedId of ['cursor', 'windsurf', 'cline']) {
       expect(TOOL_ADAPTERS.find((t) => t.id === unverifiedId)?.maturity).toBe('community');
     }
   });
 
-  it('[S2] records Trae CN 3.4.18 Level-2 evidence and syncs 0.10.1 release metadata & 6/18 docs consistently', () => {
+  it('[S2] records Trae CN 3.4.18 Level-2 evidence and syncs release metadata & verified/community docs consistently', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
       version: string;
     };
@@ -31,7 +41,7 @@ describe('v0.10.1 Trae CN Level-2 real-device promotion to verified', () => {
       fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'marketplace.json'), 'utf8')
     ) as { metadata: { version: string }; plugins: Array<{ version: string }> };
 
-    expect(pkg.version).toMatch(/^0\.10\.\d+$/);
+    expect(pkg.version).toMatch(/^0\.(?:10|11)\.\d+$/);
     expect(plugin.version).toBe(pkg.version);
     expect(market.metadata.version).toBe(pkg.version);
     expect(market.plugins[0]?.version).toBe(pkg.version);
@@ -48,12 +58,12 @@ describe('v0.10.1 Trae CN Level-2 real-device promotion to verified', () => {
     expect(changelog).toContain('## [0.10.1]');
 
     const archMd = fs.readFileSync(path.join(repoRoot, 'ARCHITECTURE.md'), 'utf8');
-    expect(archMd).toContain('6 verified core + 18 experimental community');
+    expect(archMd).toContain('9 verified core + 15 experimental community');
 
     const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8');
-    expect(readmeZh).toContain('6 个真机实测');
-    expect(readmeZh).toContain('18 个实验性社区');
-    expect(readmeEn).toContain('6 Verified Core + 18 Experimental Community');
+    expect(readmeZh).toContain('9 个真机实测');
+    expect(readmeZh).toContain('15 个实验性社区');
+    expect(readmeEn).toContain('9 Verified Core + 15 Experimental Community');
   });
 });
