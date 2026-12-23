@@ -5,6 +5,22 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.2] - 2026-12-23
+
+### Consolidated Release (Includes `v0.10.1` — First Level-2 Real-Device GUI IDE Promotion: `Trae CN 3.4.18` → `verified`)
+- **Consolidated Release Notice**: Published together with `v0.10.1` (`d6f5a28`, which passed `CI (main)` 5/5 while its standalone `Release` workflow timed out in the GitHub macOS runner queue). Upgrading to `v0.10.2` delivers **both** `v0.10.1`'s first Level-2 real-device GUI IDE promotion (**`Trae CN 3.4.18`** → `verified`, **6 `verified` core + 18 `experimental / community`** adapters; full verification evidence in `## [0.10.1]` below) and `v0.10.2`'s zero-legacy-`src/`-ratchet modular architecture milestone.
+
+### Refactored (Zero Legacy `src/` File-Size Ratchets — 100% Modular `<= 800`-Line TypeScript Codebase, Zero Behavior Change)
+- **Complete Zero-Behavior-Change Decomposition of the Last 6 Legacy `src/` Files (`scripts/check-file-size.mjs`, `ARCHITECTURE.md`, `tests/v0102-legacy-ratchet-zero.test.ts`)**:
+  - Decomposed all 6 remaining pre-v0.8.0 monoliths into cohesive `<= 800`-line submodules behind `<= 80`-line backward-compatible thin facades (preserving 100% public runtime exports and type re-exports):
+    - `src/core/review-planner.ts` (`1,760 → 24` lines) → `src/core/review-planner/` (`types.ts`, `risk-rules.ts`, `workspace-diff.ts`, `plan-engine.ts`, `brief-builder.ts`).
+    - `src/core/spec-index.ts` (`1,459 → 35` lines) → `src/core/spec-index/` (`types.ts`, `helpers.ts`, `contract-directives.ts`, `store-sync.ts`, `context-and-integrity.ts`), eliminating the historical circular import between `review-planner.ts` and `spec-index.ts`.
+    - `src/adapters/installer.ts` (`1,352 → 13` lines) → `src/adapters/installer/` (`types.ts`, `fs-guards.ts`, `sync-helpers.ts`, `install-ops.ts`, `uninstall-ops.ts`).
+    - `src/commands/verify.ts` (`1,271 → 3` lines) → `src/commands/verify/` (`helpers.ts`, `red-phase.ts`, `command-auth.ts`, `close-phase.ts`, `green-phase.ts`).
+    - `src/core/validator.ts` (`1,022 → 20` lines) → `src/core/validator/` (`metadata.ts`, `conflicts.ts`, `change-validator.ts`).
+    - `src/commands/finish.ts` (`947 → 3` lines) → `src/commands/finish/` (`helpers.ts`, `strict-and-archive.ts`, `orchestrator.ts`).
+  - Cleared all 6 `src/` entries from `LEGACY_RATCHET_CEILINGS` in `scripts/check-file-size.mjs` (143 files checked, max modular file `744 <= 800` lines; only standalone zero-dep `hooks/pre-tool-guard.mjs` retains its intentional single-file copy ceiling).
+
 ## [0.10.1] - 2026-12-23
 
 ### Verified & Promoted (First Level-2 Real-Device GUI IDE Adapter Promotion: `Trae CN 3.4.18` → `verified`)

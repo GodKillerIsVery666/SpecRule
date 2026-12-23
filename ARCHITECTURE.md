@@ -15,7 +15,7 @@ SpecRule is a deterministic **SDD (Spec-Driven Development) × TDD (Test-Driven 
 SpecRule/
 ├── bin/specrule.js               # Executable CLI entry (specrule / sr)
 ├── scripts/
-│   └── check-file-size.mjs       # CI single-file line-count ratchet guard (<= 800 lines per modular file)
+│   └── check-file-size.mjs       # CI single-file line-count guard (100% src/ <= 800 lines, zero legacy src/ ratchets)
 ├── skills/specrule-*/SKILL.md    # 10 canonical Agent Skills (English Logic Core + Language Protocol)
 ├── hooks/
 │   ├── session-start.mjs         # Cross-platform SessionStart bootstrap hook (Win/macOS/Linux)
@@ -27,16 +27,19 @@ SpecRule/
 ├── examples/                     # Complete bilingual end-to-end change examples (zh & en)
 ├── specrule/                     # SpecRule's own dogfooded Living Specs
 ├── src/
-│   ├── core/                     # Modularized engine (51 cohesive <=800-line submodules behind thin facades)
+│   ├── core/                     # Modularized engine (64 cohesive <=800-line submodules behind thin facades)
 │   │   ├── red-receipt/          # 18 submodules: LanguageDriver (8 langs), out-of-repo JVM launcher, lexical guards, RED->GREEN conservation
 │   │   ├── probe-runner/         # 14 submodules: isolated blind probe audit, multi-lang native runners (incl. C#, Maven & Gradle JVM), safe mount & --promote
 │   │   ├── worktree-manager/     # 6 submodules: slice write-set globs, lifecycle, cross-machine path safety & atomic cleanup
 │   │   ├── change-manager/       # 8 submodules: lifecycle, review snapshot/refresh, defer policy & archive sync
 │   │   ├── traceability/         # 5 submodules: [Sn] scenario scan, multi-lang test counter & Rust/polyglot diff audit
+│   │   ├── review-planner/       # 5 submodules: risk-tiering rules, workspace diff, plan engine & review brief builder
+│   │   ├── spec-index/           # 5 submodules: living spec index, contract directives, external store sync & integrity checks
+│   │   ├── validator/            # 3 submodules: metadata normalization, cross-change conflicts & change/living-spec validator
 │   │   └── git-commits-anchor.ts # Baseline anchor capture, cross-machine merge-base degradation & atomic reanchor
-│   ├── adapters/                 # 24-tool adapter registry (6 verified core + 18 experimental community) & idempotent installer
+│   ├── adapters/                 # 24-tool adapter registry (6 verified core + 18 experimental community) & modular installer/ (5 submodules)
 │   ├── skills/                   # Skill + reference loader & host-aware slash command renderer
-│   ├── commands/                 # 23 CLI subcommands (5 daily core flow + 18 advanced governance & ops commands)
+│   ├── commands/                 # 23 CLI subcommands (5 daily core flow + 18 advanced governance & ops; modular verify/ & finish/)
 │   └── i18n/                     # Bilingual CLI messages (en / zh-CN) + system locale detection
 └── tests/                        # Fast unit suites (`npm run test:fast`) + full Git/Worktree E2E suites (`npm test`)
 ```

@@ -12,16 +12,10 @@ import { fileURLToPath } from 'node:url';
 const DEFAULT_MAX_LINES = 800;
 
 /**
- * Explicit ratchet ceilings for legacy files not yet decomposed in v0.8.0.
- * Entries may only be lowered or removed as files are split — never raised.
+ * Explicit ratchet ceilings for standalone zero-dependency hook scripts.
+ * All `src/` files are 100% modularized and strictly enforced <= 800 lines (zero legacy `src/` ceilings).
  */
 const LEGACY_RATCHET_CEILINGS = {
-  'src/core/spec-index.ts': 1460,
-  'src/core/review-planner.ts': 1765,
-  'src/adapters/installer.ts': 1365,
-  'src/commands/verify.ts': 1275,
-  'src/core/validator.ts': 1030,
-  'src/commands/finish.ts': 955,
   // Standalone zero-dependency PreToolUse hook copied directly into user repos
   'hooks/pre-tool-guard.mjs': 920
 };

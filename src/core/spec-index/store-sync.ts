@@ -1,0 +1,361 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { SpecRuleConfig } from '../../types.js';
+import { writeFileAtomically } from '../atomic-fs.js';
+import { loadConfig } from '../config.js';
+import { getLivingSpecsDir, toPosixPath } from '../paths.js';
+import { isProductionSourcePath, isTestSourcePath } from '../review-planner/risk-rules.js';
+import { parseLivingSpec } from '../spec-parser.js';
+import { loadCachedStoreSpecs } from '../stores.js';
+import {
+  collectChangePriorityTestFiles,
+  normalizeInvariantKey,
+  scanScenarioTraceability
+} from '../traceability.js';
+import { readChangeMetadata } from '../validator.js';
+import {
+  contractPathCompareKey,
+  normalizeContractDirectiveRel,
+  validateChangeContractDirectives
+} from './contract-directives.js';
+import {
+  collectGitTouchedFiles,
+  computeDirPrefixes,
+  countTestsInFile,
+  extractDeclaredContractsFromSpec,
+  extractInvariantsAndKeywords,
+  extractMentionedPathsFromText,
+  getSpecIndexPath,
+  loadSpecIndex
+} from './helpers.js';
+import type {
+  ContractTestBaseline,
+  SpecDecisionEntry,
+  SpecIndexEntry,
+  SpecIndexFile,
+  UpdateSpecIndexOptions
+} from './types.js';
+
+/**
+ * Atomically updates `specrule/spec-index.json` when specs are synced or archived.
+ * Tracks git-changed production files, renames (`-M` aliases), directory prefixes,
+ * extracted Invariants, cross-language bound `contractTests` with case-count baselines,
+ * audited contract migrations/retirements, and the latest <=3 change decisions per capability.
+ */
+export function updateSpecIndex(
+  projectRoot: string,
+  options: UpdateSpecIndexOptions
+): SpecIndexFile {
+  const index = loadSpecIndex(projectRoot);
+  const now = new Date().toISOString();
+  const gitTouched = collectGitTouchedFiles(projectRoot, options.mergedCommits);
+
+  const docPaths: string[] = [];
+  const priorityTestFiles: string[] = [];
+  const fallbackTracedTestFiles: string[] = [];
+  if (options.changeDir && fs.existsSync(options.changeDir)) {
+    for (const doc of ['proposal.md', 'tasks.md', 'design.md', 'spec.md']) {
+      const abs = path.join(options.changeDir, doc);
+      if (fs.existsSync(abs)) {
+        try {
+          docPaths.push(...extractMentionedPathsFromText(fs.readFileSync(abs, 'utf8')));
+        } catch {}
+      }
+    }
+    try {
+      for (const pf of collectChangePriorityTestFiles(projectRoot, options.changeId)) {
+        priorityTestFiles.push(pf);
+      }
+      const trace = scanScenarioTraceability(projectRoot, options.changeId);
+      for (const pf of trace.priorityMappedFiles) {
+        priorityTestFiles.push(pf);
+      }
+      for (const m of trace.mapped) {
+        if (!m.skipped && m.file && !m.fromPriority) {
+          const norm = toPosixPath(m.file).replace(/^\.\//, '');
+          if (norm && !norm.startsWith('..') && !path.isAbsolute(norm) && isTestSourcePath(norm)) {
+            fallbackTracedTestFiles.push(norm);
+          }
+        }
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  // Re-validate audited contract migrations/retirements right at archive/sync time (closes verify->archive tamper window)
+  const auditedDirectives = validateChangeContractDirectives(projectRoot, options.changeId, index);
+
+  const combinedPaths = Array.from(
+    new Set([
+      ...gitTouched.paths,
+      ...(options.explicitPaths ?? []).map(toPosixPath).filter(isProductionSourcePath),
+      ...docPaths
+    ])
+  ).sort();
+
+  // Strictly bind ONLY change-scoped test files (git-touched, RED receipt, mergedCommits, touchGlobs,
+  // or explicit `<!-- specrule-contracts: ... -->`). Full-repo fallback trace matches NEVER pollute `contractTests`.
+  const effectiveTracedTests = Array.from(
+    new Set<string>([...gitTouched.testFiles, ...priorityTestFiles])
+  );
+
+  for (const cap of options.capabilities) {
+    const livingPath = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');
+    if (!fs.existsSync(livingPath)) continue;
+
+    const markdown = fs.readFileSync(livingPath, 'utf8');
+    const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
+    const specMentioned = extractMentionedPathsFromText(markdown);
+    const declaredContracts = extractDeclaredContractsFromSpec(markdown);
+
+    const existing = index.capabilities[cap];
+    const rawMergedPaths = Array.from(
+      new Set([...(existing?.paths ?? []), ...combinedPaths, ...specMentioned])
+    ).sort();
+    // Prune physically deleted production paths into aliases so dead paths never linger as zombies
+    const mergedPaths: string[] = [];
+    const prunedAliases: string[] = [];
+    for (const p of rawMergedPaths) {
+      if (fs.existsSync(path.join(projectRoot, ...p.split('/')))) {
+        mergedPaths.push(p);
+      } else {
+        prunedAliases.push(p);
+      }
+    }
+    const mergedAliases = Array.from(
+      new Set([...(existing?.aliases ?? []), ...gitTouched.aliases, ...prunedAliases])
+    ).sort();
+    const dirPrefixes = computeDirPrefixes(mergedPaths);
+
+    // Apply audited migrations & retirements for this capability
+    const capMigrations = auditedDirectives.migrations.filter((m) => m.capability === cap);
+    const capRetirements = auditedDirectives.retirements.filter((r) => r.capability === cap);
+    const retiredOrMigratedOld = new Set<string>([
+      ...capMigrations.map((m) => normalizeContractDirectiveRel(m.from)),
+      ...capRetirements.map((r) => normalizeContractDirectiveRel(r.file))
+    ]);
+
+    // Merge contract test baselines (v2 entries preserve highest observed non-zero baseline;
+    // legacy v1 entries recalibrate cleanly to exact v2 count + counterVersion: 2 on refresh)
+    const contractMap = new Map<string, ContractTestBaseline>();
+    for (const c of existing?.contractTests ?? []) {
+      const normFile = normalizeContractDirectiveRel(c.file);
+      if (retiredOrMigratedOld.has(normFile)) continue;
+      contractMap.set(c.file, { ...c });
+    }
+    for (const mig of capMigrations) {
+      contractMap.set(mig.to, {
+        file: mig.to,
+        baselineTestCount: mig.newTestCount,
+        counterVersion: 2
+      });
+    }
+    for (const testRel of new Set([...declaredContracts, ...effectiveTracedTests])) {
+      const cleanRel = toPosixPath(testRel).replace(/^\.\//, '');
+      if (!cleanRel || cleanRel.startsWith('..') || path.isAbsolute(cleanRel)) continue;
+      if (retiredOrMigratedOld.has(normalizeContractDirectiveRel(cleanRel))) continue;
+      const absTest = path.join(projectRoot, ...cleanRel.split('/'));
+      if (!fs.existsSync(absTest)) continue;
+      const count = countTestsInFile(absTest);
+      if (count > 0) {
+        const prev = contractMap.get(cleanRel);
+        const baselineTestCount =
+          prev && (prev.counterVersion ?? 1) >= 2
+            ? Math.max(prev.baselineTestCount, count)
+            : count;
+        contractMap.set(cleanRel, {
+          file: cleanRel,
+          baselineTestCount,
+          counterVersion: 2
+        });
+      }
+    }
+    const contractTests: ContractTestBaseline[] = Array.from(contractMap.values()).sort((a, b) =>
+      a.file.localeCompare(b.file)
+    );
+
+    const priorDecisions = (existing?.recentDecisions ?? []).filter(
+      (d) => d.changeId !== options.changeId
+    );
+    const recentDecisions: SpecDecisionEntry[] = [
+      {
+        changeId: options.changeId,
+        summary: options.summary,
+        updatedAt: now
+      },
+      ...priorDecisions
+    ].slice(0, 3);
+
+    index.capabilities[cap] = {
+      capability: cap,
+      specPath: `specrule/specs/${cap}/spec.md`,
+      paths: mergedPaths,
+      dirPrefixes,
+      aliases: mergedAliases,
+      invariants,
+      keywords,
+      contractTests,
+      recentDecisions,
+      updatedAt: now
+    };
+  }
+
+  index.updatedAt = now;
+  writeFileAtomically(
+    getSpecIndexPath(projectRoot),
+    `${JSON.stringify(index, null, 2)}\n`
+  );
+  return index;
+}
+
+export function buildStoreIndexEntries(
+  projectRoot: string,
+  config: SpecRuleConfig
+): { entries: SpecIndexEntry[]; warnings: string[]; missingStores: string[] } {
+  const loaded = loadCachedStoreSpecs(projectRoot, config);
+  const now = new Date().toISOString();
+  const entries: SpecIndexEntry[] = [];
+
+  for (const spec of loaded.specs) {
+    const { invariants, keywords } = extractInvariantsAndKeywords(spec.capability, spec.markdown);
+    const mentioned = extractMentionedPathsFromText(spec.markdown);
+    entries.push({
+      capability: spec.namespacedCapability,
+      specPath: spec.relCachePath,
+      source: spec.sourceTag,
+      readOnly: true,
+      paths: mentioned,
+      dirPrefixes: computeDirPrefixes(mentioned),
+      aliases: [],
+      invariants,
+      keywords,
+      contractTests: [],
+      recentDecisions: [],
+      updatedAt: now
+    });
+  }
+  return {
+    entries,
+    warnings: loaded.warnings,
+    missingStores: loaded.missingStores
+  };
+}
+
+/**
+ * Indexes cached read-only external stores into `specrule/spec-index.json` under `store:<name>/`
+ * while preserving all local living-spec entries untouched.
+ */
+export function syncExternalStoresIntoSpecIndex(
+  projectRoot: string,
+  config: SpecRuleConfig
+): SpecIndexFile {
+  const indexPath = getSpecIndexPath(projectRoot);
+  const index = loadSpecIndex(projectRoot);
+  let removedAny = false;
+  // Remove stale external `store:*` entries before re-adding active synced ones
+  for (const key of Object.keys(index.capabilities)) {
+    if (key.startsWith('store:')) {
+      delete index.capabilities[key];
+      removedAny = true;
+    }
+  }
+  const { entries } = buildStoreIndexEntries(projectRoot, config);
+  for (const entry of entries) {
+    index.capabilities[entry.capability] = entry;
+  }
+  if (entries.length > 0 || removedAny) {
+    index.updatedAt = new Date().toISOString();
+    writeFileAtomically(indexPath, `${JSON.stringify(index, null, 2)}\n`);
+  }
+  return index;
+}
+
+export function buildEffectiveEntries(projectRoot: string): {
+  entries: SpecIndexEntry[];
+  storeWarnings: string[];
+  missingStores: string[];
+} {
+  const index = loadSpecIndex(projectRoot);
+  const livingDir = getLivingSpecsDir(projectRoot);
+  const map = new Map<string, SpecIndexEntry>();
+
+  for (const [cap, entry] of Object.entries(index.capabilities)) {
+    if (cap.startsWith('store:')) continue;
+    const abs = path.join(livingDir, cap, 'spec.md');
+    if (fs.existsSync(abs)) {
+      map.set(cap, entry);
+    }
+  }
+
+  if (fs.existsSync(livingDir)) {
+    for (const entry of fs.readdirSync(livingDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const cap = entry.name;
+      const abs = path.join(livingDir, cap, 'spec.md');
+      if (!fs.existsSync(abs)) continue;
+      const markdown = fs.readFileSync(abs, 'utf8');
+      const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
+      const specMentioned = extractMentionedPathsFromText(markdown);
+      const declaredContracts: ContractTestBaseline[] = extractDeclaredContractsFromSpec(markdown)
+        .filter((f) => fs.existsSync(path.join(projectRoot, ...f.split('/'))))
+        .map((file) => ({
+          file,
+          baselineTestCount: countTestsInFile(path.join(projectRoot, ...file.split('/'))),
+          counterVersion: 2
+        }));
+
+      const existing = map.get(cap);
+      if (existing) {
+        const mergedContracts = new Map<string, ContractTestBaseline>();
+        for (const c of existing.contractTests ?? []) {
+          mergedContracts.set(c.file, { ...c });
+        }
+        for (const c of declaredContracts) {
+          const prev = mergedContracts.get(c.file);
+          if (!prev) {
+            mergedContracts.set(c.file, c);
+          } else if ((prev.counterVersion ?? 1) >= 2) {
+            mergedContracts.set(c.file, {
+              file: c.file,
+              baselineTestCount: Math.max(prev.baselineTestCount, c.baselineTestCount),
+              counterVersion: Math.max(prev.counterVersion ?? 2, c.counterVersion ?? 2)
+            });
+          }
+          // Legacy v1 entries (counterVersion < 2) are preserved verbatim until recalibrated by updateSpecIndex.
+        }
+        map.set(cap, {
+          ...existing,
+          invariants: invariants.length > 0 ? invariants : existing.invariants,
+          keywords: Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort(),
+          contractTests: Array.from(mergedContracts.values())
+        });
+      } else {
+        map.set(cap, {
+          capability: cap,
+          specPath: `specrule/specs/${cap}/spec.md`,
+          paths: specMentioned,
+          dirPrefixes: computeDirPrefixes(specMentioned),
+          aliases: [],
+          invariants,
+          keywords,
+          contractTests: declaredContracts,
+          recentDecisions: [],
+          updatedAt: new Date(fs.statSync(abs).mtimeMs).toISOString()
+        });
+      }
+    }
+  }
+
+  const config = loadConfig(projectRoot);
+  const storeCtx = buildStoreIndexEntries(projectRoot, config);
+  for (const sEntry of storeCtx.entries) {
+    map.set(sEntry.capability, sEntry);
+  }
+
+  return {
+    entries: Array.from(map.values()).sort((a, b) => a.capability.localeCompare(b.capability)),
+    storeWarnings: storeCtx.warnings,
+    missingStores: storeCtx.missingStores
+  };
+}

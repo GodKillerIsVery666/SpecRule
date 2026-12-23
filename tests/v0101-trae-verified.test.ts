@@ -31,10 +31,10 @@ describe('v0.10.1 Trae CN Level-2 real-device promotion to verified', () => {
       fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'marketplace.json'), 'utf8')
     ) as { metadata: { version: string }; plugins: Array<{ version: string }> };
 
-    expect(pkg.version).toBe('0.10.1');
-    expect(plugin.version).toBe('0.10.1');
-    expect(market.metadata.version).toBe('0.10.1');
-    expect(market.plugins[0]?.version).toBe('0.10.1');
+    expect(pkg.version).toMatch(/^0\.10\.\d+$/);
+    expect(plugin.version).toBe(pkg.version);
+    expect(market.metadata.version).toBe(pkg.version);
+    expect(market.plugins[0]?.version).toBe(pkg.version);
 
     const verifyDoc = fs.readFileSync(
       path.join(repoRoot, 'docs', 'verification', 'adapter-verification-v090.md'),
