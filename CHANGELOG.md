@@ -5,6 +5,19 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.1] - 2026-12-24
+
+### Added & Refined (GitHub Copilot Level-2 Promotion to `verified`, CRLF-Safe Sandbox Harness & Thinking-Language Guidance)
+- **GitHub Copilot (`copilot`) Promoted to `verified` (`src/adapters/registry.ts`, `docs/verification/adapter-verification-v090.md`, `README.md`, `README_en.md`, `ARCHITECTURE.md`)**:
+  - Recorded real-device Level-2 isolated worktree session proof on **GitHub Copilot Desktop `1.8.0`** (`copilot-runtime 1.0.126-4`, Autopilot mode): automatic ingestion of `.github/copilot-instructions.md`, `.github/skills/*`, and `.github/prompts/*`, zero-command SDD×TDD closure (`quota-overdraft-guard`, `STRONG` RED receipt `0770b444dcb2df43`, `4/4` tests PASS, living spec merged & archived, `doctorExitCode: 0`, 23/23 managed files + `.github/instructions/user-custom.instructions.md` intact).
+  - Promoted `copilot` to `verified` (**10 verified core + 14 experimental community** — our first Level-2 verified Western desktop/GUI adapter).
+- **CRLF-Safe Level-2 Sandbox Verification (`scripts/prepare-ide-level2-sandbox.mjs`)**:
+  - Normalized `\r\n` → `\n` on UTF-8 text files inside `sha256File()` so Windows `core.autocrlf=true` isolated Git worktree checkouts (such as GitHub Copilot Desktop's automatic worktrees) pass `--verify` without false positives while preserving strict fail-closed tamper detection.
+- **Language Protocol Thinking-Summary Alignment (`src/core/protocol.ts`)**:
+  - Extended `renderLanguageProtocol()` (`zh-CN` / `en` / `auto`) to explicitly align visible thinking/reasoning summaries (`思考过程/推理摘要`) alongside dialogue, specs, checklists, and review notes.
+- **Fixed Legacy `counterVersion: 1` Contract Baseline Recalibration During Living-Spec Split (`src/core/spec-split/executor.ts`)**:
+  - Caught while dogfooding `v0.12.0`'s living-spec split on `v0.12.1`: legacy `counterVersion: 1` contract baselines (whose v1 counter over-counted embedded test strings) are now cleanly recalibrated to exact v2 `countTestsInFile` counts when migrated (matching `store-sync.ts`), while modern `counterVersion: 2` baselines remain strictly monotonic (`Math.max`) and deleted files stay fail-closed.
+
 ## [0.12.0] - 2026-12-24
 
 ### Added & Hardened (Lossless Living-Spec Split & `SPEC_BLOAT` Governance, Context-Aware Handoff, Black-Box Post-Compaction Eval & Polling Release Gate)

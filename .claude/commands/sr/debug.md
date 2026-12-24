@@ -6,6 +6,6 @@ description: "Run 4-phase systematic root-cause debugging before applying any fi
 
 Load and strictly follow the `specrule-debug` skill. Reproduce with evidence, trace the root cause, test a single falsifiable hypothesis, and write a failing regression test before applying the minimal fix.
 
-> Language Protocol: Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — including dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.
+> Language Protocol: Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — including visible thinking/reasoning summaries (思考过程/推理摘要), dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.
 
 Arguments: $ARGUMENTS

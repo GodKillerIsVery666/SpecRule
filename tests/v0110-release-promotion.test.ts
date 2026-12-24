@@ -15,6 +15,7 @@ describe('v0.11.0 Qoder, DSH & ZCode Level-2 real-device promotion & release syn
       'claude',
       'codex',
       'antigravity',
+      'copilot',
       'gemini',
       'dsh',
       'zcode',
@@ -22,12 +23,12 @@ describe('v0.11.0 Qoder, DSH & ZCode Level-2 real-device promotion & release syn
       'qoder',
       'universal'
     ]);
-    expect(community).toHaveLength(15);
+    expect(community).toHaveLength(14);
 
-    for (const promotedId of ['dsh', 'zcode', 'qoder']) {
+    for (const promotedId of ['dsh', 'zcode', 'qoder', 'copilot']) {
       expect(TOOL_ADAPTERS.find((t) => t.id === promotedId)?.maturity).toBe('verified');
     }
-    for (const unverifiedId of ['cursor', 'windsurf', 'copilot', 'lingma']) {
+    for (const unverifiedId of ['cursor', 'windsurf', 'lingma']) {
       expect(TOOL_ADAPTERS.find((t) => t.id === unverifiedId)?.maturity).toBe('community');
     }
   });
@@ -76,12 +77,12 @@ describe('v0.11.0 Qoder, DSH & ZCode Level-2 real-device promotion & release syn
     expect(changelog).toContain('## [0.11.0]');
 
     const archMd = fs.readFileSync(path.join(repoRoot, 'ARCHITECTURE.md'), 'utf8');
-    expect(archMd).toContain('9 verified core + 15 experimental community');
+    expect(archMd).toContain('10 verified core + 14 experimental community');
 
     const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8');
-    expect(readmeZh).toContain('9 个真机实测');
-    expect(readmeZh).toContain('15 个实验性社区');
-    expect(readmeEn).toContain('9 Verified Core + 15 Experimental Community');
+    expect(readmeZh).toContain('10 个真机实测');
+    expect(readmeZh).toContain('14 个实验性社区');
+    expect(readmeEn).toContain('10 Verified Core + 14 Experimental Community');
   });
 });

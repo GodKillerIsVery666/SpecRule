@@ -358,10 +358,22 @@ export function executeSpecSplit(
       assertSafeProjectPath(projectRoot, absTest);
       const diskCount = fs.existsSync(absTest) ? countTestsInFile(absTest) : 0;
       const prev = contractMap.get(ck);
+      const srcIsV2 = (srcContract.counterVersion ?? 1) >= 2;
+      const prevIsV2 = prev ? (prev.counterVersion ?? 1) >= 2 : false;
+      const baselineTestCount =
+        srcIsV2 || prevIsV2
+          ? Math.max(
+              prevIsV2 ? prev!.baselineTestCount : 0,
+              srcIsV2 ? srcContract.baselineTestCount : 0,
+              diskCount
+            )
+          : diskCount > 0
+            ? diskCount
+            : srcContract.baselineTestCount;
       contractMap.set(ck, {
         file: srcContract.file,
-        baselineTestCount: Math.max(prev?.baselineTestCount ?? 0, srcContract.baselineTestCount, diskCount),
-        counterVersion: 2
+        baselineTestCount,
+        counterVersion: diskCount > 0 || srcIsV2 || prevIsV2 ? 2 : 1
       });
     }
 

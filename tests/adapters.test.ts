@@ -30,6 +30,7 @@ describe('adapters registry, installer & uninstaller', () => {
       'claude',
       'codex',
       'antigravity',
+      'copilot',
       'gemini',
       'dsh',
       'zcode',
@@ -38,7 +39,7 @@ describe('adapters registry, installer & uninstaller', () => {
       'universal'
     ]);
     const communityCount = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').length;
-    expect(communityCount).toBe(15);
+    expect(communityCount).toBe(14);
     // Unverified clients MUST remain community until real-device Level-2 evidence is archived
     for (const unverifiedId of ['cursor', 'windsurf', 'cline']) {
       expect(TOOL_ADAPTERS.find((t) => t.id === unverifiedId)?.maturity).toBe('community');

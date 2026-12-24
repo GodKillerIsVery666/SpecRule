@@ -15,6 +15,7 @@ describe('v0.10.1 Trae CN Level-2 real-device promotion to verified', () => {
       'claude',
       'codex',
       'antigravity',
+      'copilot',
       'gemini',
       'dsh',
       'zcode',
@@ -22,7 +23,7 @@ describe('v0.10.1 Trae CN Level-2 real-device promotion to verified', () => {
       'qoder',
       'universal'
     ]);
-    expect(community.length).toBe(15);
+    expect(community.length).toBe(14);
     expect(TOOL_ADAPTERS.find((t) => t.id === 'trae')?.maturity).toBe('verified');
 
     for (const unverifiedId of ['cursor', 'windsurf', 'cline']) {
@@ -58,12 +59,12 @@ describe('v0.10.1 Trae CN Level-2 real-device promotion to verified', () => {
     expect(changelog).toContain('## [0.10.1]');
 
     const archMd = fs.readFileSync(path.join(repoRoot, 'ARCHITECTURE.md'), 'utf8');
-    expect(archMd).toContain('9 verified core + 15 experimental community');
+    expect(archMd).toContain('10 verified core + 14 experimental community');
 
     const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8');
-    expect(readmeZh).toContain('9 个真机实测');
-    expect(readmeZh).toContain('15 个实验性社区');
-    expect(readmeEn).toContain('9 Verified Core + 15 Experimental Community');
+    expect(readmeZh).toContain('10 个真机实测');
+    expect(readmeZh).toContain('14 个实验性社区');
+    expect(readmeEn).toContain('10 Verified Core + 14 Experimental Community');
   });
 });

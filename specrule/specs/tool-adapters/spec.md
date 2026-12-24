@@ -250,6 +250,18 @@ SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.
 - **WHEN** 校验 `README.md`、`README_en.md`、`package.json`、四份根插件清单与 `CHANGELOG.md`
 - **THEN** 双语 README 均含 `npmjs.com/package/specrule` 徽章且 `npx specrule init` 出现在 `releases/latest/download/specrule.tgz` 之前，全仓版本号一致锁死为 `0.11.4`
 
+### Requirement: GitHub Copilot (`copilot`) Level-2 Promotion, CRLF-Normalized Sandbox Verification, and Thinking-Language Directive
+`copilot` (`GitHub Copilot`) MUST be promoted to `maturity: 'verified'` (`10 verified core + 14 experimental community`) backed by recorded real-device Level-2 session evidence (`GitHub Copilot Desktop 1.8.0`), `scripts/prepare-ide-level2-sandbox.mjs` MUST normalize `\r\n` → `\n` when hashing text files so Windows Git worktree checkouts pass without false positives while rejecting any real tampering, and `renderLanguageProtocol` MUST include thinking/reasoning summaries in user-language consistency guidance.
+
+#### Scenario [S1]: Promote copilot to verified (10 verified + 14 community) with recorded Level-2 evidence and synced 0.12.1 docs/manifests
+- **WHEN** `TOOL_ADAPTERS`, `docs/verification/adapter-verification-v090.md`, `README.md`, `README_en.md`, `ARCHITECTURE.md`, and release manifests are inspected
+- **THEN** `copilot` has `maturity: 'verified'`, total verified adapters equal `10` (`14` community), Section 1F records real-device `GitHub Copilot` `1.8.0` evidence (`0770b444dcb2df43`, `73995d6b57fa63b0`, `quota-overdraft-guard`), and all docs & manifests align to `0.12.1` (`10 verified + 14 community`).
+
+#### Scenario [S2]: CRLF-normalized Level-2 sandbox checksum verification passes line-ending conversions, blocks real tampering, and language protocol covers reasoning summaries
+- **WHEN** `scripts/prepare-ide-level2-sandbox.mjs --verify` runs on a sandbox whose managed files and user custom rule were checked out with `\r\n` line endings (Windows `core.autocrlf=true` worktrees)
+- **THEN** `--verify` reports `checksumsValid: true` and `userCustomRuleIntact: true`
+- **AND** modifying even 1 content character in a managed file or user rule still fails closed with `checksumsValid: false` / `userCustomRuleIntact: false`, while `renderLanguageProtocol('zh-CN')` explicitly guides thinking/reasoning summaries to use Simplified Chinese.
+
 ### Invariant: `--local` 隐身模式严禁修改 `.gitignore` 或任何已被 Git 跟踪的文件；默认团队模式（`localOnly: false`）的全部行为必须与改动前完全一致、零回归。
 
 ### Invariant: 自动环境探测严禁为未检测且未请求的 AI 厂商创建隐藏目录；显式传入 `--tools` 预设及 `--local` 模式的全部既有契约必须 100% 保持兼容。
@@ -267,3 +279,5 @@ SpecRule SHALL support optional read-only `stores:` entries in `specrule/config.
 ### Invariant: Release 3-OS 验证门禁不可削弱
 
 ### Invariant: 向后兼容 init/doctor --fix 强修复且 update 零静默覆写用户资产
+
+### Invariant: No Unverified Adapter Promotion & Fail-Closed Sandbox Integrity

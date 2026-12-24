@@ -106,8 +106,10 @@ describe('v0.10.6 npm OIDC publishing readiness, GUI 60s sandbox expansion & zer
       expect(verJson.doctorExitCode).toBe(0);
 
       // Honesty guard: unverified GUI adapters MUST remain community until real-device Level-2 proof
-      // (qoder completed Level-2 verification on Qoder 0.6.11 and was promoted in v0.11.0)
-      expect(getToolById(toolId)?.maturity).toBe(toolId === 'qoder' ? 'verified' : 'community');
+      // (qoder completed Level-2 verification on Qoder 0.6.11 in v0.11.0; copilot on GitHub Copilot Desktop 1.8.0 in v0.12.1)
+      expect(getToolById(toolId)?.maturity).toBe(
+        toolId === 'qoder' || toolId === 'copilot' ? 'verified' : 'community'
+      );
     }
 
     // Negative check: unknown tool ID fails closed with non-zero exit

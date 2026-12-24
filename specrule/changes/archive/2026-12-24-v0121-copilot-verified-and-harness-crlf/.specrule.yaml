@@ -1,0 +1,30 @@
+id: v0121-copilot-verified-and-harness-crlf
+title: V0121 Copilot Verified And Harness Crlf
+mode: full
+phase: archive
+createdAt: 2026-12-24T05:09:27.066Z
+updatedAt: 2026-12-24T05:26:46.075Z
+baseSha: 79a86857fcd6e7308e26b1c88f3096d04e77bb42
+baseTree: f18ea297446a26ddf0cb553ff706bc4b9aef98f0
+verifiedAt: 2026-12-24T05:26:36.580Z
+verifiedFingerprint: fee0bd62e7d9307c
+verifiedArtifactsFingerprint: 408f74c63bbbb584
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-24T05:10:16.342Z
+  prodFingerprintAtRed: d512290bf1936842
+  testFiles:
+    - tests/v0121-copilot-promotion.test.ts
+  failedCount: 2
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: fee0bd62e7d9307c
+  artifactsFingerprint: 408f74c63bbbb584
+  updatedAt: 2026-12-24T05:26:42.145Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 9 prod file(s), 2
+    scenario(s) mapped, 3 test(s) added."

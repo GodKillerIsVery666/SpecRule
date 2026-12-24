@@ -71,30 +71,31 @@ See complete worked examples in [`examples/add-jwt-refresh-en/`](./examples/add-
 
 ---
 
-## Supported AI Coding Tools (9 Verified Core + 15 Experimental Community Adapters)
+## Supported AI Coding Tools (10 Verified Core + 14 Experimental Community Adapters)
 
 SpecRule synchronizes tool-specific skills, subagent `references/` templates, `/sr:*` slash commands, cross-platform hooks, native plugins, and safe `<!-- SPECRULE:START/END -->` managed instruction blocks. By default, `specrule init` auto-detects your active agent environment and generates `.agents/skills/` **on demand** only when needed (`skillsDir === null` or `--symlink`).
 
-> **Honest verification status**: **9 core adapters (Claude Code, OpenAI Codex CLI, Antigravity, Gemini CLI, Trae, Qoder, DeepSeek Harness (DSH), ZCode, Universal) are end-to-end `verified`** (including Level-2 real GUI session proofs for `Trae CN 3.4.18`, `Qoder 0.6.11`, `DSH 0.3.0-rc.4`, and `ZCode 4.2.1` — see [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)); the remaining **15 adapters remain `experimental` / `community`** (`experimental: true` in `specrule tools --json`) until real GUI client session loading evidence is recorded under [`docs/verification/gui-ide-verification-protocol.md`](./docs/verification/gui-ide-verification-protocol.md) — PRs and real-device reports are welcome.
+> **Honest verification status**: **10 core adapters (Claude Code, OpenAI Codex CLI, Antigravity, Gemini CLI, GitHub Copilot, Trae, Qoder, DeepSeek Harness (DSH), ZCode, Universal) are end-to-end `verified`** (including Level-2 real GUI/Desktop session proofs for `GitHub Copilot Desktop 1.8.0`, `Trae CN 3.4.18`, `Qoder 0.6.11`, `DSH 0.3.0-rc.4`, and `ZCode 4.2.1` — see [`docs/verification/adapter-verification-v090.md`](./docs/verification/adapter-verification-v090.md)); the remaining **14 adapters remain `experimental` / `community`** (`experimental: true` in `specrule tools --json`) until real GUI client session loading evidence is recorded under [`docs/verification/gui-ide-verification-protocol.md`](./docs/verification/gui-ide-verification-protocol.md) — PRs and real-device reports are welcome.
 >
 > **Transparent Enforcement Tiers (`L0` / `L1` / `L2`, exposed via `specrule tools --json`)**:
 > - **`L2` Native Host Hooks (`L2-native-hooks`, 2 adapters: `claude`, `antigravity`)**: Native plugin manifests + `SessionStart` / `PreToolUse` lifecycle hooks for automatic living-spec injection and conflicting-directory interception.
 > - **`L1` Cross-Host Git Hooks (`L1-git-hooks`, opt-in)**: Run `specrule git-guard install` to add a non-destructive managed `pre-commit` guard blocking `.probes/`, conflicting dirs, and `.stores/` (skips safely when Husky or custom `core.hooksPath` is detected); `PreToolUse`-capable hosts also support opt-in `workflow.guardDestructiveGit: true`.
 > - **`L0` Soft Rules & Skills (`L0-soft-rules`, remaining 22 adapters)**: Static rules, skills, and slash commands guiding the agent to invoke SpecRule's CLI verification gates (no native host hook interception).
 
-### Tier 1 — Flagship Core & Open Standard (9 `verified` adapters)
+### Tier 1 — Flagship Core & Open Standard (10 `verified` adapters)
 - **Claude Code** (`claude`): `.claude/skills/`, `/sr:*` slash commands (`.claude/commands/sr/`), cross-platform `SessionStart` + `PreToolUse` hooks (`.claude/hooks/` + safe `.claude/settings.json` merge), `CLAUDE.md`, plus native `.claude-plugin/plugin.json` & `marketplace.json`
 - **OpenAI Codex CLI** (`codex`): `.agents/skills/` + `AGENTS.md`
 - **Antigravity** (`antigravity`): `.agents/skills/` + native `.agents/plugins/specrule/` (`plugin.json`, `hooks.json`, `rules/AGENTS.md`) + `AGENTS.md`
 - **Gemini CLI** (`gemini`): `.gemini/skills/` (live verified with `gemini 0.65.0` discovering 10/10 `[Enabled]` skills) + `GEMINI.md`
+- **GitHub Copilot** (`copilot`): `.github/skills/`, `.github/prompts/`, `.github/copilot-instructions.md` (first Western desktop/GUI client verified via Level-2 real isolated worktree session on `GitHub Copilot Desktop 1.8.0`, 23/23 SHA-256 intact, `.github/instructions/user-custom.instructions.md` preserved)
 - **Trae / Trae CN** (`trae`): `.trae/skills/`, `.trae/commands/`, `.trae/rules/specrule.md` (first GUI IDE adapter passing both Level-1 hygiene and Level-2 real GUI session SDD×TDD closure on `Trae CN 3.4.18`)
 - **Qoder** (`qoder`): `.qoder/skills/`, `.qoder/commands/`, `.qoder/rules/specrule.md`, plus native `.qoder-plugin/plugin.json` (Level-2 real GUI session verified on `Qoder 0.6.11`, 23/23 SHA-256 intact)
 - **DeepSeek Harness (DSH)** (`dsh`): `.dsh/skills/` + `AGENTS.md` + lowercase/read-only `pre-tool-guard.mjs` support (Level-2 real GUI session verified on `DSH 0.3.0-rc.4`, 15/15 SHA-256 intact, `AGENTS.local.md` preserved)
 - **ZCode / Z.ai** (`zcode`): `.zcode/skills/` + `AGENTS.md` + native `.zcode-plugin/plugin.json` (Level-2 real GUI session verified on `ZCode 4.2.1`, 15/15 SHA-256 intact, `.zcode/user-custom.md` preserved)
 - **Universal** (`universal`): open cross-tool standard (`.agents/skills/` + `AGENTS.md`)
 
-### Tier 2 — Global Mainstream (9 `community / experimental` adapters)
-- **OpenCode** (`opencode`), **Devin** (`devin`, tuned for `<16 KiB` `AGENTS.md` budget), **GitHub Copilot** (`copilot`), **Cursor** (`cursor`, `.cursor/rules/specrule.mdc` + `.cursor/commands/`), **Windsurf** (`windsurf`, rules + workflows), **Cline** (`cline`), **Roo Code** (`roo`), **Amp** (`amp`), **Pi Coding Agent** (`pi`, `.pi/skills` + `AGENTS.md`)
+### Tier 2 — Global Mainstream (8 `community / experimental` adapters)
+- **OpenCode** (`opencode`), **Devin** (`devin`, tuned for `<16 KiB` `AGENTS.md` budget), **Cursor** (`cursor`, `.cursor/rules/specrule.mdc` + `.cursor/commands/`), **Windsurf** (`windsurf`, rules + workflows), **Cline** (`cline`), **Roo Code** (`roo`), **Amp** (`amp`), **Pi Coding Agent** (`pi`, `.pi/skills` + `AGENTS.md`)
 
 ### Tier 3 — Additional Chinese AI Coding Agents (6 `community / experimental` adapters)
 - **CodeBuddy** (`codebuddy`), **Qwen Code** (`qwen`), **Kimi Code CLI** (`kimi`), **Tongyi Lingma** (`lingma`), **Baidu Comate** (`comate`), **iFlow CLI** (`iflow`)

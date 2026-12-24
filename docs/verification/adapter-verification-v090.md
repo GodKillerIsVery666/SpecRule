@@ -2,7 +2,7 @@
 
 This document records sanitized, reproducible real-device verification evidence for adapter promotions (`experimental` → `verified`) and compiled-language RED specialization tests.
 
-> **Policy**: No adapter may be promoted to `verified` without real-client verification evidence recorded here. Unverified clients (`cursor`, `windsurf`, `copilot`, `lingma`, etc.) remain `community` (`experimental: true` in `specrule tools --json`).
+> **Policy**: No adapter may be promoted to `verified` without real-client verification evidence recorded here. Unverified clients (`cursor`, `windsurf`, `lingma`, etc.) remain `community` (`experimental: true` in `specrule tools --json`).
 
 ---
 
@@ -78,10 +78,22 @@ This document records sanitized, reproducible real-device verification evidence 
   - Opened isolated temporary Git sandbox (`baseSha: 9399e376f75ce6df9a685f1347015ddaf4738244`) directly in **ZCode `4.2.1`** and ran the 3 natural-language prompts (zero user CLI commands).
   - **Rule & Skill Ingestion Observed**: ZCode automatically ingested `AGENTS.md` + `.zcode/skills/*`, executed full zero-command SDD×TDD (`quota-overdraft-guard`, `full` mode with `touchGlobs: [src/quota.mjs, tests/quota.test.mjs]`), recorded a genuine **`STRONG` RED receipt** (`prodFingerprintAtRed: acae878973125a6c`, `failedCount: 1`), implemented `src/quota.mjs`, verified `[S1]`–`[S5]` (`5/5` PASS in `node --test`), completed `specrule finish` (`verifiedFingerprint: 0ef65de546a32e55`, `verifiedArtifactsFingerprint: 64386a79ead8b88a`), archived `2026-12-23-quota-overdraft-guard`, and merged living spec `specrule/specs/quota/spec.md` + `specrule/spec-index.json`.
   - **Cryptographic Sandbox Audit (`--verify`, `exit 0`)**: `checksumsValid: true` (**15/15** `.zcode/skills/` + `AGENTS.md` managed files SHA-256 intact, `0` mismatches), `userCustomRuleIntact: true` (`.zcode/user-custom.md` `200fdef272f96c79` byte-for-byte untouched), `zeroIntrusionHooksClean: true` (zero workspace `.zcode/hooks` intrusion), `forbiddenPathsFound: []`, `doctorExitCode: 0`, `readyForHumanLevel2PromotionLog: true`.
-- **Decision**: Promoted `zcode` to `maturity: 'verified'` (`experimental: false`) in `v0.11.0`. Total verified core adapters: **9** (`claude`, `codex`, `antigravity`, `gemini`, `dsh`, `zcode`, `trae`, `qoder`, `universal`); remaining **15** adapters stay `community` (`experimental: true`).
+- **Decision**: Promoted `zcode` to `maturity: 'verified'` (`experimental: false`) in `v0.11.0`.
+
+## 1F. Real-Device Desktop Agent Adapter Verification (`copilot` / `GitHub Copilot Desktop 1.8.0` → Promoted to `verified` in `v0.12.1`)
+
+- **Date (UTC)**: `2026-12-24T05:05:13Z` – `2026-12-24T05:07:24Z`
+- **Host OS**: `win32-x64` (Node.js `v24.18.1`)
+- **Client**: **GitHub Copilot Desktop `1.8.0`** (`copilot-runtime 1.0.126-4`, Autopilot mode with SenseNova 6.9 Flash custom model, x64)
+- **SpecRule Version**: `0.12.0` (`79a8685`)
+- **Level-2 Real GUI Session Proof (`scripts/prepare-ide-level2-sandbox.mjs --tool copilot` & `--verify`)**:
+  - Opened isolated temporary Git sandbox (`baseSha: 53c4c9dabc898a7003708d27bd37259460e07e8f`) in **GitHub Copilot Desktop `1.8.0`**, which automatically provisioned an isolated Git worktree (`godkillerisvery666-automatic-parakeet`), and ran the 3 natural-language prompts (zero user CLI commands).
+  - **Rule & Skill Ingestion Observed**: GitHub Copilot Desktop automatically ingested `.github/copilot-instructions.md` + `.github/skills/*` + `.github/prompts/*`, responded in Simplified Chinese per `language: zh-CN`, executed full zero-command SDD×TDD (`quota-overdraft-guard`, `full` mode), recorded a genuine **`STRONG` RED receipt** (`prodFingerprintAtRed: 0770b444dcb2df43`, `failedCount: 1`, `actual: -3` vs `expected: -1`, 8 assertions across 4 test blocks), implemented `src/quota.mjs`, verified `[S1]`–`[S3]` Chinese scenario tests (`4/4` PASS in `node --test`), completed `specrule finish` (`verifiedFingerprint: 73995d6b57fa63b0`, `verifiedArtifactsFingerprint: a1a02a6c1b770b8a`, `light | SECOND_PASS: skipped (0 findings)`), archived `2026-12-24-quota-overdraft-guard`, and merged living spec `specrule/specs/quota/spec.md` + `specrule/spec-index.json`.
+  - **Cryptographic Sandbox Audit (`--verify`, `exit 0` with CRLF-normalized hashing)**: `checksumsValid: true` (**23/23** `.github/copilot-instructions.md`, `.github/skills/*`, `.github/prompts/*` managed files SHA-256 intact, `0` mismatches), `userCustomRuleIntact: true` (`.github/instructions/user-custom.instructions.md` `ce4670224c80d210` intact), `zeroIntrusionHooksClean: true`, `forbiddenPathsFound: []`, `doctorExitCode: 0`, `readyForHumanLevel2PromotionLog: true`.
+- **Decision**: Promoted `copilot` to `maturity: 'verified'` (`experimental: false`) in `v0.12.1` — our first Level-2 verified Western GUI/Desktop adapter! Total verified core adapters: **10** (`claude`, `codex`, `antigravity`, `gemini`, `dsh`, `zcode`, `trae`, `qoder`, `copilot`, `universal`); remaining **14** adapters stay `community` (`experimental: true`).
 
 ### Adapters Kept `community / experimental` (Honest Non-Promotion Record)
-- **`cursor`, `windsurf`, `copilot`, `opencode`, `qwen`, `kimi`, `lingma`, etc. (15 adapters)**: Not yet run through real-device Level-2 GUI sessions on this verification host; remain `community` (`experimental: true`), guarded by automated tests in `tests/adapters.test.ts`, `tests/docs-consistency.test.ts`, `tests/v091-ci-and-csharp-probe.test.ts`, `tests/v0101-trae-verified.test.ts`, and `tests/v0110-release-promotion.test.ts`. Community real-device submissions follow [`gui-ide-verification-protocol.md`](./gui-ide-verification-protocol.md) and can use `node scripts/prepare-ide-level2-sandbox.mjs --tool <cursor|windsurf|copilot|lingma>`.
+- **`cursor`, `windsurf`, `opencode`, `qwen`, `kimi`, `lingma`, etc. (14 adapters)**: Not yet run through real-device Level-2 GUI sessions on this verification host; remain `community` (`experimental: true`), guarded by automated tests in `tests/adapters.test.ts`, `tests/docs-consistency.test.ts`, `tests/v091-ci-and-csharp-probe.test.ts`, `tests/v0101-trae-verified.test.ts`, `tests/v0110-release-promotion.test.ts`, and `tests/v0121-copilot-promotion.test.ts`. Community real-device submissions follow [`gui-ide-verification-protocol.md`](./gui-ide-verification-protocol.md) and can use `node scripts/prepare-ide-level2-sandbox.mjs --tool <cursor|windsurf|lingma>`.
 
 ---
 

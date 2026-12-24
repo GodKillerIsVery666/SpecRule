@@ -317,8 +317,8 @@ describe('v0.8.0 Phase 3 stability, cross-machine, polyglot & low-friction DX', 
     };
     const verified = parsed.tools.filter((t) => t.maturity === 'verified');
     const community = parsed.tools.filter((t) => t.maturity === 'community');
-    expect(verified).toHaveLength(9);
-    expect(community).toHaveLength(15);
+    expect(verified).toHaveLength(10);
+    expect(community).toHaveLength(14);
     expect(verified.every((t) => t.experimental === false)).toBe(true);
     expect(community.every((t) => t.experimental === true)).toBe(true);
 

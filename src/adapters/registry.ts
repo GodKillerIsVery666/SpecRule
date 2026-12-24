@@ -81,7 +81,7 @@ export const TOOL_ADAPTERS: ToolAdapterDefinition[] = [
     name: 'GitHub Copilot',
     nameZh: 'GitHub Copilot',
     tier: 'mainstream',
-    maturity: 'community',
+    maturity: 'verified',
     description: 'GitHub Copilot (.github/skills, .github/prompts, copilot-instructions.md)',
     descriptionZh: 'GitHub Copilot（.github/skills、提示词文件与 copilot-instructions.md）',
     detectPaths: ['.github/copilot-instructions.md', '.github/prompts'],

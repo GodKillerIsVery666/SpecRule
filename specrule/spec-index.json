@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-24T03:43:15.598Z",
+  "updatedAt": "2026-12-24T05:26:46.079Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -593,7 +593,7 @@
         },
         {
           "file": "tests/v061-live-fixes.test.ts",
-          "baselineTestCount": 26,
+          "baselineTestCount": 4,
           "counterVersion": 2
         },
         {
@@ -1153,12 +1153,12 @@
         },
         {
           "file": "tests/v051-features.test.ts",
-          "baselineTestCount": 15,
+          "baselineTestCount": 3,
           "counterVersion": 2
         },
         {
           "file": "tests/v052-features.test.ts",
-          "baselineTestCount": 16,
+          "baselineTestCount": 4,
           "counterVersion": 2
         },
         {
@@ -2497,6 +2497,7 @@
         "src/core/red-receipt.ts",
         "src/core/review-planner.ts",
         "src/core/spec-index.ts",
+        "src/core/spec-split/executor.ts",
         "src/core/stores.ts",
         "src/core/traceability.ts",
         "src/core/validator.ts",
@@ -2513,7 +2514,8 @@
         "src/adapters/",
         "src/adapters/installer/",
         "src/commands/",
-        "src/core/"
+        "src/core/",
+        "src/core/spec-split/"
       ],
       "aliases": [],
       "invariants": [
@@ -2526,6 +2528,7 @@
         "诚实成熟度红线（仅凭真机 Level-2 证据晋升）",
         "Release 3-OS 验证门禁不可削弱",
         "向后兼容 init/doctor --fix 强修复且 update 零静默覆写用户资产",
+        "No Unverified Adapter Promotion & Fail-Closed Sandbox Integrity",
         "Non-Destructive Managed Instruction and Gitignore Blocks: SpecRule SHALL update `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `.github/copilot-instructions.md` exclusively inside `<!-- SPECRULE:STAR...",
         "Single-Source Protocol and Skill References Sync: SpecRule SHALL generate `specrule/protocol.json` from a single protocol renderer for zero-dependency hooks and recursively sync skill `re...",
         "Honest Adapter Maturity Classification: Every registered tool adapter SHALL declare its verification maturity (`verified` vs `community`), surfaced in `specrule tools` and `spec...",
@@ -2544,7 +2547,8 @@
         "双语 README 命令数动态锁死与 Release wait-for-ci 队列饿死区分: `tests/docs-consistency.test.ts` MUST 动态读取 `src/cli.ts` 子命令总数，并同时锁死 `ARCHITECTURE.md`、`README.md` 与 `README_en.md` 的子命令计数；`.github/workfl...",
         "非破坏性 specrule update（用户手改 Skill 保护、--dry-run 零写入预演与 --force 覆盖）: `installToolAdapters` MUST 在 `specrule/protocol.json` 中持久化 CRLF 归一化的 `managedSkillHashes` 基线；`specrule update` 默认开启用户修改保护（`protectUserEdi...",
         "内置 SKILL.md 去陈旧版本头漂移与低摩擦探索纪律: 全部 10 份内置 `skills/*/SKILL.md` 标题 MUST 不含硬编码陈旧版本号（`v0.\\d+\\.\\d+`），`skills/specrule-explore/SKILL.md` MUST 明确“先读活规范与受影响代码再提问、小改单消息直批”，`skill...",
-        "双语 README 正式切换 npm 主安装位与顶部版本徽章并锁定 0.11.4: 在 `specrule` 正式上架 npm 官方源后，`README.md` 与 `README_en.md` MUST 在顶部展示 npm 版本徽章并将 `npx specrule init` / `npm install -g specrule` 置于快速上手第一推荐位..."
+        "双语 README 正式切换 npm 主安装位与顶部版本徽章并锁定 0.11.4: 在 `specrule` 正式上架 npm 官方源后，`README.md` 与 `README_en.md` MUST 在顶部展示 npm 版本徽章并将 `npx specrule init` / `npm install -g specrule` 置于快速上手第一推荐位...",
+        "GitHub Copilot (`copilot`) Level-2 Promotion, CRLF-Normalized Sandbox Verification, and Thinking-Language Directive: `copilot` (`GitHub Copilot`) MUST be promoted to `maturity: 'verified'` (`10 verified core + 14 experimental community`) backed by record..."
       ],
       "keywords": [
         "--dry-run",
@@ -2600,13 +2604,17 @@
         "0.11.0",
         "0.11.4",
         "0.11.x",
+        "0.12.1",
         "0.3.0-rc.4",
         "0.5.8",
         "0.5.9",
         "0.6.11",
+        "0770b444dcb2df43",
+        "1.8.0",
         "23/23",
         "4.2.1",
         "53bcbd0",
+        "73995d6b57fa63b0",
         "9.9.9",
         "active",
         "adapter",
@@ -2648,6 +2656,7 @@
         "copilot",
         "core",
         "created",
+        "crlf",
         "cursor",
         "custom",
         "demand",
@@ -2660,6 +2669,7 @@
         "detection",
         "detecttoolsinworkspace",
         "dir",
+        "directive",
         "docs",
         "docs/plans/",
         "docs/verification/adapter-verification-v090.md",
@@ -2718,6 +2728,7 @@
         "invariant",
         "jobs",
         "json",
+        "language",
         "latest",
         "level",
         "level2",
@@ -2739,6 +2750,7 @@
         "name",
         "new",
         "non",
+        "normalized",
         "notes",
         "npm",
         "npmjs",
@@ -2764,6 +2776,7 @@
         "pretooluse",
         "product",
         "project",
+        "promotion",
         "propose",
         "protocol",
         "pruned",
@@ -2788,6 +2801,7 @@
         "release",
         "releases",
         "releases/latest/download/specrule.tgz",
+        "renderlanguageprotocol",
         "replace",
         "repository",
         "root",
@@ -2847,6 +2861,7 @@
         "tests",
         "tests/docs-consistency.test.ts",
         "tgz",
+        "thinking",
         "tmp",
         "tool",
         "tool_adapters",
@@ -2993,6 +3008,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0121-copilot-promotion.test.ts",
+          "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v056-local-mode.test.ts",
           "baselineTestCount": 6
         },
@@ -3031,6 +3051,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0121-copilot-verified-and-harness-crlf",
+          "summary": "V0121 Copilot Verified And Harness Crlf",
+          "updatedAt": "2026-12-24T05:26:46.079Z"
+        },
+        {
           "changeId": "v0114-safe-update-npm-readme",
           "summary": "V0114 Safe Update Npm Readme",
           "updatedAt": "2026-12-24T02:05:29.554Z"
@@ -3039,14 +3064,9 @@
           "changeId": "v0111-docs-lock-and-release-wait",
           "summary": "V0111 Docs Lock And Release Wait",
           "updatedAt": "2026-12-23T13:53:03.576Z"
-        },
-        {
-          "changeId": "v0110-adapters-promotion-and-release",
-          "summary": "V0110 Adapters Promotion And Release",
-          "updatedAt": "2026-12-23T13:14:58.520Z"
         }
       ],
-      "updatedAt": "2026-12-24T02:05:29.554Z"
+      "updatedAt": "2026-12-24T05:26:46.079Z"
     },
     "worktree-git": {
       "capability": "worktree-git",
@@ -3529,7 +3549,7 @@
         },
         {
           "file": "tests/v060-worktree-postmerge.test.ts",
-          "baselineTestCount": 10,
+          "baselineTestCount": 6,
           "counterVersion": 2
         },
         {
@@ -3539,7 +3559,7 @@
         },
         {
           "file": "tests/v062-hardening.test.ts",
-          "baselineTestCount": 3,
+          "baselineTestCount": 2,
           "counterVersion": 2
         },
         {

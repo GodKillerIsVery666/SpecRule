@@ -101,7 +101,20 @@ function resolveRealThroughExistingAncestor(targetAbs) {
 }
 
 function sha256File(absPath) {
-  return crypto.createHash('sha256').update(fs.readFileSync(absPath)).digest('hex');
+  const buf = fs.readFileSync(absPath);
+  // Losslessly strip 0x0D immediately preceding 0x0A on non-binary files (no NUL bytes)
+  // without UTF-8 lossy decoding, so Windows core.autocrlf=true worktrees verify cleanly
+  // while any invalid UTF-8 byte or 1-byte tamper still changes the digest.
+  if (!buf.includes(0)) {
+    const out = Buffer.allocUnsafe(buf.length);
+    let writeIdx = 0;
+    for (let i = 0; i < buf.length; i++) {
+      if (buf[i] === 0x0d && i + 1 < buf.length && buf[i + 1] === 0x0a) continue;
+      out[writeIdx++] = buf[i];
+    }
+    return crypto.createHash('sha256').update(out.subarray(0, writeIdx)).digest('hex');
+  }
+  return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 function assertContainedNonSymlinkFile(sandboxReal, relPath) {
