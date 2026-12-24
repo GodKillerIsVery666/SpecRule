@@ -1,5 +1,6 @@
 export type SpecRuleErrorCode =
   | 'NOT_INITIALIZED'
+  | 'INVALID_CONFIG'
   | 'INVALID_CHANGE_ID'
   | 'INVALID_CAPABILITY_NAME'
   | 'CHANGE_NOT_FOUND'

@@ -104,6 +104,7 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     worktreeLine,
     '- **Debugging (`specrule-debug`)**: Confirm root cause with evidence before fixing; escalate after 3 failed attempts.',
     reviewLine,
+    '- **Operations & Recovery**: Resume after compaction/new session via `specrule handoff`; preview safe adapter refreshes via `specrule update --dry-run`; enable L1 pre-commit guard via `specrule git-guard install`; split `SPEC_BLOAT` living specs via `specrule sync --split-plan <cap>`.',
     '- **Compact Phase Card**: Follow the `<=12`-line Phase Card printed by `specrule new`; only read full `SKILL.md` on demand.'
   ].join('\n');
 }

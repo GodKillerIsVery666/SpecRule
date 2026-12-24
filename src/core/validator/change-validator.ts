@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ValidationIssue, ValidationResult, WorkflowMode } from '../../types.js';
-import { loadConfig } from '../config.js';
+import { loadConfigSafe } from '../config.js';
 import { mergeDeltaSpec } from '../delta-merger.js';
 import { computeWorkspaceFingerprint } from '../fingerprint.js';
 import { computeFencedLineMask, maskMarkdownFencedCodeBlocks } from '../markdown-fence.js';
@@ -105,7 +105,15 @@ export function validateChange(
 
   const meta = readChangeMetadata(changeDir, changeId);
   const mode: WorkflowMode = meta.mode;
-  const config = loadConfig(projectRoot);
+  const { config, parseError, configErrors } = loadConfigSafe(projectRoot);
+  if (parseError || configErrors.length > 0) {
+    issues.push({
+      severity: 'error',
+      code: 'INVALID_CONFIG',
+      file: 'specrule/config.yaml',
+      message: `Invalid specrule/config.yaml: ${parseError ?? configErrors.join('; ')}`
+    });
+  }
   const syncedCaps = new Set(meta.syncedCapabilities ?? []);
 
   const proposalPath = path.join(changeDir, 'proposal.md');
@@ -465,7 +473,21 @@ export function validateAll(
   options: ValidateOptions = {}
 ): ValidationResult[] {
   const results: ValidationResult[] = [];
-  const config = loadConfig(projectRoot);
+  const { config, parseError, configErrors } = loadConfigSafe(projectRoot);
+  if (parseError || configErrors.length > 0) {
+    results.push({
+      target: 'config:specrule/config.yaml',
+      valid: false,
+      issues: [
+        {
+          severity: 'error',
+          code: 'INVALID_CONFIG',
+          file: 'specrule/config.yaml',
+          message: `Invalid specrule/config.yaml: ${parseError ?? configErrors.join('; ')}`
+        }
+      ]
+    });
+  }
 
   const changesDir = getChangesDir(projectRoot);
   if (fs.existsSync(changesDir)) {

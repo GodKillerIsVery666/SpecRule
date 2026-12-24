@@ -58,6 +58,75 @@ function sanitizeYamlValue<T>(value: T): T {
   return value;
 }
 
+export interface NormalizedRiskGlobsResult {
+  globs: string[] | undefined;
+  errors: string[];
+  warnings: string[];
+}
+
+/**
+ * Validates and normalizes `workflow.riskGlobs` strictly (fail-closed):
+ * - Flat `string[]` (non-empty strings without NUL): valid.
+ * - Deprecated single-key object `{ strict: string[] }`: normalized to `string[]` with deprecation warning.
+ * - Any other shape (extra keys, non-array, non-string/blank/NUL items): records hard `errors` so
+ *   callers NEVER silently drop `riskGlobs` and downgrade `strict` review tiers to `light`.
+ */
+export function normalizeRiskGlobsConfig(raw: unknown): NormalizedRiskGlobsResult {
+  if (raw === undefined) {
+    return { globs: undefined, errors: [], warnings: [] };
+  }
+  const validateArray = (arr: unknown[], label: string): { globs: string[]; errors: string[] } => {
+    const globs: string[] = [];
+    const errors: string[] = [];
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      if (typeof item !== 'string' || !item.trim() || item.includes('\0')) {
+        errors.push(
+          `${label}[${i}] must be a non-empty string without NUL bytes (got ${JSON.stringify(item)}).`
+        );
+        continue;
+      }
+      globs.push(item.trim());
+    }
+    return { globs, errors };
+  };
+
+  if (Array.isArray(raw)) {
+    const { globs, errors } = validateArray(raw, 'workflow.riskGlobs');
+    return { globs, errors, warnings: [] };
+  }
+
+  if (raw && typeof raw === 'object') {
+    const rec = raw as Record<string, unknown>;
+    const keys = Object.keys(rec);
+    if (keys.length === 1 && keys[0] === 'strict' && Array.isArray(rec.strict)) {
+      const { globs, errors } = validateArray(rec.strict, 'workflow.riskGlobs.strict');
+      return {
+        globs,
+        errors,
+        warnings: [
+          'workflow.riskGlobs object form (`{ strict: [...] }`) is deprecated; migrate to a flat string array `workflow.riskGlobs: [...]`.'
+        ]
+      };
+    }
+    return {
+      globs: undefined,
+      errors: [
+        `workflow.riskGlobs must be a string array (or legacy single-key \`{ strict: [...] }\`); received object with key(s): ${keys.join(', ') || '(empty)'}.`
+      ],
+      warnings: []
+    };
+  }
+
+  return {
+    globs: undefined,
+    errors: [
+      `workflow.riskGlobs must be a string array (e.g. \`["src/auth/**"]\`); received ${JSON.stringify(raw)}.`
+    ],
+    warnings: []
+  };
+}
+
 export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRuleConfig {
   const safeOverrides = sanitizeYamlValue(overrides ?? {}) as Partial<SpecRuleConfig>;
   const {
@@ -122,6 +191,7 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
   const normalizedStores = Array.isArray(rawStores)
     ? normalizeStoresConfig(rawStores)
     : undefined;
+  const normalizedRiskGlobs = normalizeRiskGlobsConfig(rawRiskGlobs);
   const normalizedStaleDays =
     typeof rawStaleDays === 'number' &&
     Number.isFinite(rawStaleDays) &&
@@ -173,12 +243,8 @@ export function createDefaultConfig(overrides?: Partial<SpecRuleConfig>): SpecRu
       ...(isStoresMissingPolicy(rawStoresOnMissing)
         ? { storesOnMissing: rawStoresOnMissing }
         : {}),
-      ...(Array.isArray(rawRiskGlobs)
-        ? {
-            riskGlobs: rawRiskGlobs.filter(
-              (g): g is string => typeof g === 'string' && Boolean(g.trim())
-            )
-          }
+      ...(normalizedRiskGlobs.globs !== undefined
+        ? { riskGlobs: normalizedRiskGlobs.globs }
         : {}),
       ...(Array.isArray(rawQuickForbiddenPaths)
         ? {
@@ -356,27 +422,72 @@ export function configExists(projectRoot: string): boolean {
 export interface ConfigLoadResult {
   config: SpecRuleConfig;
   parseError: string | null;
+  configErrors: string[];
+  configWarnings: string[];
 }
 
 export function loadConfigSafe(projectRoot: string): ConfigLoadResult {
   const filePath = getConfigPath(projectRoot);
   if (!fs.existsSync(filePath)) {
-    return { config: createDefaultConfig(), parseError: null };
+    return { config: createDefaultConfig(), parseError: null, configErrors: [], configWarnings: [] };
   }
   const raw = fs.readFileSync(filePath, 'utf8');
-  let parsed: Partial<SpecRuleConfig>;
+  let rawParsed: unknown;
   try {
-    const rawParsed = YAML.parse(raw);
-    parsed =
-      rawParsed && typeof rawParsed === 'object' && !Array.isArray(rawParsed)
-        ? (sanitizeYamlValue(rawParsed) as Partial<SpecRuleConfig>)
-        : {};
+    rawParsed = YAML.parse(raw);
   } catch (err) {
     return {
       config: createDefaultConfig(),
-      parseError: err instanceof Error ? err.message : String(err)
+      parseError: err instanceof Error ? err.message : String(err),
+      configErrors: [],
+      configWarnings: []
     };
   }
+
+  // Fail closed when config.yaml root is a non-object (e.g. array, scalar, null)
+  if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+    return {
+      config: createDefaultConfig(),
+      parseError: null,
+      configErrors: ['specrule/config.yaml root must be a YAML mapping/object (not an array, scalar, or null).'],
+      configWarnings: []
+    };
+  }
+
+  const rawRootRec = rawParsed as Record<string, unknown>;
+  const configErrors: string[] = [];
+  const configWarnings: string[] = [];
+
+  // Fail closed when `workflow` is explicitly present as a non-object (e.g. string/array/null)
+  if (
+    Object.prototype.hasOwnProperty.call(rawRootRec, 'workflow') &&
+    rawRootRec.workflow !== undefined
+  ) {
+    const rawWf = rawRootRec.workflow;
+    if (!rawWf || typeof rawWf !== 'object' || Array.isArray(rawWf)) {
+      configErrors.push(
+        `workflow must be a YAML mapping/object (received ${Array.isArray(rawWf) ? 'array' : JSON.stringify(rawWf)}).`
+      );
+    } else {
+      // Inspect raw riskGlobs BEFORE sanitizeYamlValue strips __proto__/constructor/prototype keys!
+      const rawRiskGlobs = (rawWf as Record<string, unknown>).riskGlobs;
+      if (rawRiskGlobs && typeof rawRiskGlobs === 'object' && !Array.isArray(rawRiskGlobs)) {
+        const unsafeKeys = Object.keys(rawRiskGlobs as Record<string, unknown>).filter((k) =>
+          UNSAFE_OBJECT_KEYS.has(k)
+        );
+        if (unsafeKeys.length > 0) {
+          configErrors.push(
+            `workflow.riskGlobs contains forbidden prototype key(s): ${unsafeKeys.join(', ')}.`
+          );
+        }
+      }
+      const riskCheck = normalizeRiskGlobsConfig(rawRiskGlobs);
+      configErrors.push(...riskCheck.errors);
+      configWarnings.push(...riskCheck.warnings);
+    }
+  }
+
+  const parsed = sanitizeYamlValue(rawParsed) as Partial<SpecRuleConfig>;
   return {
     config: createDefaultConfig({
       version: typeof parsed.version === 'number' ? parsed.version : 1,
@@ -389,7 +500,9 @@ export function loadConfigSafe(projectRoot: string): ConfigLoadResult {
       verification: parsed.verification,
       ...(Array.isArray(parsed.stores) ? { stores: parsed.stores } : {})
     }),
-    parseError: null
+    parseError: null,
+    configErrors,
+    configWarnings
   };
 }
 

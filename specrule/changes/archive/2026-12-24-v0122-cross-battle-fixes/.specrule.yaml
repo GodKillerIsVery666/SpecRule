@@ -1,0 +1,45 @@
+id: v0122-cross-battle-fixes
+title: v0.12.2 跨模型实战暴露引擎缺陷与 DX 盲区修复
+mode: full
+phase: archive
+createdAt: 2026-12-24T06:17:35.517Z
+updatedAt: 2026-12-24T07:13:07.607Z
+baseSha: 4a16e4ee75161639692d2168c36f696b8376a752
+baseTree: 910388d3a9de0b1a46437ab1b7a1d1ac87004848
+verifiedAt: 2026-12-24T07:12:35.328Z
+verifiedFingerprint: 2e174cf7318b99d8
+verifiedArtifactsFingerprint: 9cff06b65480e64d
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-24T06:33:32.740Z
+  prodFingerprintAtRed: e7d52d349f150a55
+  testFiles:
+    - tests/v0122-cross-battle-fixes.test.ts
+  failedCount: 1
+probe:
+  probeHash: 0c7c367ef19c2097
+  codeFingerprint: 2e174cf7318b99d8
+  specHash: 4777017657b5e3ba
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 4484
+  attempts: 1
+  updatedAt: 2026-12-24T07:08:22.027Z
+  probeFiles:
+    - specrule/changes/v0122-cross-battle-fixes/.probes/__sr_probe_v0122_blind_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0122-cross-battle-fixes/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 2e174cf7318b99d8
+  artifactsFingerprint: 9cff06b65480e64d
+  updatedAt: 2026-12-24T07:12:59.746Z
+  notes: Helium独立红队盲审3高危+5中危全部修复，一字未改盲探针0c7c367ef19c2097从4/4 FAIL翻绿4/4
+    PASS(12断言)并晋升永久测试；4模型圆桌v96(Opus5.6×Fable5.2×Helium×Neon)4/4一致GO；跨模型零喂答案复测达标。

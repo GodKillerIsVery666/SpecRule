@@ -114,8 +114,8 @@ export function runSyncCommand(
       console.log(
         ansi.dim(
           lang === 'zh-CN'
-            ? `提示：运行 \`specrule sync --split-plan ${plan.source} --json > split-plan.json\` 保存后微调，再执行 \`specrule sync --split ${plan.source} --plan split-plan.json --dry-run\` 校验。`
-            : `Tip: Save via \`specrule sync --split-plan ${plan.source} --json > split-plan.json\`, refine if needed, then validate with \`specrule sync --split ${plan.source} --plan split-plan.json --dry-run\`.`
+            ? `提示：运行 \`specrule sync --split-plan ${plan.source} --json > split-plan.json\` 保存（或通过 \`--plan -\` 管道传入）；调整时须保留源域 "${plan.source}" 至少 1 条需求并整块保留每个 invariant，再执行 \`specrule sync --split ${plan.source} --plan split-plan.json --dry-run\` 校验。`
+            : `Tip: Save via \`specrule sync --split-plan ${plan.source} --json > split-plan.json\` (or pipe via \`--plan -\`); keep >=1 requirement in "${plan.source}" and copy each invariant block verbatim, then validate with \`specrule sync --split ${plan.source} --plan split-plan.json --dry-run\`.`
         )
       );
     } catch (err) {

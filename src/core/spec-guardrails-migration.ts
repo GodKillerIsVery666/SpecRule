@@ -1,0 +1,280 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { computeFencedLineMask } from './markdown-fence.js';
+import { getLivingSpecsDir, getSpecRuleRoot, toPosixPath } from './paths.js';
+import {
+  extractGuardrailRulesFromMarkdown,
+  type GuardrailKind,
+  type ParsedGuardrailRule
+} from './spec-guardrails-parser.js';
+import { parseLivingSpec } from './spec-parser.js';
+
+export interface LiveWorkingGuardrailsSnapshot {
+  allValidRules: ParsedGuardrailRule[];
+  rulesByCap: Map<string, ParsedGuardrailRule[]>;
+}
+
+/**
+ * Canonicalizes regex flags (`im`, `mi` -> `im`) for deterministic baseline comparison.
+ */
+export function normalizeGuardrailFlags(flags: string): string {
+  return Array.from(new Set(flags.split(''))).sort().join('');
+}
+
+/**
+ * Normalizes a guardrail scope glob for conservative exact-set superset comparison.
+ */
+function normalizeScopeGlobForCompare(glob: string): string {
+  const norm = toPosixPath(glob.trim()).replace(/^\.\//, '');
+  return process.platform === 'win32' ? norm.toLowerCase() : norm;
+}
+
+/**
+ * Deterministic rule key for baseline guardrail presence & deduplication.
+ */
+export function normalizeGuardrailRuleKey(
+  rule: Pick<ParsedGuardrailRule, 'kind' | 'pattern' | 'flags' | 'scopes'>
+): string {
+  const normFlags = normalizeGuardrailFlags(rule.flags);
+  const normScopes =
+    rule.scopes.length > 0
+      ? [...rule.scopes].map(normalizeScopeGlobForCompare).sort().join(',')
+      : '*';
+  return `${rule.kind}|/${rule.pattern}/${normFlags}|${normScopes}`;
+}
+
+function isNonSymlinkInsideRoot(
+  absPath: string,
+  expectedType: 'dir' | 'file',
+  normRootCmp: string
+): string | null {
+  let lst: fs.Stats;
+  try {
+    lst = fs.lstatSync(absPath);
+  } catch {
+    return null;
+  }
+  if (lst.isSymbolicLink()) return null;
+  if (expectedType === 'dir' && !lst.isDirectory()) return null;
+  if (expectedType === 'file' && !lst.isFile()) return null;
+  let realAbs: string;
+  try {
+    realAbs = fs.realpathSync.native(absPath);
+  } catch {
+    return null;
+  }
+  const cmpAbs = process.platform === 'win32' ? realAbs.toLowerCase() : realAbs;
+  if (cmpAbs !== normRootCmp && !cmpAbs.startsWith(normRootCmp + path.sep)) return null;
+  return realAbs;
+}
+
+/**
+ * Safely reads `specrule/specs/<cap>/spec.md` verifying every path segment (`specrule/`,
+ * `specrule/specs/`, `specrule/specs/<cap>/`, `spec.md`) is a non-symlink inside `projectRoot`
+ * and rejects hidden capability directories (`.hidden`). Returns `null` on any boundary violation.
+ */
+export function readSafeLivingSpecMarkdown(
+  projectRoot: string,
+  capability: string
+): string | null {
+  if (!capability || capability.startsWith('.') || capability.includes('/') || capability.includes('\\')) {
+    return null;
+  }
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = fs.realpathSync.native(canonicalRoot);
+  } catch {
+    return null;
+  }
+  const normRootCmp =
+    process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot;
+
+  const srRoot = getSpecRuleRoot(projectRoot);
+  const livingDir = getLivingSpecsDir(projectRoot);
+  const capDir = path.join(livingDir, capability);
+  const specAbs = path.join(capDir, 'spec.md');
+
+  if (!isNonSymlinkInsideRoot(srRoot, 'dir', normRootCmp)) return null;
+  if (!isNonSymlinkInsideRoot(livingDir, 'dir', normRootCmp)) return null;
+  if (!isNonSymlinkInsideRoot(capDir, 'dir', normRootCmp)) return null;
+  const realSpec = isNonSymlinkInsideRoot(specAbs, 'file', normRootCmp);
+  if (!realSpec) return null;
+
+  try {
+    return fs.readFileSync(realSpec, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Scans ONLY real, non-symlinked, in-repository living specs (`specrule/specs/<cap>/spec.md`)
+ * that declare at least one `### Requirement:` with at least one `#### Scenario:` and no unclosed
+ * fenced code blocks (rejecting hidden dirs, empty/scenario-less shell specs, `.stores/`, `changes/`,
+ * and any symlink/junction along `specrule/` -> `specs/` -> `<cap>/spec.md`).
+ */
+export function collectLiveWorkingSpecGuardrails(
+  projectRoot: string
+): LiveWorkingGuardrailsSnapshot {
+  const allValidRules: ParsedGuardrailRule[] = [];
+  const rulesByCap = new Map<string, ParsedGuardrailRule[]>();
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = fs.realpathSync.native(canonicalRoot);
+  } catch {
+    return { allValidRules, rulesByCap };
+  }
+  const normRootCmp =
+    process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot;
+
+  const srRoot = getSpecRuleRoot(projectRoot);
+  const livingDir = getLivingSpecsDir(projectRoot);
+  if (!isNonSymlinkInsideRoot(srRoot, 'dir', normRootCmp)) {
+    return { allValidRules, rulesByCap };
+  }
+  if (!isNonSymlinkInsideRoot(livingDir, 'dir', normRootCmp)) {
+    return { allValidRules, rulesByCap };
+  }
+
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(livingDir, { withFileTypes: true });
+  } catch {
+    return { allValidRules, rulesByCap };
+  }
+
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.')) continue;
+    const cap = entry.name;
+    const md = readSafeLivingSpecMarkdown(projectRoot, cap);
+    if (md === null) continue;
+
+    // Reject specs with unclosed fenced code blocks or missing real scenarios (decoy shells)
+    if (computeFencedLineMask(md.replace(/\r\n/g, '\n').split('\n')).hasUnclosedFence) continue;
+    const parsedLiving = parseLivingSpec(md);
+    const hasRealScenario = parsedLiving.requirements.some((req) => req.scenarios.length > 0);
+    if (parsedLiving.requirements.length === 0 || !hasRealScenario) continue;
+
+    const validRules = extractGuardrailRulesFromMarkdown(`spec:${cap}`, md).filter(
+      (r) => r.regex !== null
+    );
+    if (validRules.length > 0) {
+      rulesByCap.set(cap, validRules);
+      allValidRules.push(...validRules);
+    }
+  }
+
+  return { allValidRules, rulesByCap };
+}
+
+/**
+ * Conservative, fail-closed monotonic scope superset check:
+ * - For `forbid`: an unscoped candidate (global wildcard) covers any baseline scope; a scoped candidate NEVER covers global.
+ * - For both `forbid` and `require` with explicit scopes: every baseline glob must appear verbatim
+ *   (after Posix normalization) in candidate scopes (or candidate includes universal recursive glob for `forbid`).
+ * Any ambiguous or narrowed glob returns `false` (fail-closed).
+ */
+export function isMonotonicScopeSuperset(
+  candidateScopes: readonly string[],
+  baselineScopes: readonly string[],
+  kind: GuardrailKind
+): boolean {
+  if (baselineScopes.length === 0) {
+    // Baseline was global (`*`) -> candidate must also be global (`*`)
+    return kind === 'forbid' && candidateScopes.length === 0;
+  }
+  if (kind === 'forbid' && candidateScopes.length === 0) {
+    // Unscoped global forbid is strictly broader than any scoped forbid
+    return true;
+  }
+  const candSet = new Set(candidateScopes.map(normalizeScopeGlobForCompare));
+  if (kind === 'forbid' && (candSet.has('**/*') || candSet.has('**'))) {
+    return true;
+  }
+  return baselineScopes.every((b) => candSet.has(normalizeScopeGlobForCompare(b)));
+}
+
+/**
+ * Checks whether a valid baseline guardrail rule was losslessly conserved/migrated into any
+ * real working living spec (e.g. after `specrule sync --split` prior to `git commit`).
+ */
+export function hasConservedMigratedRule(
+  baselineRule: ParsedGuardrailRule,
+  allLiveRules: readonly ParsedGuardrailRule[]
+): boolean {
+  if (!baselineRule.regex) return false;
+  const baseFlags = normalizeGuardrailFlags(baselineRule.flags);
+  return allLiveRules.some(
+    (cand) =>
+      cand.regex !== null &&
+      cand.kind === baselineRule.kind &&
+      cand.pattern === baselineRule.pattern &&
+      normalizeGuardrailFlags(cand.flags) === baseFlags &&
+      isMonotonicScopeSuperset(cand.scopes, baselineRule.scopes, baselineRule.kind)
+  );
+}
+
+export interface ActiveGuardrailSummary {
+  kind: GuardrailKind;
+  capability: string;
+  source: string;
+  pattern: string;
+  flags: string;
+  scopes: string[];
+  reason: string;
+}
+
+const ANSI_AND_CTRL_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
+
+function sanitizeGuardrailDisplay(raw: string, maxLen: number): string {
+  const clean = raw
+    .replace(ANSI_AND_CTRL_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(1, maxLen - 3))}...`;
+}
+
+export function formatActiveGuardrailsContextLines(
+  rules: readonly ActiveGuardrailSummary[],
+  isZh: boolean
+): string[] {
+  if (rules.length === 0) return [];
+  const lines: string[] = [
+    isZh
+      ? `[生效机械护栏] 共 ${rules.length} 条（写代码前务必遵守）：`
+      : `[Active Guardrails] ${rules.length} mechanical rule(s) enforced at verify/finish:`
+  ];
+  for (const g of rules.slice(0, 6)) {
+    const cap = sanitizeGuardrailDisplay(g.capability, 48);
+    const pat = sanitizeGuardrailDisplay(g.pattern, 80);
+    const reason = sanitizeGuardrailDisplay(g.reason, 120);
+    const scopeTag =
+      g.scopes.length > 0
+        ? ` in ${sanitizeGuardrailDisplay(g.scopes.slice(0, 2).join(', '), 80)}${g.scopes.length > 2 ? ` (+${g.scopes.length - 2})` : ''}`
+        : '';
+    lines.push(`  - [${g.kind.toUpperCase()}][${cap}] /${pat}/${g.flags}${scopeTag} — ${reason}`);
+  }
+  if (rules.length > 6) lines.push(`  - ... (+${rules.length - 6} more)`);
+  return lines;
+}
+
+export function formatActiveGuardrailsBannerLine(
+  rules: readonly ActiveGuardrailSummary[],
+  isZh: boolean
+): string | null {
+  if (rules.length === 0) return null;
+  const compact = rules
+    .slice(0, 3)
+    .map((g) => {
+      const pat = sanitizeGuardrailDisplay(g.pattern, 60);
+      const scopeSuffix =
+        g.scopes.length > 0
+          ? ` in ${sanitizeGuardrailDisplay(g.scopes[0]!, 48)}${g.scopes.length > 1 ? ` (+${g.scopes.length - 1})` : ''}`
+          : '';
+      return `${g.kind.toUpperCase()} /${pat}/${g.flags}${scopeSuffix}`;
+    })
+    .join(' | ');
+  const more = rules.length > 3 ? ` (+${rules.length - 3})` : '';
+  return isZh ? `  [生效机械护栏] ${compact}${more}` : `  [Active Guardrails] ${compact}${more}`;
+}

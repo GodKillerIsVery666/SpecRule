@@ -20,6 +20,21 @@ import {
   type GuardrailKind,
   type ParsedGuardrailRule
 } from './spec-guardrails-parser.js';
+import {
+  collectLiveWorkingSpecGuardrails,
+  formatActiveGuardrailsBannerLine,
+  formatActiveGuardrailsContextLines,
+  hasConservedMigratedRule,
+  normalizeGuardrailRuleKey,
+  readSafeLivingSpecMarkdown,
+  type ActiveGuardrailSummary
+} from './spec-guardrails-migration.js';
+
+export {
+  formatActiveGuardrailsBannerLine,
+  formatActiveGuardrailsContextLines,
+  type ActiveGuardrailSummary
+};
 import { loadCachedStoreSpecs } from './stores.js';
 import { readChangeMetadata } from './validator.js';
 
@@ -316,8 +331,8 @@ export function checkForbidGuardrails(
     gitCtx
   });
 
-  const normalizeRuleKey = (r: ParsedGuardrailRule) =>
-    `${r.kind}|/${r.pattern}/${r.flags}|${r.scopes.length > 0 ? r.scopes.join(',') : '*'}`;
+  const normalizeRuleKey = normalizeGuardrailRuleKey;
+  const liveWorkingSnapshot = collectLiveWorkingSpecGuardrails(projectRoot);
 
   if (gitCtx.isGit && gitCtx.hasHead) {
     const livingRel = gitCtx.relPrefix ? `${gitCtx.relPrefix}specrule/specs` : 'specrule/specs';
@@ -338,10 +353,10 @@ export function checkForbidGuardrails(
       try {
         const revFilesRaw = execFileSync(
           'git',
-          ['ls-tree', '-r', '--name-only', rev, '--', livingRel],
+          ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', rev, '--', livingRel],
           { cwd: gitCtx.repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
         );
-        for (const gitPath of revFilesRaw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+        for (const gitPath of revFilesRaw.split('\n').map((s) => s.replace(/\r$/, '')).filter(Boolean)) {
           if (!gitPath.endsWith('/spec.md')) continue;
           const projRel = toProjectRelPath(gitPath, gitCtx.relPrefix);
           if (!projRel) continue;
@@ -352,7 +367,7 @@ export function checkForbidGuardrails(
 
           let revMd = '';
           try {
-            revMd = execFileSync('git', ['show', `${rev}:${gitPath}`], {
+            revMd = execFileSync('git', ['-c', 'core.quotepath=false', 'show', `${rev}:${gitPath}`], {
               cwd: gitCtx.repoRoot,
               encoding: 'utf8',
               stdio: ['ignore', 'pipe', 'ignore']
@@ -361,8 +376,8 @@ export function checkForbidGuardrails(
             continue;
           }
           const revRules = extractGuardrailRulesFromMarkdown(`spec:${cap}`, revMd);
-          const workingAbs = path.join(projectRoot, ...projRel.split('/'));
-          const workingMd = fs.existsSync(workingAbs) ? fs.readFileSync(workingAbs, 'utf8') : '';
+          // Strictly validate every path segment (specrule/ -> specs/ -> <cap>/spec.md) is non-symlink & inside root!
+          const workingMd = readSafeLivingSpecMarkdown(projectRoot, cap) ?? '';
           const workingRules = extractGuardrailRulesFromMarkdown(`spec:${cap}`, workingMd);
           // ONLY valid compiled working rules can satisfy baseline presence; an invalid/broken rule
           // MUST NEVER satisfy baseline tamper check OR get swallowed by `seenCapRuleKeys`!
@@ -379,7 +394,12 @@ export function checkForbidGuardrails(
             const rk = normalizeRuleKey(hr);
             const firstSeen = !seenCapRuleKeys.has(rk);
             seenCapRuleKeys.add(rk);
-            if (hr.regex !== null && !workingValidRuleKeys.has(rk)) {
+            const conservedHere = hr.regex !== null && workingValidRuleKeys.has(rk);
+            const conservedByMigration =
+              !conservedHere &&
+              hr.regex !== null &&
+              hasConservedMigratedRule(hr, liveWorkingSnapshot.allValidRules);
+            if (hr.regex !== null && !conservedHere && !conservedByMigration) {
               const tamperKey = `${projRel}|${rk}`;
               if (!seenTamperViolations.has(tamperKey)) {
                 seenTamperViolations.add(tamperKey);
@@ -390,7 +410,7 @@ export function checkForbidGuardrails(
                   rule: hr.rawDirective,
                   reason: `Baseline specrule-${hr.kind} guardrail was deleted or altered since change baseline`,
                   file: projRel,
-                  message: `${tCode} (${projRel}): Baseline guardrail ${hr.rawDirective} was deleted or modified.`
+                  message: `${tCode} (${projRel}): Baseline guardrail ${hr.rawDirective} was deleted or modified (if you just ran \`specrule sync --split\`, verify it is preserved verbatim in a target living spec or commit the split first).`
                 });
               }
             }
@@ -419,11 +439,19 @@ export function checkForbidGuardrails(
   }
 
   if (fs.existsSync(livingDir)) {
-    for (const entry of fs.readdirSync(livingDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || checkedLivingCaps.has(entry.name)) continue;
-      const abs = path.join(livingDir, entry.name, 'spec.md');
-      if (!fs.existsSync(abs)) continue;
-      for (const r of extractGuardrailRulesFromMarkdown(`spec:${entry.name}`, fs.readFileSync(abs, 'utf8'))) {
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(livingDir, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.') || checkedLivingCaps.has(entry.name)) {
+        continue;
+      }
+      const md = readSafeLivingSpecMarkdown(projectRoot, entry.name);
+      if (md === null) continue;
+      for (const r of extractGuardrailRulesFromMarkdown(`spec:${entry.name}`, md)) {
         pushRuleOrInvalid(r);
       }
     }
@@ -549,27 +577,6 @@ export function checkForbidGuardrails(
   };
 }
 
-export interface ActiveGuardrailSummary {
-  kind: GuardrailKind;
-  capability: string;
-  source: string;
-  pattern: string;
-  flags: string;
-  scopes: string[];
-  reason: string;
-}
-
-const ANSI_AND_CTRL_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
-
-function sanitizeGuardrailDisplay(raw: string, maxLen: number): string {
-  const clean = raw
-    .replace(ANSI_AND_CTRL_RE, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (clean.length <= maxLen) return clean;
-  return `${clean.slice(0, Math.max(1, maxLen - 3))}...`;
-}
-
 /**
  * Collects valid compiled `specrule-forbid` & `specrule-require` directives from living specs
  * and cached read-only external stores for proactive upfront surfacing in Living-Spec Radar
@@ -645,48 +652,4 @@ export function collectActiveGuardrailSummaries(
   }
 
   return results;
-}
-
-export function formatActiveGuardrailsContextLines(
-  rules: readonly ActiveGuardrailSummary[],
-  isZh: boolean
-): string[] {
-  if (rules.length === 0) return [];
-  const lines: string[] = [
-    isZh
-      ? `[生效机械护栏] 共 ${rules.length} 条（写代码前务必遵守）：`
-      : `[Active Guardrails] ${rules.length} mechanical rule(s) enforced at verify/finish:`
-  ];
-  for (const g of rules.slice(0, 6)) {
-    const cap = sanitizeGuardrailDisplay(g.capability, 48);
-    const pat = sanitizeGuardrailDisplay(g.pattern, 80);
-    const reason = sanitizeGuardrailDisplay(g.reason, 120);
-    const scopeTag =
-      g.scopes.length > 0
-        ? ` in ${sanitizeGuardrailDisplay(g.scopes.slice(0, 2).join(', '), 80)}${g.scopes.length > 2 ? ` (+${g.scopes.length - 2})` : ''}`
-        : '';
-    lines.push(`  - [${g.kind.toUpperCase()}][${cap}] /${pat}/${g.flags}${scopeTag} — ${reason}`);
-  }
-  if (rules.length > 6) lines.push(`  - ... (+${rules.length - 6} more)`);
-  return lines;
-}
-
-export function formatActiveGuardrailsBannerLine(
-  rules: readonly ActiveGuardrailSummary[],
-  isZh: boolean
-): string | null {
-  if (rules.length === 0) return null;
-  const compact = rules
-    .slice(0, 3)
-    .map((g) => {
-      const pat = sanitizeGuardrailDisplay(g.pattern, 60);
-      const scopeSuffix =
-        g.scopes.length > 0
-          ? ` in ${sanitizeGuardrailDisplay(g.scopes[0]!, 48)}${g.scopes.length > 1 ? ` (+${g.scopes.length - 1})` : ''}`
-          : '';
-      return `${g.kind.toUpperCase()} /${pat}/${g.flags}${scopeSuffix}`;
-    })
-    .join(' | ');
-  const more = rules.length > 3 ? ` (+${rules.length - 3})` : '';
-  return isZh ? `  [生效机械护栏] ${compact}${more}` : `  [Active Guardrails] ${compact}${more}`;
 }

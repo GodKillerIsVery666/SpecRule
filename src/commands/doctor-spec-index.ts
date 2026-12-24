@@ -466,9 +466,10 @@ export function repairSpecIndexSafely(
       if (count > 0) {
         const key = contractPathCompareKey(cleanRel);
         const prev = contractMap.get(key);
+        const prevIsV2 = prev ? (prev.counterVersion ?? 1) >= 2 : false;
         contractMap.set(key, {
           file: prev ? prev.file : cleanRel,
-          baselineTestCount: prev ? Math.max(prev.baselineTestCount, count) : count,
+          baselineTestCount: prevIsV2 ? Math.max(prev!.baselineTestCount, count) : count,
           counterVersion: 2
         });
       }
@@ -579,9 +580,10 @@ export function inspectLivingSpecsHygiene(projectRoot: string): LivingSpecsHygie
   const summary = findings
     .map((f) => `${f.capability} [${f.reasons.join(', ')}]`)
     .join('; ');
+  const firstCap = findings[0]!.capability;
   return {
     status: 'warn',
     findings,
-    detail: `Advisory SPEC_BLOAT warning (read-only; never auto-edited by --fix): ${summary} — consider consolidating redundant prose or splitting capabilities.`
+    detail: `Advisory SPEC_BLOAT warning (read-only; never auto-edited by --fix): ${summary} — Fix: run \`specrule sync --split-plan ${firstCap}\` to draft a lossless split plan (then \`specrule sync --split ${firstCap} --plan split-plan.json --dry-run\`).`
   };
 }

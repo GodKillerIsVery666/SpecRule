@@ -20,6 +20,7 @@ description: >-
 - Never create `docs/plans/`, `docs/superplans/`, or `openspec/changes/`.
 - Existing `Invariant`s auto-inject at session start and `specrule new` — preserve every one across all new & refactored code paths.
 - **Stale Changes**: If `STALE_CHANGE` appears from a previous timed-out task, NEVER waste the new task's budget redoing it — run `specrule abandon <old-id> --reason "superseded"` and start clean.
+- **Session Handoff & Governance Ops**: On a brand-new or post-compaction session, run `specrule handoff` first to recover active changes, dirty files, invariants, and guardrails; preview non-destructive adapter refreshes via `specrule update --dry-run`; install L1 commit protection via `specrule git-guard install`; resolve `SPEC_BLOAT` via `specrule sync --split-plan <cap>` → `specrule sync --split <cap> --plan split-plan.json` (or `--plan -` via stdin).
 
 ## Exact Commands (`quick` vs `full`)
 

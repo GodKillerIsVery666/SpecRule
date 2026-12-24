@@ -6,6 +6,7 @@ import {
 } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface ToolsCommandOptions {
@@ -21,7 +22,7 @@ export function getToolEnforcementTier(tool: ToolAdapterDefinition): ToolEnforce
 }
 
 export function runToolsCommand(options: ToolsCommandOptions): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const hasCfg = configExists(projectRoot);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);

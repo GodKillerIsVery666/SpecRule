@@ -5,6 +5,21 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.2] - 2026-12-24
+
+### Fixed & Hardened (4-Model Cross-Battle Hardening: Split Guardrail Conservation, Fail-Closed `riskGlobs`, Subdir Root Resolution, L1 `.probes/` Guard & Discoverability DX)
+- **Split-Aware Baseline Guardrail Conservation (`src/core/spec-guardrails-migration.ts`, `src/core/spec-guardrails.ts`)**:
+  - Eliminated false-positive `FORBID_RULE_TAMPER` / `REQUIRE_RULE_TAMPER` when running `specrule verify` / `finish` immediately after an uncommitted `specrule sync --split` that migrates guardrails into a new living spec.
+  - Enforces strict fail-closed anti-bypass boundaries: only real, non-symlinked, in-repo living specs (`specrule/` → `specs/` → `<cap>/spec.md`, excluding hidden `.dir`, unclosed fences, and scenario-less decoy shells) with identical `kind` + pattern + normalized flags and a conservative monotonic scope superset qualify as conserved migrations; also added `-c core.quotepath=false` to `git ls-tree` / `git show` so CJK capability names are never skipped.
+- **Fail-Closed `workflow.riskGlobs` & Config Root Validation (`src/core/config.ts`, `src/core/review-planner/plan-engine.ts`, `src/core/validator/change-validator.ts`, `src/commands/{doctor,update,verify,finish}`)**:
+  - Stopped silently stripping non-array `workflow.riskGlobs` (which previously downgraded `strict` risk paths to `light` with zero warnings): now supports legacy single-key `{ strict: string[] }` with an explicit deprecation warning, while rejecting extra keys, forbidden prototype keys (`__proto__`/`constructor`/`prototype`), non-object YAML roots, non-object `workflow`, or blank/NUL entries across `doctor`, `validate`, `computeReviewPlan`, `verify`, `update`, and `finish` (`INVALID_CONFIG`).
+- **Subdirectory Root Resolution Closure (`src/commands/{handoff,git-guard,tools}.ts`, `src/core/handoff.ts`)**:
+  - Wired `handoff`, `git-guard`, and `tools` to `resolveCommandProjectRoot()` so Monorepo subdirectory invocations locate the repo root cleanly without polluting `--json` stdout, filtered Monorepo `handoff` `dirtyFiles` by `relPrefix`, and added a static command-allowlist test guarding all `src/commands/*.ts` entries (explicitly keeping `init` and `uninstall` cwd-bound).
+- **Scoped L1 `git-guard` Root `.probes/` Protection (`src/core/git-guard.ts`)**:
+  - Extended L1 pre-commit guard to block both `specrule/changes/<id>/.probes` and repository-root `.probes/` directories (including Git-quoted paths containing tabs/quotes) without false-positively blocking a plain `.probes` file or nested package `.probes/` directories, preserving idempotent upgrades and chained user hooks.
+- **High-Discoverability Diagnostics, `--plan -` Stdin, `doctor --fix` Legacy `v1` Recalibration & RED Classifier Fix (`src/commands/{doctor-spec-index,update,sync}.ts`, `src/core/spec-split/{validator,executor}.ts`, `src/core/protocol.ts`, `skills/specrule-using/SKILL.md`, `src/core/red-receipt/output-classifier.ts`)**:
+  - Added actionable `specrule sync --split-plan <cap>` guidance to `doctor` `SPEC_BLOAT` warnings, printed concrete `skippedModified` / changed file paths directly in `update --dry-run` text output, added a compact `Operations & Recovery` quick-ref line (`handoff` / `update --dry-run` / `git-guard install` / `sync --split-plan`) to managed protocol & `specrule-using/SKILL.md`, added bounded fatal-UTF8 BOM-safe `--plan -` stdin support while keeping external temp paths fail-closed, fixed `doctor --fix` legacy `counterVersion: 1` baseline recalibration, and fixed `output-classifier.ts` so camelCase `.parseError` or `toThrow(SyntaxError)` code frames never false-fail RED while dotted `builtins.SyntaxError:` / `xml.etree.ElementTree.ParseError:` remain strictly caught.
+
 ## [0.12.1] - 2026-12-24
 
 ### Added & Refined (GitHub Copilot Level-2 Promotion to `verified`, CRLF-Safe Sandbox Harness & Thinking-Language Guidance)

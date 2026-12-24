@@ -155,7 +155,7 @@ export function executeSpecSplit(
   if (!sourceTargetPlan || !Array.isArray(sourceTargetPlan.requirements) || sourceTargetPlan.requirements.length === 0) {
     throw new SpecRuleError(
       'SPLIT_EMPTY_SOURCE',
-      `SPLIT_EMPTY_SOURCE: Source capability "${cap}" must retain at least 1 Requirement to avoid dangling references.`
+      `SPLIT_EMPTY_SOURCE: Source capability "${cap}" must retain at least 1 Requirement to avoid dangling references. Fix: keep a target with "capability": "${cap}" containing >=1 requirement in your plan.`
     );
   }
 
@@ -274,7 +274,7 @@ export function executeSpecSplit(
       if (!srcInv) {
         throw new SpecRuleError(
           'SPLIT_INVARIANT_MISSING',
-          `SPLIT_INVARIANT_MISSING: Invariant block for "${target.capability}" does not match any complete invariant block in "${cap}" (partial bullet truncation is forbidden).`
+          `SPLIT_INVARIANT_MISSING: Invariant block for "${target.capability}" does not match any complete invariant block in "${cap}" (partial bullet truncation is forbidden). Fix: copy each invariant block string verbatim from \`specrule sync --split-plan ${cap} --json\` without splitting multi-line bullets.`
         );
       }
       assignedInvKeys.add(key);

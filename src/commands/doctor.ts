@@ -324,15 +324,20 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
     return checks;
   }
 
-  const { config, parseError } = loadConfigSafe(projectRoot);
+  const { config, parseError, configErrors, configWarnings } = loadConfigSafe(projectRoot);
+  const configHasHardError = Boolean(parseError || configErrors.length > 0);
   checks.push({
     name: 'specrule/config.yaml',
-    status: parseError ? 'fail' : 'ok',
+    status: configHasHardError ? 'fail' : configWarnings.length > 0 ? 'warn' : 'ok',
     detail: parseError
       ? `Invalid YAML syntax: ${parseError}`
-      : 'Present and valid YAML'
+      : configErrors.length > 0
+        ? `INVALID_CONFIG: ${configErrors.join('; ')}`
+        : configWarnings.length > 0
+          ? `Valid with warning(s): ${configWarnings.join('; ')}`
+          : 'Present and valid YAML'
   });
-  if (parseError) return checks;
+  if (configHasHardError) return checks;
   const bundledSkills = loadBundledSkills();
   const localOnly = Boolean(config.workflow.localOnly);
 

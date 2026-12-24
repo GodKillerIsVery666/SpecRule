@@ -2,6 +2,7 @@ import { ansi } from '../core/ansi.js';
 import { loadConfig } from '../core/config.js';
 import { SpecRuleError } from '../core/errors.js';
 import { getGitGuardStatus, installGitGuard, uninstallGitGuard } from '../core/git-guard.js';
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { resolveLanguage } from '../i18n/index.js';
 
 export interface GitGuardCommandOptions {
@@ -14,7 +15,7 @@ export function runGitGuardCommand(
   action: string,
   options: GitGuardCommandOptions = {}
 ): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
   const isZh = lang === 'zh-CN';

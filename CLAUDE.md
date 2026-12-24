@@ -13,5 +13,6 @@ This repository uses **SpecRule** (SDD Spec-Driven Governance × Disciplined TDD
 - **Git Worktree**: Optional for parallel or risky refactors.
 - **Debugging (`specrule-debug`)**: Confirm root cause with evidence before fixing; escalate after 3 failed attempts.
 - **Tiered Verification & Review (`specrule-review`)**: `finish` verifies RED conservation, `[Sn]` traceability, Diff-to-Test negative coverage, `specrule-forbid` guardrails, and living-spec `contractTests` (reusing fresh unchanged `verify` fingerprints). `light`/`standard` auto-close on 0 findings; `strict` requires 1 probe file (blind, 2-4 cases, <=12 assertions, <=150 lines) in `.probes/` via `specrule probe <id>` (`PROBE_EVIDENCE_REQUIRED`) before `finish`.
+- **Operations & Recovery**: Resume after compaction/new session via `specrule handoff`; preview safe adapter refreshes via `specrule update --dry-run`; enable L1 pre-commit guard via `specrule git-guard install`; split `SPEC_BLOAT` living specs via `specrule sync --split-plan <cap>`.
 - **Compact Phase Card**: Follow the `<=12`-line Phase Card printed by `specrule new`; only read full `SKILL.md` on demand.
 <!-- SPECRULE:END -->

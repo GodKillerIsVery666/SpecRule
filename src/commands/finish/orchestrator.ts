@@ -8,7 +8,7 @@ import {
   getChangeSummary,
   isBlockingDeferItem
 } from '../../core/change-manager.js';
-import { configExists, loadConfig } from '../../core/config.js';
+import { configExists, loadConfigSafe } from '../../core/config.js';
 import { computeArtifactsFingerprint } from '../../core/fingerprint.js';
 import {
   CHANGE_META_FILE,
@@ -52,11 +52,22 @@ export async function runFinishCommand(
   options: FinishCommandOptions
 ): Promise<void> {
   const projectRoot = resolveCommandProjectRoot(options.cwd);
-  const config = loadConfig(projectRoot);
+  const { config, parseError, configErrors } = loadConfigSafe(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
 
   if (!configExists(projectRoot)) {
     console.error(ansi.red(t(lang, 'notInitialized')));
+    process.exitCode = 1;
+    return;
+  }
+
+  if (parseError || configErrors.length > 0) {
+    const msg = `INVALID_CONFIG: ${parseError ?? configErrors.join('; ')}`;
+    if (options.json) {
+      console.log(JSON.stringify({ finished: false, error: { code: 'INVALID_CONFIG', message: msg } }, null, 2));
+    } else {
+      console.error(ansi.red(`✖ ${msg}`));
+    }
     process.exitCode = 1;
     return;
   }

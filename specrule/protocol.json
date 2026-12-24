@@ -18,7 +18,7 @@
     ".agents/skills/specrule-review/references/quality-reviewer-prompt.md": "e3bc2db6e24c266d7d98924939646550993e276a393212c03cd2f3e2d69976a6",
     ".agents/skills/specrule-review/references/spec-reviewer-prompt.md": "9073bf2180174503d753db5675cb78c5340d08e4e619f3de0bf73a5a519a9589",
     ".agents/skills/specrule-tdd/SKILL.md": "be839582466edc88e7d8656624a7020aac292042f48edfaa5915c37473e188c7",
-    ".agents/skills/specrule-using/SKILL.md": "657b3ca204e1fe2a487c301560bbdd0b3e5798064198b40852f3ab9d8f95fa16",
+    ".agents/skills/specrule-using/SKILL.md": "ee855d902b9441d97d874a6fb410969c002bddcb59d157135b36c9e30401029a",
     ".agents/skills/specrule-verify/SKILL.md": "0955e4673d9aa9718b5eeb7a39f90ccf6eedd45a7ec8b06d9a7240d377c368b3",
     ".agents/skills/specrule-worktree/SKILL.md": "24b518907a2439a435175c1064bb890e12bb6c38b4a3e107d4cc605b60480bc4",
     ".claude/skills/specrule-archive/SKILL.md": "fa9f1b3d83a879f61a2732747641d4e18f04a86e11e7aa2b7c4ad56abf2299c7",
@@ -32,7 +32,7 @@
     ".claude/skills/specrule-review/references/quality-reviewer-prompt.md": "e3bc2db6e24c266d7d98924939646550993e276a393212c03cd2f3e2d69976a6",
     ".claude/skills/specrule-review/references/spec-reviewer-prompt.md": "9073bf2180174503d753db5675cb78c5340d08e4e619f3de0bf73a5a519a9589",
     ".claude/skills/specrule-tdd/SKILL.md": "be839582466edc88e7d8656624a7020aac292042f48edfaa5915c37473e188c7",
-    ".claude/skills/specrule-using/SKILL.md": "657b3ca204e1fe2a487c301560bbdd0b3e5798064198b40852f3ab9d8f95fa16",
+    ".claude/skills/specrule-using/SKILL.md": "ee855d902b9441d97d874a6fb410969c002bddcb59d157135b36c9e30401029a",
     ".claude/skills/specrule-verify/SKILL.md": "0955e4673d9aa9718b5eeb7a39f90ccf6eedd45a7ec8b06d9a7240d377c368b3",
     ".claude/skills/specrule-worktree/SKILL.md": "24b518907a2439a435175c1064bb890e12bb6c38b4a3e107d4cc605b60480bc4"
   }

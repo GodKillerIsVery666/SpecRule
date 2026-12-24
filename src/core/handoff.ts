@@ -124,10 +124,13 @@ function readGitReadOnlySnapshot(projectRoot: string): {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     });
-    for (const line of raw.split(/\r?\n/)) {
+    for (const rawLine of raw.split('\n')) {
+      const line = rawLine.replace(/\r$/, '');
       if (!line.trim()) continue;
-      dirtyFiles.push(line.trim());
       const p = parsePorcelainPath(line, gitCtx.relPrefix);
+      if (!gitCtx.relPrefix || p) {
+        dirtyFiles.push(line.trim());
+      }
       if (p) dirtyPaths.push(p);
     }
   } catch {}

@@ -24,12 +24,22 @@ function extractEsmMissingExportFromLine(rawLine: string): MissingEsmExportMatch
   return null;
 }
 
+const FATAL_SYNTAX_CLASS_RE = /\b(?:SyntaxError|IndentationError|ParseError)\b/;
+const FATAL_SYNTAX_HEADER_RE = /\b(?:SyntaxError|IndentationError|ParseError)\s*:/;
+const FATAL_UNEXPECTED_TOKEN_RE = /\bUnexpected token\b/i;
+
+function hasFatalSyntaxKeyword(text: string): boolean {
+  return FATAL_SYNTAX_CLASS_RE.test(text) || FATAL_UNEXPECTED_TOKEN_RE.test(text);
+}
+
 function isNonFatalSyntaxMentionLine(cleanLine: string): boolean {
   // Never exempt lines that contain an actual runtime/compiler syntax error header (`SyntaxError:`,
   // `ParseError:`, `IndentationError:`) or bare `Unexpected token` outside quoted source literals.
   const trimmed = cleanLine.trim();
-  // 1. Vitest/Jest numbered code-frame snippets (`  63|   "SyntaxError: ..."`):
-  //    Exempt ONLY when the syntax keyword sits inside a quoted string/comment, NEVER a bare `12 | ParseError: ...`!
+  // 1. Vitest/Jest numbered code-frame snippets (`  63|   "SyntaxError: ..."` or
+  //    `> 12 | expect(() => parse(bad)).toThrow(SyntaxError);`):
+  //    Exempt when the stripped code frame has NO actual `SyntaxError:`/`ParseError:`/`IndentationError:`
+  //    header and NO bare `Unexpected token`.
   const codeFrameMatch = trimmed.match(/^(?:>\s*)?\d+\s*\|(.*)$/);
   if (codeFrameMatch) {
     const frameBody = codeFrameMatch[1] ?? '';
@@ -37,7 +47,7 @@ function isNonFatalSyntaxMentionLine(cleanLine: string): boolean {
       stripCommentsPreservingLiterals(frameBody, 'c-family'),
       'c-family'
     );
-    return !/\b(?:SyntaxError|IndentationError|ParseError|Unexpected token)\b/i.test(frameCodeOnly);
+    return !FATAL_SYNTAX_HEADER_RE.test(frameCodeOnly) && !FATAL_UNEXPECTED_TOKEN_RE.test(frameCodeOnly);
   }
   // 2. Failing test-title headers (`FAIL tests/parser.test.ts > throws SyntaxError on invalid JSON`):
   //    MUST NOT start with `FAIL SyntaxError` / `✖ SyntaxError` or contain `SyntaxError:` / `Unexpected token|end of input|identifier|EOF`!
@@ -94,7 +104,7 @@ export function classifyRedOutput(
     if (isNonFatalSyntaxMentionLine(cleanLine)) {
       continue;
     }
-    if (/\b(?:SyntaxError|IndentationError|ParseError|Unexpected token)\b/i.test(cleanLine)) {
+    if (hasFatalSyntaxKeyword(cleanLine)) {
       hasFatalSyntaxError = true;
       break;
     }

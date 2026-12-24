@@ -1,5 +1,6 @@
 import { ansi } from '../core/ansi.js';
 import { loadConfig } from '../core/config.js';
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import {
   buildHandoffSummary,
   renderHandoffMarkdown,
@@ -19,7 +20,7 @@ export function runHandoffCommand(
   changeId?: string,
   options: HandoffCommandOptions = {}
 ): void {
-  const projectRoot = options.cwd ?? process.cwd();
+  const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
   const isZh = lang === 'zh-CN';

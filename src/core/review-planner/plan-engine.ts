@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ReviewTier } from '../../types.js';
-import { loadConfig } from '../config.js';
+import { loadConfigSafe } from '../config.js';
 import { SpecRuleError } from '../errors.js';
 import type { resolveGitProjectContext, resolveVerifiedBaselineDiffRange } from '../git-commits.js';
 import { getChangeDir } from '../paths.js';
@@ -59,7 +59,14 @@ export function computeReviewPlanWithPaths(
     throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
   }
 
-  const config = loadConfig(projectRoot);
+  const { config, parseError, configErrors } = loadConfigSafe(projectRoot);
+  if (parseError || configErrors.length > 0) {
+    const detail = parseError ?? configErrors.join('; ');
+    throw new SpecRuleError(
+      'INVALID_CONFIG',
+      `INVALID_CONFIG: Refusing to compute review plan while specrule/config.yaml has invalid security configuration (${detail}).`
+    );
+  }
   const meta = readChangeMetadata(changeDir, changeId);
   const snapshot = inspectWorkspaceChanges(projectRoot, {
     changeId,

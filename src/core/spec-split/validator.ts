@@ -87,17 +87,97 @@ export function loadSpecIndexStrict(projectRoot: string): SpecIndexFile {
   };
 }
 
+const MAX_SPLIT_PLAN_BYTES = 5 * 1024 * 1024;
+
+function readStdinBounded(maxBytes: number): Buffer {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  const buf = Buffer.allocUnsafe(64 * 1024);
+  for (;;) {
+    let bytesRead = 0;
+    try {
+      bytesRead = fs.readSync(0, buf, 0, buf.length, null);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'EAGAIN' || code === 'EINTR') continue;
+      if (code === 'EOF') break;
+      throw err;
+    }
+    if (bytesRead <= 0) break;
+    total += bytesRead;
+    if (total > maxBytes) {
+      throw new SpecRuleError(
+        'INVALID_SPLIT_PLAN',
+        `Split plan on stdin exceeds ${maxBytes} bytes.`
+      );
+    }
+    chunks.push(Buffer.from(buf.subarray(0, bytesRead)));
+  }
+  return Buffer.concat(chunks, total);
+}
+
+function decodeStrictUtf8StripBom(rawBytes: Buffer, sourceLabel: string): string {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
+  } catch (err) {
+    throw new SpecRuleError(
+      'INVALID_SPLIT_PLAN',
+      `Invalid UTF-8 encoding in split plan "${sourceLabel}": ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  return text.startsWith('\uFEFF') ? text.slice(1) : text;
+}
+
 export function loadSplitPlanFromFile(projectRoot: string, planFilePath: string): SpecSplitPlan {
-  const absPlan = path.isAbsolute(planFilePath)
-    ? path.resolve(planFilePath)
-    : path.resolve(projectRoot, planFilePath);
-  assertSafeProjectPath(projectRoot, absPlan);
-  if (!fs.existsSync(absPlan) || !fs.statSync(absPlan).isFile()) {
-    throw new SpecRuleError('PLAN_NOT_FOUND', `Split plan file not found: "${planFilePath}".`);
+  let rawJson: string;
+  const isStdin = planFilePath.trim() === '-';
+  if (isStdin) {
+    let rawBytes: Buffer;
+    try {
+      rawBytes = readStdinBounded(MAX_SPLIT_PLAN_BYTES);
+    } catch (err) {
+      if (err instanceof SpecRuleError) throw err;
+      throw new SpecRuleError(
+        'INVALID_SPLIT_PLAN',
+        `Failed to read split plan from stdin ("--plan -"): ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+    rawJson = decodeStrictUtf8StripBom(rawBytes, '-');
+    if (!rawJson.trim()) {
+      throw new SpecRuleError(
+        'INVALID_SPLIT_PLAN',
+        'Empty split plan on stdin ("--plan -"). Pipe JSON from `specrule sync --split-plan <cap> --json` or pass an in-repo file path such as `--plan split-plan.json`.'
+      );
+    }
+  } else {
+    const absPlan = path.isAbsolute(planFilePath)
+      ? path.resolve(planFilePath)
+      : path.resolve(projectRoot, planFilePath);
+    try {
+      assertSafeProjectPath(projectRoot, absPlan);
+    } catch (err) {
+      const base = err instanceof Error ? err.message : String(err);
+      throw new SpecRuleError(
+        'ADAPTER_SYMLINK_ESCAPE',
+        `${base} Split plan files MUST reside inside the repository root (e.g. \`--plan split-plan.json\`) or be piped via stdin (\`--plan -\`).`
+      );
+    }
+    if (!fs.existsSync(absPlan) || !fs.statSync(absPlan).isFile()) {
+      throw new SpecRuleError('PLAN_NOT_FOUND', `Split plan file not found: "${planFilePath}".`);
+    }
+    const stat = fs.statSync(absPlan);
+    if (stat.size > MAX_SPLIT_PLAN_BYTES) {
+      throw new SpecRuleError(
+        'INVALID_SPLIT_PLAN',
+        `Split plan file "${planFilePath}" exceeds ${MAX_SPLIT_PLAN_BYTES} bytes.`
+      );
+    }
+    rawJson = decodeStrictUtf8StripBom(fs.readFileSync(absPlan), planFilePath);
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(absPlan, 'utf8'));
+    parsed = JSON.parse(rawJson);
   } catch (err) {
     throw new SpecRuleError(
       'INVALID_SPLIT_PLAN',

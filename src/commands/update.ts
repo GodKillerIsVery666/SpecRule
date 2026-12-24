@@ -36,11 +36,11 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     return;
   }
 
-  const { config, parseError } = loadConfigSafe(projectRoot);
-  if (parseError) {
+  const { config, parseError, configErrors, configWarnings } = loadConfigSafe(projectRoot);
+  if (parseError || configErrors.length > 0) {
     emitError(
       'INVALID_CONFIG',
-      `✖ Invalid YAML syntax in specrule/config.yaml: ${parseError}. Fix it before running \`specrule update\`.`
+      `✖ Invalid specrule/config.yaml: ${parseError ?? configErrors.join('; ')}. Fix it before running \`specrule update\`.`
     );
     return;
   }
@@ -122,16 +122,17 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
       unchanged: installResult.unchangedFiles ?? [],
       skippedModified: installResult.skippedModifiedFiles ?? [],
       pruned: installResult.prunedPaths,
-      warnings: installResult.warnings
+      warnings: [...configWarnings, ...installResult.warnings]
     };
     if (options.json) {
       console.log(JSON.stringify(payload, null, 2));
       return;
     }
     const lang = resolveLanguage(config.language, options.lang);
+    const isZh = lang === 'zh-CN';
     console.log(
       ansi.cyan(
-        lang === 'zh-CN'
+        isZh
           ? 'ℹ [Dry-Run 预演] 未写入任何文件 — 计划更新摘要：'
           : 'ℹ [Dry-Run] No files written — planned update summary:'
       )
@@ -139,7 +140,21 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     console.log(
       `  created=${payload.created.length}, updated=${payload.updated.length}, unchanged=${payload.unchanged.length}, skippedModified=${payload.skippedModified.length}, pruned=${payload.pruned.length}`
     );
-    for (const warn of installResult.warnings) {
+    const printBucket = (label: string, items: string[]) => {
+      if (items.length === 0) return;
+      console.log(`  ${label} (${items.length}):`);
+      for (const rel of items.slice(0, 20)) {
+        console.log(`    - ${rel}`);
+      }
+      if (items.length > 20) {
+        console.log(`    - ... (+${items.length - 20} more; use --json for full list)`);
+      }
+    };
+    printBucket(isZh ? '受保护跳过 (skippedModified)' : 'Protected skipped (skippedModified)', payload.skippedModified);
+    printBucket(isZh ? '计划新建 (created)' : 'Planned create (created)', payload.created);
+    printBucket(isZh ? '计划更新 (updated)' : 'Planned update (updated)', payload.updated);
+    printBucket(isZh ? '计划清理 (pruned)' : 'Planned prune (pruned)', payload.pruned);
+    for (const warn of payload.warnings) {
       console.warn(ansi.yellow(`  ! ${warn}`));
     }
     return;
@@ -166,7 +181,7 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
           unchanged: installResult.unchangedFiles ?? [],
           skippedModified: installResult.skippedModifiedFiles ?? [],
           pruned: installResult.prunedPaths,
-          warnings: [...installResult.warnings, ...storeRes.warnings],
+          warnings: [...configWarnings, ...installResult.warnings, ...storeRes.warnings],
           storesOk: storeRes.ok
         },
         null,
