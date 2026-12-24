@@ -50,18 +50,16 @@ afterEach(() => {
 });
 
 describe('v0.10.0 Part A: 0.n.x policy, out-of-repo JVM launcher, Maven native probe, and 3-OS JVM CI', () => {
-  it('[S1] establishes permanent 0.n.x rolling milestone policy with zero pre-1.0 promises across README and SECURITY', () => {
+  it('[S1] keeps README and SECURITY free of pre-1.0 promises and keeps SECURITY aligned with backward-compatible contracts', () => {
     const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8');
     const securityMd = fs.readFileSync(path.join(repoRoot, 'SECURITY.md'), 'utf8');
 
     expect(readmeZh).not.toMatch(/`?1\.0`?\s*前/);
     expect(readmeEn).not.toMatch(/pre-`?1\.0`?/i);
-    expect(readmeZh).toContain('0.n.x');
-    expect(readmeEn).toContain('0.n.x');
-    expect(securityMd).toContain('0.n.x');
-    expect(readmeZh).toMatch(/公开契约|稳定契约/);
-    expect(readmeEn).toMatch(/stable.*contract/i);
+    expect(readmeZh).not.toContain('永久 `0.n.x`');
+    expect(readmeEn).not.toContain('Permanent `0.n.x`');
+    expect(securityMd).toMatch(/backward-compatible/i);
   });
 
   it('[S2] wires hardened out-of-repo JVM shell:false launcher with env stripping into compiled specializers', () => {
