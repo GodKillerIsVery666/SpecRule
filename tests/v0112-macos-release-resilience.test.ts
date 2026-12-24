@@ -85,7 +85,7 @@ describe('v0.11.2 release.yml fail-closed macOS runner-starvation resilience', (
         jobs: [
           { name: 'Cross-platform Release Gate (ubuntu-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GH-1', steps: [{}] },
           { name: 'Cross-platform Release Gate (windows-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GH-2', steps: [{}] },
-          { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] }
+          { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T00:15:00Z', completed_at: '2026-12-24T00:30:01Z' }
         ]
       })
     ).toBe('STARVED_CONFIRMED');
@@ -115,7 +115,7 @@ describe('v0.11.2 release.yml fail-closed macOS runner-starvation resilience', (
       runClassifier({
         total_count: 150,
         jobs: [
-          { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] }
+          { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T00:15:00Z', completed_at: '2026-12-24T00:30:01Z' }
         ]
       })
     ).toMatch(/^FAIL_CLOSED:/);

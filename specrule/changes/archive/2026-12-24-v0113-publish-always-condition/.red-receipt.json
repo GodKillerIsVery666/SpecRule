@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "changeId": "v0113-publish-always-condition",
+  "recordedAt": "2026-12-24T00:36:37.842Z",
+  "command": "npx vitest run tests/v0113-publish-always-guard.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "fadc7d652006f452",
+  "baseShaAtRed": "28dff0f1c96ddc7a79a5ee309858f5447253cfb1",
+  "failedCount": 2,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0113-publish-always-guard.test.ts:\u001b[2m99:7\u001b[22m\u001b[39m\n    \u001b[90m 97|\u001b[39m         ]\n    \u001b[90m 98|\u001b[39m       })\n    \u001b[90m 99|\u001b[39m     )\u001b[33m.\u001b[39m\u001b[34mtoMatch\u001b[39m(\u001b[36m/^FAIL_CLOSED:/\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m       \u001b[31m^\u001b[39m\n    \u001b[90m100|\u001b[39m\n    \u001b[90m101|\u001b[39m     // 3. Negative: missing created_at/completed_at timestamps -> FAIL…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m2 failed\u001b[39m\u001b[22m\u001b[90m (2)\u001b[39m\n\u001b[2m   Start at \u001b[22m 08:36:37\n\u001b[2m   Duration \u001b[22m 603ms\u001b[2m (tests 62%, import 22%, transform 14%, worker 2%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0113-publish-always-guard.test.ts",
+      "sha256": "351bf2149e2abaec66271dc5f37c90a2b6b7b23b11039f9aceb180c83682f0bf",
+      "assertionCount": 12,
+      "blocks": [
+        {
+          "id": "[S1] uses always() instead of !cancelled() on publish.if and locks 0.11.3 version manifests",
+          "normalizedBody": "it('[S1] uses always() instead of !cancelled() on publish.if and locks 0.11.3 version manifests', () => { const relRaw = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'); const rel = YAML.parse(relRaw) as Record<string, any>; const pubIf = String(rel.jobs?.publish?.if ?? ''); expect(pubIf).toContain('always()'); expect(pubIf).not.toContain('!cancelled()'); expect(pubIf).toContain(\"needs.verify.result == 'success'\"); expect(pubIf).toContain(\"needs.verify-macos.result == 'cancelled'\"); const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { version: string; }; const claudePlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const zcodePlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.zcode-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const qoderPlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8') ) as { version: string }; expect(pkg.version).toMatch(/^0\\.11\\.(?:[3-9]|\\d{2,})$/); expect(claudePlugin.version).toBe(pkg.version); expect(zcodePlugin.version).toBe(pkg.version); expect(qoderPlugin.version).toBe(pkg.version); })",
+          "assertionTokens": [
+            "expect(pubIf).toContain('always()')",
+            "expect(pubIf).not.toContain('!cancelled()')",
+            "expect(pubIf).toContain(\"needs.verify.result == 'success'\")",
+            "expect(pubIf).toContain(\"needs.verify-macos.result == 'cancelled'\")",
+            "expect(pkg.version).toMatch(/^0\\.11\\.(?:[3-9]|\\d{2,})$/)",
+            "expect(claudePlugin.version).toBe(pkg.version)",
+            "expect(zcodePlugin.version).toBe(pkg.version)",
+            "expect(qoderPlugin.version).toBe(pkg.version)"
+          ],
+          "headerContext": "it('[S1] uses always() instead of !cancelled() on publish.if and locks 0.11.3 version manifests', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] confirms >=10m unbooted queue starvation while rejecting short manual cancels and missing timestamps",
+          "normalizedBody": "it('[S2] confirms >=10m unbooted queue starvation while rejecting short manual cancels and missing timestamps', () => { const relRaw = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'); const rel = YAML.parse(relRaw) as Record<string, any>; const publishSteps: Array<Record<string, any>> = rel.jobs?.publish?.steps ?? []; const gateStep = publishSteps.find((s) => String(s.id ?? '') === 'macos_gate'); const gateRun = String(gateStep?.run ?? ''); const match = gateRun.match(/VERDICT=\\$\\(node -e '([\\s\\S]*?)' \"\\$\\{JOBS_FILE\\}\" \"\\$\\{MACOS_JOB_NAME\\}\"\\)/); expect(match?.[1]).toBeTruthy(); const runClassifier = (payload: unknown): string => { const tmp = path.join(os.tmpdir(), `sr-v0113-jobs-${Date.now()}-${Math.random().toString(16).slice(2)}.json`); tmpFiles.push(tmp); fs.writeFileSync(tmp, JSON.stringify(payload), 'utf8'); return execFileSync( process.execPath, ['-e', match![1]!, tmp, 'Cross-platform Release Gate (macos-latest, Node 22)'], { encoding: 'utf8' } ).trim(); }; expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T00:15:00Z', completed_at: '2026-12-24T00:30:01Z' } ] }) ).toBe('STARVED_CONFIRMED'); expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T00:15:00Z', completed_at: '2026-12-24T00:15:30Z' } ] }) ).toMatch(/^FAIL_CLOSED:/); expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] } ] }) ).toMatch(/^FAIL_CLOSED:/); })",
+          "assertionTokens": [
+            "expect(match?.[1]).toBeTruthy()",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T00:15:00Z', completed_at: '2026-12-24T00:30:01Z' } ] }) ).toBe('STARVED_CONFIRMED')",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T00:15:00Z', completed_at: '2026-12-24T00:15:30Z' } ] }) ).toMatch(/^FAIL_CLOSED:/)",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] } ] }) ).toMatch(/^FAIL_CLOSED:/)"
+          ],
+          "headerContext": "it('[S2] confirms >=10m unbooted queue starvation while rejecting short manual cancels and missing timestamps', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import YAML from 'yaml'"
+      ],
+      "importedIdentifiers": [
+        "YAML",
+        "afterEach",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "it",
+        "os",
+        "path"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import YAML from 'yaml' const repoRoot = path.resolve(process.cwd()) const tmpFiles: string[] = [] afterEach(() => { while (tmpFiles.length > 0) { fs.rmSync(tmpFiles.pop()!, { force: true }) } }) describe('v0.11.3 release.yml publish always() condition & min queue-starvation duration guard', () => { <<SR_BLOCK:[S1] uses always() instead of !cancelled() on publish.if and locks 0.11.3 version manifests>> <<SR_BLOCK:[S2] confirms >=10m unbooted queue starvation while rejecting short manual cancels and missing timestamps>> })"
+    }
+  ]
+}

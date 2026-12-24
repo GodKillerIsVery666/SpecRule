@@ -326,7 +326,7 @@ jobs:
   publish:
     name: Publish npm & GitHub Release
     needs: [verify, verify-macos]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled') }}
+    if: ${{ always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled') }}
     runs-on: ubuntu-latest
     steps:
       - name: Verify macOS Gate Result (Fail-Closed Against Mid-Run Cancel/Timeout)
@@ -384,10 +384,13 @@ jobs:
               }
               const runner = job.runner_name ? String(job.runner_name).trim() : "";
               const stepCount = Array.isArray(job.steps) ? job.steps.length : -1;
-              if (job.conclusion === "cancelled" && runner === "" && stepCount === 0) {
+              const createdMs = Date.parse(job.created_at || "");
+              const completedMs = Date.parse(job.completed_at || "");
+              const queuedMs = Number.isFinite(createdMs) && Number.isFinite(completedMs) ? completedMs - createdMs : -1;
+              if (job.conclusion === "cancelled" && runner === "" && stepCount === 0 && queuedMs >= 600000) {
                 console.log("STARVED_CONFIRMED");
               } else {
-                console.log(`FAIL_CLOSED:conclusion=${job.conclusion},runner=${runner},steps=${stepCount}`);
+                console.log(`FAIL_CLOSED:conclusion=${job.conclusion},runner=${runner},steps=${stepCount},queuedMs=${queuedMs}`);
               }
             ' "${JOBS_FILE}" "${MACOS_JOB_NAME}")
             echo "[macos_gate ${attempt}/5] verdict: ${VERDICT}"

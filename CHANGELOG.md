@@ -5,6 +5,14 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.3] - 2026-12-24
+
+### Fixed (GitHub Actions `publish.if` `always()` Evaluation & Minimum Queue-Starvation Duration Guard)
+- **Fix Downstream `publish` Skip on Upstream `cancelled` (`.github/workflows/release.yml`, `tests/v0113-publish-always-guard.test.ts`)**:
+  - Replaced `!cancelled()` with `always()` in `publish.if` (`always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled')`) because GitHub Actions evaluates `!cancelled()` as `false` whenever any upstream `needs` job finishes `cancelled` (which caused Release #54's `publish` job to be skipped even after Linux + Windows passed 100%).
+  - Tightened `publish`'s fail-closed `macos_gate` API classifier to additionally require `completed_at - created_at >= 600000` ms (10+ minutes of unbooted queue wait with empty `runner_name` and `0` steps), preventing short manual cancellations or missing timestamps from ever bypassing the gate.
+  - **Consolidated Release**: Delivers all `v0.11.0`–`v0.11.3` features (Qoder `0.6.11` / DSH `0.3.0-rc.4` / ZCode `4.2.1` Level-2 promotions to `9 verified + 15 community`, read-only `specrule handoff`, opt-in L1 `specrule git-guard`, opt-in `workflow.guardDestructiveGit`, bilingual README dynamic 25-command lock, and resilient 3-OS release gating) together with the inaugural official `specrule` npm package publish.
+
 ## [0.11.2] - 2026-12-24
 
 ### Fixed (Fail-Closed macOS Runner-Starvation Resilience in Release Pipeline & Consolidated First npm/GitHub Release)

@@ -1,0 +1,30 @@
+id: v0113-publish-always-condition
+title: V0113 Publish Always Condition
+mode: full
+phase: archive
+createdAt: 2026-12-24T00:35:57.465Z
+updatedAt: 2026-12-24T00:41:38.133Z
+baseSha: 28dff0f1c96ddc7a79a5ee309858f5447253cfb1
+baseTree: 897beb6e60bb747da392140bd617318f50bcd161
+verifiedAt: 2026-12-24T00:41:04.246Z
+verifiedFingerprint: 732c9a5b4c0c31cd
+verifiedArtifactsFingerprint: d306b38fd35ebf83
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-24T00:36:37.842Z
+  prodFingerprintAtRed: fadc7d652006f452
+  testFiles:
+    - tests/v0113-publish-always-guard.test.ts
+  failedCount: 2
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 732c9a5b4c0c31cd
+  artifactsFingerprint: d306b38fd35ebf83
+  updatedAt: 2026-12-24T00:41:30.507Z
+  notes: "四模型圆桌v87全票4/4 GO，真实API载荷核实Release #54
+    created_at/completed_at相距900000ms，81/81测试套件全绿。"

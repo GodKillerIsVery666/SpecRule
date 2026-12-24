@@ -1137,6 +1137,17 @@ The system SHALL provide reproducible npm publishing automation with tarball int
 - **WHEN** 直接执行嵌入在 `.github/workflows/release.yml` `publish` 首步的 Node 分类脚本，分别输入“精确唯一 0 步空 runner 队列取消”正向载荷与“中途 30m 超时（有 runner/steps）”、“真实 failure”、“分页截断（total_count > jobs.length）”、“非唯一/缺失 job”、“仍 in_progress”五类负向载荷
 - **THEN** 仅正向载荷返回 `STARVED_CONFIRMED`；全部五类负向载荷分别返回 `RETRY:` 或 `FAIL_CLOSED:`，绝不误放行
 
+### Requirement: publish 条件采用 always() 配合最小排队时长防人工短时取消绕过
+`.github/workflows/release.yml` 中 `publish.if` MUST 使用 `always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled')`（禁止使用在上游 `cancelled` 时恒为 `false` 的 `!cancelled()`），同时 `macos_gate` 分类器 MUST 额外校验 `completed_at - created_at >= 600000`（>=10 分钟队列超时），对短时人工取消（如 30 秒）或缺失时间戳严格返回 `FAIL_CLOSED:`。
+
+#### Scenario [S1]: publish.if 使用 always() 而非 !cancelled() 且全仓锁定 0.11.3
+- **WHEN** 解析 `.github/workflows/release.yml` 与全仓版本清单
+- **THEN** `publish.if` 包含 `always() &&` 且不包含 `!cancelled()`，全仓版本锁死为 `0.11.3`
+
+#### Scenario [S2]: macos_gate 放行 15 分钟平台排队取消并严格阻断短时人工取消与无效时间戳
+- **WHEN** 向嵌入的 `macos_gate` Node 分类器分别输入 15m01s（901s）零步无 runner 排队取消载荷，以及 30s 短时人工取消、缺少 `created_at`/`completed_at` 两类负向载荷
+- **THEN** 901s 平台排队取消返回 `STARVED_CONFIRMED`，30s 短时取消与缺失时间戳均返回 `FAIL_CLOSED:`
+
 ### Invariant: 全链路 SDD×TDD 确定性门禁（RED 守恒、唯一 `[Sn]` 追溯、契约测试防删、`strict` 盲探针与 `specHash`）不得被静默绕过，且所有命令与 Hook 必须跨 Windows/macOS/Linux 原生运行。
 
 ### Invariant: 确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。
@@ -1209,3 +1220,5 @@ The system SHALL provide reproducible npm publishing automation with tarball int
 ### Invariant: L1 Git 守卫零覆盖且 handoff 绝对只读
 
 ### Invariant: 绝不因弹性机制放行任何真实 macOS 失败或中途超时
+
+### Invariant: always() 绝不弱化人工取消与真实失败防线

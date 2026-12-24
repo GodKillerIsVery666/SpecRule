@@ -1,7 +1,7 @@
 {
   "name": "specrule",
   "displayName": "SpecRule",
-  "version": "0.11.2",
+  "version": "0.11.3",
   "description": "SDD x TDD deterministic engineering framework for AI coding agents — executable living specs, mechanically verified TDD RED receipts, scenario traceability, risk-tiered review, and isolated adversarial probes.",
   "descriptionZh": "面向 AI 编程智能体的 SDD × TDD 确定性工程规范引擎（活规范、可机检 TDD、场景追溯与高危盲探针）。",
   "author": {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-24T00:00:06.741Z",
+  "updatedAt": "2026-12-24T00:41:38.145Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -260,6 +260,7 @@
         "零原生依赖、零循环依赖与确定性安全守恒",
         "L1 Git 守卫零覆盖且 handoff 绝对只读",
         "绝不因弹性机制放行任何真实 macOS 失败或中途超时",
+        "always() 绝不弱化人工取消与真实失败防线",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -340,7 +341,8 @@
         "零仓库污染只读交接命令 specrule handoff: `specrule handoff [change-id]` MUST 以严格只读方式汇总活跃变更阶段、任务进度、`evidenceStatus`、`specHash` 与验证指纹新鲜度、活规范不变量、Git 工作区脏文件概览与下一步建议，默认输出至 stdout（支持 `...",
         "跨宿主可选 L1 Git pre-commit 护栏（绝不覆盖用户既有钩子）: `specrule git-guard <install|uninstall|status>` MUST 通过可幂等卸载的托管标记段为普通 Git 仓库安装跨平台 `pre-commit` 守卫（拦截提交 `specrule/changes/*/.probes/*`、`do...",
         "PreToolUse 显式可选危险 Git 命令护栏: `workflow.guardDestructiveGit`（默认 `false`）在 `specrule/config.yaml` 显式设为 `true` 时，`hooks/pre-tool-guard.mjs` MUST 拦截高危不可逆 Git 命令（`git rese...",
-        "Release 流水线 macOS 队列饿死与真实失败权威 fail-closed 分离: `.github/workflows/release.yml` MUST 保持受支持的 `macos-latest` 镜像并将 macOS 验证拆为独立 Job `verify-macos`（`needs: wait-for-ci`、`ref: ${{ needs.wait..."
+        "Release 流水线 macOS 队列饿死与真实失败权威 fail-closed 分离: `.github/workflows/release.yml` MUST 保持受支持的 `macos-latest` 镜像并将 macOS 验证拆为独立 Job `verify-macos`（`needs: wait-for-ci`、`ref: ${{ needs.wait...",
+        "publish 条件采用 always() 配合最小排队时长防人工短时取消绕过: `.github/workflows/release.yml` 中 `publish.if` MUST 使用 `always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'su..."
       ],
       "keywords": [
         "--all-slices",
@@ -438,6 +440,7 @@
         "0.10.3",
         "0.10.x",
         "0.11.2",
+        "0.11.3",
         "0.n.x",
         "1.0",
         "100",
@@ -484,6 +487,7 @@
         "allow",
         "allownoredreason",
         "allownoredreasonatreview",
+        "always",
         "ancestor",
         "ancestors",
         "anchor",
@@ -580,6 +584,7 @@
         "calc.ts",
         "cancel",
         "cancel-in-progress",
+        "cancelled",
         "canonicalreporoot",
         "capability",
         "cards",
@@ -637,6 +642,8 @@
         "compare",
         "compatibility",
         "compiled",
+        "completed",
+        "completed_at",
         "computeartifactsfingerprint",
         "computedifftotestaudit",
         "computedtier",
@@ -673,6 +680,8 @@
         "create",
         "createchange",
         "createchangeworktree",
+        "created",
+        "created_at",
         "createdefaultconfig",
         "createhmac",
         "critical",
@@ -1014,6 +1023,7 @@
         "macos",
         "macos-13",
         "macos-latest",
+        "macos_gate",
         "main",
         "managed",
         "managed-block.ts",
@@ -1213,6 +1223,7 @@
         "prunable",
         "pruning",
         "publish",
+        "publish.if",
         "publishing",
         "pull",
         "pull_request",
@@ -1749,6 +1760,7 @@
         "废弃变更与工作树切片的原子",
         "探针执行信任边界与升级防覆盖",
         "显式可选危险",
+        "条件采用",
         "核心引擎模块化拆解与薄",
         "次归档防膨胀守卫与多模块",
         "活规范上下文截断优先级保底与零噪音术语表提示",
@@ -1777,6 +1789,7 @@
         "软硬分级透明化与零膨胀技能升级",
         "适配器",
         "适配器诚实成熟度分层标识",
+        "配合最小排队时长防人工短时取消绕过",
         "队列饿死与真实失败权威",
         "防巨型文件回潮",
         "零仓库污染只读交接命令",
@@ -1907,6 +1920,11 @@
         },
         {
           "file": "tests/v0112-macos-release-resilience.test.ts",
+          "baselineTestCount": 2,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0113-publish-always-guard.test.ts",
           "baselineTestCount": 2,
           "counterVersion": 2
         },
@@ -2102,6 +2120,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0113-publish-always-condition",
+          "summary": "V0113 Publish Always Condition",
+          "updatedAt": "2026-12-24T00:41:38.145Z"
+        },
+        {
           "changeId": "v0112-macos-release-resilience",
           "summary": "V0112 Macos Release Resilience",
           "updatedAt": "2026-12-24T00:00:06.741Z"
@@ -2110,14 +2133,9 @@
           "changeId": "v0110-step-b-handoff-git-guard",
           "summary": "V0110 Step B Handoff Git Guard",
           "updatedAt": "2026-12-23T12:12:50.179Z"
-        },
-        {
-          "changeId": "wave1-v0107-hardening",
-          "summary": "Wave1 V0107 Hardening",
-          "updatedAt": "2026-12-23T11:36:10.941Z"
         }
       ],
-      "updatedAt": "2026-12-24T00:00:06.741Z"
+      "updatedAt": "2026-12-24T00:41:38.145Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",
