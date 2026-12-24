@@ -19,6 +19,62 @@ import {
   safeMkdirSync,
   safeWriteFileSync
 } from './fs-guards.js';
+import {
+  classifyManagedSkillFile,
+  isUnmodifiedManagedFile,
+  lookupBaselineHash,
+  type ManagedSkillBaseline
+} from './skill-baseline.js';
+
+export interface SyncSkillsOptions {
+  dryRun?: boolean;
+  protectUserEdits?: boolean;
+  baseline?: ManagedSkillBaseline;
+  nextBaselineHashes?: Record<string, string>;
+  createdFiles?: string[];
+  updatedFiles?: string[];
+  unchangedFiles?: string[];
+  skippedModifiedFiles?: string[];
+}
+
+export function dirHasUserModifiedFiles(
+  projectRoot: string,
+  dirAbs: string,
+  baseline: ManagedSkillBaseline
+): boolean {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(dirAbs);
+  } catch {
+    return false;
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) return false;
+  for (const entry of fs.readdirSync(dirAbs, { withFileTypes: true })) {
+    const childAbs = path.join(dirAbs, entry.name);
+    if (entry.isSymbolicLink()) return true;
+    if (entry.isDirectory()) {
+      if (dirHasUserModifiedFiles(projectRoot, childAbs, baseline)) return true;
+    } else if (entry.isFile()) {
+      const rel = toPosixPath(path.relative(projectRoot, childAbs));
+      if (!isUnmodifiedManagedFile(childAbs, rel, baseline)) return true;
+    }
+  }
+  return false;
+}
+
+function isSymlinkPointingToTarget(linkAbs: string, expectedTargetAbs: string): boolean {
+  try {
+    const lst = fs.lstatSync(linkAbs);
+    if (!lst.isSymbolicLink()) return false;
+    const actualReal = fs.realpathSync.native(linkAbs);
+    const expectedReal = fs.realpathSync.native(expectedTargetAbs);
+    return process.platform === 'win32'
+      ? actualReal.toLowerCase() === expectedReal.toLowerCase()
+      : actualReal === expectedReal;
+  } catch {
+    return false;
+  }
+}
 
 export function syncSkillsToDirectory(
   projectRoot: string,
@@ -28,30 +84,48 @@ export function syncSkillsToDirectory(
   useSymlink: boolean,
   prunedPaths: string[],
   warnings: string[],
-  localOnly = false
+  localOnly = false,
+  syncOpts: SyncSkillsOptions = {}
 ): number {
-  safeMkdirSync(projectRoot, targetBaseDir);
+  const dryRun = Boolean(syncOpts.dryRun);
+  const protectUserEdits = Boolean(syncOpts.protectUserEdits);
+  const baseline = syncOpts.baseline ?? { hasManifest: false, hashes: {} };
+  assertSafeInstallPath(projectRoot, targetBaseDir);
+  if (!dryRun) {
+    safeMkdirSync(projectRoot, targetBaseDir);
+  }
   const bundledIds = new Set(skills.map((s) => s.id));
   let count = 0;
 
   // Prune orphaned specrule-* skill directories no longer bundled (never touch non-specrule-* user skills)
-  for (const entry of fs.readdirSync(targetBaseDir, { withFileTypes: true })) {
-    if (
-      (entry.isDirectory() || entry.isSymbolicLink()) &&
-      entry.name.startsWith('specrule-') &&
-      !bundledIds.has(entry.name)
-    ) {
-      const staleDir = path.join(targetBaseDir, entry.name);
-      const staleRel = toPosixPath(path.relative(projectRoot, staleDir));
-      assertSafeInstallPath(projectRoot, staleDir, { allowLeafSymlinkUnlink: true });
-      if (localOnly && isGitTrackedFile(projectRoot, staleRel)) {
-        warnings.push(
-          `Skipped pruning Git-tracked "${staleRel}" in --local mode to keep git status clean.`
-        );
-        continue;
+  if (fs.existsSync(targetBaseDir)) {
+    for (const entry of fs.readdirSync(targetBaseDir, { withFileTypes: true })) {
+      if (
+        (entry.isDirectory() || entry.isSymbolicLink()) &&
+        entry.name.startsWith('specrule-') &&
+        !bundledIds.has(entry.name)
+      ) {
+        const staleDir = path.join(targetBaseDir, entry.name);
+        const staleRel = toPosixPath(path.relative(projectRoot, staleDir));
+        assertSafeInstallPath(projectRoot, staleDir, { allowLeafSymlinkInsideRoot: true });
+        if (localOnly && isGitTrackedFile(projectRoot, staleRel)) {
+          warnings.push(
+            `Skipped pruning Git-tracked "${staleRel}" in --local mode to keep git status clean.`
+          );
+          continue;
+        }
+        if (protectUserEdits && dirHasUserModifiedFiles(projectRoot, staleDir, baseline)) {
+          syncOpts.skippedModifiedFiles?.push(staleRel);
+          warnings.push(
+            `Preserved modified orphaned skill directory "${staleRel}" (pass --force to remove).`
+          );
+          continue;
+        }
+        if (!dryRun) {
+          fs.rmSync(staleDir, { recursive: true, force: true });
+        }
+        prunedPaths.push(staleRel);
       }
-      fs.rmSync(staleDir, { recursive: true, force: true });
-      prunedPaths.push(staleRel);
     }
   }
 
@@ -71,21 +145,81 @@ export function syncSkillsToDirectory(
       }
       const canonicalSkillDir = path.join(canonicalBaseDir, skill.id);
       assertSafeInstallPath(projectRoot, canonicalSkillDir);
-      assertSafeInstallPath(projectRoot, destSkillDir, { allowLeafSymlinkUnlink: true });
+      assertSafeInstallPath(projectRoot, destSkillDir, { allowLeafSymlinkInsideRoot: true });
+
+      let existingStat: fs.Stats | null = null;
       try {
-        if (fs.existsSync(destSkillDir) || (() => { try { fs.lstatSync(destSkillDir); return true; } catch { return false; } })()) {
-          fs.rmSync(destSkillDir, { recursive: true, force: true });
+        existingStat = fs.lstatSync(destSkillDir);
+      } catch {
+        existingStat = null;
+      }
+
+      if (existingStat?.isSymbolicLink() && isSymlinkPointingToTarget(destSkillDir, canonicalSkillDir)) {
+        syncOpts.unchangedFiles?.push(destSkillRel);
+        count++;
+        continue;
+      }
+
+      if (
+        existingStat &&
+        !existingStat.isSymbolicLink() &&
+        protectUserEdits &&
+        (!existingStat.isDirectory() || dirHasUserModifiedFiles(projectRoot, destSkillDir, baseline))
+      ) {
+        syncOpts.skippedModifiedFiles?.push(destSkillRel);
+        warnings.push(
+          `Preserved modified skill path "${destSkillRel}" instead of replacing with symlink (pass --force to overwrite).`
+        );
+        count++;
+        continue;
+      }
+
+      if (dryRun) {
+        if (existingStat) syncOpts.updatedFiles?.push(destSkillRel);
+        else syncOpts.createdFiles?.push(destSkillRel);
+        count++;
+        continue;
+      }
+
+      const backupDir = existingStat
+        ? path.join(targetBaseDir, `.sr-bak-${skill.id}-${process.pid}-${Date.now()}`)
+        : null;
+      let movedToBackup = false;
+      let linkCreated = false;
+      try {
+        if (backupDir) {
+          fs.renameSync(destSkillDir, backupDir);
+          movedToBackup = true;
         }
-        const relTarget = path.relative(targetBaseDir, canonicalSkillDir);
+        const linkTarget =
+          process.platform === 'win32'
+            ? path.resolve(canonicalSkillDir)
+            : path.relative(targetBaseDir, canonicalSkillDir);
         fs.symlinkSync(
-          relTarget,
+          linkTarget,
           destSkillDir,
           process.platform === 'win32' ? 'junction' : 'dir'
         );
+        linkCreated = true;
         assertSafeInstallPath(projectRoot, destSkillDir, { allowLeafSymlinkInsideRoot: true });
+        if (movedToBackup && backupDir) {
+          fs.rmSync(backupDir, { recursive: true, force: true });
+        }
+        if (existingStat) syncOpts.updatedFiles?.push(destSkillRel);
+        else syncOpts.createdFiles?.push(destSkillRel);
         count++;
         continue;
       } catch (err) {
+        if (linkCreated) {
+          try {
+            fs.rmSync(destSkillDir, { recursive: true, force: true });
+          } catch {}
+        }
+        if (movedToBackup && backupDir && fs.existsSync(backupDir)) {
+          try {
+            fs.renameSync(backupDir, destSkillDir);
+          } catch {}
+        }
         if (err instanceof SpecRuleError) throw err;
         warnings.push(
           `Symlink creation failed for ${toPosixPath(destSkillDir)}; fell back to file copy.`
@@ -93,28 +227,66 @@ export function syncSkillsToDirectory(
       }
     }
 
-    safeMkdirSync(projectRoot, destSkillDir);
-    if (localOnly && isGitTrackedFile(projectRoot, destFileRel)) {
-      warnings.push(
-        `Skipped Git-tracked "${destFileRel}" in --local mode to keep git status clean.`
-      );
-    } else {
-      safeWriteFileSync(projectRoot, destFile, skill.content);
+    assertSafeInstallPath(projectRoot, destSkillDir);
+    if (!dryRun) {
+      safeMkdirSync(projectRoot, destSkillDir);
     }
+
+    const syncOneManagedFile = (absFile: string, relPosix: string, content: string): void => {
+      assertSafeInstallPath(projectRoot, absFile);
+      if (localOnly && isGitTrackedFile(projectRoot, relPosix)) {
+        warnings.push(
+          `Skipped Git-tracked "${relPosix}" in --local mode to keep git status clean.`
+        );
+        const existingBase = lookupBaselineHash(baseline, relPosix);
+        if (existingBase && syncOpts.nextBaselineHashes) {
+          syncOpts.nextBaselineHashes[relPosix] = existingBase;
+        }
+        return;
+      }
+      const cls = classifyManagedSkillFile(absFile, relPosix, content, baseline, protectUserEdits);
+      if (cls.action === 'skip-modified') {
+        syncOpts.skippedModifiedFiles?.push(relPosix);
+        warnings.push(
+          `Preserved modified/unverified skill file "${relPosix}" (pass --force to overwrite).`
+        );
+        if (cls.preservedBaselineHash && syncOpts.nextBaselineHashes) {
+          syncOpts.nextBaselineHashes[relPosix] = cls.preservedBaselineHash;
+        }
+        return;
+      }
+      if (cls.action === 'create') {
+        syncOpts.createdFiles?.push(relPosix);
+        if (!dryRun) safeWriteFileSync(projectRoot, absFile, content);
+      } else if (cls.action === 'update') {
+        syncOpts.updatedFiles?.push(relPosix);
+        if (!dryRun) safeWriteFileSync(projectRoot, absFile, content);
+      } else {
+        syncOpts.unchangedFiles?.push(relPosix);
+      }
+      if (syncOpts.nextBaselineHashes) {
+        syncOpts.nextBaselineHashes[relPosix] = cls.desiredHash;
+      }
+    };
+
+    syncOneManagedFile(destFile, destFileRel, skill.content);
+
     const expectedRefs = new Set<string>();
     for (const ref of skill.references) {
       expectedRefs.add(toPosixPath(ref.relPath));
       const refDest = path.join(destSkillDir, ...ref.relPath.split('/'));
       const refProjRel = toPosixPath(path.relative(projectRoot, refDest));
-      if (localOnly && isGitTrackedFile(projectRoot, refProjRel)) {
-        warnings.push(
-          `Skipped Git-tracked "${refProjRel}" in --local mode to keep git status clean.`
-        );
-        continue;
-      }
-      safeWriteFileSync(projectRoot, refDest, ref.content);
+      syncOneManagedFile(refDest, refProjRel, ref.content);
     }
-    pruneStaleReferences(projectRoot, destSkillDir, expectedRefs, localOnly);
+    pruneStaleReferences(projectRoot, destSkillDir, expectedRefs, {
+      localOnly,
+      dryRun,
+      protectUserEdits,
+      baseline,
+      prunedPaths,
+      skippedModifiedFiles: syncOpts.skippedModifiedFiles,
+      warnings
+    });
     count++;
   }
 

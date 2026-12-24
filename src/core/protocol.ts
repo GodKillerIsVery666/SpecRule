@@ -9,6 +9,7 @@ import type {
   SpecRuleConfig,
   WorkflowMode
 } from '../types.js';
+import { writeFileAtomically } from './atomic-fs.js';
 import { getSpecRuleRoot } from './paths.js';
 import { assertSafeProjectPath } from './safe-path.js';
 
@@ -22,6 +23,7 @@ export interface ProtocolManifest {
   autoPromptFlow: boolean;
   languageDirective: string;
   guardMessage: string;
+  managedSkillHashes?: Record<string, string>;
 }
 
 const FLOW_ORDER: ChangePhase[] = [
@@ -213,13 +215,21 @@ export function buildProtocolManifest(config: SpecRuleConfig): ProtocolManifest 
 
 export function writeProtocolManifest(
   projectRoot: string,
-  config: SpecRuleConfig
+  config: SpecRuleConfig,
+  managedSkillHashes?: Record<string, string>
 ): string {
   const manifestPath = path.join(getSpecRuleRoot(projectRoot), PROTOCOL_MANIFEST_FILE);
   assertSafeProjectPath(projectRoot, manifestPath);
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
   assertSafeProjectPath(projectRoot, manifestPath);
   const manifest = buildProtocolManifest(config);
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  if (managedSkillHashes && Object.keys(managedSkillHashes).length > 0) {
+    const sorted: Record<string, string> = {};
+    for (const k of Object.keys(managedSkillHashes).sort()) {
+      sorted[k] = managedSkillHashes[k]!;
+    }
+    manifest.managedSkillHashes = sorted;
+  }
+  writeFileAtomically(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   return manifestPath;
 }

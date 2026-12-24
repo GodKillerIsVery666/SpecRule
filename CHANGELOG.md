@@ -5,6 +5,19 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.4] - 2026-12-24
+
+### Added & Refined (Non-Destructive `specrule update --dry-run` / User-Edit Protection, Skill Polish & Official npm README Cutover)
+- **Non-Destructive `specrule update` (`src/adapters/installer/skill-baseline.ts`, `sync-helpers.ts`, `install-ops.ts`, `fs-guards.ts`, `src/commands/update.ts`, `src/cli.ts`)**:
+  - Persists CRLF-normalized `managedSkillHashes` in `specrule/protocol.json` so `specrule update` detects user-customized `SKILL.md` files, custom/edited `references/` files, and modified orphaned `specrule-*` directories — preserving them byte-for-byte by default instead of silently overwriting or pruning them, while smoothly upgrading untouched older bundled skills.
+  - Added `specrule update --dry-run` (strict zero-write preview with full symlink-escape fail-closed checks), `--force` (explicit overwrite & pruning), and `--json` machine-readable summaries (`created`, `updated`, `unchanged`, `skippedModified`, `pruned`, `warnings`).
+  - Kept `installToolAdapters` default `protectUserEdits: false` for 100% backward compatibility with `specrule init` and `specrule doctor --fix`.
+- **Bundled Skill Drift Cleanup & Low-Friction Polish (`skills/*/SKILL.md`)**:
+  - Removed hardcoded stale `v0.x.y` version tags from 6 bundled `SKILL.md` headings and locked zero-drift permanently in `tests/docs-consistency.test.ts`.
+  - Refined `skills/specrule-explore/SKILL.md` ("inspect living specs & affected code before asking; one-message direct approval for small fixes") and `skills/specrule-worktree/SKILL.md` (confirm before removing dirty worktrees with uncommitted files).
+- **Official npm Primary Install & Badge (`README.md`, `README_en.md`, `tests/docs-consistency.test.ts`)**:
+  - Added the official npm version badge (`npmjs.com/package/specrule`) to both READMEs and promoted `npx specrule init` / `npm install -g specrule` to the #1 Quick Start option (keeping GitHub Release tarballs as fallback), locked permanently in `tests/docs-consistency.test.ts`.
+
 ## [0.11.3] - 2026-12-24
 
 ### Fixed (GitHub Actions `publish.if` `always()` Evaluation & Minimum Queue-Starvation Duration Guard)

@@ -13,48 +13,56 @@ export interface UpdateCommandOptions {
   symlink?: boolean;
   gitignoreAdapters?: boolean;
   local?: boolean;
+  dryRun?: boolean;
+  force?: boolean;
+  json?: boolean;
   cwd?: string;
 }
 
 export function runUpdateCommand(options: UpdateCommandOptions): void {
   const projectRoot = resolveCommandProjectRoot(options.cwd);
+  const emitError = (code: string, message: string): void => {
+    if (options.json) {
+      console.log(JSON.stringify({ ok: false, code, error: message }, null, 2));
+    } else {
+      console.error(ansi.red(message));
+    }
+    process.exitCode = 1;
+  };
+
   if (!configExists(projectRoot)) {
     const lang = resolveLanguage(undefined, options.lang);
-    console.error(ansi.red(t(lang, 'notInitialized')));
-    process.exitCode = 1;
+    emitError('NOT_INITIALIZED', t(lang, 'notInitialized'));
     return;
   }
 
   const { config, parseError } = loadConfigSafe(projectRoot);
   if (parseError) {
-    console.error(
-      ansi.red(
-        `✖ Invalid YAML syntax in specrule/config.yaml: ${parseError}. Fix it before running \`specrule update\`.`
-      )
+    emitError(
+      'INVALID_CONFIG',
+      `✖ Invalid YAML syntax in specrule/config.yaml: ${parseError}. Fix it before running \`specrule update\`.`
     );
-    process.exitCode = 1;
     return;
   }
   if (options.lang) {
     config.language = normalizeLanguageCode(options.lang);
   }
 
-  const toolTokens = options.tools
-    ? options.tools.split(',').map((s) => s.trim())
-    : config.tools;
+  const toolTokens =
+    options.tools !== undefined
+      ? options.tools.split(',').map((s) => s.trim())
+      : config.tools;
   const { tools, unknown } = resolveToolSelection(toolTokens);
-  if (unknown.length > 0) {
+  if (unknown.length > 0 && !options.json) {
     console.warn(
       ansi.yellow(`Warning: unknown tool ID(s) ignored: ${unknown.join(', ')}`)
     );
   }
-  if (options.tools && tools.length === 0 && unknown.length > 0) {
-    console.error(
-      ansi.red(
-        `✖ No valid AI tool matched "--tools ${options.tools}" (unknown: ${unknown.join(', ')}). Preserving existing specrule/config.yaml.`
-      )
+  if (options.tools !== undefined && tools.length === 0) {
+    emitError(
+      'INVALID_TOOLS',
+      `✖ No valid AI tool matched "--tools ${options.tools}"${unknown.length > 0 ? ` (unknown: ${unknown.join(', ')})` : ''}. Preserving existing specrule/config.yaml.`
     );
-    process.exitCode = 1;
     return;
   }
 
@@ -63,26 +71,24 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
       ? options.local
       : Boolean(config.workflow.localOnly);
   if (nextLocalOnly && isGitTrackedFile(projectRoot, 'specrule/config.yaml')) {
-    console.error(
-      ansi.red(
-        '✖ Cannot enable --local mode because specrule/config.yaml is already Git-tracked. Use standard team mode (without --local) or untrack specrule/config.yaml first.'
-      )
+    emitError(
+      'LOCAL_MODE_CONFLICT',
+      '✖ Cannot enable --local mode because specrule/config.yaml is already Git-tracked. Use standard team mode (without --local) or untrack specrule/config.yaml first.'
     );
-    process.exitCode = 1;
     return;
   }
 
   const invalidStores = (config.stores ?? []).filter((s) => !isValidStoreName(s.name));
   if (invalidStores.length > 0) {
-    console.error(
-      ansi.red(
-        `✖ [STORE_SYNC_FAILED] Invalid store name(s) in specrule/config.yaml: ${invalidStores.map((s) => s.name).join(', ')}. Use alphanumeric characters, hyphens, and underscores only.`
-      )
+    emitError(
+      'STORE_SYNC_FAILED',
+      `✖ [STORE_SYNC_FAILED] Invalid store name(s) in specrule/config.yaml: ${invalidStores.map((s) => s.name).join(', ')}. Use alphanumeric characters, hyphens, and underscores only.`
     );
-    process.exitCode = 1;
     return;
   }
 
+  const dryRun = Boolean(options.dryRun);
+  const force = Boolean(options.force);
   const finalTools =
     tools.length > 0 ? tools : resolveToolSelection(['universal']).tools;
   config.tools = finalTools.map((tool) => tool.id);
@@ -92,7 +98,6 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
   if (typeof options.local === 'boolean') {
     config.workflow.localOnly = options.local;
   }
-  saveConfig(projectRoot, config);
 
   const installResult = installToolAdapters({
     projectRoot,
@@ -100,8 +105,77 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     tools: finalTools,
     useSymlink: Boolean(options.symlink),
     gitignoreAdapters: Boolean(config.workflow.gitignoreAdapters),
-    localOnly: Boolean(config.workflow.localOnly)
+    localOnly: Boolean(config.workflow.localOnly),
+    dryRun,
+    protectUserEdits: !force
   });
+
+  if (dryRun) {
+    const payload = {
+      dryRun: true,
+      force,
+      tools: finalTools.map((tool) => tool.id),
+      unknownTools: unknown,
+      syncedSkillDirs: installResult.syncedSkillDirs,
+      created: installResult.createdFiles ?? [],
+      updated: installResult.updatedFiles ?? [],
+      unchanged: installResult.unchangedFiles ?? [],
+      skippedModified: installResult.skippedModifiedFiles ?? [],
+      pruned: installResult.prunedPaths,
+      warnings: installResult.warnings
+    };
+    if (options.json) {
+      console.log(JSON.stringify(payload, null, 2));
+      return;
+    }
+    const lang = resolveLanguage(config.language, options.lang);
+    console.log(
+      ansi.cyan(
+        lang === 'zh-CN'
+          ? 'ℹ [Dry-Run 预演] 未写入任何文件 — 计划更新摘要：'
+          : 'ℹ [Dry-Run] No files written — planned update summary:'
+      )
+    );
+    console.log(
+      `  created=${payload.created.length}, updated=${payload.updated.length}, unchanged=${payload.unchanged.length}, skippedModified=${payload.skippedModified.length}, pruned=${payload.pruned.length}`
+    );
+    for (const warn of installResult.warnings) {
+      console.warn(ansi.yellow(`  ! ${warn}`));
+    }
+    return;
+  }
+
+  saveConfig(projectRoot, config);
+
+  const storeRes = syncSpecStores(projectRoot, config);
+  syncExternalStoresIntoSpecIndex(projectRoot, config);
+
+  if (options.json) {
+    console.log(
+      JSON.stringify(
+        {
+          dryRun: false,
+          force,
+          tools: finalTools.map((tool) => tool.id),
+          unknownTools: unknown,
+          syncedSkillDirs: installResult.syncedSkillDirs,
+          writtenFiles: installResult.writtenFiles,
+          updatedInstructionFiles: installResult.updatedInstructionFiles,
+          created: installResult.createdFiles ?? [],
+          updated: installResult.updatedFiles ?? [],
+          unchanged: installResult.unchangedFiles ?? [],
+          skippedModified: installResult.skippedModifiedFiles ?? [],
+          pruned: installResult.prunedPaths,
+          warnings: [...installResult.warnings, ...storeRes.warnings],
+          storesOk: storeRes.ok
+        },
+        null,
+        2
+      )
+    );
+    if (!storeRes.ok) process.exitCode = 1;
+    return;
+  }
 
   const lang = resolveLanguage(config.language, options.lang);
   console.log(ansi.green(`✔ ${t(lang, 'updateSuccess')}`));
@@ -116,8 +190,6 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     console.warn(ansi.yellow(`  ! ${warn}`));
   }
 
-  const storeRes = syncSpecStores(projectRoot, config);
-  syncExternalStoresIntoSpecIndex(projectRoot, config);
   if (config.stores && config.stores.length > 0) {
     const syncedCount = storeRes.items.filter((i) => i.status === 'synced').length;
     console.log(

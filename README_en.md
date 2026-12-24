@@ -2,6 +2,7 @@
 
 [简体中文](./README.md) | **English**
 
+[![npm version](https://img.shields.io/npm/v/specrule.svg)](https://www.npmjs.com/package/specrule)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](https://nodejs.org)
 
@@ -129,19 +130,23 @@ Configure `language: zh-CN` (or `en` / `auto`) in `specrule/config.yaml`:
 
 ## Quick Start
 
-> Requirements: **Node.js >= 20.0.0**. Install directly from GitHub Release tarballs or via GitHub URLs — no separate npm registry dependency required.
+> Requirements: **Node.js >= 20.0.0**. Published directly on npm (`specrule`, with SLSA provenance) — zero local compilation required.
 
 ```bash
-# Option 1 (Recommended, prebuilt & instant): Install latest GitHub Release tarball
-npm install -g https://github.com/GodKillerIsVery666/SpecRule/releases/latest/download/specrule.tgz
-
-# Option 2 (Zero-install via npx or direct GitHub install with automatic `prepare` build)
-npx github:GodKillerIsVery666/SpecRule init
+# Option 1 (Recommended — Official npm, instant & prebuilt):
+npx specrule init
 # or install globally:
-npm install -g github:GodKillerIsVery666/SpecRule
+npm install -g specrule
+
+# Option 2 (Fallback — GitHub Release prebuilt tarball without npm registry):
+npm install -g https://github.com/GodKillerIsVery666/SpecRule/releases/latest/download/specrule.tgz
 
 # Auto-detect active agent environment (generates ONLY the active/detected tool's folder, zero unrequested vendor clutter)
 specrule init --yes
+
+# Safe non-destructive refresh (protects user-edited skills by default; preview with --dry-run)
+specrule update --dry-run
+specrule update
 
 # Personal zero-footprint local stealth mode (writes to .git/info/exclude; never touches .gitignore or Git-tracked files)
 specrule init --yes --local

@@ -6,7 +6,7 @@ description: >-
   tasks.md and design.md optional).
 ---
 
-# SpecRule Propose (`v0.10.7`)
+# SpecRule Propose
 
 - **`quick`**: `specrule new <id> --mode quick` → fill 10-line `spec.md` (unique `[S1]` happy + `[S2]` negative/boundary + `[S3]`… for extra rules + non-placeholder `### Invariant:`) → write `[S1]`/`[S2]`… tests + code → `specrule finish <id>`.
 - **`full`**: `specrule new <id> --mode full --no-tasks -c <cap>` (auto-prints living `Invariant`s) → write concise `proposal.md` (`<=15` lines) + `specs/<cap>/spec.md` (`## ADDED/MODIFIED/REMOVED/RENAMED Requirements`, unique ascending `[S1]`, `[S2]`, `[S3]`… covering all distinct behaviors & failure boundaries, `### Invariant:`) in **1 parallel batch**. `tasks.md` and `design.md` are optional.

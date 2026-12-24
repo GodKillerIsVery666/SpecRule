@@ -5,7 +5,7 @@ description: >-
   prevention (`--touch` / `[files:]`) for parallel changes and subagent decomposition.
 ---
 
-# SpecRule Git Worktree & Parallel Subagent Orchestration (`v0.6.1`)
+# SpecRule Git Worktree & Parallel Subagent Orchestration
 
 Isolate changes or parallel subagent slices in sibling Git worktrees while letting SpecRule's CLI mechanically prevent overlapping write sets (`WORKTREE_WRITE_SET_CONFLICT`) and corrupted merges.
 
@@ -45,4 +45,4 @@ Keep the main conversation strictly for **planning, write-set slicing, merging, 
 
 ## 3. Safe Cleanup
 - `specrule worktree list` — inspect active worktrees, branches, linked changes, and dirty state.
-- `specrule worktree remove <change-id>` — refuses deleting dirty worktrees unless `--force` is passed.
+- `specrule worktree remove <change-id>` — refuses deleting dirty worktrees unless `--force` is passed; always confirm with the user before removing any worktree that still has uncommitted files.

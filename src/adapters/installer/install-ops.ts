@@ -23,11 +23,15 @@ import {
   safeWriteFileSync
 } from './fs-guards.js';
 import {
+  dirHasUserModifiedFiles,
+  getCommandFileName,
   installAntigravityPluginSupport,
   installClaudeHookSupport,
   syncSkillsToDirectory,
   writeCommandsForTool
 } from './sync-helpers.js';
+import { WORKFLOW_COMMANDS } from '../../skills/loader.js';
+import { readManagedSkillHashes } from './skill-baseline.js';
 import {
   hasSafeNoSymlinkPathInsideRoot,
   unhookClaudeSettingsFile
@@ -41,14 +45,32 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     tools,
     useSymlink = false,
     gitignoreAdapters = Boolean(config.workflow.gitignoreAdapters),
-    localOnly = Boolean(config.workflow.localOnly)
+    localOnly = Boolean(config.workflow.localOnly),
+    dryRun = false,
+    protectUserEdits = false
   } = options;
   const skills = loadBundledSkills();
+  const baseline = readManagedSkillHashes(projectRoot);
+  const nextBaselineHashes: Record<string, string> = { ...baseline.hashes };
   const syncedSkillDirs: string[] = [];
   const writtenFiles: string[] = [];
   const updatedInstructionFiles: string[] = [];
   const prunedPaths: string[] = [];
-  const warnings: string[] = [];
+  const warnings: string[] = baseline.warning ? [baseline.warning] : [];
+  const createdFiles: string[] = [];
+  const updatedFiles: string[] = [];
+  const unchangedFiles: string[] = [];
+  const skippedModifiedFiles: string[] = [];
+  const skillSyncOpts = {
+    dryRun,
+    protectUserEdits,
+    baseline,
+    nextBaselineHashes,
+    createdFiles,
+    updatedFiles,
+    unchangedFiles,
+    skippedModifiedFiles
+  };
   const gitignoreEntries: string[] = [
     'specrule/protocol.json',
     'specrule/.backup/',
@@ -70,37 +92,63 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
       false,
       prunedPaths,
       warnings,
-      localOnly
+      localOnly,
+      skillSyncOpts
     );
     const posixUniversal = toPosixPath(UNIVERSAL_SKILLS_DIR);
     syncedSkillDirs.push(posixUniversal);
     seenSkillDirs.add(posixUniversal);
     localExcludeEntries.push(`${posixUniversal}/specrule-*/`);
   } else if (
-    fs.existsSync(canonicalSkillsDir) &&
-    hasSafeNoSymlinkPathInsideRoot(projectRoot, canonicalSkillsDir, false)
+    (() => {
+      try {
+        fs.lstatSync(canonicalSkillsDir);
+        return true;
+      } catch {
+        return false;
+      }
+    })()
   ) {
+    assertSafeInstallPath(projectRoot, canonicalSkillsDir);
     // Prune orphaned SpecRule skills under .agents/skills when no configured tool needs it
-    // (never touches user-owned non-specrule-* skills)
+    // (never touches user-owned non-specrule-* skills or user-modified specrule-* skills when protectUserEdits is enabled)
     for (const entry of fs.readdirSync(canonicalSkillsDir, { withFileTypes: true })) {
       if (
         (entry.isDirectory() || entry.isSymbolicLink()) &&
         entry.name.startsWith('specrule-')
       ) {
         const staleDir = path.join(canonicalSkillsDir, entry.name);
-        if (hasSafeNoSymlinkPathInsideRoot(projectRoot, staleDir, true)) {
+        const staleRel = toPosixPath(path.relative(projectRoot, staleDir));
+        assertSafeInstallPath(projectRoot, staleDir, { allowLeafSymlinkInsideRoot: true });
+        if (protectUserEdits && dirHasUserModifiedFiles(projectRoot, staleDir, baseline)) {
+          skippedModifiedFiles.push(staleRel);
+          warnings.push(
+            `Preserved modified skill directory "${staleRel}" while switching tools (pass --force to remove).`
+          );
+          continue;
+        }
+        if (dryRun) {
+          prunedPaths.push(staleRel);
+        } else {
           removeTreePreservingTracked(projectRoot, staleDir, localOnly, prunedPaths);
+          const prefix = `${staleRel}/`;
+          for (const key of Object.keys(nextBaselineHashes)) {
+            if (key === staleRel || key.startsWith(prefix)) {
+              delete nextBaselineHashes[key];
+            }
+          }
         }
       }
     }
-    removeDirIfEmpty(canonicalSkillsDir);
-    removeDirIfEmpty(path.dirname(canonicalSkillsDir));
+    if (!dryRun) {
+      removeDirIfEmpty(canonicalSkillsDir);
+      removeDirIfEmpty(path.dirname(canonicalSkillsDir));
+    }
   }
 
-  // Emit single-source protocol.json consumed directly by zero-dependency hooks
-  assertSafeInstallPath(projectRoot, path.join(getSpecRuleRoot(projectRoot), 'protocol.json'));
-  const manifestPath = writeProtocolManifest(projectRoot, config);
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
+  // Validate protocol.json path up front; emit after all skills are synced so managedSkillHashes is complete
+  const protocolPathAbs = path.join(getSpecRuleRoot(projectRoot), 'protocol.json');
+  assertSafeInstallPath(projectRoot, protocolPathAbs);
 
   const seenInstructionFiles = new Set<string>();
   const seenRuleFiles = new Set<string>();
@@ -120,12 +168,57 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           useSymlink,
           prunedPaths,
           warnings,
-          localOnly
+          localOnly,
+          skillSyncOpts
         );
         syncedSkillDirs.push(posixDir);
         gitignoreEntries.push(`${posixDir}/specrule-*/`);
         localExcludeEntries.push(`${posixDir}/specrule-*/`);
       }
+    }
+
+    if (dryRun) {
+      // Read-only path safety checks across all non-skill targets so --dry-run fails closed on symlink escapes
+      if (tool.commandsDir && tool.commandStyle) {
+        const absCmdDir = path.join(projectRoot, tool.commandsDir);
+        assertSafeInstallPath(projectRoot, absCmdDir);
+        for (const cmd of WORKFLOW_COMMANDS) {
+          assertSafeInstallPath(
+            projectRoot,
+            path.join(absCmdDir, getCommandFileName(cmd.id, tool.commandStyle))
+          );
+        }
+      }
+      if (tool.ruleFile) {
+        assertSafeInstallPath(projectRoot, path.join(projectRoot, tool.ruleFile.path));
+      }
+      if (tool.instructionFile) {
+        const posixInstr = toPosixPath(tool.instructionFile.path);
+        if (localOnly && isGitTrackedFile(projectRoot, posixInstr)) {
+          if (posixInstr === 'CLAUDE.md' && !isGitTrackedFile(projectRoot, 'CLAUDE.local.md')) {
+            assertSafeInstallPath(projectRoot, path.join(projectRoot, 'CLAUDE.local.md'));
+          }
+        } else {
+          assertSafeInstallPath(projectRoot, path.join(projectRoot, tool.instructionFile.path));
+        }
+      }
+      if (tool.pluginStyle === 'claude') {
+        assertSafeInstallPath(projectRoot, path.join(projectRoot, '.claude', 'hooks'));
+        assertSafeInstallPath(
+          projectRoot,
+          path.join(projectRoot, '.claude', localOnly ? 'settings.local.json' : 'settings.json')
+        );
+      } else if (tool.pluginStyle === 'antigravity') {
+        assertSafeInstallPath(
+          projectRoot,
+          path.join(projectRoot, '.agents', 'plugins', 'specrule', 'hooks')
+        );
+        assertSafeInstallPath(
+          projectRoot,
+          path.join(projectRoot, '.agents', 'plugins', 'specrule', 'rules')
+        );
+      }
+      continue;
     }
 
     if (tool.commandsDir && tool.commandStyle) {
@@ -227,6 +320,29 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     }
   }
 
+  if (!dryRun) {
+    const manifestPath = writeProtocolManifest(projectRoot, config, nextBaselineHashes);
+    writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
+  }
+
+  if (dryRun) {
+    resolveGitInfoExcludePath(projectRoot);
+    if (!localOnly && gitignoreAdapters) {
+      assertSafeInstallPath(projectRoot, path.join(projectRoot, '.gitignore'));
+    }
+    return {
+      syncedSkillDirs,
+      writtenFiles,
+      updatedInstructionFiles,
+      prunedPaths,
+      warnings,
+      createdFiles,
+      updatedFiles,
+      unchangedFiles,
+      skippedModifiedFiles
+    };
+  }
+
   if (localOnly) {
     const excludePath = resolveGitInfoExcludePath(projectRoot);
     if (excludePath) {
@@ -288,6 +404,10 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     writtenFiles,
     updatedInstructionFiles,
     prunedPaths,
-    warnings
+    warnings,
+    createdFiles,
+    updatedFiles,
+    unchangedFiles,
+    skippedModifiedFiles
   };
 }

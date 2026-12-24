@@ -19,11 +19,10 @@ Turn ambiguous intent into a crystal-clear direction **before** editing producti
 
 ## Fast, Grounded Process
 
-1. **Ground in 1 Parallel Batch**:
-   - Run `specrule context [paths...]` first to surface existing living-spec invariants, recent decisions, active change overlaps, and any optional `GLOSSARY.md` (`<=80` lines).
-   - Parallel-read directly affected source/test files (do not read unrelated modules).
+1. **Ground Before Asking (1 Parallel Batch)**:
+   - Always inspect living specs (`specrule context [paths...]`, `<=80` lines) and directly affected code/tests **before asking** a single question — never ask anything the repo already answers.
 2. **Fast-Track Exemption (`quick` & Clear Tasks — Anti-Over-Grilling)**:
-   - **NEVER grill `quick` or clear localized tasks.** When requirements are unambiguous (small bugfix, clear tweak), state the chosen mode (`quick`/`full`) and concise approach and move straight into `specrule-propose` / execution (run 1 read-only probe first if numeric/date/encoding/concurrency).
+   - **NEVER grill `quick` or clear localized tasks.** If a small fix fits clearly in one message, present the concise proposed change and default choices for direct approval instead of multi-round grilling (run 1 read-only probe first if numeric/date/encoding/concurrency).
 3. **Structured Grilling Protocol (ONLY for Ambiguous / Multi-Branch / High-Risk `full` Tasks)**:
    - **Facts vs Decisions Hard Split**: Answer every factual question about code, config, runtime, or existing specs yourself via reads/tools — NEVER ask the user factual questions; put ONLY genuine business/architecture trade-offs to the user.
    - **Design Tree + Frontier (Max 2 Rounds + Explicit Skip)**: Group only settled-prerequisite frontier decisions per round (defer dependent branches to the next round). Cap questioning at **`<= 2` rounds** and explicitly let the user skip remaining open items using defaults.

@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "changeId": "v0114-safe-update-npm-readme",
+  "recordedAt": "2026-12-24T01:43:59.390Z",
+  "command": "npx vitest run tests/v0114-safe-update-and-npm-readme.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "5d197ae1d7064274",
+  "baseShaAtRed": "e4625a15ad3dfa0dccd5d9585e7de820b3c5bd2b",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0114-safe-update-and-npm-readme.test.ts:\u001b[2m168:47\u001b[22m\u001b[39m\n    \u001b[90m166|\u001b[39m       [\u001b[32m'README_en.md'\u001b[39m\u001b[33m,\u001b[39m readmeEn]\n    \u001b[90m167|\u001b[39m     ] \u001b[35mas\u001b[39m \u001b[35mconst\u001b[39m) {\n    \u001b[90m168|\u001b[39m       expect(md, `${name} missing npm badge`).toContain('https://www.n…\n    \u001b[90m   |\u001b[39m                                               \u001b[31m^\u001b[39m\n    \u001b[90m169|\u001b[39m       expect(md, `${name} missing npx specrule init`).toContain('npx s…\n    \u001b[90m170|\u001b[39m       expect(md, `${name} missing npm install -g specrule`).toContain(…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 09:43:57\n\u001b[2m   Duration \u001b[22m 1.65s\u001b[2m (tests 94%, transform 3%, import 3%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0114-safe-update-and-npm-readme.test.ts",
+      "sha256": "febf63d393e23874b7907059c78dab250fce83903c16d5dd8f2e082d184f1e98",
+      "assertionCount": 42,
+      "blocks": [
+        {
+          "id": "[S1] protects user-modified SKILL.md and custom references on update while upgrading unmodified outdated skills and honoring --force",
+          "normalizedBody": "it('[S1] protects user-modified SKILL.md and custom references on update while upgrading unmodified outdated skills and honoring --force', () => { const dir = makeTempRepo('sr-v0114-s1-'); expect(runCli(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']).status).toBe(0); const protoPath = path.join(dir, 'specrule', 'protocol.json'); const protoBefore = JSON.parse(fs.readFileSync(protoPath, 'utf8')) as { managedSkillHashes?: Record<string, string>; }; expect(protoBefore.managedSkillHashes).toBeTruthy(); expect(protoBefore.managedSkillHashes?.['.claude/skills/specrule-tdd/SKILL.md']).toMatch( /^[0-9a-f]{64}$/ ); const editedSkill = path.join(dir, '.claude', 'skills', 'specrule-tdd', 'SKILL.md'); const customSkillBody = '# My Team Custom TDD Skill\\nKeep this edit.\\n'; fs.writeFileSync(editedSkill, customSkillBody, 'utf8'); const customRef = path.join(dir, '.claude', 'skills', 'specrule-execute', 'references', 'team-checklist.md'); const customRefBody = '# Team Local Reference\\n'; fs.writeFileSync(customRef, customRefBody, 'utf8'); const oldSkill = path.join(dir, '.claude', 'skills', 'specrule-explore', 'SKILL.md'); const oldContent = '# Old Bundled Explore\\n'; fs.writeFileSync(oldSkill, oldContent, 'utf8'); protoBefore.managedSkillHashes!['.claude/skills/specrule-explore/SKILL.md'] = sha256Norm(oldContent); fs.writeFileSync(protoPath, `${JSON.stringify(protoBefore, null, 2)}\\n`, 'utf8'); const crlfSkill = path.join(dir, '.claude', 'skills', 'specrule-debug', 'SKILL.md'); fs.writeFileSync(crlfSkill, fs.readFileSync(crlfSkill, 'utf8').replace(/\\r?\\n/g, '\\r\\n'), 'utf8'); const upd = runCli(dir, ['update', '--json']); expect(upd.status, upd.stderr).toBe(0); const updJson = JSON.parse(upd.stdout) as { dryRun: boolean; force: boolean; updated: string[]; skippedModified: string[]; }; expect(updJson.dryRun).toBe(false); expect(updJson.force).toBe(false); expect(updJson.skippedModified).toContain('.claude/skills/specrule-tdd/SKILL.md'); expect(updJson.skippedModified).toContain('.claude/skills/specrule-execute/references/team-checklist.md'); expect(updJson.skippedModified).not.toContain('.claude/skills/specrule-debug/SKILL.md'); expect(updJson.updated).toContain('.claude/skills/specrule-explore/SKILL.md'); expect(fs.readFileSync(editedSkill, 'utf8')).toBe(customSkillBody); expect(fs.readFileSync(customRef, 'utf8')).toBe(customRefBody); expect(fs.readFileSync(oldSkill, 'utf8')).not.toBe(oldContent); const forced = runCli(dir, ['update', '--force', '--json']); expect(forced.status, forced.stderr).toBe(0); const forcedJson = JSON.parse(forced.stdout) as { force: boolean; skippedModified: string[] }; expect(forcedJson.force).toBe(true); expect(forcedJson.skippedModified).toEqual([]); expect(fs.readFileSync(editedSkill, 'utf8')).not.toBe(customSkillBody); expect(fs.existsSync(customRef)).toBe(false); })",
+          "assertionTokens": [
+            "expect(runCli(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']).status).toBe(0)",
+            "expect(protoBefore.managedSkillHashes).toBeTruthy()",
+            "expect(protoBefore.managedSkillHashes?.['.claude/skills/specrule-tdd/SKILL.md']).toMatch( /^[0-9a-f]{64}$/ )",
+            "expect(upd.status, upd.stderr).toBe(0)",
+            "expect(updJson.dryRun).toBe(false)",
+            "expect(updJson.force).toBe(false)",
+            "expect(updJson.skippedModified).toContain('.claude/skills/specrule-tdd/SKILL.md')",
+            "expect(updJson.skippedModified).toContain('.claude/skills/specrule-execute/references/team-checklist.md')",
+            "expect(updJson.skippedModified).not.toContain('.claude/skills/specrule-debug/SKILL.md')",
+            "expect(updJson.updated).toContain('.claude/skills/specrule-explore/SKILL.md')",
+            "expect(fs.readFileSync(editedSkill, 'utf8')).toBe(customSkillBody)",
+            "expect(fs.readFileSync(customRef, 'utf8')).toBe(customRefBody)",
+            "expect(fs.readFileSync(oldSkill, 'utf8')).not.toBe(oldContent)",
+            "expect(forced.status, forced.stderr).toBe(0)",
+            "expect(forcedJson.force).toBe(true)",
+            "expect(forcedJson.skippedModified).toEqual([])",
+            "expect(fs.readFileSync(editedSkill, 'utf8')).not.toBe(customSkillBody)",
+            "expect(fs.existsSync(customRef)).toBe(false)"
+          ],
+          "headerContext": "it('[S1] protects user-modified SKILL.md and custom references on update while upgrading unmodified outdated skills and honoring --force', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] supports strictly read-only update --dry-run --json and still fails closed on symlink escape",
+          "normalizedBody": "it('[S2] supports strictly read-only update --dry-run --json and still fails closed on symlink escape', () => { const dir = makeTempRepo('sr-v0114-s2-'); expect(runCli(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']).status).toBe(0); const editedSkill = path.join(dir, '.claude', 'skills', 'specrule-tdd', 'SKILL.md'); fs.writeFileSync(editedSkill, '# User Edited\\n', 'utf8'); const cfgPath = path.join(dir, 'specrule', 'config.yaml'); const protoPath = path.join(dir, 'specrule', 'protocol.json'); const cfgBefore = fs.readFileSync(cfgPath, 'utf8'); const protoBefore = fs.readFileSync(protoPath, 'utf8'); const dry = runCli(dir, ['update', '--dry-run', '--lang', 'en', '--json']); expect(dry.status, dry.stderr).toBe(0); const dryJson = JSON.parse(dry.stdout) as { dryRun: boolean; skippedModified: string[]; unchanged: string[]; }; expect(dryJson.dryRun).toBe(true); expect(dryJson.skippedModified).toContain('.claude/skills/specrule-tdd/SKILL.md'); expect(dryJson.unchanged.length).toBeGreaterThan(0); expect(fs.readFileSync(cfgPath, 'utf8')).toBe(cfgBefore); expect(fs.readFileSync(protoPath, 'utf8')).toBe(protoBefore); expect(fs.readFileSync(editedSkill, 'utf8')).toBe('# User Edited\\n'); const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-v0114-outside-')); tempDirs.push(outsideDir); const tddDir = path.join(dir, '.claude', 'skills', 'specrule-tdd'); fs.rmSync(tddDir, { recursive: true, force: true }); fs.symlinkSync(outsideDir, tddDir, process.platform === 'win32' ? 'junction' : 'dir'); const badDry = runCli(dir, ['update', '--dry-run']); expect(badDry.status).not.toBe(0); })",
+          "assertionTokens": [
+            "expect(runCli(dir, ['init', '--tools', 'claude', '--lang', 'zh-CN', '--yes']).status).toBe(0)",
+            "expect(dry.status, dry.stderr).toBe(0)",
+            "expect(dryJson.dryRun).toBe(true)",
+            "expect(dryJson.skippedModified).toContain('.claude/skills/specrule-tdd/SKILL.md')",
+            "expect(dryJson.unchanged.length).toBeGreaterThan(0)",
+            "expect(fs.readFileSync(cfgPath, 'utf8')).toBe(cfgBefore)",
+            "expect(fs.readFileSync(protoPath, 'utf8')).toBe(protoBefore)",
+            "expect(fs.readFileSync(editedSkill, 'utf8')).toBe('# User Edited\\n')",
+            "expect(badDry.status).not.toBe(0)"
+          ],
+          "headerContext": "it('[S2] supports strictly read-only update --dry-run --json and still fails closed on symlink escape', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] removes stale v0.x.y headers across all 10 bundled SKILL.md files and embeds low-friction explore/worktree guards",
+          "normalizedBody": "it('[S3] removes stale v0.x.y headers across all 10 bundled SKILL.md files and embeds low-friction explore/worktree guards', () => { const skillsRoot = path.join(repoRoot, 'skills'); const dirs = fs.readdirSync(skillsRoot, { withFileTypes: true }).filter((d) => d.isDirectory()); expect(dirs).toHaveLength(10); for (const d of dirs) { const content = fs.readFileSync(path.join(skillsRoot, d.name, 'SKILL.md'), 'utf8'); const heading = content.split(/\\r?\\n/).find((l) => l.startsWith('# ')) ?? ''; expect(heading, `${d.name}/SKILL.md heading has stale version`).not.toMatch(/v0\\.\\d+\\.\\d+/); } const exploreSkill = fs.readFileSync(path.join(skillsRoot, 'specrule-explore', 'SKILL.md'), 'utf8'); expect(exploreSkill).toMatch(/before asking/i); expect(exploreSkill).toMatch(/one message|single message/i); const worktreeSkill = fs.readFileSync(path.join(skillsRoot, 'specrule-worktree', 'SKILL.md'), 'utf8'); expect(worktreeSkill).toMatch(/uncommitted/i); })",
+          "assertionTokens": [
+            "expect(dirs).toHaveLength(10)",
+            "expect(heading, `${d.name}/SKILL.md heading has stale version`).not.toMatch(/v0\\.\\d+\\.\\d+/)",
+            "expect(exploreSkill).toMatch(/before asking/i)",
+            "expect(exploreSkill).toMatch(/one message|single message/i)",
+            "expect(worktreeSkill).toMatch(/uncommitted/i)"
+          ],
+          "headerContext": "it('[S3] removes stale v0.x.y headers across all 10 bundled SKILL.md files and embeds low-friction explore/worktree guards', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] promotes npm install (npx specrule init + badge) in bilingual READMEs and locks v0.11.4 metadata",
+          "normalizedBody": "it('[S4] promotes npm install (npx specrule init + badge) in bilingual READMEs and locks v0.11.4 metadata', () => { const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8'); const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8'); for (const [name, md] of [ ['README.md', readmeZh], ['README_en.md', readmeEn] ] as const) { expect(md, `${name} missing npm badge`).toContain('https://www.npmjs.com/package/specrule'); expect(md, `${name} missing npx specrule init`).toContain('npx specrule init'); expect(md, `${name} missing npm install -g specrule`).toContain('npm install -g specrule'); const npmIdx = md.indexOf('npx specrule init'); const tgzIdx = md.indexOf('releases/latest/download/specrule.tgz'); expect(npmIdx, `${name} should recommend npx specrule init before GitHub tarball`).toBeGreaterThan(-1); expect(tgzIdx).toBeGreaterThan(npmIdx); } const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { version: string; }; const claudePlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const zcodePlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.zcode-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const qoderPlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8') ) as { version: string }; expect(pkg.version).toMatch(/^0\\.11\\.(?:[4-9]|\\d{2,})$/); expect(claudePlugin.version).toBe(pkg.version); expect(zcodePlugin.version).toBe(pkg.version); expect(qoderPlugin.version).toBe(pkg.version); expect(fs.readFileSync(path.join(repoRoot, 'CHANGELOG.md'), 'utf8')).toContain('## [0.11.4]'); })",
+          "assertionTokens": [
+            "expect(md, `${name} missing npm badge`).toContain('https://www.npmjs.com/package/specrule')",
+            "expect(md, `${name} missing npx specrule init`).toContain('npx specrule init')",
+            "expect(md, `${name} missing npm install -g specrule`).toContain('npm install -g specrule')",
+            "expect(npmIdx, `${name} should recommend npx specrule init before GitHub tarball`).toBeGreaterThan(-1)",
+            "expect(tgzIdx).toBeGreaterThan(npmIdx)",
+            "expect(pkg.version).toMatch(/^0\\.11\\.(?:[4-9]|\\d{2,})$/)",
+            "expect(claudePlugin.version).toBe(pkg.version)",
+            "expect(zcodePlugin.version).toBe(pkg.version)",
+            "expect(qoderPlugin.version).toBe(pkg.version)",
+            "expect(fs.readFileSync(path.join(repoRoot, 'CHANGELOG.md'), 'utf8')).toContain('## [0.11.4]')"
+          ],
+          "headerContext": "it('[S4] promotes npm install (npx specrule init + badge) in bilingual READMEs and locks v0.11.4 metadata', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import crypto from 'node:crypto'",
+        "import { execFileSync, spawnSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "crypto",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "it",
+        "os",
+        "path",
+        "spawnSync"
+      ],
+      "outsideSkeleton": "import crypto from 'node:crypto' import { execFileSync, spawnSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' const repoRoot = path.resolve(process.cwd()) const cliBin = path.join(repoRoot, 'bin', 'specrule.js') const tempDirs: string[] = [] function makeTempRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)) tempDirs.push(dir) execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir }) execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir }) execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir }) return dir } function runCli(cwd: string, args: string[]) { return spawnSync(process.execPath, [cliBin, ...args], { cwd, encoding: 'utf8', timeout: 45_000 }) } function sha256Norm(text: string): string { return crypto.createHash('sha256').update(text.replace(/\\r\\n/g, '\\n'), 'utf8').digest('hex') } afterEach(() => { while (tempDirs.length > 0) { fs.rmSync(tempDirs.pop()!, { recursive: true, force: true }) } }) describe('v0.11.4 safe non-destructive update (--dry-run / --force), skill polish & npm README cutover', () => { <<SR_BLOCK:[S1] protects user-modified SKILL.md and custom references on update while upgrading unmodified outdated skills and honoring --force>> <<SR_BLOCK:[S2] supports strictly read-only update --dry-run --json and still fails closed on symlink escape>> <<SR_BLOCK:[S3] removes stale v0.x.y headers across all 10 bundled SKILL.md files and embeds low-friction explore/worktree guards>> <<SR_BLOCK:[S4] promotes npm install (npx specrule init + badge) in bilingual READMEs and locks v0.11.4 metadata>> })"
+    }
+  ]
+}

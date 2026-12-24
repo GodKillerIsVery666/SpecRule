@@ -5,6 +5,10 @@ import type { SpecRuleConfig, ToolAdapterDefinition } from '../../types.js';
 import { SpecRuleError } from '../../core/errors.js';
 import { toPosixPath } from '../../core/paths.js';
 import { renderManagedInstructionBody } from '../../core/protocol.js';
+import {
+  isUnmodifiedManagedFile,
+  type ManagedSkillBaseline
+} from './skill-baseline.js';
 
 export function resolveGitInfoExcludePath(projectRoot: string): string | null {
   const directGit = path.join(projectRoot, '.git');
@@ -267,15 +271,35 @@ export function safeCopyFileSync(projectRoot: string, src: string, absDest: stri
   fs.copyFileSync(src, absDest);
 }
 
+export interface PruneReferencesOptions {
+  localOnly?: boolean;
+  dryRun?: boolean;
+  protectUserEdits?: boolean;
+  baseline?: ManagedSkillBaseline;
+  prunedPaths?: string[];
+  skippedModifiedFiles?: string[];
+  warnings?: string[];
+}
+
 export function pruneStaleReferences(
   projectRoot: string,
   destSkillDir: string,
   expectedRelPaths: Set<string>,
-  localOnly = false
+  localOnlyOrOptions: boolean | PruneReferencesOptions = false
 ): void {
+  const opts: PruneReferencesOptions =
+    typeof localOnlyOrOptions === 'boolean'
+      ? { localOnly: localOnlyOrOptions }
+      : localOnlyOrOptions;
+  const localOnly = Boolean(opts.localOnly);
+  const dryRun = Boolean(opts.dryRun);
+  const protectUserEdits = Boolean(opts.protectUserEdits);
   const refsRoot = path.join(destSkillDir, 'references');
   if (!fs.existsSync(refsRoot)) return;
   assertSafeInstallPath(projectRoot, refsRoot);
+  const expectedMatchSet = new Set<string>(
+    Array.from(expectedRelPaths, (p) => (process.platform === 'win32' ? p.toLowerCase() : p))
+  );
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const abs = path.join(dir, entry.name);
@@ -283,21 +307,36 @@ export function pruneStaleReferences(
       if (entry.isDirectory()) {
         assertSafeInstallPath(projectRoot, abs);
         walk(abs);
-        removeDirIfEmpty(abs);
+        if (!dryRun) removeDirIfEmpty(abs);
       } else if (entry.isFile()) {
         const relPosix = toPosixPath(path.relative(destSkillDir, abs));
-        if (!expectedRelPaths.has(relPosix)) {
+        const cmpRel = process.platform === 'win32' ? relPosix.toLowerCase() : relPosix;
+        if (!expectedMatchSet.has(cmpRel)) {
           const projRel = toPosixPath(path.relative(projectRoot, abs));
-          if (!(localOnly && isGitTrackedFile(projectRoot, projRel))) {
-            assertSafeInstallPath(projectRoot, abs);
+          if (localOnly && isGitTrackedFile(projectRoot, projRel)) {
+            continue;
+          }
+          assertSafeInstallPath(projectRoot, abs);
+          if (
+            protectUserEdits &&
+            (!opts.baseline || !isUnmodifiedManagedFile(abs, projRel, opts.baseline))
+          ) {
+            opts.skippedModifiedFiles?.push(projRel);
+            opts.warnings?.push(
+              `Preserved custom/modified skill reference "${projRel}" (pass --force to prune).`
+            );
+            continue;
+          }
+          if (!dryRun) {
             fs.rmSync(abs, { force: true });
           }
+          opts.prunedPaths?.push(projRel);
         }
       }
     }
   };
   walk(refsRoot);
-  removeDirIfEmpty(refsRoot);
+  if (!dryRun) removeDirIfEmpty(refsRoot);
 }
 
 export function removeDirIfEmpty(dirPath: string): void {

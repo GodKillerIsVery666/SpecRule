@@ -1,6 +1,6 @@
 {
   "name": "specrule",
-  "version": "0.11.3",
+  "version": "0.11.4",
   "description": "SDD x TDD deterministic engineering framework for AI coding agents — executable living specs, mechanically verified TDD RED receipts, scenario traceability, risk-tiered review, and isolated adversarial probes.",
   "description_i18n": {
     "en": "SDD x TDD deterministic engineering framework for AI coding agents.",

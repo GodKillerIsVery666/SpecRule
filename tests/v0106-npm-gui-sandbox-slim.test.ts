@@ -66,9 +66,10 @@ describe('v0.10.6 npm OIDC publishing readiness, GUI 60s sandbox expansion & zer
     expect(guide).toContain('NPM_OIDC_ENABLED');
     expect(guide).toContain('specrule');
 
-    // Negative check: README.md must NOT prematurely claim `npm install -g specrule` before first live publish
+    // Post-v0.11.3 live npm launch: README.md now legitimately promotes `npm install -g specrule` while keeping GitHub Release tarball fallback
     const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
-    expect(readme).not.toMatch(/npm install -g specrule(?:\s|$)/);
+    expect(readme).toMatch(/npm install -g specrule(?:\s|$)/);
+    expect(readme).toContain('releases/latest/download/specrule.tgz');
   });
 
   it('[S2] supports copilot, qoder, and lingma in prepare-ide-level2-sandbox.mjs while preserving user rules and rejecting unknown tools', () => {

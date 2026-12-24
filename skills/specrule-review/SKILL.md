@@ -5,7 +5,7 @@ description: >-
   light/standard changes) and CLI-bounded `specrule probe` adversarial receipts on strict changes.
 ---
 
-# SpecRule Tiered Code Review (`v0.10.7`)
+# SpecRule Tiered Code Review
 
 > Follow `specrule-using`. Most `light`/`standard` changes close directly via **`specrule finish <id>`** without opening this file.
 

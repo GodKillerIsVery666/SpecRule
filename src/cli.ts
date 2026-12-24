@@ -135,6 +135,9 @@ export function createProgram(): Command {
       '--no-local',
       'Disable personal local stealth mode and clean up the managed .git/info/exclude block'
     )
+    .option('--dry-run', 'Preview planned adapter/skill updates without modifying any files')
+    .option('--force', 'Overwrite user-modified managed skill files and prune extra references')
+    .option('--json', 'Output machine-readable JSON')
     .action(async (opts) => {
       const { runUpdateCommand } = await import('./commands/update.js');
       runUpdateCommand(opts);

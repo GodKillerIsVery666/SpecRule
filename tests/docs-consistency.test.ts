@@ -38,7 +38,19 @@ describe('documentation & release metadata consistency guard', () => {
     expect(archMd).toContain(`${commandCount} CLI subcommands`);
     expect(readmeZh).toContain(`${commandCount} 个子命令`);
     expect(readmeEn).toContain(`all ${commandCount} CLI subcommands`);
+    expect(readmeZh).toContain('https://www.npmjs.com/package/specrule');
+    expect(readmeEn).toContain('https://www.npmjs.com/package/specrule');
+    expect(readmeZh).toContain('npx specrule init');
+    expect(readmeEn).toContain('npx specrule init');
     expect(archMd).toContain('check-file-size.mjs');
+
+    // Bundled SKILL.md headings must stay free of hardcoded stale v0.x.y version tags
+    const skillsRoot = path.join(repoRoot, 'skills');
+    for (const d of fs.readdirSync(skillsRoot, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+      const heading =
+        fs.readFileSync(path.join(skillsRoot, d.name, 'SKILL.md'), 'utf8').split(/\r?\n/).find((l) => l.startsWith('# ')) ?? '';
+      expect(heading, `${d.name}/SKILL.md heading should not hardcode stale version`).not.toMatch(/v0\.\d+\.\d+/);
+    }
   });
 
   it('keeps CONTRIBUTING.md, plugin manifests, release workflow, and vitest timeout aligned with CI hygiene', () => {

@@ -1,0 +1,45 @@
+id: v0114-safe-update-npm-readme
+title: V0114 Safe Update Npm Readme
+mode: full
+phase: archive
+createdAt: 2026-12-24T01:43:00.198Z
+updatedAt: 2026-12-24T02:05:29.542Z
+baseSha: e4625a15ad3dfa0dccd5d9585e7de820b3c5bd2b
+baseTree: 597ab47aba0a23a7228918c74f4a8230fcdc2767
+verifiedAt: 2026-12-24T02:02:47.824Z
+verifiedFingerprint: 152532b57786d053
+verifiedArtifactsFingerprint: e6204eadeccf8714
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-24T01:43:59.390Z
+  prodFingerprintAtRed: 5d197ae1d7064274
+  testFiles:
+    - tests/v0114-safe-update-and-npm-readme.test.ts
+  failedCount: 4
+probe:
+  probeHash: 8bd56573e596dc36
+  codeFingerprint: 152532b57786d053
+  specHash: efbb4df4866e5c8b
+  exitCode: 0
+  caseCount: 3
+  assertionCount: 9
+  durationMs: 8796
+  attempts: 1
+  updatedAt: 2026-12-24T01:59:37.791Z
+  probeFiles:
+    - specrule/changes/v0114-safe-update-npm-readme/.probes/__sr_probe_v0114_blind_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0114-safe-update-npm-readme/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 152532b57786d053
+  artifactsFingerprint: e6204eadeccf8714
+  updatedAt: 2026-12-24T02:05:21.114Z
+  notes: 四模型终审圆桌v89全票4/4 GO；氦盲审15项+复抽2项P1全部闭合，未改探针8bd56573由3/3 FAIL转3/3
+    PASS并晋升，83/83全绿，0软警告，0循环依赖。

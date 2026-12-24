@@ -2,6 +2,7 @@
 
 **简体中文** | [English](./README_en.md)
 
+[![npm version](https://img.shields.io/npm/v/specrule.svg)](https://www.npmjs.com/package/specrule)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](https://nodejs.org)
 
@@ -129,19 +130,23 @@ SpecRule 采用 **双层语言协议（English Commands & Logic Core + User-Lang
 
 ## 快速上手
 
-> 环境要求：**Node.js >= 20.0.0**（无需依赖 npm 官方源，直接通过 GitHub Release 或 GitHub 仓库即可一键安装运行）。
+> 环境要求：**Node.js >= 20.0.0**（已正式发布至 npm 官方源，并同步至 `npmmirror` 国内镜像，免编译秒装）。
 
 ```bash
-# 方式 1（推荐，免编译秒装）：直接安装最新 GitHub Release 预构建包
-npm install -g https://github.com/GodKillerIsVery666/SpecRule/releases/latest/download/specrule.tgz
+# 方式 1（推荐，官方 npm 秒装 / 零安装体验）：
+npx specrule init
+# 或全局安装（国内用户自动兼容 npmmirror 镜像）：
+npm install -g specrule
 
-# 方式 2（零安装一键体验 / 直接从 GitHub 仓库安装，自动触发 prepare 编译）
-npx github:GodKillerIsVery666/SpecRule init
-# 或全局安装：
-npm install -g github:GodKillerIsVery666/SpecRule
+# 方式 2（备选：直接安装最新 GitHub Release 预构建包，无需访问 npm）
+npm install -g https://github.com/GodKillerIsVery666/SpecRule/releases/latest/download/specrule.tgz
 
 # 按当前智能体环境自动初始化（仅生成当前运行/仓库已用的那 1 套目录，不强塞无关厂商文件夹）
 specrule init --yes --lang zh-CN
+
+# 安全增量同步更新（自动保护用户手改过的 SKILL.md 与自定义 references/，--dry-run 零写入预演）
+specrule update --dry-run
+specrule update
 
 # 个人本地隐身模式（公司/开源仓库零提交污染：写入 .git/info/exclude，绝不改动 .gitignore 或已跟踪文件）
 specrule init --yes --local --lang zh-CN

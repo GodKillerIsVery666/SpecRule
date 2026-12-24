@@ -6,7 +6,7 @@ description: >-
   `specrule finish <id>`).
 ---
 
-# SpecRule Execute (`v0.6.1`)
+# SpecRule Execute
 
 1. **RED (`full` mode)**: Write `[S1]`/`[S2]`…-tagged (or `// @spec S1` across any language) failing tests covering all happy, negative, boundary, and regression cases (`[S1]`/`[S2]` is a minimum floor, not a cap), then run **`specrule verify <id> --red --test <test-file>`** once (lexically normalized assertion token conservation; `quick` mode skips `--red`).
 2. **Parallel Subagent Decomposition (only for `>=2` disjoint slices / `>=3` files; skip on 1–2 files)**: Follow **`references/subagent-playbook.md`** with **`references/implementer-prompt.md`** — annotate tasks with `[files: ...]` / `--touch <globs>`, verify 0 conflicts via `specrule worktree status <id>`, execute slices in isolated `specrule worktree create <id> --slice <name>` branches, and merge via `specrule worktree merge <id> --slice <name> --clean`.

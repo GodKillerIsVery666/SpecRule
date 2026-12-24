@@ -7,6 +7,8 @@ export interface InstallAdaptersOptions {
   useSymlink?: boolean;
   gitignoreAdapters?: boolean;
   localOnly?: boolean;
+  dryRun?: boolean;
+  protectUserEdits?: boolean;
 }
 
 export interface InstallAdaptersResult {
@@ -15,6 +17,10 @@ export interface InstallAdaptersResult {
   updatedInstructionFiles: string[];
   prunedPaths: string[];
   warnings: string[];
+  createdFiles?: string[];
+  updatedFiles?: string[];
+  unchangedFiles?: string[];
+  skippedModifiedFiles?: string[];
 }
 
 export interface UninstallAdaptersResult {

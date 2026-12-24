@@ -7,7 +7,7 @@ description: >-
   auto-writes `.review-brief.md`, and closes clean `quick` changes via `--close`.
 ---
 
-# SpecRule Verification Gate (`v0.5.0`)
+# SpecRule Verification Gate
 
 ## THE IRON LAW
 
