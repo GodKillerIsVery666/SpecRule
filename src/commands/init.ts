@@ -24,6 +24,7 @@ import {
 } from '../core/paths.js';
 import { assertSafeProjectPath } from '../core/safe-path.js';
 import { renderProjectDocTemplate } from '../core/templates.js';
+import { filterDetectedInitVerification } from '../core/toolchain-probe.js';
 import { trustVerificationCommands } from '../core/trust.js';
 import {
   normalizeLanguageCode,
@@ -159,7 +160,9 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
   }
 
   const displayLang = resolveLanguage(selectedLangCode);
-  const detectedVerification = detectProjectVerificationCommands(projectRoot);
+  const rawDetected = detectProjectVerificationCommands(projectRoot);
+  const filteredInit = filterDetectedInitVerification(projectRoot, rawDetected);
+  const detectedVerification = filteredInit.verification;
   const mergedVerification = {
     testCommand:
       currentConfig.verification.testCommand?.trim() ||
@@ -279,6 +282,9 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     }
   }
 
+  for (const notice of filteredInit.notices) {
+    console.warn(ansi.yellow(`  ! ${notice}`));
+  }
   for (const warn of installResult.warnings) {
     console.warn(ansi.yellow(`  ! ${warn}`));
   }

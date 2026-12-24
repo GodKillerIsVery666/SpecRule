@@ -5,6 +5,24 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.4] - 2026-12-24
+
+### Fixed & Hardened (Real-World Open-Source Battle-Test Fixes Across `nestjs/nest`, `pallets/flask`, `BurntSushi/ripgrep` & `FluentValidation`)
+- **Trusted RED Specialization & Hard Ban on Bare Source-File Execution (`src/core/red-receipt/{base-unwrap,js-python-specializers,driver-specializers,command-policy,conservation}.ts`, `src/commands/verify/{helpers,red-phase}.ts`, `src/core/phase-brief.ts`, `skills/specrule-execute/SKILL.md`)**:
+  - Safely unwrapped trusted `npm|pnpm|yarn|bun [run] test` commands when in-repo non-symlink `package.json#scripts.test` is strictly `vitest run`, `jest`, or `node --test` (zero extra args or shell metacharacters, still executing with `shell: false`).
+  - Enabled read-only `pytest` output flags (`-q`/`--quiet`/`-v`/`--verbose`/`-s`/`-x`/`--no-header`/`--tb=<enum>`) in both base and scoped RED commands, and added Cargo workspace `-p <pkg>` + `crates/<pkg>/tests/<stem>.rs` specialization verified inside the repo without symlinks.
+  - Updated `specrule-execute/SKILL.md` and Phase Cards from `--test <file>` to `--test "<targeted test command>"`, and hard-blocked executing unexpanded bare source/test file paths (including quoted paths with spaces) even under `--red --trust` — preventing bogus `weak` RED receipts and eliminating misleading `--trust --test "<file>"` fix hints.
+- **Cold-Start Toolchain Availability Probes in `init` & `doctor` (`src/core/toolchain-probe.ts`, `src/commands/{init,doctor}.ts`)**:
+  - `specrule init` now skips writing unavailable optional linters (`ruff check .`, `cargo clippy --all-targets`) with clear notices and emits a read-only local `.venv` hint without polluting shared `specrule/config.yaml`.
+  - `specrule doctor` now checks configured `verification.{test,lint,build}Command` binaries (including `cargo clippy`) via shell-free fixed-argv probes and warns (`!`) when required executables are missing on `PATH`.
+- **30x–55x Faster Monorepo `specrule new` & Per-Call Fingerprint Directory Memoization (`src/core/change-manager/lifecycle.ts`, `src/commands/new.ts`, `src/core/fingerprint.ts`)**:
+  - Made `getChangeSummary` evaluate workspace/artifact fingerprints lazily (only when `evidence.md` or a review record exists) and reused `card.summary` in `new.ts`, cutting real `nestjs/nest` (77.4k★ Monorepo) `specrule new` latency from `17s–38s` down to `0.5s–0.8s`.
+  - Added strictly per-call, in-memory verified ancestor-directory memoization in `computeWorkspaceFingerprint` (never caching leaf files, never persisted, bit-for-bit equivalent, preserving all symlink/boundary checks).
+- **Capability Naming Guard, C# Benchmark Filtering & Opt-In `--husky` L1 Git Guard (`src/core/paths.ts`, `src/core/protocol.ts`, `src/core/probe-runner/multimodule-advisor.ts`, `src/core/git-guard.ts`, `src/commands/git-guard.ts`, `src/cli.ts`)**:
+  - Rejected pure-numeric capability names (`/^\d+$/`, preventing `-c 300`/`-c 40` mistakes) and updated managed protocol instructions to spell out `--capability <name>`.
+  - Prioritized `.csproj` content evidence in `multimodule-advisor.ts` to exclude `BenchmarkDotNet` projects (fixing `FluentValidation.Tests.Benchmarks.csproj` false `manual-cmd` downgrade) while preserving `TUnit.*`, `xunit.v3.*`, `NUnit.*`, and `MSTest.Sdk` test projects.
+  - Added opt-in `specrule git-guard install --husky` / `uninstall --husky` (strict `lstatSync` no-follow check blocking even dangling symlinks, supporting Husky v8 shebang and Husky v9 shebangless hooks, keeping default conservative skip intact).
+
 ## [0.12.3] - 2026-12-24
 
 ### Fixed & Refined (Engineering Hygiene, Non-Busy Stdin Backoff, Faster Default Test Loop, Default-English Thinking & Transparent Design Boundaries)

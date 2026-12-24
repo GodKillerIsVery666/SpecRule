@@ -6,6 +6,7 @@ import { resolveCommandProjectRoot } from '../core/paths.js';
 import { resolveLanguage } from '../i18n/index.js';
 
 export interface GitGuardCommandOptions {
+  husky?: boolean;
   json?: boolean;
   lang?: string;
   cwd?: string;
@@ -30,9 +31,9 @@ export function runGitGuardCommand(
 
   const result =
     normalized === 'install'
-      ? installGitGuard(projectRoot)
+      ? installGitGuard(projectRoot, { husky: Boolean(options.husky) })
       : normalized === 'uninstall'
-        ? uninstallGitGuard(projectRoot)
+        ? uninstallGitGuard(projectRoot, { husky: Boolean(options.husky) })
         : getGitGuardStatus(projectRoot);
 
   if (options.json) {

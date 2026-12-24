@@ -3,6 +3,10 @@ import path from 'node:path';
 import { resolveGitProjectContext } from '../git-commits.js';
 import { isContainedInRoot } from './test-discovery.js';
 import {
+  consumeAllowedPytestReadOnlyFlag,
+  parsePytestBaseTokens,
+  resolveCargoWorkspacePackageDir,
+  SAFE_CARGO_PKG_NAME_RE,
   specializeJestRed,
   specializeNodeTestRed,
   specializeUnittestRed
@@ -49,21 +53,19 @@ export function specializeJsRed(ctx: RedCommandSpecializationContext): RedDriver
   const jestAttempt = specializeJestRed(ctx);
   if (jestAttempt.applicable) return jestAttempt;
 
-  const { projectRoot, canonicalRoot, baseTokens, scopedTokens, baseHead, scopedHead } = ctx;
+  const { projectRoot, canonicalRoot, scopedTokens, baseHead, scopedHead } = ctx;
   const isBaseNpxVitest =
     baseHead.length === 3 && baseHead[0] === 'npx' && baseHead[1] === 'vitest' && baseHead[2] === 'run';
   const isBaseVitest = baseHead.length === 2 && baseHead[0] === 'vitest' && baseHead[1] === 'run';
-  const matchesBase =
-    (isBaseNpxVitest &&
-      scopedHead[0] === 'npx' &&
-      scopedHead[1] === 'vitest' &&
-      scopedHead[2] === 'run') ||
-    (isBaseVitest && scopedHead[0] === 'vitest' && scopedHead[1] === 'run');
+  const isScopedNpxVitest =
+    scopedHead.length >= 3 && scopedHead[0] === 'npx' && scopedHead[1] === 'vitest' && scopedHead[2] === 'run';
+  const isScopedVitest = scopedHead.length >= 2 && scopedHead[0] === 'vitest' && scopedHead[1] === 'run';
+  const matchesBase = (isBaseNpxVitest || isBaseVitest) && (isScopedNpxVitest || isScopedVitest);
   if (!matchesBase) return { applicable: false };
   if (hasAnyShellMeta(scopedTokens)) {
     return { applicable: true, matched: false, reasonCode: 'INVALID_SHELL_SYNTAX', reason: 'Disallowed shell metacharacter in Vitest command.' };
   }
-  const appended = scopedTokens.slice(baseTokens.length);
+  const appended = scopedTokens.slice(isScopedNpxVitest ? 3 : 2);
   if (appended.length === 0) {
     return { applicable: true, matched: false, reasonCode: 'MISSING_FILTER_TARGET', reason: 'Vitest specialization requires at least one in-repo test file.' };
   }
@@ -246,6 +248,21 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
     appended = scopedTokens.slice(baseDdIdx, scopedDdIdx);
     seenDoubleDash = false;
   }
+  let activePkgName: string | null = null;
+  for (let bi = 2; bi < baseTokens.length; bi++) {
+    const bt = baseTokens[bi]!;
+    if (bt === '--') break;
+    if ((bt === '-p' || bt === '--package') && bi + 1 < baseTokens.length) {
+      activePkgName = baseTokens[bi + 1]!;
+      bi++;
+    } else if (bt.startsWith('--package=')) {
+      activePkgName = bt.slice('--package='.length);
+    }
+  }
+  let activePkgDir: string | null = null;
+  if (activePkgName) {
+    activePkgDir = resolveCargoWorkspacePackageDir(projectRoot, canonicalRoot, activePkgName);
+  }
   let targetCount = 0;
   for (let i = 0; i < appended.length; i++) {
     const arg = appended[i]!;
@@ -257,6 +274,23 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
       continue;
     }
     if (!seenDoubleDash) {
+      if (((arg === '-p' || arg === '--package') && i + 1 < appended.length) || arg.startsWith('--package=')) {
+        const pkgName = arg.startsWith('--package=') ? arg.slice('--package='.length) : appended[i + 1]!;
+        if (!SAFE_CARGO_PKG_NAME_RE.test(pkgName)) {
+          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Invalid cargo package name "${sanitizeTokenForDiag(pkgName)}".` };
+        }
+        if (activePkgName && activePkgName !== pkgName) {
+          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Conflicting cargo package filter "${sanitizeTokenForDiag(pkgName)}".` };
+        }
+        const resolvedMember = resolveCargoWorkspacePackageDir(projectRoot, canonicalRoot, pkgName);
+        if (!resolvedMember) {
+          return { applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET', reason: `Cargo workspace package "${sanitizeTokenForDiag(pkgName)}" not found inside repository.` };
+        }
+        activePkgName = pkgName;
+        activePkgDir = resolvedMember;
+        if (!arg.startsWith('--package=')) i++;
+        continue;
+      }
       if (arg === '--test' && i + 1 < appended.length) {
         const targetName = appended[i + 1]!;
         if (!SAFE_RUST_OR_TEST_IDENT_RE.test(targetName)) {
@@ -271,10 +305,13 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
             return false;
           }
         };
-        if (
-          !checkFileInRepo(path.join(projectRoot, 'tests', `${targetName}.rs`)) &&
-          !checkFileInRepo(path.join(projectRoot, 'tests', targetName, 'main.rs'))
-        ) {
+        const searchRoots = activePkgDir ? [activePkgDir, projectRoot] : [projectRoot];
+        const foundTest = searchRoots.some(
+          (baseDir) =>
+            checkFileInRepo(path.join(baseDir, 'tests', `${targetName}.rs`)) ||
+            checkFileInRepo(path.join(baseDir, 'tests', targetName, 'main.rs'))
+        );
+        if (!foundTest) {
           return { applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET', reason: `Rust integration test "${sanitizeTokenForDiag(targetName)}" not found in tests/.` };
         }
         targetCount++;
@@ -315,23 +352,24 @@ export function specializePythonRed(ctx: RedCommandSpecializationContext): RedDr
   if (unittestAttempt.applicable) return unittestAttempt;
 
   const { projectRoot, canonicalRoot, baseTokens, scopedTokens, baseHead, scopedHead } = ctx;
-  const isBasePytest =
-    (baseHead.length === 1 && baseHead[0] === 'pytest') ||
-    (/^(?:python|python3|py)(?:\.exe)?$/i.test(baseTokens[0]!) &&
-      ((baseTokens[1] === '-m' && baseTokens[2] === 'pytest' && baseTokens.length === 3) ||
-        (baseTokens[1] === '-B' && baseTokens[2] === '-m' && baseTokens[3] === 'pytest' && baseTokens.length === 4)));
-  if (!isBasePytest || scopedHead[0] !== baseHead[0]) return { applicable: false };
+  const parsedBase = parsePytestBaseTokens(baseTokens, baseHead);
+  if (!parsedBase) return { applicable: false };
+  const matchesHead =
+    scopedTokens.length >= parsedBase.headLen &&
+    parsedBase.exeHead.every((tok, idx) => scopedHead[idx] === tok.toLowerCase());
+  if (!matchesHead) return { applicable: false };
   if (hasAnyShellMeta(scopedTokens)) {
     return { applicable: true, matched: false, reasonCode: 'INVALID_SHELL_SYNTAX', reason: 'Disallowed shell metacharacter in pytest command.' };
   }
-  if (!hasExactBasePrefix(baseTokens, scopedTokens)) {
-    return { applicable: true, matched: false, reasonCode: 'PREFIX_MISMATCH', reason: 'pytest specialization must extend the trusted base command verbatim.' };
-  }
-  const appended = scopedTokens.slice(baseTokens.length);
+  const appended = scopedTokens.slice(parsedBase.headLen);
   let fileCount = 0;
   for (let i = 0; i < appended.length; i++) {
     const arg = appended[i]!;
-    if (arg === '-v' || arg === '-q' || arg === '-x') continue;
+    const consumedRo = consumeAllowedPytestReadOnlyFlag(appended, i);
+    if (consumedRo > 0) {
+      i += consumedRo - 1;
+      continue;
+    }
     if (arg === '-k' && i + 1 < appended.length) {
       const pat = appended[i + 1]!;
       if (pat.startsWith('-') || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) {

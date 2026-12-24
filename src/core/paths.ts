@@ -79,11 +79,14 @@ export function sanitizeCapabilityName(raw: string): string {
     normalized.length > 80 ||
     normalized === '.' ||
     normalized === '..' ||
+    /^\d+$/.test(normalized) ||
     WINDOWS_RESERVED_BASENAME_REGEX.test(normalized)
   ) {
     throw new SpecRuleError(
       'INVALID_CAPABILITY_NAME',
-      `Invalid capability name "${raw}": normalized name is empty or reserved.`
+      /^\d+$/.test(normalized)
+        ? `Invalid capability name "${raw}": pure-numeric capability names are disallowed. Pass a feature/domain name (e.g. \`--capability auth\`, \`--capability billing\`).`
+        : `Invalid capability name "${raw}": normalized name is empty or reserved.`
     );
   }
   return normalized;

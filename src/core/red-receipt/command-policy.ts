@@ -8,7 +8,11 @@ import {
   type RedCommandSpecializationResult,
   type RedSpecializationFailureCode
 } from './driver-specializers.js';
-import { synthesizeBareTestFileRedTokens } from './js-python-specializers.js';
+import {
+  isBareSourceOrTestFileToken,
+  resolveTrustedPackageManagerTestScript,
+  synthesizeBareTestFileRedTokens
+} from './js-python-specializers.js';
 import { getAllLanguageDrivers, type LanguageId } from './language-drivers.js';
 import {
   isContainedInRoot,
@@ -18,7 +22,7 @@ import {
 } from './test-discovery.js';
 import { RED_SHELL_METACHAR_RE } from './types.js';
 
-export { verifyInRepoNonSymlinkTestFile };
+export { isBareSourceOrTestFileToken, verifyInRepoNonSymlinkTestFile };
 
 const RED_EVAL_FLAG_RE = /^(?:-e|--eval|-p|--print|-c|-r|--require|--import|--loader|--experimental-loader)$/;
 const HARD_SHELL_DISALLOWED_RE = /[|&;<>`%\x00-\x1f\x7f-\x9f]|\$\(|\$\{/;
@@ -213,7 +217,11 @@ export function diagnoseTrustedBaseRedSpecialization(
   }
 
   let effectiveScopedTokens = scopedTokens;
-  const baseHead = baseTokens.map((t) => t.toLowerCase());
+  const rawBaseHead = baseTokens.map((t) => t.toLowerCase());
+  const unwrappedBase = resolveTrustedPackageManagerTestScript(projectRoot, canonicalRoot, rawBaseHead);
+  const effectiveBaseTokens = unwrappedBase ?? baseTokens;
+  const baseHead = effectiveBaseTokens.map((t) => t.toLowerCase());
+
   // Safely expand bare verified in-repo test file path (`--test tests/foo.test.mjs`) against trusted base command
   if (
     scopedTokens.length === 1 &&
@@ -224,7 +232,7 @@ export function diagnoseTrustedBaseRedSpecialization(
       projectRoot,
       canonicalRoot,
       scopedTokens[0]!,
-      baseTokens,
+      effectiveBaseTokens,
       baseHead
     );
     if (synthesized) {
@@ -245,7 +253,7 @@ export function diagnoseTrustedBaseRedSpecialization(
     projectRoot,
     canonicalRoot,
     scopedTokens: effectiveScopedTokens,
-    baseTokens,
+    baseTokens: effectiveBaseTokens,
     baseHead,
     scopedHead: effectiveScopedTokens.map((t) => t.toLowerCase())
   };
@@ -315,15 +323,30 @@ export function isExternalVitestNodeModulesBlocked(
   const rawExe = scopedTokens[0]!;
   if (rawExe.includes('/') || rawExe.includes('\\') || rawExe.includes(':')) return false;
 
-  const baseHead = baseTokens.map((t) => t.toLowerCase());
+  const rawBaseHead = baseTokens.map((t) => t.toLowerCase());
+  let canonicalRootForCheck = path.resolve(projectRoot);
+  try {
+    canonicalRootForCheck = fs.realpathSync.native(canonicalRootForCheck);
+  } catch {
+    // Keep resolved root
+  }
+  const unwrapped = resolveTrustedPackageManagerTestScript(
+    projectRoot,
+    canonicalRootForCheck,
+    rawBaseHead
+  );
+  const effectiveBase = unwrapped ?? baseTokens;
+  const baseHead = effectiveBase.map((t) => t.toLowerCase());
   const scopedHead = scopedTokens.map((t) => t.toLowerCase());
   const isBaseNpxVitest =
     baseHead.length === 3 && baseHead[0] === 'npx' && baseHead[1] === 'vitest' && baseHead[2] === 'run';
   const isBaseVitest =
     baseHead.length === 2 && baseHead[0] === 'vitest' && baseHead[1] === 'run';
-  const matchesVitestBase =
-    (isBaseNpxVitest && scopedHead[0] === 'npx' && scopedHead[1] === 'vitest' && scopedHead[2] === 'run') ||
-    (isBaseVitest && scopedHead[0] === 'vitest' && scopedHead[1] === 'run');
+  const isScopedNpxVitest =
+    scopedHead.length >= 3 && scopedHead[0] === 'npx' && scopedHead[1] === 'vitest' && scopedHead[2] === 'run';
+  const isScopedVitest =
+    scopedHead.length >= 2 && scopedHead[0] === 'vitest' && scopedHead[1] === 'run';
+  const matchesVitestBase = (isBaseNpxVitest || isBaseVitest) && (isScopedNpxVitest || isScopedVitest);
   if (!matchesVitestBase) return false;
 
   let canonicalRoot = path.resolve(projectRoot);
@@ -333,7 +356,7 @@ export function isExternalVitestNodeModulesBlocked(
     // Keep resolved root
   }
 
-  const appended = scopedTokens.slice(baseTokens.length);
+  const appended = scopedTokens.slice(isScopedNpxVitest ? 3 : 2);
   if (appended.length === 0) return false;
   let fileCount = 0;
   for (let i = 0; i < appended.length; i++) {

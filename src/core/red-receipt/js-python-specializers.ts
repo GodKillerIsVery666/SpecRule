@@ -3,6 +3,14 @@ import path from 'node:path';
 import { resolveGitProjectContext } from '../git-commits.js';
 import { toPosixPath } from '../paths.js';
 import {
+  consumeAllowedPytestReadOnlyFlag,
+  isBareSourceOrTestFileToken,
+  parsePytestBaseTokens,
+  resolveCargoWorkspacePackageDir,
+  resolveTrustedPackageManagerTestScript,
+  SAFE_CARGO_PKG_NAME_RE
+} from './base-unwrap.js';
+import {
   hasAnyShellMeta,
   hasExactBasePrefix,
   resolveSystemExecutableOutsideRepo,
@@ -14,9 +22,20 @@ import {
 } from './specializer-helpers.js';
 import { isContainedInRoot, resolvePythonUnittestDottedTestFile } from './test-discovery.js';
 
+export {
+  consumeAllowedPytestReadOnlyFlag,
+  isBareSourceOrTestFileToken,
+  parsePytestBaseTokens,
+  resolveCargoWorkspacePackageDir,
+  resolveTrustedPackageManagerTestScript,
+  SAFE_CARGO_PKG_NAME_RE
+};
+
 const DISALLOWED_NODE_TEST_FLAG_RE =
   /^(?:-e|--eval|-p|--print|-r|--require|--import|--loader|--experimental-loader|--test-force-exit|--watch|--input-type|--conditions|-C|--env-file|--env-file-if-exists|--node-options|--v8-options|--inspect.*|--experimental-.*)$/i;
 const SAFE_RUST_BARE_FILE_RE = /^tests\/([A-Za-z_][A-Za-z0-9_-]{0,120})(?:\/main)?\.rs$/;
+const SAFE_RUST_WORKSPACE_BARE_FILE_RE =
+  /^crates\/([A-Za-z_][A-Za-z0-9_-]{0,120})\/tests\/([A-Za-z_][A-Za-z0-9_-]{0,120})(?:\/main)?\.rs$/;
 
 function isPythonExeName(token: string): boolean {
   return /^(?:python|python3|py)(?:\.exe)?$/i.test(token);
@@ -144,9 +163,9 @@ export function specializeJestRed(ctx: RedCommandSpecializationContext): RedDriv
   const { projectRoot, canonicalRoot, baseTokens, scopedTokens, baseHead, scopedHead } = ctx;
   const isBaseNpxJest = baseHead.length === 2 && baseHead[0] === 'npx' && baseHead[1] === 'jest';
   const isBaseJest = baseHead.length === 1 && baseHead[0] === 'jest';
-  const matchesBase =
-    (isBaseNpxJest && scopedHead[0] === 'npx' && scopedHead[1] === 'jest') ||
-    (isBaseJest && scopedHead[0] === 'jest');
+  const isScopedNpxJest = scopedHead.length >= 2 && scopedHead[0] === 'npx' && scopedHead[1] === 'jest';
+  const isScopedJest = scopedHead.length >= 1 && scopedHead[0] === 'jest';
+  const matchesBase = (isBaseNpxJest || isBaseJest) && (isScopedNpxJest || isScopedJest);
   if (!matchesBase) return { applicable: false };
   if (hasAnyShellMeta(scopedTokens)) {
     return {
@@ -156,15 +175,7 @@ export function specializeJestRed(ctx: RedCommandSpecializationContext): RedDriv
       reason: 'Disallowed shell metacharacter in Jest command.'
     };
   }
-  if (!hasExactBasePrefix(baseTokens, scopedTokens)) {
-    return {
-      applicable: true,
-      matched: false,
-      reasonCode: 'PREFIX_MISMATCH',
-      reason: 'Jest specialization must extend the trusted base command verbatim.'
-    };
-  }
-  const appended = scopedTokens.slice(baseTokens.length);
+  const appended = scopedTokens.slice(isScopedNpxJest ? 2 : 1);
   let fileCount = 0;
   for (let i = 0; i < appended.length; i++) {
     const arg = appended[i]!;
@@ -480,13 +491,8 @@ export function synthesizeBareTestFileRedTokens(
   ) {
     return [...baseTokens, relFile];
   }
-  // 4. `pytest` / `python [-B] -m pytest`
-  if (
-    (baseHead.length === 1 && baseHead[0] === 'pytest') ||
-    (isPythonExeName(baseTokens[0] ?? '') &&
-      ((baseTokens[1] === '-m' && baseTokens[2] === 'pytest' && baseTokens.length === 3) ||
-        (baseTokens[1] === '-B' && baseTokens[2] === '-m' && baseTokens[3] === 'pytest' && baseTokens.length === 4)))
-  ) {
+  // 4. `pytest [readonly-flags]` / `python [-B] -m pytest [readonly-flags]`
+  if (parsePytestBaseTokens(baseTokens, baseHead) !== null) {
     return [...baseTokens, relFile];
   }
   // 5. `python[3] [-B] -m unittest [discover ...]`
@@ -498,20 +504,38 @@ export function synthesizeBareTestFileRedTokens(
       return [baseTokens[0]!, '-B', '-m', 'unittest', relFile];
     }
   }
-  // 6. `cargo test` -> `cargo test --test <integration_stem>` (insert before `--` if base has `--`)
+  // 6. `cargo test` -> `cargo test [--test <stem>]` or workspace `crates/<pkg>/tests/<stem>.rs`
   if (baseHead.length >= 2 && baseHead[0] === 'cargo' && baseHead[1] === 'test') {
-    const rustMatch = relFile.match(SAFE_RUST_BARE_FILE_RE);
-    if (rustMatch) {
+    const insertBeforeDd = (extra: string[]): string[] => {
       const ddIdx = baseTokens.indexOf('--');
       if (ddIdx !== -1) {
-        return [
-          ...baseTokens.slice(0, ddIdx),
-          '--test',
-          rustMatch[1]!,
-          ...baseTokens.slice(ddIdx)
-        ];
+        return [...baseTokens.slice(0, ddIdx), ...extra, ...baseTokens.slice(ddIdx)];
       }
-      return [...baseTokens, '--test', rustMatch[1]!];
+      return [...baseTokens, ...extra];
+    };
+    const rustMatch = relFile.match(SAFE_RUST_BARE_FILE_RE);
+    if (rustMatch) {
+      return insertBeforeDd(['--test', rustMatch[1]!]);
+    }
+    const wsMatch = relFile.match(SAFE_RUST_WORKSPACE_BARE_FILE_RE);
+    if (wsMatch) {
+      const [, pkgName, testStem] = wsMatch;
+      const memberDir = resolveCargoWorkspacePackageDir(projectRoot, canonicalRoot, pkgName!);
+      if (memberDir) {
+        let basePkg: string | null = null;
+        for (let i = 2; i < baseTokens.length; i++) {
+          const t = baseTokens[i]!;
+          if (t === '--') break;
+          if ((t === '-p' || t === '--package') && i + 1 < baseTokens.length) {
+            basePkg = baseTokens[i + 1]!;
+            i++;
+          } else if (t.startsWith('--package=')) {
+            basePkg = t.slice('--package='.length);
+          }
+        }
+        if (basePkg && basePkg !== pkgName) return null;
+        return insertBeforeDd(basePkg ? ['--test', testStem!] : ['-p', pkgName!, '--test', testStem!]);
+      }
     }
     return null;
   }

@@ -98,13 +98,13 @@ export function renderManagedInstructionBody(config: SpecRuleConfig): string {
     '- **Zero-Command Natural Dialogue (Autopilot)**: Users NEVER type CLI commands; execute `specrule` under the hood. For ambiguous/multi-file/high-risk `full` tasks, FIRST run `specrule new` to persist a concise draft `proposal.md` + `spec.md` capturing verbatim user error codes, field names, and constants before pausing for confirmation.',
     '- **Single Source of Truth & Delta-Only Rule**: Keep change artifacts strictly in `specrule/changes/<id>/` and durable contracts in `specrule/specs/` (never `docs/plans/` or `openspec/changes/`). When living specs or repo rules already exist, write **delta-only** `proposal.md` (<=8 lines) + `spec.md` referencing existing rules instead of copying them verbatim.',
     '- **Living Spec Radar & Contracts**: `Invariant`s and `specrule-forbid` guardrails auto-inject on `session-start`/`new`/`verify`; `archive`/`sync` binds `contractTests` and blocks `CONTRACT_TEST_SHRINK`.',
-    '- **3-Step Core Flow**: `quick` (`new <id> --mode quick` → 10-line micro `spec.md` → tests + code → `finish <id>`) or `full` (`new <id> --mode full --no-tasks -c <cap>` → delta `proposal.md`+`spec.md` → failing tests + `verify <id> --red` → implement → `finish <id>`).',
+    '- **3-Step Core Flow**: `quick` (`new <id> --mode quick` → 10-line micro `spec.md` → tests + code → `finish <id>`) or `full` (`new <id> --mode full --no-tasks --capability <name>` → delta `proposal.md`+`spec.md` → failing tests + `verify <id> --red` → implement → `finish <id>`).',
     ...(autoPromptLine ? [autoPromptLine] : []),
     tddLine,
     worktreeLine,
     '- **Debugging (`specrule-debug`)**: Confirm root cause with evidence before fixing; escalate after 3 failed attempts.',
     reviewLine,
-    '- **Operations & Recovery**: Resume after compaction/new session via `specrule handoff`; preview safe adapter refreshes via `specrule update --dry-run`; enable L1 pre-commit guard via `specrule git-guard install`; split `SPEC_BLOAT` living specs via `specrule sync --split-plan <cap>`.',
+    '- **Operations & Recovery**: Resume after compaction/new session via `specrule handoff`; preview safe adapter refreshes via `specrule update --dry-run`; enable L1 pre-commit guard via `specrule git-guard install`; split `SPEC_BLOAT` living specs via `specrule sync --split-plan <capability>`.',
     '- **Compact Phase Card**: Follow the `<=12`-line Phase Card printed by `specrule new`; only read full `SKILL.md` on demand.'
   ].join('\n');
 }

@@ -88,7 +88,7 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
       const card = buildPhaseBrief(projectRoot, result.changeId, lang);
       console.log(`\n${card.renderedText}`);
       if (config.workflow.autoPromptFlow) {
-        const summary = getChangeSummary(projectRoot, result.changeId);
+        const summary = card.summary ?? getChangeSummary(projectRoot, result.changeId);
         console.log(`\n${renderFlowBanner(summary, lang)}\n`);
       } else {
         console.log('');

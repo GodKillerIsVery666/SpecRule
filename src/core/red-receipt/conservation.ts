@@ -16,6 +16,7 @@ import { extractTestBlocks, isStrictAppendOnlyBlockConserved } from './block-ext
 import { collectEsmStaticImportBindings, matchesAnyStaticEsmImportBinding } from './esm-bindings.js';
 import { computeProductionTokenFingerprint, sha256 } from './fingerprint.js';
 import { extractImportMetadata } from './import-lexer.js';
+import { isBareSourceOrTestFileToken } from './js-python-specializers.js';
 import { classifyRedOutput } from './output-classifier.js';
 import {
   computeOutsideSkeleton,
@@ -72,6 +73,12 @@ export async function recordRedReceipt(
     throw new SpecRuleError(
       'RED_RECEIPT_INVALID',
       'RED_RECEIPT_INVALID: No test command configured. Pass --test "<targeted test command>" or set verification.testCommand.'
+    );
+  }
+  if (!options.safeDirectExec && isBareSourceOrTestFileToken(cmd)) {
+    throw new SpecRuleError(
+      'RED_RECEIPT_INVALID',
+      `RED_RECEIPT_INVALID: --test expects a runnable test command (e.g. \`npx vitest run <file>\`, \`pytest <file>\`, \`cargo test -p <pkg> --test <name>\`), not a bare source/test file path ("${cmd}").`
     );
   }
 

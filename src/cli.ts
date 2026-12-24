@@ -460,6 +460,7 @@ export function createProgram(): Command {
   program
     .command('git-guard [action]')
     .description('Manage optional cross-host L1 Git pre-commit guard (install | uninstall | status)')
+    .option('--husky', 'Explicitly opt in to installing/removing the guard inside in-repo .husky/pre-commit')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action(async (action, opts) => {

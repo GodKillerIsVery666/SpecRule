@@ -9,7 +9,7 @@
   "managedSkillHashes": {
     ".agents/skills/specrule-archive/SKILL.md": "fa9f1b3d83a879f61a2732747641d4e18f04a86e11e7aa2b7c4ad56abf2299c7",
     ".agents/skills/specrule-debug/SKILL.md": "97729eb749fff609ec04eef1a3df0c650c8d70e559c10366e20e68b5ae62e6aa",
-    ".agents/skills/specrule-execute/SKILL.md": "fe7812c6744501ec6c0e0691bd0e38f7d40d5478cee4ffb10c172d808d028029",
+    ".agents/skills/specrule-execute/SKILL.md": "5147beb5a9e6ed77e68afd2e77b66001644a34b43e869d1d3fd9daa0a8eac63d",
     ".agents/skills/specrule-execute/references/implementer-prompt.md": "800d6eb4a507574b9e5c6dc197b2085996841cd20e3242c8fa25adb59ba37230",
     ".agents/skills/specrule-execute/references/subagent-playbook.md": "ced889663212e11d4aa376c720699d355dc2e9ddf4aaf8228a0ae58cd26114d3",
     ".agents/skills/specrule-explore/SKILL.md": "7e69cc71b338ac599e4727b7b94eb9dd70b8cc5641d2444e62991dfb959cb3a1",
@@ -23,7 +23,7 @@
     ".agents/skills/specrule-worktree/SKILL.md": "24b518907a2439a435175c1064bb890e12bb6c38b4a3e107d4cc605b60480bc4",
     ".claude/skills/specrule-archive/SKILL.md": "fa9f1b3d83a879f61a2732747641d4e18f04a86e11e7aa2b7c4ad56abf2299c7",
     ".claude/skills/specrule-debug/SKILL.md": "97729eb749fff609ec04eef1a3df0c650c8d70e559c10366e20e68b5ae62e6aa",
-    ".claude/skills/specrule-execute/SKILL.md": "fe7812c6744501ec6c0e0691bd0e38f7d40d5478cee4ffb10c172d808d028029",
+    ".claude/skills/specrule-execute/SKILL.md": "5147beb5a9e6ed77e68afd2e77b66001644a34b43e869d1d3fd9daa0a8eac63d",
     ".claude/skills/specrule-execute/references/implementer-prompt.md": "800d6eb4a507574b9e5c6dc197b2085996841cd20e3242c8fa25adb59ba37230",
     ".claude/skills/specrule-execute/references/subagent-playbook.md": "ced889663212e11d4aa376c720699d355dc2e9ddf4aaf8228a0ae58cd26114d3",
     ".claude/skills/specrule-explore/SKILL.md": "7e69cc71b338ac599e4727b7b94eb9dd70b8cc5641d2444e62991dfb959cb3a1",

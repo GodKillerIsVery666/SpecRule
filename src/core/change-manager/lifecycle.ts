@@ -535,10 +535,15 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
     ? parseTasks(fs.readFileSync(path.join(changeDir, 'tasks.md'), 'utf8'))
     : { total: 0, completed: 0, pending: 0, items: [] };
 
-  const currentFingerprint = computeWorkspaceFingerprint(projectRoot, {
-    extraInputs: config.verification.inputs
-  });
-  const currentArtifactsFingerprint = computeArtifactsFingerprint(projectRoot, changeId);
+  const needsFingerprint = evidenceExists || Boolean(meta.review);
+  const currentFingerprint = needsFingerprint
+    ? computeWorkspaceFingerprint(projectRoot, {
+        extraInputs: config.verification.inputs
+      })
+    : '';
+  const currentArtifactsFingerprint = needsFingerprint
+    ? computeArtifactsFingerprint(projectRoot, changeId)
+    : '';
   const evidenceRaw = evidenceExists
     ? fs.readFileSync(path.join(changeDir, 'evidence.md'), 'utf8')
     : '';
@@ -549,11 +554,9 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
       }).status
     : 'missing';
   const hasVerificationEvidence = evidenceStatus === 'valid';
-  const reviewEval = evaluateReviewStatus(
-    meta,
-    currentFingerprint,
-    currentArtifactsFingerprint
-  );
+  const reviewEval = meta.review
+    ? evaluateReviewStatus(meta, currentFingerprint, currentArtifactsFingerprint)
+    : { passed: false, stale: false, degraded: false };
 
   const derived = inferPhaseAndNextStep({
     changeId,

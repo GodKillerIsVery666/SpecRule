@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "changeId": "v0124-real-world-battle-fixes",
+  "recordedAt": "2026-12-24T09:04:37.573Z",
+  "command": "npx vitest run tests/v0124-real-world-battle-fixes.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "ad1960b7c4581262",
+  "baseShaAtRed": "a0ecbe42019d211ad39b8adac50faffcdfcae772",
+  "failedCount": 5,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0124-real-world-battle-fixes.test.ts:\u001b[2m360:33\u001b[22m\u001b[39m\n    \u001b[90m358|\u001b[39m     // Opt-in install WITH --husky succeeds on Husky v9 shebangless ho…\n    \u001b[90m359|\u001b[39m     \u001b[35mconst\u001b[39m huskyInstall \u001b[33m=\u001b[39m \u001b[34minstallGitGuard\u001b[39m(dir\u001b[33m,\u001b[39m { husky\u001b[33m:\u001b[39m \u001b[35mtrue\u001b[39m })\u001b[33m;\u001b[39m\n    \u001b[90m360|\u001b[39m     \u001b[34mexpect\u001b[39m(huskyInstall\u001b[33m.\u001b[39mstatus)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'installed'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                 \u001b[31m^\u001b[39m\n    \u001b[90m361|\u001b[39m     \u001b[34mexpect\u001b[39m(huskyInstall\u001b[33m.\u001b[39minstalled)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[35mtrue\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m362|\u001b[39m     \u001b[35mconst\u001b[39m hookContent \u001b[33m=\u001b[39m fs\u001b[33m.\u001b[39m\u001b[34mreadFileSync\u001b[39m(huskyPreCommit\u001b[33m,\u001b[39m \u001b[32m'utf8'\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m5 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (6)\u001b[39m\n\u001b[2m   Start at \u001b[22m 17:04:32\n\u001b[2m   Duration \u001b[22m 4.89s\u001b[2m (tests 50%, transform 44%, import 5%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0124-real-world-battle-fixes.test.ts",
+      "sha256": "81e0455b69ca0e1653038375060f64acc4605684ac3f038457c48eac390947e5",
+      "assertionCount": 50,
+      "blocks": [
+        {
+          "id": "[S1] unwraps trusted npm test / pytest -q / Cargo workspace RED targets and hard-blocks bare source file execution even with --trust",
+          "normalizedBody": "it('[S1] unwraps trusted npm test / pytest -q / Cargo workspace RED targets and hard-blocks bare source file execution even with --trust', async () => { const jsDir = makeTmpRepo('sr-v0124-s1-js-'); fs.mkdirSync(path.join(jsDir, 'node_modules', 'vitest'), { recursive: true }); fs.mkdirSync(path.join(jsDir, 'packages', 'core', 'test'), { recursive: true }); fs.writeFileSync( path.join(jsDir, 'node_modules', 'vitest', 'package.json'), JSON.stringify({ name: 'vitest', version: '5.0.0' }), 'utf8' ); fs.writeFileSync(path.join(jsDir, 'node_modules', 'vitest', 'vitest.mjs'), '// stub\\n', 'utf8'); fs.writeFileSync( path.join(jsDir, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'vitest run' } }), 'utf8' ); fs.writeFileSync( path.join(jsDir, 'packages', 'core', 'test', 'guard.spec.ts'), \"import { it, expect } from 'vitest';\\nit('[S1] x', () => { expect(1).toBe(1); });\\n\", 'utf8' ); const npmExplicit = diagnoseTrustedBaseRedSpecialization( jsDir, 'npx vitest run packages/core/test/guard.spec.ts', 'npm test' ); expect(npmExplicit.matched).toBe(true); expect(npmExplicit.driverId).toBe('js'); const npmBare = diagnoseTrustedBaseRedSpecialization( jsDir, 'packages/core/test/guard.spec.ts', 'npm test' ); expect(npmBare.matched).toBe(true); fs.writeFileSync( path.join(jsDir, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'vitest run && echo pwn' } }), 'utf8' ); const npmDirty = diagnoseTrustedBaseRedSpecialization( jsDir, 'npx vitest run packages/core/test/guard.spec.ts', 'npm test' ); expect(npmDirty.matched).toBe(false); const pyDir = makeTmpRepo('sr-v0124-s1-py-'); fs.mkdirSync(path.join(pyDir, 'tests'), { recursive: true }); fs.writeFileSync( path.join(pyDir, 'tests', 'test_sess.py'), 'def test_ok():\\n assert 1 == 1\\n', 'utf8' ); const pyDiag = diagnoseTrustedBaseRedSpecialization( pyDir, 'pytest -q tests/test_sess.py', 'pytest -q' ); expect(pyDiag.driverId).toBe('python'); expect(pyDiag.reasonCode).not.toBe('UNSUPPORTED_RUNNER'); const pyBadTb = diagnoseTrustedBaseRedSpecialization( pyDir, 'pytest --tb=evil tests/test_sess.py', 'pytest -q' ); expect(pyBadTb.matched).toBe(false); expect(pyBadTb.reasonCode).toBe('DISALLOWED_FLAG'); const rsDir = makeTmpRepo('sr-v0124-s1-rs-'); fs.mkdirSync(path.join(rsDir, 'crates', 'globset', 'tests'), { recursive: true }); fs.writeFileSync( path.join(rsDir, 'Cargo.toml'), '[workspace]\\nmembers = [\"crates/globset\"]\\n', 'utf8' ); fs.writeFileSync( path.join(rsDir, 'crates', 'globset', 'Cargo.toml'), '[package]\\nname = \"globset\"\\nversion = \"0.1.0\"\\n', 'utf8' ); fs.writeFileSync( path.join(rsDir, 'crates', 'globset', 'tests', 'api.rs'), '#[test]\\nfn t_s1() { assert_eq!(1, 1); }\\n', 'utf8' ); const rsExplicit = diagnoseTrustedBaseRedSpecialization( rsDir, 'cargo test -p globset --test api', 'cargo test -p globset' ); expect(rsExplicit.driverId).toBe('rust'); expect(rsExplicit.reasonCode).not.toBe('INVALID_TEST_TARGET'); const rsBare = diagnoseTrustedBaseRedSpecialization( rsDir, 'crates/globset/tests/api.rs', 'cargo test -p globset' ); expect(rsBare.driverId).toBe('rust'); expect(rsBare.reasonCode).not.toBe('INVALID_SHELL_SYNTAX'); const bareDir = makeTmpRepo('sr-v0124-s1-bare-'); fs.mkdirSync(path.join(bareDir, 'specrule'), { recursive: true }); fs.mkdirSync(path.join(bareDir, 'src'), { recursive: true }); fs.mkdirSync(path.join(bareDir, 'tests'), { recursive: true }); fs.writeFileSync(path.join(bareDir, 'src', 'app.py'), 'x = 1\\n', 'utf8'); fs.writeFileSync( path.join(bareDir, 'tests', 'test_app.py'), 'def test_s1():\\n assert 1 == 2\\n', 'utf8' ); const cfg = createDefaultConfig({ verification: { testCommand: 'custom-runner --all', lintCommand: '', buildCommand: '' } }); saveConfig(bareDir, cfg); trustAdditionalVerificationCommands(bareDir, ['custom-runner --all']); createChange(bareDir, { id: 'bare-chg', mode: 'full', capability: 'core', noTasks: true }); expect(formatSafeRedFixCommand('bare-chg', 'tests/test_app.py', true)).not.toContain( '--trust --test \"tests/test_app.py\"' ); await expect( recordRedReceipt(bareDir, 'bare-chg', { testCommand: 'tests/test_app.py' }) ).rejects.toThrow(/RED_RECEIPT_INVALID/); const origExit = process.exitCode; const origErr = console.error; const errLines: string[] = []; console.error = (...a: unknown[]) => errLines.push(a.map(String).join(' ')); try { process.exitCode = 0; await runVerifyCommand('bare-chg', { cwd: bareDir, red: true, trust: true, test: 'tests/test_app.py' }); expect(process.exitCode).toBe(1); expect(errLines.join('\\n')).toContain('RED_RECEIPT_INVALID'); } finally { console.error = origErr; process.exitCode = origExit ?? 0; } })",
+          "assertionTokens": [
+            "expect(npmExplicit.matched).toBe(true)",
+            "expect(npmExplicit.driverId).toBe('js')",
+            "expect(npmBare.matched).toBe(true)",
+            "expect(npmDirty.matched).toBe(false)",
+            "expect(pyDiag.driverId).toBe('python')",
+            "expect(pyDiag.reasonCode).not.toBe('UNSUPPORTED_RUNNER')",
+            "expect(pyBadTb.matched).toBe(false)",
+            "expect(pyBadTb.reasonCode).toBe('DISALLOWED_FLAG')",
+            "expect(rsExplicit.driverId).toBe('rust')",
+            "expect(rsExplicit.reasonCode).not.toBe('INVALID_TEST_TARGET')",
+            "expect(rsBare.driverId).toBe('rust')",
+            "expect(rsBare.reasonCode).not.toBe('INVALID_SHELL_SYNTAX')",
+            "expect(formatSafeRedFixCommand('bare-chg', 'tests/test_app.py', true)).not.toContain( '--trust --test \"tests/test_app.py\"' )",
+            "expect( recordRedReceipt(bareDir, 'bare-chg', { testCommand: 'tests/test_app.py' }) ).rejects.toThrow(/RED_RECEIPT_INVALID/)",
+            "expect(process.exitCode).toBe(1)",
+            "expect(errLines.join('\\n')).toContain('RED_RECEIPT_INVALID')"
+          ],
+          "headerContext": "it('[S1] unwraps trusted npm test / pytest -q / Cargo workspace RED targets and hard-blocks bare source file execution even with --trust', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] skips unavailable optional linters during init filtering without writing .venv to config, and warns in doctor on missing binaries",
+          "normalizedBody": "it('[S2] skips unavailable optional linters during init filtering without writing .venv to config, and warns in doctor on missing binaries', () => { const dir = makeTmpRepo('sr-v0124-s2-'); fs.mkdirSync(path.join(dir, 'specrule'), { recursive: true }); const venvDir = process.platform === 'win32' ? path.join(dir, '.venv', 'Scripts') : path.join(dir, '.venv', 'bin'); fs.mkdirSync(venvDir, { recursive: true }); fs.writeFileSync( path.join(venvDir, process.platform === 'win32' ? 'pytest.exe' : 'pytest'), '', 'utf8' ); const filtered = filterDetectedInitVerification( dir, { testCommand: 'pytest', lintCommand: 'ruff check .', buildCommand: '' }, { probeBinary: (bin) => bin === 'node' } ); expect(filtered.verification.lintCommand).toBe(''); expect(filtered.verification.testCommand).toBe('pytest'); expect(filtered.notices.some((n) => /ruff/i.test(n))).toBe(true); expect(filtered.notices.some((n) => /\\.venv/i.test(n))).toBe(true); const cfg = createDefaultConfig({ verification: { testCommand: 'nonexistent_sr_test_bin_xyz --all', lintCommand: '', buildCommand: '' } }); saveConfig(dir, cfg); const probeRes = inspectConfiguredVerificationBinaries(dir, cfg.verification); expect(probeRes.ok).toBe(false); expect(probeRes.missing.some((m) => m.binary === 'nonexistent_sr_test_bin_xyz')).toBe(true); const checks = runDoctorChecks(dir); const binCheck = checks.find((c) => /Verification binaries/i.test(c.name)); expect(binCheck?.status).toBe('warn'); expect(binCheck?.detail).toContain('nonexistent_sr_test_bin_xyz'); })",
+          "assertionTokens": [
+            "expect(filtered.verification.lintCommand).toBe('')",
+            "expect(filtered.verification.testCommand).toBe('pytest')",
+            "expect(filtered.notices.some((n) => /ruff/i.test(n))).toBe(true)",
+            "expect(filtered.notices.some((n) => /\\.venv/i.test(n))).toBe(true)",
+            "expect(probeRes.ok).toBe(false)",
+            "expect(probeRes.missing.some((m) => m.binary === 'nonexistent_sr_test_bin_xyz')).toBe(true)",
+            "expect(binCheck?.status).toBe('warn')",
+            "expect(binCheck?.detail).toContain('nonexistent_sr_test_bin_xyz')"
+          ],
+          "headerContext": "it('[S2] skips unavailable optional linters during init filtering without writing .venv to config, and warns in doctor on missing binaries', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] produces bit-for-bit identical workspace fingerprints with per-call ancestor dir memoization while preserving symlink containment",
+          "normalizedBody": "it('[S3] produces bit-for-bit identical workspace fingerprints with per-call ancestor dir memoization while preserving symlink containment', () => { const dir = makeTmpRepo('sr-v0124-s3-'); const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-v0124-s3-out-')); tmpDirs.push(outside); fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside-secret\\n', 'utf8'); fs.mkdirSync(path.join(dir, 'packages', 'core', 'src'), { recursive: true }); fs.mkdirSync(path.join(dir, 'packages', 'common', 'src'), { recursive: true }); for (let i = 0; i < 15; i++) { fs.writeFileSync(path.join(dir, 'packages', 'core', 'src', `f${i}.ts`), `export const n${i} = ${i};\\n`, 'utf8'); fs.writeFileSync(path.join(dir, 'packages', 'common', 'src', `c${i}.ts`), `export const c${i} = ${i};\\n`, 'utf8'); } try { fs.symlinkSync(outside, path.join(dir, 'packages', 'ext-link'), process.platform === 'win32' ? 'junction' : 'dir'); } catch { } const fp1 = computeWorkspaceFingerprint(dir, { useDiskCache: false }); const fp2 = computeWorkspaceFingerprint(dir, { useDiskCache: false }); expect(fp1).toBe(fp2); expect(fp1).toMatch(/^[0-9a-f]{16}$/); fs.writeFileSync(path.join(outside, 'secret.txt'), 'mutated-secret-999\\n', 'utf8'); const fpAfterOutsideEdit = computeWorkspaceFingerprint(dir, { useDiskCache: false }); expect(fpAfterOutsideEdit).toBe(fp1); fs.writeFileSync(path.join(dir, 'packages', 'core', 'src', 'f0.ts'), 'export const n0 = 999;\\n', 'utf8'); const fpAfterInsideEdit = computeWorkspaceFingerprint(dir, { useDiskCache: false }); expect(fpAfterInsideEdit).not.toBe(fp1); })",
+          "assertionTokens": [
+            "expect(fp1).toBe(fp2)",
+            "expect(fp1).toMatch(/^[0-9a-f]{16}$/)",
+            "expect(fpAfterOutsideEdit).toBe(fp1)",
+            "expect(fpAfterInsideEdit).not.toBe(fp1)"
+          ],
+          "headerContext": "it('[S3] produces bit-for-bit identical workspace fingerprints with per-call ancestor dir memoization while preserving symlink containment', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] rejects pure-numeric capability names and uses --capability <name> in managed protocol instructions",
+          "normalizedBody": "it('[S4] rejects pure-numeric capability names and uses --capability <name> in managed protocol instructions', () => { for (const bad of ['300', '40', '0', ' 999 ']) { let code = ''; try { sanitizeCapabilityName(bad); } catch (err) { code = (err as { code?: string }).code ?? ''; } expect(code, `Expected pure-numeric capability \"${bad}\" to fail`).toBe('INVALID_CAPABILITY_NAME'); } expect(sanitizeCapabilityName('v2')).toBe('v2'); expect(sanitizeCapabilityName('计费')).toBe('计费'); const body = renderManagedInstructionBody(createDefaultConfig()); expect(body).toContain('--capability <name>'); expect(body).not.toContain('-c <cap>'); })",
+          "assertionTokens": [
+            "expect(code, `Expected pure-numeric capability \"${bad}\" to fail`).toBe('INVALID_CAPABILITY_NAME')",
+            "expect(sanitizeCapabilityName('v2')).toBe('v2')",
+            "expect(sanitizeCapabilityName('计费')).toBe('计费')",
+            "expect(body).toContain('--capability <name>')",
+            "expect(body).not.toContain('-c <cap>')"
+          ],
+          "headerContext": "it('[S4] rejects pure-numeric capability names and uses --capability <name> in managed protocol instructions', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S5] excludes BenchmarkDotNet .csproj from C# multi-project manual-cmd detection (FluentValidation pattern)",
+          "normalizedBody": "it('[S5] excludes BenchmarkDotNet .csproj from C# multi-project manual-cmd detection (FluentValidation pattern)', () => { const dir = makeTmpRepo('sr-v0124-s5-'); fs.writeFileSync(path.join(dir, 'FluentValidation.sln'), 'Microsoft Visual Studio Solution File\\n', 'utf8'); fs.mkdirSync(path.join(dir, 'src', 'FluentValidation'), { recursive: true }); fs.mkdirSync(path.join(dir, 'src', 'FluentValidation.Tests'), { recursive: true }); fs.mkdirSync(path.join(dir, 'src', 'FluentValidation.Tests.Benchmarks'), { recursive: true }); fs.writeFileSync( path.join(dir, 'src', 'FluentValidation', 'FluentValidation.csproj'), '<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'src', 'FluentValidation.Tests', 'FluentValidation.Tests.csproj'), '<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.0.0\" /><PackageReference Include=\"xunit\" Version=\"2.9.0\" /></ItemGroup></Project>\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'src', 'FluentValidation.Tests.Benchmarks', 'FluentValidation.Tests.Benchmarks.csproj'), '<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><PackageReference Include=\"BenchmarkDotNet\" Version=\"0.12.1\" /></ItemGroup></Project>\\n', 'utf8' ); const advice = detectMultiModuleManualProbeAdvice(dir); expect(advice.detected).toBe(false); fs.mkdirSync(path.join(dir, 'src', 'FluentValidation.IntegrationTests'), { recursive: true }); fs.writeFileSync( path.join(dir, 'src', 'FluentValidation.IntegrationTests', 'FluentValidation.IntegrationTests.csproj'), '<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.0.0\" /></ItemGroup></Project>\\n', 'utf8' ); const multiAdvice = detectMultiModuleManualProbeAdvice(dir); expect(multiAdvice.detected).toBe(true); expect(multiAdvice.candidates.some((c) => c.probeTargetDir.includes('Benchmarks'))).toBe(false); expect(multiAdvice.candidates.length).toBe(2); })",
+          "assertionTokens": [
+            "expect(advice.detected).toBe(false)",
+            "expect(multiAdvice.detected).toBe(true)",
+            "expect(multiAdvice.candidates.some((c) => c.probeTargetDir.includes('Benchmarks'))).toBe(false)",
+            "expect(multiAdvice.candidates.length).toBe(2)"
+          ],
+          "headerContext": "it('[S5] excludes BenchmarkDotNet .csproj from C# multi-project manual-cmd detection (FluentValidation pattern)', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S6] supports opt-in --husky install/status/uninstall on Husky v9 hooks while keeping default skip and symlink rejection",
+          "normalizedBody": "it('[S6] supports opt-in --husky install/status/uninstall on Husky v9 hooks while keeping default skip and symlink rejection', () => { const dir = makeTmpRepo('sr-v0124-s6-'); fs.mkdirSync(path.join(dir, '.husky', '_'), { recursive: true }); const huskyPreCommit = path.join(dir, '.husky', 'pre-commit'); fs.writeFileSync(huskyPreCommit, 'npx lint-staged\\n', 'utf8'); execFileSync('git', ['config', 'core.hooksPath', '.husky/_'], { cwd: dir, stdio: 'ignore' }); const defaultRes = installGitGuard(dir); expect(defaultRes.status).toBe('skipped-custom-hooks-path'); expect(defaultRes.installed).toBe(false); const huskyInstall = installGitGuard(dir, { husky: true }); expect(huskyInstall.status).toBe('installed'); expect(huskyInstall.installed).toBe(true); const hookContent = fs.readFileSync(huskyPreCommit, 'utf8'); expect(hookContent).toContain('npx lint-staged'); expect(hookContent).toContain('SPECRULE-L1-GIT-GUARD:START'); const huskyUpdate = installGitGuard(dir, { husky: true }); expect(huskyUpdate.status).toBe('updated'); expect(fs.readFileSync(huskyPreCommit, 'utf8').match(/SPECRULE-L1-GIT-GUARD:START/g)?.length).toBe(1); const statusRes = getGitGuardStatus(dir); expect(statusRes.status).toBe('active'); expect(statusRes.installed).toBe(true); const unRes = uninstallGitGuard(dir, { husky: true }); expect(unRes.status).toBe('uninstalled'); expect(fs.readFileSync(huskyPreCommit, 'utf8').trim()).toBe('npx lint-staged'); const outsideHook = path.join(os.tmpdir(), `sr-evil-hook-${Date.now()}.sh`); fs.writeFileSync(outsideHook, 'echo hi\\n', 'utf8'); fs.unlinkSync(huskyPreCommit); let linked = false; try { fs.symlinkSync(outsideHook, huskyPreCommit, 'file'); linked = true; } catch { } try { if (linked) { expect(() => installGitGuard(dir, { husky: true })).toThrow(/symlink|non-file|escapes/i); } } finally { fs.rmSync(outsideHook, { force: true }); } })",
+          "assertionTokens": [
+            "expect(defaultRes.status).toBe('skipped-custom-hooks-path')",
+            "expect(defaultRes.installed).toBe(false)",
+            "expect(huskyInstall.status).toBe('installed')",
+            "expect(huskyInstall.installed).toBe(true)",
+            "expect(hookContent).toContain('npx lint-staged')",
+            "expect(hookContent).toContain('SPECRULE-L1-GIT-GUARD:START')",
+            "expect(huskyUpdate.status).toBe('updated')",
+            "expect(fs.readFileSync(huskyPreCommit, 'utf8').match(/SPECRULE-L1-GIT-GUARD:START/g)?.length).toBe(1)",
+            "expect(statusRes.status).toBe('active')",
+            "expect(statusRes.installed).toBe(true)",
+            "expect(unRes.status).toBe('uninstalled')",
+            "expect(fs.readFileSync(huskyPreCommit, 'utf8').trim()).toBe('npx lint-staged')",
+            "expect(() => installGitGuard(dir, { husky: true })).toThrow(/symlink|non-file|escapes/i)"
+          ],
+          "headerContext": "it('[S6] supports opt-in --husky install/status/uninstall on Husky v9 hooks while keeping default skip and symlink rejection', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { runDoctorChecks } from '../src/commands/doctor.js'",
+        "import { formatSafeRedFixCommand } from '../src/commands/verify/helpers.js'",
+        "import { runVerifyCommand } from '../src/commands/verify.js'",
+        "import { createChange } from '../src/core/change-manager.js'",
+        "import { computeWorkspaceFingerprint } from '../src/core/fingerprint.js'",
+        "import { getGitGuardStatus, installGitGuard, uninstallGitGuard } from '../src/core/git-guard.js'",
+        "import { sanitizeCapabilityName } from '../src/core/paths.js'",
+        "import { detectMultiModuleManualProbeAdvice } from '../src/core/probe-runner/multimodule-advisor.js'",
+        "import { renderManagedInstructionBody } from '../src/core/protocol.js'",
+        "import { diagnoseTrustedBaseRedSpecialization, recordRedReceipt } from '../src/core/red-receipt.js'",
+        "import { createDefaultConfig, saveConfig } from '../src/core/config.js'",
+        "import { trustAdditionalVerificationCommands } from '../src/core/trust.js'",
+        "import { filterDetectedInitVerification, inspectConfiguredVerificationBinaries } from '../src/core/toolchain-probe.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "computeWorkspaceFingerprint",
+        "createChange",
+        "createDefaultConfig",
+        "describe",
+        "detectMultiModuleManualProbeAdvice",
+        "diagnoseTrustedBaseRedSpecialization",
+        "execFileSync",
+        "expect",
+        "filterDetectedInitVerification",
+        "formatSafeRedFixCommand",
+        "fs",
+        "getGitGuardStatus",
+        "inspectConfiguredVerificationBinaries",
+        "installGitGuard",
+        "it",
+        "os",
+        "path",
+        "recordRedReceipt",
+        "renderManagedInstructionBody",
+        "runDoctorChecks",
+        "runVerifyCommand",
+        "sanitizeCapabilityName",
+        "saveConfig",
+        "trustAdditionalVerificationCommands",
+        "uninstallGitGuard"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { runDoctorChecks } from '../src/commands/doctor.js' import { formatSafeRedFixCommand } from '../src/commands/verify/helpers.js' import { runVerifyCommand } from '../src/commands/verify.js' import { createChange } from '../src/core/change-manager.js' import { computeWorkspaceFingerprint } from '../src/core/fingerprint.js' import { getGitGuardStatus, installGitGuard, uninstallGitGuard } from '../src/core/git-guard.js' import { sanitizeCapabilityName } from '../src/core/paths.js' import { detectMultiModuleManualProbeAdvice } from '../src/core/probe-runner/multimodule-advisor.js' import { renderManagedInstructionBody } from '../src/core/protocol.js' import { diagnoseTrustedBaseRedSpecialization, recordRedReceipt } from '../src/core/red-receipt.js' import { createDefaultConfig, saveConfig } from '../src/core/config.js' import { trustAdditionalVerificationCommands } from '../src/core/trust.js' import { filterDetectedInitVerification, inspectConfiguredVerificationBinaries } from '../src/core/toolchain-probe.js' const tmpDirs: string[] = [] function makeTmpRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)) tmpDirs.push(dir) execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' }) return dir } afterEach(() => { while (tmpDirs.length > 0) { try { fs.rmSync(tmpDirs.pop()!, { recursive: true, force: true }) } catch {} } }) describe('v0.12.4 real-world battle-test fixes (NestJS, Flask, ripgrep, FluentValidation)', () => { <<SR_BLOCK:[S1] unwraps trusted npm test / pytest -q / Cargo workspace RED targets and hard-blocks bare source file execution even with --trust>> <<SR_BLOCK:[S2] skips unavailable optional linters during init filtering without writing .venv to config, and warns in doctor on missing binaries>> <<SR_BLOCK:[S3] produces bit-for-bit identical workspace fingerprints with per-call ancestor dir memoization while preserving symlink containment>> <<SR_BLOCK:[S4] rejects pure-numeric capability names and uses --capability <name> in managed protocol instructions>> <<SR_BLOCK:[S5] excludes BenchmarkDotNet .csproj from C# multi-project manual-cmd detection (FluentValidation pattern)>> <<SR_BLOCK:[S6] supports opt-in --husky install/status/uninstall on Husky v9 hooks while keeping default skip and symlink rejection>> })"
+    }
+  ]
+}

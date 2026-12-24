@@ -10,6 +10,7 @@ import {
   recordRedReceipt,
   type RedSpecializationDiagnostic
 } from '../../core/red-receipt.js';
+import { isBareSourceOrTestFileToken } from '../../core/red-receipt/base-unwrap.js';
 import {
   isCommandSetTrusted,
   trustAdditionalVerificationCommands
@@ -79,6 +80,28 @@ export async function runVerifyRedPhase(
     if (specializationDiag.matched && specializationDiag.result) {
       parsedSafeRed = specializationDiag.result;
     }
+  }
+  // Hard ban: never allow `--trust` or misleading `Fix:` hints to execute a bare source/test file path as a shell command
+  if (!parsedSafeRed && isCliRedOverride && redRawCmd && isBareSourceOrTestFileToken(redRawCmd)) {
+    const fixCmd = formatSafeRedFixCommand(changeId, redRawCmd, true);
+    const msg =
+      lang === 'zh-CN'
+        ? `RED_RECEIPT_INVALID: \`--test\` 需要传入可执行的定向测试命令（例如 \`npx vitest run <file>\`、\`pytest <file>\`、\`cargo test -p <pkg> --test <name>\`），不能直接执行裸源码/测试文件路径 ("${redRawCmd}")，即使传 \`--trust\` 也会被拦截。`
+        : `RED_RECEIPT_INVALID: \`--test\` requires a runnable targeted test command (e.g. \`npx vitest run <file>\`, \`pytest <file>\`, \`cargo test -p <pkg> --test <name>\`), not a bare source/test file path ("${redRawCmd}"), even with \`--trust\`.`;
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          { error: { code: 'RED_RECEIPT_INVALID', message: msg, fix: fixCmd } },
+          null,
+          2
+        )
+      );
+    } else {
+      console.error(ansi.red(`✖ ${msg}`));
+      console.error(ansi.yellow(`  Fix: ${fixCmd}`));
+    }
+    process.exitCode = 1;
+    return;
   }
   if (redRawCmd) {
     const alreadyTrusted = isCommandSetTrusted(projectRoot, [redRawCmd]);

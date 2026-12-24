@@ -46,11 +46,11 @@ function getPhaseGuardrails(
       case 'propose':
         return [
           '1 个并行回合写齐极简 `proposal.md`（≤15 行）与 `specs/*/spec.md`（含 `[S1]` 正向 + `[S2]` 负向/边界与 `Invariant`）；`tasks.md` 与 `design.md` 可选。',
-          '写完直接进入 TDD：写失败测试 → `specrule verify <id> --red --test <测试文件>` → 实现 → `specrule finish <id>`。'
+          '写完直接进入 TDD：写失败测试 → `specrule verify <id> --red --test "<定向测试命令>"` → 实现 → `specrule finish <id>`。'
         ];
       case 'execute':
         return [
-          '模块批处理 TDD：写带 `[S1]`/`[S2]` 标签的失败测试 → `specrule verify <id> --red --test <测试文件>` → 实现（不削弱断言）→ `specrule finish <id>` 一步验审归档。'
+          '模块批处理 TDD：写带 `[S1]`/`[S2]` 标签的失败测试 → `specrule verify <id> --red --test "<定向测试命令>"` → 实现（不削弱断言）→ `specrule finish <id>` 一步验审归档。'
         ];
       case 'verify':
         return [
@@ -80,11 +80,11 @@ function getPhaseGuardrails(
     case 'propose':
       return [
         'Write concise `proposal.md` (<=15 lines) & `specs/*/spec.md` (`[S1]` happy + `[S2]` negative + `Invariant`) in 1 batch (`tasks.md`/`design.md` optional).',
-        'Then run TDD: failing tests → `specrule verify <id> --red --test <file>` → implement → `specrule finish <id>`.'
+        'Then run TDD: failing tests → `specrule verify <id> --red --test "<targeted test command>"` → implement → `specrule finish <id>`.'
       ];
     case 'execute':
       return [
-        'Module-Batched TDD: write `[S1]`/`[S2]`-tagged failing tests → `specrule verify <id> --red --test <file>` → implement → `specrule finish <id>`.'
+        'Module-Batched TDD: write `[S1]`/`[S2]`-tagged failing tests → `specrule verify <id> --red --test "<targeted test command>"` → implement → `specrule finish <id>`.'
       ];
     case 'verify':
       return [
@@ -228,7 +228,7 @@ function buildNextCommands(
   }
   switch (summary.phase) {
     case 'propose':
-      return [`specrule verify ${id} --red --test <test-file>`, `specrule finish ${id}`];
+      return [`specrule verify ${id} --red --test "<targeted test command>"`, `specrule finish ${id}`];
     case 'execute':
     case 'verify':
       return [`specrule finish ${id}`];

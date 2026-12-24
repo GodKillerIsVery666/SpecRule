@@ -105,10 +105,16 @@ type InspectedPath =
   | { kind: 'dir' }
   | { kind: 'file'; absPath: string; lstat: fs.BigIntStats };
 
+type AncestorDirCacheEntry =
+  | { ok: true }
+  | { ok: false; kind: 'missing' }
+  | { ok: false; kind: 'symlink-ancestor'; linkRel: string; linkTarget: string };
+
 function inspectPathNoSymlinkFollow(
   projectRoot: string,
   rootReal: string,
-  relPosix: string
+  relPosix: string,
+  ancestorDirCache?: Map<string, AncestorDirCacheEntry>
 ): InspectedPath {
   const rootAbs = path.resolve(projectRoot);
   const parts = relPosix.split('/').filter(Boolean);
@@ -116,15 +122,27 @@ function inspectPathNoSymlinkFollow(
     return { kind: 'outside' };
   }
   let cur = rootAbs;
+  let prefixKey = '';
   for (let i = 0; i < parts.length; i++) {
-    cur = path.join(cur, parts[i]!);
+    const part = parts[i]!;
+    cur = path.join(cur, part);
+    const isLeaf = i === parts.length - 1;
+    if (!isLeaf) {
+      prefixKey = prefixKey ? `${prefixKey}/${part}` : part;
+      const cached = ancestorDirCache?.get(prefixKey);
+      if (cached) {
+        if (cached.ok) continue;
+        if (cached.kind === 'missing') return { kind: 'missing' };
+        return { kind: 'symlink-ancestor', linkRel: cached.linkRel, linkTarget: cached.linkTarget };
+      }
+    }
     let lst: fs.BigIntStats;
     try {
       lst = fs.lstatSync(cur, { bigint: true });
     } catch {
+      if (!isLeaf) ancestorDirCache?.set(prefixKey, { ok: false, kind: 'missing' });
       return { kind: 'missing' };
     }
-    const isLeaf = i === parts.length - 1;
     let isLink = lst.isSymbolicLink();
     // On Windows NTFS, also verify directory realpath containment to catch Junctions/reparse points reliably
     if (!isLink && lst.isDirectory()) {
@@ -145,22 +163,28 @@ function inspectPathNoSymlinkFollow(
         linkTarget = '<unreadable-link>';
       }
       if (!isLeaf) {
-        return { kind: 'symlink-ancestor', linkRel: parts.slice(0, i + 1).join('/'), linkTarget };
+        const linkRel = parts.slice(0, i + 1).join('/');
+        ancestorDirCache?.set(prefixKey, { ok: false, kind: 'symlink-ancestor', linkRel, linkTarget });
+        return { kind: 'symlink-ancestor', linkRel, linkTarget };
       }
       return { kind: 'symlink-leaf', linkTarget };
     }
-    if (isLeaf) {
-      if (lst.isDirectory()) return { kind: 'dir' };
-      try {
-        const leafReal = fs.realpathSync.native(cur);
-        if (!isRealPathInsideRoot(rootReal, leafReal)) {
-          return { kind: 'outside' };
-        }
-      } catch {
+    if (!isLeaf) {
+      if (lst.isDirectory()) {
+        ancestorDirCache?.set(prefixKey, { ok: true });
+      }
+      continue;
+    }
+    if (lst.isDirectory()) return { kind: 'dir' };
+    try {
+      const leafReal = fs.realpathSync.native(cur);
+      if (!isRealPathInsideRoot(rootReal, leafReal)) {
         return { kind: 'outside' };
       }
-      return { kind: 'file', absPath: cur, lstat: lst };
+    } catch {
+      return { kind: 'outside' };
     }
+    return { kind: 'file', absPath: cur, lstat: lst };
   }
   return { kind: 'missing' };
 }
@@ -363,9 +387,11 @@ export function computeWorkspaceFingerprint(
     .sort();
 
   const treeHash = crypto.createHash('sha256');
+  // Strictly per-call, in-memory ancestor directory memoization (never caches leaf files, never persisted)
+  const ancestorDirCache = new Map<string, AncestorDirCacheEntry>();
   for (const rel of sortedPaths) {
     try {
-      const inspected = inspectPathNoSymlinkFollow(projectRoot, rootReal, rel);
+      const inspected = inspectPathNoSymlinkFollow(projectRoot, rootReal, rel, ancestorDirCache);
       if (inspected.kind === 'missing') {
         treeHash.update(`D:${rel}\0`);
       } else if (inspected.kind === 'symlink-leaf') {

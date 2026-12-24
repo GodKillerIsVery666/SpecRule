@@ -22,6 +22,7 @@ import {
 } from '../core/paths.js';
 import { detectMultiModuleManualProbeAdvice } from '../core/probe-runner/multimodule-advisor.js';
 import { loadCachedStoreSpecs } from '../core/stores.js';
+import { inspectConfiguredVerificationBinaries } from '../core/toolchain-probe.js';
 import {
   auditCompetingPlanDirs,
   DEFAULT_STALE_CHANGE_DAYS,
@@ -490,6 +491,18 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
     status: hygieneHealth.status,
     detail: hygieneHealth.detail
   });
+
+  const binReport = inspectConfiguredVerificationBinaries(projectRoot, config.verification);
+  if (!binReport.ok) {
+    const details = binReport.missing
+      .map((m) => `${m.label}="${m.binary}"${m.hint ? ` (${m.hint})` : ''}`)
+      .join(', ');
+    checks.push({
+      name: 'Verification binaries (PATH)',
+      status: 'warn',
+      detail: `Missing executable(s) for configured verification commands: ${details}`
+    });
+  }
 
   const multiModAdvice = detectMultiModuleManualProbeAdvice(projectRoot);
   if (multiModAdvice.detected) {

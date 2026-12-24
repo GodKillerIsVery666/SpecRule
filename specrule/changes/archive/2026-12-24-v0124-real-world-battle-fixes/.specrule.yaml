@@ -1,0 +1,50 @@
+id: v0124-real-world-battle-fixes
+title: "Real-world battle-test fixes: RED specialization, init/doctor hygiene,
+  Monorepo new speed, C# benchmark filter & Husky guard"
+mode: full
+phase: archive
+createdAt: 2026-12-24T09:00:11.400Z
+updatedAt: 2026-12-24T09:58:53.091Z
+baseSha: a0ecbe42019d211ad39b8adac50faffcdfcae772
+baseTree: 7a1ef08fe6bff31085b0ca8f56f6800021ad27e3
+verifiedAt: 2026-12-24T09:54:08.810Z
+verifiedFingerprint: 3a28dd2b4a7f9b0b
+verifiedArtifactsFingerprint: f8a40526650cf2c6
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-24T09:04:37.573Z
+  prodFingerprintAtRed: ad1960b7c4581262
+  testFiles:
+    - tests/v0124-real-world-battle-fixes.test.ts
+  failedCount: 5
+probe:
+  probeHash: be9c70e584936272
+  codeFingerprint: 3a28dd2b4a7f9b0b
+  specHash: fda33ee06f5d99ed
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 3235
+  attempts: 1
+  updatedAt: 2026-12-24T09:56:31.648Z
+  probeFiles:
+    - specrule/changes/v0124-real-world-battle-fixes/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0124-real-world-battle-fixes/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 3a28dd2b4a7f9b0b
+  artifactsFingerprint: f8a40526650cf2c6
+  updatedAt: 2026-12-24T09:58:47.451Z
+  notes: "Helium independent STRICT blind probe PASSED (4 cases / 12 assertions,
+    exit 0 in 3235ms, Probe Hash be9c70e584936272, Code FP 3a28dd2b4a7f9b0b
+    unchanged). Stage1 PASS: all [S1]-[S6] scenarios & Invariant verified across
+    92/92 test suites + 4-repo real-world battle retest. Stage2 PASS: Helium
+    red-team 1 HIGH (dangling symlink) + 4 MED/LOW fixed & re-verified GO;
+    4-model Roundtable v100 4/4 GO."

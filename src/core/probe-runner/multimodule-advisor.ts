@@ -330,12 +330,29 @@ function detectGradleMultiProject(projectRoot: string): MultiModuleManualProbeAd
 }
 
 function isCSharpTestProject(relCsproj: string, content: string): boolean {
-  const stem = relCsproj.replace(/\.csproj$/i, '');
-  if (/(?:^|[./_-])tests?(?:$|[./_-])/i.test(stem) || /[A-Za-z0-9]Tests?$/.test(path.posix.basename(stem))) {
+  const noXmlComments = content.replace(/<!--[\s\S]*?-->/g, ' ');
+  if (/<IsTestProject\b[^>]*>\s*false\s*<\/IsTestProject\s*>/i.test(noXmlComments)) {
+    return false;
+  }
+  const hasExplicitTestEvidence =
+    /<IsTestProject\b[^>]*>\s*true\s*<\/IsTestProject\s*>/i.test(noXmlComments) ||
+    /<Project\b[^>]*\bSdk\s*=\s*["']MSTest\.Sdk(?:\/[^"']*)?["']/i.test(noXmlComments) ||
+    /<PackageReference\b[^>]*\bInclude\s*=\s*["'](?:Microsoft\.NET\.Test\.Sdk|xunit(?:\.[A-Za-z0-9._-]+)?|NUnit(?:\.[A-Za-z0-9._-]+)?|MSTest(?:\.[A-Za-z0-9._-]+)?|TUnit(?:\.[A-Za-z0-9._-]+)?)["']/i.test(
+      noXmlComments
+    );
+  if (hasExplicitTestEvidence) {
     return true;
   }
-  return /Microsoft\.NET\.Test\.Sdk|<IsTestProject>\s*true\s*<\/IsTestProject>|\b(?:xunit|nunit|MSTest\.TestFramework)\b/i.test(
-    content
+  if (/BenchmarkDotNet/i.test(noXmlComments)) {
+    return false;
+  }
+  const stem = relCsproj.replace(/\.csproj$/i, '');
+  if (/(?:^|[./_-])benchmarks?(?:$|[./_-])/i.test(stem)) {
+    return false;
+  }
+  return (
+    /(?:^|[./_-])tests?(?:$|[./_-])/i.test(stem) ||
+    /[A-Za-z0-9]Tests?$/.test(path.posix.basename(stem))
   );
 }
 

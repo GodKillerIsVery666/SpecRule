@@ -2,6 +2,7 @@ import path from 'node:path';
 import { ansi } from '../../core/ansi.js';
 import { toPosixPath } from '../../core/paths.js';
 import { isExternalVitestNodeModulesBlocked } from '../../core/red-receipt.js';
+import { isBareSourceOrTestFileToken } from '../../core/red-receipt/base-unwrap.js';
 import type { computeReviewPlan } from '../../core/review-planner.js';
 import type {
   computeDiffToTestAudit,
@@ -54,6 +55,9 @@ export function formatSafeRedFixCommand(
 ): string {
   if (!isCliRedOverride) {
     return `specrule verify ${changeId} --red --trust`;
+  }
+  if (isBareSourceOrTestFileToken(redRawCmd)) {
+    return `specrule verify ${changeId} --red --test "<targeted test command>" (or omit --test to run configured testCommand)`;
   }
   if (UNSAFE_FIX_SHELL_META_RE.test(redRawCmd)) {
     return `specrule verify ${changeId} --red --trust --test "<verified-test-command>"`;
