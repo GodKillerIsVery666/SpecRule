@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "changeId": "v0115-macos-failure-starvation-gate",
+  "recordedAt": "2026-12-24T02:45:43.967Z",
+  "command": "npx vitest run tests/v0115-macos-failure-starvation-gate.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "eeb7dc7020211dbe",
+  "baseShaAtRed": "7f51e6096ef7fb1ad2b059b1d3eb4887d12167ee",
+  "failedCount": 1,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0115-macos-failure-starvation-gate.test.ts:\u001b[2m28:19\u001b[22m\u001b[39m\n    \u001b[90m 26|\u001b[39m     \u001b[34mexpect\u001b[39m(pubIf)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m\"needs.verify-macos.result == 'success'\"\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m 27|\u001b[39m     expect(pubIf).toContain(\"needs.verify-macos.result == 'cancelled'\"…\n    \u001b[90m 28|\u001b[39m     \u001b[34mexpect\u001b[39m(pubIf)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m\"needs.verify-macos.result == 'failure'\"\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                   \u001b[31m^\u001b[39m\n    \u001b[90m 29|\u001b[39m\n    \u001b[90m 30|\u001b[39m     const publishSteps: Array<Record<string, any>> = rel.jobs?.publish…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (2)\u001b[39m\n\u001b[2m   Start at \u001b[22m 10:45:43\n\u001b[2m   Duration \u001b[22m 829ms\u001b[2m (tests 72%, import 16%, transform 10%, worker 2%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0115-macos-failure-starvation-gate.test.ts",
+      "sha256": "a965d5635bb801d7e927f000371216cef7fe6be0332fbef2ba7c6ff10c905d66",
+      "assertionCount": 21,
+      "blocks": [
+        {
+          "id": "[S1] routes needs.verify-macos.result failure into publish macos_gate and syncs 0.11.5 manifests",
+          "normalizedBody": "it('[S1] routes needs.verify-macos.result failure into publish macos_gate and syncs 0.11.5 manifests', () => { const relRaw = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'); const rel = YAML.parse(relRaw) as Record<string, any>; const pubIf = String(rel.jobs?.publish?.if ?? ''); expect(pubIf).toContain('always()'); expect(pubIf).not.toContain('!cancelled()'); expect(pubIf).toContain(\"needs.verify.result == 'success'\"); expect(pubIf).toContain(\"needs.verify-macos.result == 'success'\"); expect(pubIf).toContain(\"needs.verify-macos.result == 'cancelled'\"); expect(pubIf).toContain(\"needs.verify-macos.result == 'failure'\"); const publishSteps: Array<Record<string, any>> = rel.jobs?.publish?.steps ?? []; const gateStep = publishSteps.find((s) => String(s.id ?? '') === 'macos_gate'); const gateRun = String(gateStep?.run ?? ''); expect(gateRun).toContain('[ \"${MACOS_RESULT}\" != \"cancelled\" ] && [ \"${MACOS_RESULT}\" != \"failure\" ]'); const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { version: string; }; const claudePlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const marketplace = JSON.parse( fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'marketplace.json'), 'utf8') ) as { metadata?: { version?: string }; plugins?: Array<{ version?: string }> }; const zcodePlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.zcode-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const qoderPlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8') ) as { version: string }; expect(pkg.version).toMatch(/^0\\.11\\.(?:[5-9]|\\d{2,})$|^0\\.(?:1[2-9]|[2-9]\\d)\\.\\d+$/); expect(claudePlugin.version).toBe(pkg.version); expect(marketplace.metadata?.version).toBe(pkg.version); expect(marketplace.plugins?.[0]?.version).toBe(pkg.version); expect(zcodePlugin.version).toBe(pkg.version); expect(qoderPlugin.version).toBe(pkg.version); })",
+          "assertionTokens": [
+            "expect(pubIf).toContain('always()')",
+            "expect(pubIf).not.toContain('!cancelled()')",
+            "expect(pubIf).toContain(\"needs.verify.result == 'success'\")",
+            "expect(pubIf).toContain(\"needs.verify-macos.result == 'success'\")",
+            "expect(pubIf).toContain(\"needs.verify-macos.result == 'cancelled'\")",
+            "expect(pubIf).toContain(\"needs.verify-macos.result == 'failure'\")",
+            "expect(gateRun).toContain('[ \"${MACOS_RESULT}\" != \"cancelled\" ] && [ \"${MACOS_RESULT}\" != \"failure\" ]')",
+            "expect(pkg.version).toMatch(/^0\\.11\\.(?:[5-9]|\\d{2,})$|^0\\.(?:1[2-9]|[2-9]\\d)\\.\\d+$/)",
+            "expect(claudePlugin.version).toBe(pkg.version)",
+            "expect(marketplace.metadata?.version).toBe(pkg.version)",
+            "expect(marketplace.plugins?.[0]?.version).toBe(pkg.version)",
+            "expect(zcodePlugin.version).toBe(pkg.version)",
+            "expect(qoderPlugin.version).toBe(pkg.version)"
+          ],
+          "headerContext": "it('[S1] routes needs.verify-macos.result failure into publish macos_gate and syncs 0.11.5 manifests', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] confirms Release #56 runner-acquisition signature while failing closed on every real failure or non-starvation edge",
+          "normalizedBody": "it('[S2] confirms Release #56 runner-acquisition signature while failing closed on every real failure or non-starvation edge', () => { const relRaw = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'); const rel = YAML.parse(relRaw) as Record<string, any>; const publishSteps: Array<Record<string, any>> = rel.jobs?.publish?.steps ?? []; const gateStepIdx = publishSteps.findIndex((s) => String(s.id ?? '') === 'macos_gate'); const publishNpmIdx = publishSteps.findIndex((s) => String(s.name ?? '').toLowerCase().includes('publish to npm') ); expect(gateStepIdx).toBe(0); expect(publishNpmIdx).toBeGreaterThan(gateStepIdx); const gateRun = String(publishSteps[gateStepIdx]?.run ?? ''); const match = gateRun.match(/VERDICT=\\$\\(node -e '([\\s\\S]*?)' \"\\$\\{JOBS_FILE\\}\" \"\\$\\{MACOS_JOB_NAME\\}\"\\)/); expect(match?.[1]).toBeTruthy(); const runClassifier = (payload: unknown): string => { const tmp = path.join(os.tmpdir(), `sr-v0115-jobs-${Date.now()}-${Math.random().toString(16).slice(2)}.json`); tmpFiles.push(tmp); fs.writeFileSync(tmp, JSON.stringify(payload), 'utf8'); return execFileSync( process.execPath, ['-e', match![1]!, tmp, 'Cross-platform Release Gate (macos-latest, Node 22)'], { encoding: 'utf8' } ).trim(); }; expect( runClassifier({ total_count: 5, jobs: [ { name: 'Wait for Active CI on Same Commit (Prevent macOS Runner Contention)', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 1000000992', steps: [{}, {}, {}, {}], created_at: '2026-12-24T02:05:39Z', completed_at: '2026-12-24T02:20:51Z' }, { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:35:52Z' }, { name: 'Cross-platform Release Gate (windows-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 1000000998', steps: [{}], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:27:23Z' }, { name: 'Cross-platform Release Gate (ubuntu-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 1000000999', steps: [{}], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:22:56Z' }, { name: 'Publish npm & GitHub Release', status: 'in_progress', conclusion: null, runner_name: 'GitHub Actions 1000001001', steps: [{}] } ] }) ).toBe('STARVED_CONFIRMED'); expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 1000000777', steps: [{ name: 'Full test suite' }], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:35:52Z' } ] }) ).toMatch(/^FAIL_CLOSED:conclusion=failure/); expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'failure', runner_name: '', steps: [], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:35:52Z' } ] }) ).toMatch(/^FAIL_CLOSED:conclusion=failure/); expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T02:20:51.000Z', completed_at: '2026-12-24T02:30:50.999Z' } ] }) ).toMatch(/^FAIL_CLOSED:/); expect(gateRun).toContain('aborting publish fail-closed.'); })",
+          "assertionTokens": [
+            "expect(gateStepIdx).toBe(0)",
+            "expect(publishNpmIdx).toBeGreaterThan(gateStepIdx)",
+            "expect(match?.[1]).toBeTruthy()",
+            "expect( runClassifier({ total_count: 5, jobs: [ { name: 'Wait for Active CI on Same Commit (Prevent macOS Runner Contention)', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 1000000992', steps: [{}, {}, {}, {}], created_at: '2026-12-24T02:05:39Z', completed_at: '2026-12-24T02:20:51Z' }, { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:35:52Z' }, { name: 'Cross-platform Release Gate (windows-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 1000000998', steps: [{}], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:27:23Z' }, { name: 'Cross-platform Release Gate (ubuntu-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 1000000999', steps: [{}], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:22:56Z' }, { name: 'Publish npm & GitHub Release', status: 'in_progress', conclusion: null, runner_name: 'GitHub Actions 1000001001', steps: [{}] } ] }) ).toBe('STARVED_CONFIRMED')",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 1000000777', steps: [{ name: 'Full test suite' }], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:35:52Z' } ] }) ).toMatch(/^FAIL_CLOSED:conclusion=failure/)",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'failure', runner_name: '', steps: [], created_at: '2026-12-24T02:20:51Z', completed_at: '2026-12-24T02:35:52Z' } ] }) ).toMatch(/^FAIL_CLOSED:conclusion=failure/)",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [], created_at: '2026-12-24T02:20:51.000Z', completed_at: '2026-12-24T02:30:50.999Z' } ] }) ).toMatch(/^FAIL_CLOSED:/)",
+            "expect(gateRun).toContain('aborting publish fail-closed.')"
+          ],
+          "headerContext": "it('[S2] confirms Release #56 runner-acquisition signature while failing closed on every real failure or non-starvation edge', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import YAML from 'yaml'"
+      ],
+      "importedIdentifiers": [
+        "YAML",
+        "afterEach",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "it",
+        "os",
+        "path"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import YAML from 'yaml' const repoRoot = path.resolve(process.cwd()) const tmpFiles: string[] = [] afterEach(() => { while (tmpFiles.length > 0) { fs.rmSync(tmpFiles.pop()!, { force: true }) } }) describe('v0.11.5 release.yml macOS runner-acquisition failure routing into fail-closed macos_gate', () => { <<SR_BLOCK:[S1] routes needs.verify-macos.result failure into publish macos_gate and syncs 0.11.5 manifests>> <<SR_BLOCK:[S2] confirms Release #56 runner-acquisition signature while failing closed on every real failure or non-starvation edge>> })"
+    }
+  ]
+}

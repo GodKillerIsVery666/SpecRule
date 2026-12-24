@@ -5,6 +5,14 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.5] - 2026-12-24
+
+### Fixed (Release `publish.if` macOS Runner-Acquisition Failure Routing & Pure-OIDC Trusted Publishing Cutover)
+- **Route GitHub Runner-Acquisition `failure` into Fail-Closed `macos_gate` (`.github/workflows/release.yml`, `tests/v0115-macos-failure-starvation-gate.test.ts`)**:
+  - Updated `publish.if` (`always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled' || needs.verify-macos.result == 'failure')`) and `macos_gate`'s initial result check (`cancelled` or `failure`) after Release #56 (`v0.11.4`) proved that GitHub Actions evaluates unbooted macOS runner-acquisition timeouts (`The job was not acquired by Runner of type hosted`, 0 steps, empty `runner_name`) as `needs.verify-macos.result == 'failure'` even while the Jobs API reports `conclusion: "cancelled"`.
+  - Kept the authoritative GitHub Jobs API classifier 100% fail-closed (`conclusion === "cancelled" && runner_name === "" && steps.length === 0 && queuedMs >= 600000` with complete pagination): every real macOS build/test failure (`conclusion === "failure"`, allocated runner, or `steps.length > 0`) continues to abort `publish` (`exit 1`) before `npm pack` or `npm publish`.
+  - **Consolidated Pure-OIDC npm Release**: Ships all `v0.11.4` deliverables (non-destructive `specrule update --dry-run`/`--force`/`--json` with SHA-256 user-edit protection, bundled `SKILL.md` drift cleanup, and official npm README cutover) via zero-secret npm Trusted Publishing (OIDC).
+
 ## [0.11.4] - 2026-12-24
 
 ### Added & Refined (Non-Destructive `specrule update --dry-run` / User-Edit Protection, Skill Polish & Official npm README Cutover)

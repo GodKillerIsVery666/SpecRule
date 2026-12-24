@@ -326,7 +326,7 @@ jobs:
   publish:
     name: Publish npm & GitHub Release
     needs: [verify, verify-macos]
-    if: ${{ always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled') }}
+    if: ${{ always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled' || needs.verify-macos.result == 'failure') }}
     runs-on: ubuntu-latest
     steps:
       - name: Verify macOS Gate Result (Fail-Closed Against Mid-Run Cancel/Timeout)
@@ -346,7 +346,7 @@ jobs:
             echo "macOS release gate succeeded; full 3-OS verification confirmed."
             exit 0
           fi
-          if [ "${MACOS_RESULT}" != "cancelled" ]; then
+          if [ "${MACOS_RESULT}" != "cancelled" ] && [ "${MACOS_RESULT}" != "failure" ]; then
             echo "macOS release gate did not succeed (${MACOS_RESULT}); aborting publish fail-closed." >&2
             exit 1
           fi
@@ -503,8 +503,8 @@ jobs:
             exit 1
           fi
           if [ "${NPM_OIDC_ENABLED}" = "true" ] && [ -z "${NODE_AUTH_TOKEN}" ]; then
-            npm install -g npm@11.5.1
             unset NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
+            npm install -g npm@11.5.1 --userconfig /dev/null
             npm publish "${TARBALL}" --userconfig /dev/null --provenance --access public
           else
             npm publish "${TARBALL}" --provenance --access public

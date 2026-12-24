@@ -1,0 +1,36 @@
+id: v0115-macos-failure-starvation-gate
+title: V0115 Macos Failure Starvation Gate
+mode: full
+phase: archive
+createdAt: 2026-12-24T02:43:13.056Z
+updatedAt: 2026-12-24T02:54:52.547Z
+baseSha: 7f51e6096ef7fb1ad2b059b1d3eb4887d12167ee
+baseTree: f61933ee50bcd2e02fc2eca6a3c79d323c86105f
+verifiedAt: 2026-12-24T02:54:47.777Z
+verifiedFingerprint: abb7e80b2b1e5fe1
+verifiedArtifactsFingerprint: 6a091e6f2b405244
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-24T02:45:43.967Z
+  prodFingerprintAtRed: eeb7dc7020211dbe
+  testFiles:
+    - tests/v0115-macos-failure-starvation-gate.test.ts
+  failedCount: 1
+  allowNoRedReason: "CI workflow-only (.github/workflows/release.yml) change:
+    genuine STRONG RED verified prior to release.yml edit; manifests already
+    bumped before 5-job fixture re-snapshot"
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: abb7e80b2b1e5fe1
+  artifactsFingerprint: 6a091e6f2b405244
+  updatedAt: 2026-12-24T02:54:50.612Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 5 prod file(s), 2
+    scenario(s) mapped, 3 test(s) added. [RED waived: CI workflow-only
+    (.github/workflows/release.yml) change: genuine STRONG RED verified prior to
+    release.yml edit; manifests already bumped before 5-job fixture
+    re-snapshot]"

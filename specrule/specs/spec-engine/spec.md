@@ -1148,6 +1148,19 @@ The system SHALL provide reproducible npm publishing automation with tarball int
 - **WHEN** 向嵌入的 `macos_gate` Node 分类器分别输入 15m01s（901s）零步无 runner 排队取消载荷，以及 30s 短时人工取消、缺少 `created_at`/`completed_at` 两类负向载荷
 - **THEN** 901s 平台排队取消返回 `STARVED_CONFIRMED`，30s 短时取消与缺失时间戳均返回 `FAIL_CLOSED:`
 
+### Requirement: Fail-Closed macOS Runner-Acquisition Failure Routing in Release Publish Gate
+The release workflow's `publish` job MUST route both `needs.verify-macos.result == 'cancelled'` and `needs.verify-macos.result == 'failure'` into `macos_gate` when `needs.verify.result == 'success'`, so unbooted GitHub runner-acquisition timeouts (where `needs.*.result` evaluates to `'failure'` while the Jobs API reports `conclusion: "cancelled"`, `runner_name: ""`, `steps: []`, and `queuedMs >= 600000`) are verified authoritatively rather than skipped before inspection, while every real macOS build/test failure remains strictly fail-closed.
+
+#### Scenario [S1]: publish.if and macos_gate route verify-macos failure to API gate and sync 0.11.5 manifests
+- **WHEN** `.github/workflows/release.yml` and version manifests are inspected for `v0.11.5`
+- **THEN** `publish.if` uses `always()` with `needs.verify.result == 'success'` and allows `'success'`, `'cancelled'`, or `'failure'` for `needs.verify-macos.result`
+- **AND** `macos_gate` accepts `MACOS_RESULT` in `{"cancelled", "failure"}` before invoking the GitHub Jobs API check (rejecting any other non-success state such as `skipped`), while all plugin/package manifests match `0.11.5`.
+
+#### Scenario [S2]: macos_gate confirms Release #56 runner-acquisition signature and fails closed on real macOS failures
+- **WHEN** `macos_gate` classifies GitHub Jobs API payloads for `MACOS_RESULT=failure` or `MACOS_RESULT=cancelled`
+- **THEN** a unique completed job with `conclusion === "cancelled"`, empty `runner_name`, `0` steps, and `queuedMs >= 600000` produces `STARVED_CONFIRMED`
+- **AND** any real test failure (`conclusion === "failure"`), allocated runner (`runner_name !== ""`), executed step (`steps.length > 0`), short wait (`queuedMs < 600000`), or truncated pagination produces `FAIL_CLOSED`.
+
 ### Invariant: 全链路 SDD×TDD 确定性门禁（RED 守恒、唯一 `[Sn]` 追溯、契约测试防删、`strict` 盲探针与 `specHash`）不得被静默绕过，且所有命令与 Hook 必须跨 Windows/macOS/Linux 原生运行。
 
 ### Invariant: 确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。
@@ -1222,3 +1235,5 @@ The system SHALL provide reproducible npm publishing automation with tarball int
 ### Invariant: 绝不因弹性机制放行任何真实 macOS 失败或中途超时
 
 ### Invariant: always() 绝不弱化人工取消与真实失败防线
+
+### Invariant: No Real macOS Test Failure May Ever Bypass Publish Gate
