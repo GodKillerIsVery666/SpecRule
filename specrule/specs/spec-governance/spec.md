@@ -230,28 +230,6 @@ The system SHALL provide reproducible npm publishing automation with tarball int
 - **WHEN** 仓库配置了 `core.hooksPath`（如 `.husky`）或既有 `pre-commit` 为 `#!/usr/bin/env python3` 时执行 `specrule git-guard install --json`
 - **THEN** 返回明确跳过状态（`skipped`），既有钩子内容字节级不变
 
-### Requirement: Release 流水线 macOS 队列饿死与真实失败权威 fail-closed 分离
-`.github/workflows/release.yml` MUST 保持受支持的 `macos-latest` 镜像并将 macOS 验证拆为独立 Job `verify-macos`（`needs: wait-for-ci`、`ref: ${{ needs.wait-for-ci.outputs.target_sha }}`、执行与 Linux/Windows 等价的完整 `typecheck`/`lint:size`/`lint:cycles`/`build`/`npm test`/`doctor`/`validate` 门禁）；`publish` MUST 依赖 `needs: [verify, verify-macos]` 并在任何打包/发布步骤之前执行权威 fail-closed GitHub API 核验（按当前 `GITHUB_RUN_ATTEMPT` 查询 `/jobs?per_page=100` 且带短暂退避重试）：仅在 `verify` 全绿且 `verify-macos` 为 `success`，或精确唯一匹配到 `status === 'completed' && conclusion === 'cancelled' && !runner_name && steps.length === 0` 且 `total_count <= jobs.length` 时允许发布，并在 `release-notes.md` 诚实披露队列未分配状态；任何真实 `failure`、中途超时/取消（`steps.length > 0` 或存在 `runner_name`）、分页截断、非唯一匹配或 API 错误 MUST 严格 `exit 1` 阻断。
-
-#### Scenario [S1]: release.yml 合法拆分 verify 与 verify-macos 且保持完整 3-OS 覆盖与 0.11.2 版本锁
-- **WHEN** 解析 `.github/workflows/release.yml`、`package.json` 及四份根插件清单
-- **THEN** YAML 解析无错，`verify` 覆盖 `ubuntu-latest`/`windows-latest`、`verify-macos` 覆盖 `macos-latest` 且依赖 `wait-for-ci` 并 checkout `target_sha`，`publish` 声明 `needs: [verify, verify-macos]` 且不使用易丢值的 `outputs.booted`，全部版本号锁死为 `0.11.2`
-
-#### Scenario [S2]: publish 首步权威 API 分类器放行 0 步无 runner 队列取消并严格阻断中途超时、真实失败与分页截断
-- **WHEN** 直接执行嵌入在 `.github/workflows/release.yml` `publish` 首步的 Node 分类脚本，分别输入“精确唯一 0 步空 runner 队列取消”正向载荷与“中途 30m 超时（有 runner/steps）”、“真实 failure”、“分页截断（total_count > jobs.length）”、“非唯一/缺失 job”、“仍 in_progress”五类负向载荷
-- **THEN** 仅正向载荷返回 `STARVED_CONFIRMED`；全部五类负向载荷分别返回 `RETRY:` 或 `FAIL_CLOSED:`，绝不误放行
-
-### Requirement: publish 条件采用 always() 配合最小排队时长防人工短时取消绕过
-`.github/workflows/release.yml` 中 `publish.if` MUST 使用 `always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled')`（禁止使用在上游 `cancelled` 时恒为 `false` 的 `!cancelled()`），同时 `macos_gate` 分类器 MUST 额外校验 `completed_at - created_at >= 600000`（>=10 分钟队列超时），对短时人工取消（如 30 秒）或缺失时间戳严格返回 `FAIL_CLOSED:`。
-
-#### Scenario [S1]: publish.if 使用 always() 而非 !cancelled() 且全仓锁定 0.11.3
-- **WHEN** 解析 `.github/workflows/release.yml` 与全仓版本清单
-- **THEN** `publish.if` 包含 `always() &&` 且不包含 `!cancelled()`，全仓版本锁死为 `0.11.3`
-
-#### Scenario [S2]: macos_gate 放行 15 分钟平台排队取消并严格阻断短时人工取消与无效时间戳
-- **WHEN** 向嵌入的 `macos_gate` Node 分类器分别输入 15m01s（901s）零步无 runner 排队取消载荷，以及 30s 短时人工取消、缺少 `created_at`/`completed_at` 两类负向载荷
-- **THEN** 901s 平台排队取消返回 `STARVED_CONFIRMED`，30s 短时取消与缺失时间戳均返回 `FAIL_CLOSED:`
-
 ### Requirement: Fail-Closed macOS Runner-Acquisition Failure Routing in Release Publish Gate
 The release workflow's `publish` job MUST depend solely on `verify` (`needs: [verify]`) so GitHub Actions's infrastructure runner-acquisition cancellation of `verify-macos` cannot silently skip `publish`, and MUST execute a fail-closed polling `macos_gate` first step that polls the GitHub Attempt Jobs API until `verify-macos` completes — proceeding ONLY on `MACOS_PASSED` (`conclusion === "success"`) or `STARVED_CONFIRMED` (`conclusion === "cancelled"`, empty `runner_name`, `0` steps, `queuedMs >= 600000`, complete pagination) and aborting fail-closed on any real macOS failure, mid-run cancel, short cancel, or timeout.
 
@@ -305,6 +283,35 @@ The release workflow's `publish` job MUST depend solely on `verify` (`needs: [ve
 - **WHEN** a failing RED test code frame contains `expect(compat.parseError).toBeNull()` alongside a real `AssertionError`
 - **THEN** `classifyRedOutput` classifies it as `strong` instead of falsely rejecting it as `SyntaxError/ParseError`, while still rejecting genuine runtime `SyntaxError:` / `ParseError:` / `Unexpected token` failures.
 
+### Requirement: Bounded Non-Busy Stdin Backoff for Split Plan
+`readStdinBounded` in `src/core/spec-split/validator.ts` MUST NOT busy-spin on non-blocking `EAGAIN`/`EINTR` reads; it MUST apply bounded exponential backoff sleep and enforce a deterministic total deadline (`INVALID_SPLIT_PLAN` on timeout) while keeping strict size, fatal UTF-8, and BOM stripping guarantees.
+
+#### Scenario [S1]: Non-blocking EAGAIN retries with backoff and fails closed on deadline
+- **WHEN** stdin read repeatedly yields `EAGAIN` before succeeding or exceeds the configured timeout budget
+- **THEN** `readStdinBounded` backs off cleanly instead of busy-spinning, succeeds if data arrives within budget, and throws `INVALID_SPLIT_PLAN` on timeout.
+
+### Requirement: Default-English Thinking Protocol and Explicit Design Boundaries
+`renderLanguageProtocol` in `src/core/protocol.ts` MUST keep internal thinking/reasoning summaries in English by default unless explicitly requested otherwise by the user, while keeping all user-facing outputs aligned with the configured user language; `README.md`, `README_en.md`, and `SECURITY.md` MUST transparently document SpecRule's 4 engineering boundaries (lexical/regex guardrails vs AST audit, multi-module `manual-cmd`, fail-closed `CONTRACT_TEST_SHRINK`, and L0/L1/L2 enforcement tiers).
+
+#### Scenario [S2]: Thinking stays English by default while user-facing outputs stay localized
+- **WHEN** `renderLanguageProtocol('zh-CN')` or `renderLanguageProtocol('auto')` is rendered
+- **THEN** it specifies English by default for internal thinking/reasoning unless the user explicitly requests switching, while requiring Simplified Chinese / user language consistency across all user-facing outputs.
+
+#### Scenario [S3]: Bilingual READMEs and SECURITY.md publish transparent engineering boundaries
+- **WHEN** `README.md`, `README_en.md`, and `SECURITY.md` are inspected
+- **THEN** all three clearly state that zero-dependency lexers are deterministic drift guards rather than AST/control-flow security auditors, multi-module compiled projects use `manual-cmd`, non-parameterized contract test reductions require explicit migration directives, and L0/L1/L2 tiers (including Husky manual hook snippet) are explicitly distinguished.
+
+### Requirement: Sub-Minute Default Test Loop, Decoupled Registry Tests, Node 24 CI Actions & Residual Micro-Hardening
+`package.json` MUST expose `test:heavy` and `test:all` so default `npm test` excludes the two multi-minute soak suites while CI/Release still run both `npm test` and `npm run test:heavy` on Node 24-native `actions/*@v5`; historical adapter-promotion tests MUST assert capability invariants dynamically instead of hardcoding mutable global verified counts; and `output-classifier.ts`, `spec-guardrails.ts` summaries, and `update.ts` text output MUST close the 3 v96 non-blocking hardening notes.
+
+#### Scenario [S4]: Fast default test scripts, full CI/Release coverage on Actions v5, and decoupled adapter assertions
+- **WHEN** `package.json`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, and historical adapter tests are audited
+- **THEN** `package.json` defines `test:heavy` and `test:all`, CI/Release run `npm test` + `npm run test:heavy` with `actions/checkout@v5`, `actions/setup-node@v5`, and `actions/cache@v5`, and historical promotion tests derive counts dynamically from `TOOL_ADAPTERS`.
+
+#### Scenario [S5]: Residual v96 micro-hardening (dotted inline SyntaxError, safe guardrail summaries, and non-dry-run configWarnings)
+- **WHEN** `classifyRedOutput` sees an inline `AssertionError: builtins.SyntaxError: bad`, `collectActiveGuardrailSummaries` scans a repo with `.hidden` or symlinked specs, or `runUpdateCommand` runs non-dry-run with deprecated `riskGlobs: { strict: [...] }`
+- **THEN** `classifyRedOutput` returns `invalid`, `collectActiveGuardrailSummaries` skips `.hidden`/symlinked specs via `readSafeLivingSpecMarkdown`, and `runUpdateCommand` surfaces the deprecation warning in text output too.
+
 ### Invariant: 跨进程文件锁严禁在超时或错误时降级为无锁写或误删他人锁；受控契约迁移严禁向纯 `ADDED` 变更开口子，且基线取值必须严格来自 `spec-index.json`；`specrule-forbid` 护栏对未声明该指令的仓库必须 100% 零影响、零误报，对只读 Store 与基线规则必须防篡改 fail-closed。
 
 ### Invariant: 确定性安全护栏向后兼容不变量
@@ -324,3 +331,5 @@ The release workflow's `publish` job MUST depend solely on `verify` (`needs: [ve
 ### Invariant: No Real macOS Test Failure May Ever Bypass Publish Gate
 
 ### Invariant: No baseline guardrail migration or malformed `workflow.riskGlobs` configuration may ever silently weaken enforcement or downgrade a `strict` risk boundary to `light`, and no `--plan` path may escape the repository root.
+
+### Invariant: Splitting slow soak tests into `test:heavy` MUST NEVER drop any test file from CI/Release execution or shrink any bound `contractTests` baseline, and `readStdinBounded` MUST NEVER busy-spin indefinitely on `EAGAIN`.

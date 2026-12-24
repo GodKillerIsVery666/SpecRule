@@ -593,14 +593,6 @@ export function collectActiveGuardrailSummaries(
   const results: ActiveGuardrailSummary[] = [];
   const seen = new Set<string>();
   const config = loadConfig(projectRoot);
-  let canonicalRoot = path.resolve(projectRoot);
-  try {
-    canonicalRoot = fs.realpathSync.native(canonicalRoot);
-  } catch {
-    // Keep resolved root
-  }
-  const normRootCmp =
-    process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot;
 
   const pushValid = (capability: string, source: string, markdown: string) => {
     if (matchedCapabilities !== undefined && !matchedCapabilities.has(capability)) {
@@ -632,18 +624,10 @@ export function collectActiveGuardrailSummaries(
       entries = [];
     }
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-      const abs = path.join(livingDir, entry.name, 'spec.md');
-      try {
-        const lst = fs.lstatSync(abs);
-        if (lst.isSymbolicLink() || !lst.isFile()) continue;
-        const realAbs = fs.realpathSync.native(abs);
-        const cmpAbs = process.platform === 'win32' ? realAbs.toLowerCase() : realAbs;
-        if (cmpAbs !== normRootCmp && !cmpAbs.startsWith(normRootCmp + path.sep)) continue;
-        pushValid(entry.name, `spec:${entry.name}`, fs.readFileSync(realAbs, 'utf8'));
-      } catch {
-        // Ignore missing, unreadable, or escaped living spec during proactive banner rendering
-      }
+      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.')) continue;
+      const md = readSafeLivingSpecMarkdown(projectRoot, entry.name);
+      if (md === null) continue;
+      pushValid(entry.name, `spec:${entry.name}`, md);
     }
   }
 

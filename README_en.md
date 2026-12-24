@@ -196,6 +196,17 @@ Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `s
 
 ---
 
+## Design Boundaries & Scope
+
+To remain zero-native/zero-WASM and fast to install, SpecRule explicitly defines the following engineering boundaries:
+
+- **Zero-dependency lexical/regex guardrails ≠ AST/control-flow security auditor**: `red-receipt` and `spec-guardrails` are designed as deterministic drift and shortcut guards for AI coding agents — not compiler-grade AST static analysis or mutation testing. Custom domain assertion helpers can be registered via `verification.extraAssertionPatterns`.
+- **Multi-module compiled builds use `manual-cmd` by design**: Single-module repos (JS/TS, Python, Go, Rust, single-test `.csproj`, single-module Maven/Gradle) work out of the box; multi-module Maven/Gradle, multi-project `.sln`/Unity solutions, and C/C++ (`CMakeLists.txt`) fail closed to explicit `manual-cmd` configuration (assisted by copy-paste YAML snippets from `specrule doctor`).
+- **Fail-closed contract test conservation**: Consolidating tests into genuine parameterized constructs (`it.each`, `@pytest.mark.parametrize`, `[Theory]`, `@ParameterizedTest`) is allowed automatically; non-parameterized consolidation that lowers static test counts intentionally triggers `CONTRACT_TEST_SHRINK` until authorized via `specrule-migrate-contract` or `specrule-retire-contract` in the delta spec.
+- **Cross-host enforcement tiers (L0 / L1 / L2)**: `claude` and `antigravity` ship L2 native lifecycle hooks; the other 22 adapters provide L0 static rules/skills backed by CLI gates. The opt-in L1 `specrule git-guard install` pre-commit guard protects standard `.git/hooks/pre-commit` repos and safely skips **Husky** / custom `core.hooksPath` setups (printing a minimal snippet to append manually).
+
+---
+
 ## Native Plugin Installation
 
 The repository root itself ships ready-to-install plugin manifests:

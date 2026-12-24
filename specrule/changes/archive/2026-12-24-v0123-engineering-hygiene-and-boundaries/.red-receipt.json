@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "changeId": "v0123-engineering-hygiene-and-boundaries",
+  "recordedAt": "2026-12-24T07:41:31.898Z",
+  "command": "npx vitest run tests/v0123-engineering-hygiene-and-boundaries.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "f6ef9c05fbb697c2",
+  "baseShaAtRed": "29c6d1b963ad5f78070f55e2a7377dafad9f11ca",
+  "failedCount": 5,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0123-engineering-hygiene-and-boundaries.test.ts:\u001b[2m140:32\u001b[22m\u001b[39m\n    \u001b[90m138|\u001b[39m       \u001b[34m1\u001b[39m\n    \u001b[90m139|\u001b[39m     )\u001b[33m;\u001b[39m\n    \u001b[90m140|\u001b[39m     \u001b[34mexpect\u001b[39m(failDotted\u001b[33m.\u001b[39mquality)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'invalid'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                \u001b[31m^\u001b[39m\n    \u001b[90m141|\u001b[39m\n    \u001b[90m142|\u001b[39m     // 2. collectActiveGuardrailSummaries skips .hidden directories an…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m5 failed\u001b[39m\u001b[22m\u001b[90m (5)\u001b[39m\n\u001b[2m   Start at \u001b[22m 15:41:31\n\u001b[2m   Duration \u001b[22m 790ms\u001b[2m (transform 50%, import 41%, tests 7%, worker 2%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0123-engineering-hygiene-and-boundaries.test.ts",
+      "sha256": "2c33795ffe3f1a5d881b5e5dc7c87afe8757664a4541c25f2b5b515f1eea1255",
+      "assertionCount": 36,
+      "blocks": [
+        {
+          "id": "[S1] backs off cleanly on EAGAIN in readStdinBounded and fails closed on timeout without busy-spinning",
+          "normalizedBody": "it('[S1] backs off cleanly on EAGAIN in readStdinBounded and fails closed on timeout without busy-spinning', () => { const delays: number[] = []; let attempts = 0; const okBuf = readStdinBounded(1024, { timeoutMs: 500, sleepMs: (ms) => delays.push(ms), readChunk: (target) => { attempts++; if (attempts <= 3) { const err = new Error('Resource temporarily unavailable') as NodeJS.ErrnoException; err.code = 'EAGAIN'; throw err; } if (attempts === 4) { return target.write('{\"ok\":true}'); } return 0; } }); expect(okBuf.toString('utf8')).toBe('{\"ok\":true}'); expect(delays.length).toBe(3); expect(delays.every((d) => d > 0)).toBe(true); let now = 0; const timeoutDelays: number[] = []; expect(() => readStdinBounded(1024, { timeoutMs: 50, nowMs: () => now, sleepMs: (ms) => { timeoutDelays.push(ms); now += ms; }, readChunk: () => { const err = new Error('EAGAIN') as NodeJS.ErrnoException; err.code = 'EAGAIN'; throw err; } }) ).toThrow(/INVALID_SPLIT_PLAN|timed out/i); expect(timeoutDelays.length).toBeGreaterThan(0); expect(timeoutDelays.length).toBeLessThan(20); })",
+          "assertionTokens": [
+            "expect(okBuf.toString('utf8')).toBe('{\"ok\":true}')",
+            "expect(delays.length).toBe(3)",
+            "expect(delays.every((d) => d > 0)).toBe(true)",
+            "expect(() => readStdinBounded(1024, { timeoutMs: 50, nowMs: () => now, sleepMs: (ms) => { timeoutDelays.push(ms); now += ms; }, readChunk: () => { const err = new Error('EAGAIN') as NodeJS.ErrnoException; err.code = 'EAGAIN'; throw err; } }) ).toThrow(/INVALID_SPLIT_PLAN|timed out/i)",
+            "expect(timeoutDelays.length).toBeGreaterThan(0)",
+            "expect(timeoutDelays.length).toBeLessThan(20)"
+          ],
+          "headerContext": "it('[S1] backs off cleanly on EAGAIN in readStdinBounded and fails closed on timeout without busy-spinning', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] keeps internal thinking/reasoning in English by default while localizing all user-facing outputs",
+          "normalizedBody": "it('[S2] keeps internal thinking/reasoning in English by default while localizing all user-facing outputs', () => { const zh = renderLanguageProtocol('zh-CN'); expect(zh).toMatch(/English by default/i); expect(zh).toMatch(/unless the user explicitly/i); expect(zh).toContain('Simplified Chinese (简体中文)'); const auto = renderLanguageProtocol('auto'); expect(auto).toMatch(/English by default/i); expect(auto).toMatch(/unless the user explicitly/i); })",
+          "assertionTokens": [
+            "expect(zh).toMatch(/English by default/i)",
+            "expect(zh).toMatch(/unless the user explicitly/i)",
+            "expect(zh).toContain('Simplified Chinese (简体中文)')",
+            "expect(auto).toMatch(/English by default/i)",
+            "expect(auto).toMatch(/unless the user explicitly/i)"
+          ],
+          "headerContext": "it('[S2] keeps internal thinking/reasoning in English by default while localizing all user-facing outputs', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] documents honest engineering boundaries across README.md, README_en.md, and SECURITY.md",
+          "normalizedBody": "it('[S3] documents honest engineering boundaries across README.md, README_en.md, and SECURITY.md', () => { const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8'); const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8'); const securityMd = fs.readFileSync(path.join(repoRoot, 'SECURITY.md'), 'utf8'); expect(readmeZh).toContain('设计边界与适用范围'); expect(readmeZh).toMatch(/AST|控制流/); expect(readmeZh).toContain('manual-cmd'); expect(readmeZh).toContain('Husky'); expect(readmeEn).toContain('Design Boundaries & Scope'); expect(readmeEn).toMatch(/AST|control-flow/i); expect(readmeEn).toContain('manual-cmd'); expect(readmeEn).toContain('Husky'); expect(securityMd).toMatch(/Scope & Non-Goals|Boundaries/i); expect(securityMd).toMatch(/AST|control-flow/i); })",
+          "assertionTokens": [
+            "expect(readmeZh).toContain('设计边界与适用范围')",
+            "expect(readmeZh).toMatch(/AST|控制流/)",
+            "expect(readmeZh).toContain('manual-cmd')",
+            "expect(readmeZh).toContain('Husky')",
+            "expect(readmeEn).toContain('Design Boundaries & Scope')",
+            "expect(readmeEn).toMatch(/AST|control-flow/i)",
+            "expect(readmeEn).toContain('manual-cmd')",
+            "expect(readmeEn).toContain('Husky')",
+            "expect(securityMd).toMatch(/Scope & Non-Goals|Boundaries/i)",
+            "expect(securityMd).toMatch(/AST|control-flow/i)"
+          ],
+          "headerContext": "it('[S3] documents honest engineering boundaries across README.md, README_en.md, and SECURITY.md', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] configures test:heavy/test:all scripts, runs both on Node 24 Actions v5 in CI/Release, and avoids stale spec-governance release prose",
+          "normalizedBody": "it('[S4] configures test:heavy/test:all scripts, runs both on Node 24 Actions v5 in CI/Release, and avoids stale spec-governance release prose', () => { const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string>; }; expect(pkg.scripts['test:heavy']).toContain('v0105-legacy-syntax-longevity.test.ts'); expect(pkg.scripts['test:heavy']).toContain('v0120-post-compaction-eval.test.ts'); expect(pkg.scripts['test:all']).toBeTruthy(); expect(pkg.scripts['test']).toContain('--exclude tests/v0105-legacy-syntax-longevity.test.ts'); expect(pkg.scripts['test']).toContain('--exclude tests/v0120-post-compaction-eval.test.ts'); const ciYml = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8'); const releaseYml = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'); for (const wf of [ciYml, releaseYml]) { expect(wf).toContain('actions/checkout@v5'); expect(wf).toContain('actions/setup-node@v5'); expect(wf).toContain('actions/cache@v5'); expect(wf).not.toMatch(/actions\\/(?:checkout|setup-node|cache)@v4\\b/); expect(wf).toContain('npm run test:heavy'); } })",
+          "assertionTokens": [
+            "expect(pkg.scripts['test:heavy']).toContain('v0105-legacy-syntax-longevity.test.ts')",
+            "expect(pkg.scripts['test:heavy']).toContain('v0120-post-compaction-eval.test.ts')",
+            "expect(pkg.scripts['test:all']).toBeTruthy()",
+            "expect(pkg.scripts['test']).toContain('--exclude tests/v0105-legacy-syntax-longevity.test.ts')",
+            "expect(pkg.scripts['test']).toContain('--exclude tests/v0120-post-compaction-eval.test.ts')",
+            "expect(wf).toContain('actions/checkout@v5')",
+            "expect(wf).toContain('actions/setup-node@v5')",
+            "expect(wf).toContain('actions/cache@v5')",
+            "expect(wf).not.toMatch(/actions\\/(?:checkout|setup-node|cache)@v4\\b/)",
+            "expect(wf).toContain('npm run test:heavy')"
+          ],
+          "headerContext": "it('[S4] configures test:heavy/test:all scripts, runs both on Node 24 Actions v5 in CI/Release, and avoids stale spec-governance release prose', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S5] closes v96 micro-hardening: inline dotted SyntaxError, hidden/symlink guardrail summaries, and non-dry-run update configWarnings",
+          "normalizedBody": "it('[S5] closes v96 micro-hardening: inline dotted SyntaxError, hidden/symlink guardrail summaries, and non-dry-run update configWarnings', () => { const inlineDotted = classifyRedOutput( 'AssertionError: builtins.SyntaxError: unexpected EOF while parsing\\n', 1 ); expect(inlineDotted.quality).toBe('invalid'); const failDotted = classifyRedOutput( 'FAIL xml.etree.ElementTree.ParseError: mismatched tag\\n', 1 ); expect(failDotted.quality).toBe('invalid'); const dir = makeTmpRepo('sr-v0123-s5-'); fs.mkdirSync(path.join(dir, 'specrule', 'specs', '.hidden'), { recursive: true }); fs.mkdirSync(path.join(dir, 'specrule', 'specs', 'realcap'), { recursive: true }); fs.writeFileSync( path.join(dir, 'specrule', 'config.yaml'), 'version: 1\\nlanguage: zh-CN\\ntools:\\n - claude\\nworkflow:\\n riskGlobs:\\n strict:\\n - \"src/a.ts\"\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'specrule', 'specs', '.hidden', 'spec.md'), '# Hidden\\n<!-- specrule-forbid: /secretLeak\\\\(/ | hidden decoy -->\\n', 'utf8' ); fs.writeFileSync( path.join(dir, 'specrule', 'specs', 'realcap', 'spec.md'), '# Real\\n<!-- specrule-forbid: /eval\\\\(/ | no eval -->\\n## Requirements\\n### Requirement: R\\n#### Scenario [S1]: ok\\n- **WHEN** x\\n- **THEN** y.\\n', 'utf8' ); const summaries = collectActiveGuardrailSummaries(dir); expect(summaries.some((s) => s.capability === '.hidden')).toBe(false); expect(summaries.some((s) => s.capability === 'realcap')).toBe(true); const warns: string[] = []; const origWarn = console.warn; const origLog = console.log; console.warn = (...a: unknown[]) => warns.push(a.map(String).join(' ')); console.log = () => {}; try { runUpdateCommand({ cwd: dir }); } finally { console.warn = origWarn; console.log = origLog; } expect(warns.some((w) => w.includes('riskGlobs'))).toBe(true); })",
+          "assertionTokens": [
+            "expect(inlineDotted.quality).toBe('invalid')",
+            "expect(failDotted.quality).toBe('invalid')",
+            "expect(summaries.some((s) => s.capability === '.hidden')).toBe(false)",
+            "expect(summaries.some((s) => s.capability === 'realcap')).toBe(true)",
+            "expect(warns.some((w) => w.includes('riskGlobs'))).toBe(true)"
+          ],
+          "headerContext": "it('[S5] closes v96 micro-hardening: inline dotted SyntaxError, hidden/symlink guardrail summaries, and non-dry-run update configWarnings', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { runUpdateCommand } from '../src/commands/update.js'",
+        "import { renderLanguageProtocol } from '../src/core/protocol.js'",
+        "import { classifyRedOutput } from '../src/core/red-receipt/output-classifier.js'",
+        "import { collectActiveGuardrailSummaries } from '../src/core/spec-guardrails.js'",
+        "import { readStdinBounded } from '../src/core/spec-split/validator.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "classifyRedOutput",
+        "collectActiveGuardrailSummaries",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "it",
+        "os",
+        "path",
+        "readStdinBounded",
+        "renderLanguageProtocol",
+        "runUpdateCommand"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { runUpdateCommand } from '../src/commands/update.js' import { renderLanguageProtocol } from '../src/core/protocol.js' import { classifyRedOutput } from '../src/core/red-receipt/output-classifier.js' import { collectActiveGuardrailSummaries } from '../src/core/spec-guardrails.js' import { readStdinBounded } from '../src/core/spec-split/validator.js' const repoRoot = path.resolve(process.cwd()) const tmpDirs: string[] = [] function makeTmpRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)) tmpDirs.push(dir) execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' }) return dir } afterEach(() => { while (tmpDirs.length > 0) { try { fs.rmSync(tmpDirs.pop()!, { recursive: true, force: true }) } catch {} } }) describe('v0.12.3 engineering hygiene, non-busy stdin, default-English thinking & honest boundaries', () => { <<SR_BLOCK:[S1] backs off cleanly on EAGAIN in readStdinBounded and fails closed on timeout without busy-spinning>> <<SR_BLOCK:[S2] keeps internal thinking/reasoning in English by default while localizing all user-facing outputs>> <<SR_BLOCK:[S3] documents honest engineering boundaries across README.md, README_en.md, and SECURITY.md>> <<SR_BLOCK:[S4] configures test:heavy/test:all scripts, runs both on Node 24 Actions v5 in CI/Release, and avoids stale spec-governance release prose>> <<SR_BLOCK:[S5] closes v96 micro-hardening: inline dotted SyntaxError, hidden/symlink guardrail summaries, and non-dry-run update configWarnings>> })"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "specrule",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "description": "SDD (Spec-Driven Development) x TDD (Test-Driven Development) deterministic engineering framework for AI coding agents.",
   "author": {
     "name": "GodKillerIsVery666",
@@ -74,12 +74,14 @@
     "lint:size": "node scripts/check-file-size.mjs",
     "lint:cycles": "node scripts/check-cycles.mjs",
     "pretest": "npm run build",
-    "test": "vitest run",
+    "test": "vitest run --exclude tests/v0105-legacy-syntax-longevity.test.ts --exclude tests/v0120-post-compaction-eval.test.ts",
+    "test:heavy": "vitest run tests/v0105-legacy-syntax-longevity.test.ts tests/v0120-post-compaction-eval.test.ts",
+    "test:all": "npm run build && vitest run",
     "test:fast": "vitest run tests/adapters.test.ts tests/delta-merger.test.ts tests/docs-consistency.test.ts tests/managed-block.test.ts tests/skills.test.ts tests/spec-parser.test.ts tests/v059-lexer-multilang-docs.test.ts tests/v080-modular-architecture.test.ts tests/v080-modular-blind-audit.test.ts tests/v090-language-drivers-closure.test.ts",
     "test:git": "vitest run --exclude tests/adapters.test.ts --exclude tests/delta-merger.test.ts --exclude tests/docs-consistency.test.ts --exclude tests/managed-block.test.ts --exclude tests/skills.test.ts --exclude tests/spec-parser.test.ts --exclude tests/v059-lexer-multilang-docs.test.ts --exclude tests/v080-modular-architecture.test.ts --exclude tests/v080-modular-blind-audit.test.ts --exclude tests/v090-language-drivers-closure.test.ts",
     "test:watch": "vitest",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
-    "prepublishOnly": "npm run clean && npm run build && npm test"
+    "prepublishOnly": "npm run clean && npm run build && npm run test:all"
   },
   "dependencies": {
     "commander": "^13.1.0",

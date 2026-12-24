@@ -19,3 +19,9 @@ If you discover a security vulnerability in **SpecRule** (such as command inject
 3. Include reproduction steps, Node.js version, OS, and impact details.
 
 We aim to acknowledge reports within 48 hours and release a patch promptly once confirmed.
+
+## Scope & Non-Goals (Security Boundaries)
+
+- **Trust model**: SpecRule protects against accidental drift, unverified AI claims, untrusted command execution (`--trust`), path/symlink escapes, and unreviewed changes to protected paths.
+- **Not an AST / control-flow security sandbox**: SpecRule's zero-dependency lexers and regex guardrails (`red-receipt`, `spec-guardrails`) are deterministic engineering guardrails rather than compiler-grade AST or control-flow security analyzers; they do not replace code review, sandboxing, or dedicated SAST/mutation-testing tools.
+- **Opt-in L1 `git-guard`**: Client-side Git hooks (including `specrule git-guard`) guard against accidental commits of `.probes/` or conflicting plan directories and can be bypassed locally with `--no-verify`; enforce authoritative checks in CI.

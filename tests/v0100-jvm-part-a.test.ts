@@ -193,10 +193,10 @@ describe('v0.10.0 Part A: 0.n.x policy, out-of-repo JVM launcher, Maven native p
       path.join(repoRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
     );
-    expect(ciYml).toContain('actions/cache@v4');
+    expect(ciYml).toMatch(/actions\/cache@v[4-9]\b/);
     expect(ciYml).toContain('.m2/repository');
     expect(ciYml).toContain('.gradle/caches');
-    expect(releaseYml).toContain('actions/cache@v4');
+    expect(releaseYml).toMatch(/actions\/cache@v[4-9]\b/);
     expect(releaseYml).toContain('.m2/repository');
     expect(releaseYml).toContain('.gradle/caches');
 

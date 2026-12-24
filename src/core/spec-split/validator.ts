@@ -88,18 +88,69 @@ export function loadSpecIndexStrict(projectRoot: string): SpecIndexFile {
 }
 
 const MAX_SPLIT_PLAN_BYTES = 5 * 1024 * 1024;
+const DEFAULT_STDIN_TIMEOUT_MS = 30_000;
+const INITIAL_EAGAIN_BACKOFF_MS = 5;
+const MAX_EAGAIN_BACKOFF_MS = 50;
 
-function readStdinBounded(maxBytes: number): Buffer {
+export interface ReadStdinBoundedOptions {
+  timeoutMs?: number;
+  nowMs?: () => number;
+  sleepMs?: (ms: number) => void;
+  readChunk?: (buffer: Buffer) => number;
+}
+
+function defaultSyncSleepMs(ms: number): void {
+  if (ms <= 0) return;
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    // Fallback when SharedArrayBuffer is unavailable in restricted runtimes
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // bounded fallback wait
+    }
+  }
+}
+
+export function readStdinBounded(
+  maxBytes: number,
+  options: ReadStdinBoundedOptions = {}
+): Buffer {
+  const rawTimeout = options.timeoutMs;
+  const timeoutMs =
+    typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0
+      ? rawTimeout
+      : DEFAULT_STDIN_TIMEOUT_MS;
+  const nowMs = options.nowMs ?? (() => Date.now());
+  const sleepMs = options.sleepMs ?? defaultSyncSleepMs;
+  const readChunk = options.readChunk ?? ((target: Buffer) => fs.readSync(0, target, 0, target.length, null));
+
   const chunks: Buffer[] = [];
   let total = 0;
+  let backoffMs = INITIAL_EAGAIN_BACKOFF_MS;
+  const deadline = nowMs() + timeoutMs;
   const buf = Buffer.allocUnsafe(64 * 1024);
+
   for (;;) {
     let bytesRead = 0;
     try {
-      bytesRead = fs.readSync(0, buf, 0, buf.length, null);
+      bytesRead = readChunk(buf);
+      backoffMs = INITIAL_EAGAIN_BACKOFF_MS;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === 'EAGAIN' || code === 'EINTR') continue;
+      if (code === 'EAGAIN' || code === 'EINTR') {
+        const remaining = deadline - nowMs();
+        if (remaining <= 0) {
+          throw new SpecRuleError(
+            'INVALID_SPLIT_PLAN',
+            `INVALID_SPLIT_PLAN: Reading split plan from stdin ("--plan -") timed out after ${timeoutMs}ms waiting on non-blocking input.`
+          );
+        }
+        const wait = Math.min(backoffMs, remaining);
+        sleepMs(wait);
+        backoffMs = Math.min(backoffMs * 2, MAX_EAGAIN_BACKOFF_MS);
+        continue;
+      }
       if (code === 'EOF') break;
       throw err;
     }

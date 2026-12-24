@@ -201,7 +201,7 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     `  ${ansi.bold(t(lang, 'syncedFiles'))}: ${installResult.syncedSkillDirs.length} skill dir(s), ${installResult.writtenFiles.length} file(s), ${installResult.updatedInstructionFiles.length} instruction file(s)`
   );
 
-  for (const warn of installResult.warnings) {
+  for (const warn of [...configWarnings, ...installResult.warnings]) {
     console.warn(ansi.yellow(`  ! ${warn}`));
   }
 

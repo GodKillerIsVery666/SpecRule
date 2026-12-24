@@ -49,12 +49,12 @@ const PHASE_LABELS_ZH: Record<ChangePhase, string> = {
  */
 export function renderLanguageProtocol(language: LanguageCode): string {
   if (language === 'zh-CN') {
-    return 'Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — including visible thinking/reasoning summaries (思考过程/推理摘要), dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.';
+    return 'Keep CLI/slash commands (`/sr:*`, `specrule ...`), spec parser keywords, and internal thinking/reasoning in English by default (unless the user explicitly asks to switch thinking to Chinese); use **Simplified Chinese (简体中文)** consistently for ALL user-facing output — dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.';
   }
   if (language === 'en') {
-    return 'Use **English** consistently across EVERYTHING — CLI/slash commands, visible thinking/reasoning summaries, dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.';
+    return 'Use **English** consistently across EVERYTHING — CLI/slash commands, internal thinking/reasoning, dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes.';
   }
-  return 'Keep CLI/slash commands (`/sr:*`, `specrule ...`) and spec parser keywords in English; match the **user conversation language consistently** across ALL user-facing output — visible thinking/reasoning summaries, dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes (e.g. all English for English users, all Chinese for Chinese users).';
+  return 'Keep CLI/slash commands (`/sr:*`, `specrule ...`), spec parser keywords, and internal thinking/reasoning in English by default (unless the user explicitly asks to switch thinking language); match the **user conversation language consistently** across ALL user-facing output — dialogue, UI progress checklists / task steps (`Steps`/`Todo`), live status summaries, tool/command summaries, chat flow prompts, specs, proposals, designs, tasks, and review notes (e.g. all English for English users, all Chinese for Chinese users).';
 }
 
 /**

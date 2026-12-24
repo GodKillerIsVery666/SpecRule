@@ -201,6 +201,17 @@ specrule init --yes --tools all --lang zh-CN
 
 ---
 
+## 设计边界与适用范围（坦诚说明）
+
+为了保持零原生/WASM 依赖与极简安装体验，SpecRule 明确划定以下工程边界：
+
+- **零依赖词法/正则护栏 ≠ AST/控制流级安全审计器**：`red-receipt` 与 `spec-guardrails` 定位于**确定性防止 AI 漂移、删断言与常见偷懒**；在极端条件宏、动态反射或刻意对抗的控制流早退面前存在固有上限，不等价于编译期 AST 静态安全分析或变异测试（自定义断言可通过 `verification.extraAssertionPatterns` 扩展）。
+- **多模块企业构建以 `manual-cmd` 为设计边界**：单模块项目（JS/TS、Python、Go、Rust、单测试 `.csproj`、单模块 Maven/Gradle）开箱支持原生盲探针；多模块 Maven/Gradle、多测试 `.sln`/Unity 工程与 C/C++（`CMakeLists.txt`）默认 fail-closed 退回 `manual-cmd`（可借助 `specrule doctor` 的 `multimodule-advisor` 生成候选 YAML 片段后显式授权）。
+- **契约测试守恒保守优先**：重构为参数化测试（`it.each`/`@pytest.mark.parametrize`/`[Theory]`/`@ParameterizedTest`）已自动放行；非参数化合并旧单测若导致静态用例数下降，会保守触发 `CONTRACT_TEST_SHRINK`，须在 Delta Spec 中显式声明 `specrule-migrate-contract` 或 `specrule-retire-contract` 授权。
+- **跨宿主约束分级（L0 / L1 / L2）**：24 个适配器中 `claude` 与 `antigravity` 提供 L2 原生生命周期钩子拦截，其余 22 个为 L0 静态规则/技能模板配合后台 CLI 门禁；跨宿主可选 L1 防线（`specrule git-guard install`）针对普通 `.git/hooks/pre-commit` 提供路径级防误提交保护，遇到 **Husky** 或自定义 `core.hooksPath` 时会安全跳过并打印可手工追加的最小钩子片段。
+
+---
+
 ## 原生插件安装
 
 本仓库根目录自带开箱即用的原生插件清单：

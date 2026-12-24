@@ -5,6 +5,22 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.3] - 2026-12-24
+
+### Fixed & Refined (Engineering Hygiene, Non-Busy Stdin Backoff, Faster Default Test Loop, Default-English Thinking & Transparent Design Boundaries)
+- **Non-Busy `EAGAIN` Backoff & Timeout in `--plan -` Stdin Reader (`src/core/spec-split/validator.ts`)**:
+  - Replaced busy-spin `EAGAIN`/`EINTR` retry loop in `readStdinBounded()` with bounded exponential `Atomics.wait` backoff (`5ms` → `50ms`) and a hard `30s` deadline (`INVALID_SPLIT_PLAN`), eliminating CPU spin risk on non-blocking stdin streams.
+- **Default-English Thinking Protocol (`src/core/protocol.ts`)**:
+  - Updated `renderLanguageProtocol()` (`zh-CN` / `auto`) so internal thinking/reasoning stays in English by default unless explicitly requested otherwise by the user, while keeping all user-facing outputs (dialogue, checklists, specs, proposals, tasks, reviews) consistently localized.
+- **Faster Local Feedback Loop & Full CI Coverage (`package.json`, `.github/workflows/{ci,release}.yml`)**:
+  - Split the two multi-minute soak suites (`tests/v0105-legacy-syntax-longevity.test.ts`, `tests/v0120-post-compaction-eval.test.ts`) into `npm run test:heavy` and added `npm run test:all`, cutting default local `npm test` wall time sharply while CI and Release workflows still execute both `npm test` and `npm run test:heavy` on Node 24-native `actions/checkout@v5`, `actions/setup-node@v5`, and `actions/cache@v5`.
+- **Decoupled Historical Registry Tests & Living-Spec Cleanup (`tests/v080-*`, `tests/v0100-*`, `tests/v0101-*`, `tests/v0106-*`, `tests/v0110-*`, `tests/v0121-*`, `specrule/specs/spec-governance/spec.md`)**:
+  - Replaced hardcoded adapter verified/community counts and static `actions/cache@v4` assertions in historical tests with dynamic registry/invariant checks to prevent cascading test churn, and removed superseded `v0.11.2`/`v0.11.3` release-gate requirements from `spec-governance/spec.md`.
+- **Transparent Engineering Boundaries & Residual Micro-Hardening (`README.md`, `README_en.md`, `SECURITY.md`, `src/core/red-receipt/output-classifier.ts`, `src/core/spec-guardrails.ts`, `src/commands/update.ts`)**:
+  - Documented SpecRule's 4 design boundaries transparently across both READMEs and `SECURITY.md` (lexical/regex drift guardrails vs AST/control-flow security auditing, multi-module `manual-cmd`, fail-closed `CONTRACT_TEST_SHRINK`, and L0/L1/L2 + Husky tiers).
+  - Closed 3 v96 micro-hardening items: case-sensitive inline dotted `SyntaxError:`/`ParseError:` matching in `output-classifier.ts`, safe `.hidden`/symlink filtering via `readSafeLivingSpecMarkdown` in `collectActiveGuardrailSummaries`, and printing `configWarnings` in non-dry-run text `specrule update`.
+  - Fixed two real dogfooding false positives in `src/core/red-receipt/conservation.ts`: `propAssignRe` no longer misreads TypeScript array/dotted type annotations (`const delays: number[] = []`, `const err: NodeJS.ErrnoException = ...`) as protected-symbol mutations, and post-RED property/container mutation checks now scope to `outerProtectedIds` + ambient globals instead of leaking strictly function-local variable names (e.g. `err`) across separate test blocks — while keeping outer/ambient/ternary/object-literal/subscript mutations strictly blocked.
+
 ## [0.12.2] - 2026-12-24
 
 ### Fixed & Hardened (4-Model Cross-Battle Hardening: Split Guardrail Conservation, Fail-Closed `riskGlobs`, Subdir Root Resolution, L1 `.probes/` Guard & Discoverability DX)

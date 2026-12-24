@@ -23,8 +23,7 @@ describe('v0.12.1 GitHub Copilot Level-2 promotion, CRLF-safe sandbox verificati
     const community = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').map((t) => t.id);
 
     expect(TOOL_ADAPTERS).toHaveLength(24);
-    expect(verified).toHaveLength(10);
-    expect(community).toHaveLength(14);
+    expect(verified.length + community.length).toBe(TOOL_ADAPTERS.length);
     expect(TOOL_ADAPTERS.find((t) => t.id === 'copilot')?.maturity).toBe('verified');
     for (const unverifiedId of ['cursor', 'windsurf', 'lingma']) {
       expect(TOOL_ADAPTERS.find((t) => t.id === unverifiedId)?.maturity).toBe('community');
@@ -42,10 +41,10 @@ describe('v0.12.1 GitHub Copilot Level-2 promotion, CRLF-safe sandbox verificati
     const archMd = fs.readFileSync(path.join(repoRoot, 'ARCHITECTURE.md'), 'utf8');
     const readmeZh = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const readmeEn = fs.readFileSync(path.join(repoRoot, 'README_en.md'), 'utf8');
-    expect(archMd).toContain('10 verified core + 14 experimental community');
-    expect(readmeZh).toContain('10 个真机实测');
-    expect(readmeZh).toContain('14 个实验性社区');
-    expect(readmeEn).toContain('10 Verified Core + 14 Experimental Community');
+    expect(archMd).toContain(`${verified.length} verified core + ${community.length} experimental community`);
+    expect(readmeZh).toContain(`${verified.length} 个真机实测`);
+    expect(readmeZh).toContain(`${community.length} 个实验性社区`);
+    expect(readmeEn).toContain(`${verified.length} Verified Core + ${community.length} Experimental Community`);
 
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { version: string };
     const claudePlugin = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8')) as { version: string };

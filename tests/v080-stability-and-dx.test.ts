@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { TOOL_ADAPTERS } from '../src/adapters/registry.js';
 import { createChange } from '../src/core/change-manager.js';
 import { loadConfig, saveConfig } from '../src/core/config.js';
 import {
@@ -317,8 +318,11 @@ describe('v0.8.0 Phase 3 stability, cross-machine, polyglot & low-friction DX', 
     };
     const verified = parsed.tools.filter((t) => t.maturity === 'verified');
     const community = parsed.tools.filter((t) => t.maturity === 'community');
-    expect(verified).toHaveLength(10);
-    expect(community).toHaveLength(14);
+    const expectedVerified = TOOL_ADAPTERS.filter((t) => t.maturity === 'verified').length;
+    const expectedCommunity = TOOL_ADAPTERS.filter((t) => t.maturity === 'community').length;
+    expect(verified).toHaveLength(expectedVerified);
+    expect(community).toHaveLength(expectedCommunity);
+    expect(verified.length + community.length).toBe(TOOL_ADAPTERS.length);
     expect(verified.every((t) => t.experimental === false)).toBe(true);
     expect(community.every((t) => t.experimental === true)).toBe(true);
 

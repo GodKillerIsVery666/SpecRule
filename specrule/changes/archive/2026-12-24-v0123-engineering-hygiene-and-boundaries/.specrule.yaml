@@ -1,0 +1,30 @@
+id: v0123-engineering-hygiene-and-boundaries
+title: v0.12.3 工程止血、测试提速解耦、思考语言协议调整与诚实边界声明
+mode: full
+phase: archive
+createdAt: 2026-12-24T07:39:54.519Z
+updatedAt: 2026-12-24T08:00:43.174Z
+baseSha: 29c6d1b963ad5f78070f55e2a7377dafad9f11ca
+baseTree: ef27e120b34b3e70bb686a65e8d75cbae3565b19
+verifiedAt: 2026-12-24T07:59:02.645Z
+verifiedFingerprint: 4e85ab8b40344be6
+verifiedArtifactsFingerprint: b98c41d83bbcf2e4
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-24T07:41:31.898Z
+  prodFingerprintAtRed: f6ef9c05fbb697c2
+  testFiles:
+    - tests/v0123-engineering-hygiene-and-boundaries.test.ts
+  failedCount: 5
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 4e85ab8b40344be6
+  artifactsFingerprint: b98c41d83bbcf2e4
+  updatedAt: 2026-12-24T08:00:39.796Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 11 prod file(s), 5
+    scenario(s) mapped, 7 test(s) added."

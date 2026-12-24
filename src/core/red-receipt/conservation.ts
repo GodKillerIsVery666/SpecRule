@@ -326,10 +326,22 @@ export function verifyRedReceiptAtGreen(
       }
     }
 
-    // Guard against newly added test blocks poisoning shared imported/assertion/static-field state
+    // Guard against newly added test blocks poisoning shared imported/outer/ambient state.
+    // Do NOT include strictly function-local identifiers from other RED test bodies (e.g. `err`, `res`,
+    // `delays`) here, otherwise an unrelated appended test declaring its own local `const err = ...;
+    // err.code = 'EAGAIN'` false-positives as mutating a protected symbol.
     const outerProtectedIds = new Set<string>([
       ...(snap.importedIdentifiers ?? []),
       ...extractReferencedIdentifiersFromBlocks([], snap.outsideSkeleton)
+    ]);
+    const sharedStateProtectedIds = new Set<string>([
+      ...outerProtectedIds,
+      'assert', 'expect', 'test', 'it', 'describe', 'context', 'suite',
+      'process', 'console', 'global', 'globalThis', 'window', 'self', 'this', 'cls', 'document',
+      'Math', 'Date', 'Object', 'Array', 'JSON', 'Buffer', 'Number', 'String',
+      'Boolean', 'Symbol', 'Function', 'Promise', 'Map', 'Set', 'Error', 'RegExp',
+      'URL', 'Reflect', 'Proxy', 'Intl', 'fetch', 'crypto', 'performance',
+      'sys', 'os', 'builtins', 'System', 'Runtime', 'Environment', 'Thread', 'TimeZone', 'Locale'
     ]);
     for (const nowBlock of currentBlocks) {
       if (redBlockIds.has(nowBlock.id)) continue;
@@ -340,18 +352,31 @@ export function verifyRedReceiptAtGreen(
         droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (disallowed state/assertion mutation in added test)`);
         continue;
       }
-      // Multi-hop property/subscript assignment (`OBJ.box.val = 1`, `NESTED[0][1] = 2`, `SHARED[0] //= 2`)
+      // Multi-hop property/subscript assignment (`OBJ.box.val = 1`, `NESTED[0][1] = 2`, `SHARED[0] //= 2`).
+      // Require a non-empty subscript (`[\s*[^\s\]][^\]]*]`) so TypeScript array type annotations
+      // (`number[] = []`, `Foo[] = []`) never false-positive, and skip plain `=` directly inside a
+      // typed variable declaration (`const err: NodeJS.ErrnoException = ...`, `let v: Foo['k'] = ...`).
       const propAssignRe =
-        /\b([A-Za-z_$][\w$]*)(?:\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\]))+\s*(?:(?:\*\*|\/\/|<<|>>|[+\-*/%&|^@])?=(?!=)|\+\+|--)/g;
+        /\b([A-Za-z_$][\w$]*)(?:\s*(?:\.[A-Za-z_$][\w$]*|\[\s*[^\s\]][^\]]*\]))+\s*((?:\*\*|\/\/|<<|>>|[+\-*/%&|^@])?=(?![=>])|\+\+|--)/g;
       let pm: RegExpExecArray | null;
       let mutatedProtected = false;
       while ((pm = propAssignRe.exec(blockCodeOnly)) !== null) {
-        if (protectedIds.has(pm[1]!)) {
-          fileTampered = true;
-          mutatedProtected = true;
-          droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates protected symbol "${pm[1]}")`);
-          break;
+        if (!sharedStateProtectedIds.has(pm[1]!)) continue;
+        const op = pm[2]!;
+        if (op === '=' && blockStyle === 'c-family') {
+          const prefix = blockCodeOnly.slice(0, pm.index);
+          if (
+            /(?:^|[^\w$.])(?:const|let|var|val)\s+[A-Za-z_$][\w$]*[!?]?\s*:\s*(?:readonly\s+)?$/.test(
+              prefix
+            )
+          ) {
+            continue;
+          }
         }
+        fileTampered = true;
+        mutatedProtected = true;
+        droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates protected symbol "${pm[1]}")`);
+        break;
       }
       if (mutatedProtected) continue;
       if (blockStyle === 'python') {
@@ -368,7 +393,7 @@ export function verifyRedReceiptAtGreen(
           /\b([A-Za-z_][\w$]*)(?:\s*(?:\.[A-Za-z_][\w$]*|\[[^\]]*\]))*\s*\.\s*(?:append|extend|insert|pop|remove|clear|sort|reverse|update|setdefault|popitem|add|discard|difference_update|intersection_update|symmetric_difference_update)\s*\(/g;
         let cm: RegExpExecArray | null;
         while ((cm = pyContainerMutRe.exec(pyCode)) !== null) {
-          if (protectedIds.has(cm[1]!)) {
+          if (sharedStateProtectedIds.has(cm[1]!)) {
             fileTampered = true;
             mutatedProtected = true;
             droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates protected container "${cm[1]}")`);
@@ -380,7 +405,7 @@ export function verifyRedReceiptAtGreen(
         const pyDelPropRe = /\bdel\s+(?:[(*\s]*)([A-Za-z_][\w$]*)(?:\s*(?:\.[A-Za-z_][\w$]*|\[[^\]]*\]))+/g;
         let dm: RegExpExecArray | null;
         while ((dm = pyDelPropRe.exec(pyCode)) !== null) {
-          if (protectedIds.has(dm[1]!)) {
+          if (sharedStateProtectedIds.has(dm[1]!)) {
             fileTampered = true;
             mutatedProtected = true;
             droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates protected symbol "${dm[1]}")`);

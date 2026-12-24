@@ -50,20 +50,22 @@ function isNonFatalSyntaxMentionLine(cleanLine: string): boolean {
     return !FATAL_SYNTAX_HEADER_RE.test(frameCodeOnly) && !FATAL_UNEXPECTED_TOKEN_RE.test(frameCodeOnly);
   }
   // 2. Failing test-title headers (`FAIL tests/parser.test.ts > throws SyntaxError on invalid JSON`):
-  //    MUST NOT start with `FAIL SyntaxError` / `✖ SyntaxError` or contain `SyntaxError:` / `Unexpected token|end of input|identifier|EOF`!
+  //    MUST NOT start with `FAIL SyntaxError` / `✖ SyntaxError` or contain unquoted `SyntaxError:` / `Unexpected token|end of input|identifier|EOF`!
   if (/^(?:FAIL\s|✖\s|✗\s|×\s|test at\s)/i.test(trimmed)) {
-    if (/^(?:FAIL|✖|✗|×)\s+(?:SyntaxError|IndentationError|ParseError)\b/i.test(trimmed)) return false;
-    if (/(?:^|[\s:])(?:SyntaxError|IndentationError|ParseError)\s*:/i.test(trimmed)) return false;
-    if (/\bUnexpected\s+(?:token|end\s+of\s+input|identifier|EOF)\b/i.test(trimmed)) return false;
+    if (/^(?:[fF][aA][iI][lL]|✖|✗|×)\s+(?:[A-Za-z_][\w.]*\.)?(?:SyntaxError|IndentationError|ParseError)\b/.test(trimmed)) return false;
+    const unquoted = stripStringsForAssertionScan(trimmed, 'c-family');
+    if (FATAL_SYNTAX_HEADER_RE.test(unquoted)) return false;
+    if (/\bUnexpected\s+(?:token|end\s+of\s+input|identifier|EOF)\b/i.test(unquoted)) return false;
     return true;
   }
   // 3. AssertionError / Expected / Received / Actual lines mentioning `SyntaxError` as an expected class name:
-  //    Reject if it embeds a real `SyntaxError:`/`ParseError:`/`IndentationError:` header or `Unexpected token|end of input`.
+  //    Reject if it embeds a real unquoted `SyntaxError:`/`ParseError:`/`IndentationError:` header or `Unexpected token|end of input`.
   if (/^(?:AssertionError(?:\s*\[[^\]]+\])?|Expected|Received|Actual)\s*:/i.test(trimmed)) {
     const colonIdx = trimmed.indexOf(':');
     const rest = colonIdx === -1 ? '' : trimmed.slice(colonIdx + 1);
-    if (/(?:^|[\s:])(?:SyntaxError|IndentationError|ParseError)\s*:/i.test(rest)) return false;
-    if (/\bUnexpected\s+(?:token|end\s+of\s+input|identifier|EOF)\b/i.test(rest)) return false;
+    const unquotedRest = stripStringsForAssertionScan(rest, 'c-family');
+    if (FATAL_SYNTAX_HEADER_RE.test(unquotedRest)) return false;
+    if (/\bUnexpected\s+(?:token|end\s+of\s+input|identifier|EOF)\b/i.test(unquotedRest)) return false;
     return true;
   }
   return false;
