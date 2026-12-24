@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "changeId": "v0112-macos-release-resilience",
+  "recordedAt": "2026-12-23T23:55:44.999Z",
+  "command": "npx vitest run tests/v0112-macos-release-resilience.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "5544d603d99a8ac6",
+  "baseShaAtRed": "146c9360005a88e3da1da03ceca6c9174c5830d9",
+  "failedCount": 2,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0112-macos-release-resilience.test.ts:\u001b[2m63:25\u001b[22m\u001b[39m\n    \u001b[90m 61|\u001b[39m       \u001b[33mString\u001b[39m(s\u001b[33m.\u001b[39mname \u001b[33m??\u001b[39m \u001b[32m''\u001b[39m)\u001b[33m.\u001b[39m\u001b[34mtoLowerCase\u001b[39m()\u001b[33m.\u001b[39m\u001b[34mincludes\u001b[39m(\u001b[32m'publish to npm'\u001b[39m)\n    \u001b[90m 62|\u001b[39m     )\u001b[33m;\u001b[39m\n    \u001b[90m 63|\u001b[39m     \u001b[34mexpect\u001b[39m(gateStepIdx)\u001b[33m.\u001b[39m\u001b[34mtoBeGreaterThanOrEqual\u001b[39m(\u001b[34m0\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                         \u001b[31m^\u001b[39m\n    \u001b[90m 64|\u001b[39m     \u001b[34mexpect\u001b[39m(publishNpmIdx)\u001b[33m.\u001b[39m\u001b[34mtoBeGreaterThan\u001b[39m(gateStepIdx)\u001b[33m;\u001b[39m\n    \u001b[90m 65|\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m2 failed\u001b[39m\u001b[22m\u001b[90m (2)\u001b[39m\n\u001b[2m   Start at \u001b[22m 07:55:44\n\u001b[2m   Duration \u001b[22m 302ms\u001b[2m (import 41%, transform 30%, tests 24%, worker 4%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0112-macos-release-resilience.test.ts",
+      "sha256": "a79e54528edfcea261ef493e8770d91a1604cd31a2691ff62f3b7ffcfb0f02d9",
+      "assertionCount": 22,
+      "blocks": [
+        {
+          "id": "[S1] splits verify-macos on supported macos-latest with wait-for-ci + target_sha and locks 0.11.2 metadata",
+          "normalizedBody": "it('[S1] splits verify-macos on supported macos-latest with wait-for-ci + target_sha and locks 0.11.2 metadata', () => { const relRaw = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'); const relDoc = YAML.parseDocument(relRaw); expect(relDoc.errors).toEqual([]); const rel = relDoc.toJS() as Record<string, any>; expect(rel.jobs?.verify?.strategy?.matrix?.os).toEqual(['ubuntu-latest', 'windows-latest']); expect(rel.jobs?.['verify-macos']?.['runs-on']).toBe('macos-latest'); expect(rel.jobs?.['verify-macos']?.needs).toBe('wait-for-ci'); const macCheckout = (rel.jobs?.['verify-macos']?.steps ?? []).find((s: any) => String(s.uses ?? '').startsWith('actions/checkout@') ); expect(macCheckout?.with?.ref).toBe('${{ needs.wait-for-ci.outputs.target_sha }}'); expect(rel.jobs?.publish?.needs).toEqual(['verify', 'verify-macos']); expect(String(rel.jobs?.publish?.if ?? '')).not.toContain('outputs.booted'); expect(relRaw).not.toContain('macos-14'); expect(relRaw).toContain('/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100'); const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { version: string; }; const claudePlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const zcodePlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.zcode-plugin', 'plugin.json'), 'utf8') ) as { version: string }; const qoderPlugin = JSON.parse( fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8') ) as { version: string }; expect(pkg.version).toMatch(/^0\\.11\\.(?:[2-9]|\\d{2,})$/); expect(claudePlugin.version).toBe(pkg.version); expect(zcodePlugin.version).toBe(pkg.version); expect(qoderPlugin.version).toBe(pkg.version); })",
+          "assertionTokens": [
+            "expect(relDoc.errors).toEqual([])",
+            "expect(rel.jobs?.verify?.strategy?.matrix?.os).toEqual(['ubuntu-latest', 'windows-latest'])",
+            "expect(rel.jobs?.['verify-macos']?.['runs-on']).toBe('macos-latest')",
+            "expect(rel.jobs?.['verify-macos']?.needs).toBe('wait-for-ci')",
+            "expect(macCheckout?.with?.ref).toBe('${{ needs.wait-for-ci.outputs.target_sha }}')",
+            "expect(rel.jobs?.publish?.needs).toEqual(['verify', 'verify-macos'])",
+            "expect(String(rel.jobs?.publish?.if ?? '')).not.toContain('outputs.booted')",
+            "expect(relRaw).not.toContain('macos-14')",
+            "expect(relRaw).toContain('/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100')",
+            "expect(pkg.version).toMatch(/^0\\.11\\.(?:[2-9]|\\d{2,})$/)",
+            "expect(claudePlugin.version).toBe(pkg.version)",
+            "expect(zcodePlugin.version).toBe(pkg.version)",
+            "expect(qoderPlugin.version).toBe(pkg.version)"
+          ],
+          "headerContext": "it('[S1] splits verify-macos on supported macos-latest with wait-for-ci + target_sha and locks 0.11.2 metadata', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] executes embedded publish macOS gate classifier: allows only unique 0-step runnerless cancellation and fails closed on mid-run timeout/failure/truncation",
+          "normalizedBody": "it('[S2] executes embedded publish macOS gate classifier: allows only unique 0-step runnerless cancellation and fails closed on mid-run timeout/failure/truncation', () => { const relRaw = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'); const rel = YAML.parse(relRaw) as Record<string, any>; const publishSteps: Array<Record<string, any>> = rel.jobs?.publish?.steps ?? []; const gateStepIdx = publishSteps.findIndex((s) => String(s.id ?? '') === 'macos_gate'); const publishNpmIdx = publishSteps.findIndex((s) => String(s.name ?? '').toLowerCase().includes('publish to npm') ); expect(gateStepIdx).toBeGreaterThanOrEqual(0); expect(publishNpmIdx).toBeGreaterThan(gateStepIdx); const gateRun = String(publishSteps[gateStepIdx]?.run ?? ''); const match = gateRun.match(/VERDICT=\\$\\(node -e '([\\s\\S]*?)' \"\\$\\{JOBS_FILE\\}\" \"\\$\\{MACOS_JOB_NAME\\}\"\\)/); expect(match?.[1]).toBeTruthy(); const runClassifier = (payload: unknown): string => { const tmp = path.join(os.tmpdir(), `sr-v0112-jobs-${Date.now()}-${Math.random().toString(16).slice(2)}.json`); tmpFiles.push(tmp); fs.writeFileSync(tmp, JSON.stringify(payload), 'utf8'); return execFileSync( process.execPath, ['-e', match![1]!, tmp, 'Cross-platform Release Gate (macos-latest, Node 22)'], { encoding: 'utf8' } ).trim(); }; expect( runClassifier({ total_count: 3, jobs: [ { name: 'Cross-platform Release Gate (ubuntu-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GH-1', steps: [{}] }, { name: 'Cross-platform Release Gate (windows-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GH-2', steps: [{}] }, { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] } ] }) ).toBe('STARVED_CONFIRMED'); expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: 'GitHub Actions 99', steps: [{ name: 'Run test suite' }] } ] }) ).toMatch(/^FAIL_CLOSED:/); expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 99', steps: [{ name: 'Full test suite' }] } ] }) ).toMatch(/^FAIL_CLOSED:/); expect( runClassifier({ total_count: 150, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] } ] }) ).toMatch(/^FAIL_CLOSED:/); expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'in_progress', conclusion: null, runner_name: '', steps: [] } ] }) ).toMatch(/^RETRY:/); expect(runClassifier({ total_count: 0, jobs: [] })).toMatch(/^FAIL_CLOSED:/); })",
+          "assertionTokens": [
+            "expect(gateStepIdx).toBeGreaterThanOrEqual(0)",
+            "expect(publishNpmIdx).toBeGreaterThan(gateStepIdx)",
+            "expect(match?.[1]).toBeTruthy()",
+            "expect( runClassifier({ total_count: 3, jobs: [ { name: 'Cross-platform Release Gate (ubuntu-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GH-1', steps: [{}] }, { name: 'Cross-platform Release Gate (windows-latest, Node 22)', status: 'completed', conclusion: 'success', runner_name: 'GH-2', steps: [{}] }, { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] } ] }) ).toBe('STARVED_CONFIRMED')",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: 'GitHub Actions 99', steps: [{ name: 'Run test suite' }] } ] }) ).toMatch(/^FAIL_CLOSED:/)",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 99', steps: [{ name: 'Full test suite' }] } ] }) ).toMatch(/^FAIL_CLOSED:/)",
+            "expect( runClassifier({ total_count: 150, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] } ] }) ).toMatch(/^FAIL_CLOSED:/)",
+            "expect( runClassifier({ total_count: 1, jobs: [ { name: 'Cross-platform Release Gate (macos-latest, Node 22)', status: 'in_progress', conclusion: null, runner_name: '', steps: [] } ] }) ).toMatch(/^RETRY:/)",
+            "expect(runClassifier({ total_count: 0, jobs: [] })).toMatch(/^FAIL_CLOSED:/)"
+          ],
+          "headerContext": "it('[S2] executes embedded publish macOS gate classifier: allows only unique 0-step runnerless cancellation and fails closed on mid-run timeout/failure/truncation', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import YAML from 'yaml'"
+      ],
+      "importedIdentifiers": [
+        "YAML",
+        "afterEach",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "it",
+        "os",
+        "path"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import YAML from 'yaml' const repoRoot = path.resolve(process.cwd()) const tmpFiles: string[] = [] afterEach(() => { while (tmpFiles.length > 0) { fs.rmSync(tmpFiles.pop()!, { force: true }) } }) describe('v0.11.2 release.yml fail-closed macOS runner-starvation resilience', () => { <<SR_BLOCK:[S1] splits verify-macos on supported macos-latest with wait-for-ci + target_sha and locks 0.11.2 metadata>> <<SR_BLOCK:[S2] executes embedded publish macOS gate classifier: allows only unique 0-step runnerless cancellation and fails closed on mid-run timeout/failure/truncation>> })"
+    }
+  ]
+}

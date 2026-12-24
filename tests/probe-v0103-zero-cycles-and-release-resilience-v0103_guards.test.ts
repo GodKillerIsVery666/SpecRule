@@ -92,8 +92,12 @@ describe('v0.10.3 adversarial blind probe', () => {
     expect(relDoc.errors.length + ciDoc.errors.length).toBe(0);
 
     const rel = relDoc.toJS() as Record<string, any>;
-    const verifyOs = rel.jobs?.verify?.strategy?.matrix?.os ?? [];
-    expect(verifyOs).toEqual(['ubuntu-latest', 'macos-latest', 'windows-latest']);
+    const verifyOs = [
+      ...(rel.jobs?.verify?.strategy?.matrix?.os ?? []),
+      ...(rel.jobs?.['verify-macos']?.['runs-on'] ? [rel.jobs['verify-macos']['runs-on']] : [])
+    ];
+    expect(verifyOs).toEqual(expect.arrayContaining(['ubuntu-latest', 'macos-latest', 'windows-latest']));
+    expect(verifyOs.length).toBe(3);
 
     const pollStep = (rel.jobs?.['wait-for-ci']?.steps ?? []).find((s: any) =>
       String(s.name ?? '').includes('Wait for Active CI')

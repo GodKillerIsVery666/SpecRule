@@ -1,0 +1,30 @@
+id: v0112-macos-release-resilience
+title: V0112 Macos Release Resilience
+mode: full
+phase: archive
+createdAt: 2026-12-23T23:55:00.624Z
+updatedAt: 2026-12-24T00:00:06.733Z
+baseSha: 146c9360005a88e3da1da03ceca6c9174c5830d9
+baseTree: 302a9ecbaf2973ffe9f4d24c87434fa2cfa520ea
+verifiedAt: 2026-12-23T23:59:36.687Z
+verifiedFingerprint: 68fa47db87848714
+verifiedArtifactsFingerprint: 7027f44344f6ee5b
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-23T23:55:44.999Z
+  prodFingerprintAtRed: 5544d603d99a8ac6
+  testFiles:
+    - tests/v0112-macos-release-resilience.test.ts
+  failedCount: 2
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 68fa47db87848714
+  artifactsFingerprint: 7027f44344f6ee5b
+  updatedAt: 2026-12-24T00:00:01.737Z
+  notes: 四模型圆桌v86全部P0/P1落地：保留macos-latest、独立verify-macos、废除outputs改由publish首步权威fail-closed
+    API核验run_attempt与分页及0步空runner，80/80全绿。

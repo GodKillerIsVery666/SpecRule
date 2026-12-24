@@ -1126,6 +1126,17 @@ The system SHALL provide reproducible npm publishing automation with tarball int
 - **WHEN** 在 `guardMode: block` 仓库中分别测试 `guardDestructiveGit: false`（默认）与 `guardDestructiveGit: true` 下的高危 Git 命令与安全替代命令
 - **THEN** 默认关闭时全部放行；开启后 `git reset --hard`、`git clean -fd`、`git push --force`、`git -C sub push -f`、`git branch -D` 均被拦截（`deny` / `--plain` exit 2），而 `git clean -nd`、`git push --force-with-lease`、`git reset --soft` 均放行
 
+### Requirement: Release 流水线 macOS 队列饿死与真实失败权威 fail-closed 分离
+`.github/workflows/release.yml` MUST 保持受支持的 `macos-latest` 镜像并将 macOS 验证拆为独立 Job `verify-macos`（`needs: wait-for-ci`、`ref: ${{ needs.wait-for-ci.outputs.target_sha }}`、执行与 Linux/Windows 等价的完整 `typecheck`/`lint:size`/`lint:cycles`/`build`/`npm test`/`doctor`/`validate` 门禁）；`publish` MUST 依赖 `needs: [verify, verify-macos]` 并在任何打包/发布步骤之前执行权威 fail-closed GitHub API 核验（按当前 `GITHUB_RUN_ATTEMPT` 查询 `/jobs?per_page=100` 且带短暂退避重试）：仅在 `verify` 全绿且 `verify-macos` 为 `success`，或精确唯一匹配到 `status === 'completed' && conclusion === 'cancelled' && !runner_name && steps.length === 0` 且 `total_count <= jobs.length` 时允许发布，并在 `release-notes.md` 诚实披露队列未分配状态；任何真实 `failure`、中途超时/取消（`steps.length > 0` 或存在 `runner_name`）、分页截断、非唯一匹配或 API 错误 MUST 严格 `exit 1` 阻断。
+
+#### Scenario [S1]: release.yml 合法拆分 verify 与 verify-macos 且保持完整 3-OS 覆盖与 0.11.2 版本锁
+- **WHEN** 解析 `.github/workflows/release.yml`、`package.json` 及四份根插件清单
+- **THEN** YAML 解析无错，`verify` 覆盖 `ubuntu-latest`/`windows-latest`、`verify-macos` 覆盖 `macos-latest` 且依赖 `wait-for-ci` 并 checkout `target_sha`，`publish` 声明 `needs: [verify, verify-macos]` 且不使用易丢值的 `outputs.booted`，全部版本号锁死为 `0.11.2`
+
+#### Scenario [S2]: publish 首步权威 API 分类器放行 0 步无 runner 队列取消并严格阻断中途超时、真实失败与分页截断
+- **WHEN** 直接执行嵌入在 `.github/workflows/release.yml` `publish` 首步的 Node 分类脚本，分别输入“精确唯一 0 步空 runner 队列取消”正向载荷与“中途 30m 超时（有 runner/steps）”、“真实 failure”、“分页截断（total_count > jobs.length）”、“非唯一/缺失 job”、“仍 in_progress”五类负向载荷
+- **THEN** 仅正向载荷返回 `STARVED_CONFIRMED`；全部五类负向载荷分别返回 `RETRY:` 或 `FAIL_CLOSED:`，绝不误放行
+
 ### Invariant: 全链路 SDD×TDD 确定性门禁（RED 守恒、唯一 `[Sn]` 追溯、契约测试防删、`strict` 盲探针与 `specHash`）不得被静默绕过，且所有命令与 Hook 必须跨 Windows/macOS/Linux 原生运行。
 
 ### Invariant: 确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。
@@ -1196,3 +1207,5 @@ The system SHALL provide reproducible npm publishing automation with tarball int
 ### Invariant: 零原生依赖、零循环依赖与确定性安全守恒
 
 ### Invariant: L1 Git 守卫零覆盖且 handoff 绝对只读
+
+### Invariant: 绝不因弹性机制放行任何真实 macOS 失败或中途超时

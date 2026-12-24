@@ -333,7 +333,7 @@ describe('v0.10.3 zero-cycle architecture guards, hook parity & release resilien
     expect(releaseYml).toContain('wait-for-ci:');
     expect(releaseYml).toContain('concurrency:');
     expect(releaseYml).toContain('needs: wait-for-ci');
-    expect(releaseYml).toContain('needs: verify');
+    expect(releaseYml).toMatch(/needs:\s*(?:\[[^\]]*\bverify\b[^\]]*\]|verify\b)/);
     expect(releaseYml).toContain('ubuntu-latest');
     expect(releaseYml).toContain('macos-latest');
     expect(releaseYml).toContain('windows-latest');

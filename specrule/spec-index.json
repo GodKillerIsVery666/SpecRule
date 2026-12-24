@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T13:53:03.576Z",
+  "updatedAt": "2026-12-24T00:00:06.741Z",
   "capabilities": {
     "spec-engine": {
       "capability": "spec-engine",
@@ -8,6 +8,8 @@
       "paths": [
         ".claude-plugin/marketplace.json",
         ".claude-plugin/plugin.json",
+        ".qoder-plugin/plugin.json",
+        ".zcode-plugin/plugin.json",
         "hooks.json",
         "hooks/pre-tool-guard.mjs",
         "hooks/session-start.mjs",
@@ -169,6 +171,8 @@
       ],
       "dirPrefixes": [
         ".claude-plugin/",
+        ".qoder-plugin/",
+        ".zcode-plugin/",
         "hooks/",
         "scripts/",
         "src/adapters/",
@@ -255,6 +259,7 @@
         "`release.yml` 必须在 npm 未配置凭据时优雅跳过 npm 发布而不阻断 GitHub Release，且绝不允许将 `tests/`、`specrule/` 或 `.git/` 打包进 npm tarball；未通过真机 Level-2 实测的 GUI 适配器绝不升格为 `verified`。",
         "零原生依赖、零循环依赖与确定性安全守恒",
         "L1 Git 守卫零覆盖且 handoff 绝对只读",
+        "绝不因弹性机制放行任何真实 macOS 失败或中途超时",
         "Deterministic Idempotent Delta Spec Merging: The merger SHALL apply `RENAMED`, `REMOVED`, `MODIFIED`, and `ADDED` delta sections in deterministic order while preserving document prea...",
         "Dual Fingerprinting (Code vs Change Artifacts) and Hard Verification Gates: `specrule verify <change-id>` SHALL execute configured test, lint, and build commands via streaming hang detection (idle silence watchdog...",
         "Single-Screen Phase Cards, Tiered Two-Stage Review with Structured Deferrals, and Deep Adapter Hygiene: SpecRule SHALL expose `specrule phase [change-id] --brief` (`<=30` lines, also echoed by `specrule new`) tailored to the active phase, ec...",
@@ -334,7 +339,8 @@
         "适配器 L0/L1/L2 软硬分级透明化与零膨胀技能升级: `specrule tools` 与中英文 README MUST 诚实标示适配器约束层级（L0 软规则 / L1 可选 Git 钩子 / L2 宿主原生拦截）与词法护栏工程边界；核心技能 MUST 以零运行时成本吸收 `grilling` 四铁律（含 `quick` 豁免...",
         "零仓库污染只读交接命令 specrule handoff: `specrule handoff [change-id]` MUST 以严格只读方式汇总活跃变更阶段、任务进度、`evidenceStatus`、`specHash` 与验证指纹新鲜度、活规范不变量、Git 工作区脏文件概览与下一步建议，默认输出至 stdout（支持 `...",
         "跨宿主可选 L1 Git pre-commit 护栏（绝不覆盖用户既有钩子）: `specrule git-guard <install|uninstall|status>` MUST 通过可幂等卸载的托管标记段为普通 Git 仓库安装跨平台 `pre-commit` 守卫（拦截提交 `specrule/changes/*/.probes/*`、`do...",
-        "PreToolUse 显式可选危险 Git 命令护栏: `workflow.guardDestructiveGit`（默认 `false`）在 `specrule/config.yaml` 显式设为 `true` 时，`hooks/pre-tool-guard.mjs` MUST 拦截高危不可逆 Git 命令（`git rese..."
+        "PreToolUse 显式可选危险 Git 命令护栏: `workflow.guardDestructiveGit`（默认 `false`）在 `specrule/config.yaml` 显式设为 `true` 时，`hooks/pre-tool-guard.mjs` MUST 拦截高危不可逆 Git 命令（`git rese...",
+        "Release 流水线 macOS 队列饿死与真实失败权威 fail-closed 分离: `.github/workflows/release.yml` MUST 保持受支持的 `macos-latest` 镜像并将 macOS 验证拆为独立 Job `verify-macos`（`needs: wait-for-ci`、`ref: ${{ needs.wait..."
       ],
       "keywords": [
         "--all-slices",
@@ -431,6 +437,7 @@
         "0.10.2",
         "0.10.3",
         "0.10.x",
+        "0.11.2",
         "0.n.x",
         "1.0",
         "100",
@@ -512,6 +519,7 @@
         "assets/scripts",
         "assets/scripts/",
         "assets/scripts/player.cs",
+        "attempt",
         "attribution",
         "audit",
         "auditcompetingplandirs",
@@ -550,6 +558,7 @@
         "blocked",
         "blocking",
         "blocks",
+        "booted",
         "boundary",
         "boundaryroot",
         "bounded",
@@ -639,6 +648,7 @@
         "config",
         "config.workflow.staledays",
         "config.yaml",
+        "confirmed",
         "conflict",
         "conservation",
         "consistency",
@@ -798,6 +808,7 @@
         "extracttestblocks",
         "facade",
         "fail",
+        "failure",
         "fallback",
         "false",
         "fast",
@@ -844,6 +855,7 @@
         "gitctx",
         "gitctx.reporoot",
         "github",
+        "github_run_attempt",
         "gitignore",
         "gitpath",
         "global",
@@ -1103,6 +1115,8 @@
         "out",
         "out-file",
         "outofboundsfiles",
+        "outputs",
+        "outputs.booted",
         "override",
         "package",
         "package.json",
@@ -1198,6 +1212,7 @@
         "prototype",
         "prunable",
         "pruning",
+        "publish",
         "publishing",
         "pull",
         "pull_request",
@@ -1245,6 +1260,7 @@
         "refreshreviewafterimportantfix",
         "registry",
         "release",
+        "release-notes.md",
         "release.yml",
         "remove",
         "remove-item",
@@ -1298,6 +1314,7 @@
         "runchangeprobes",
         "runner",
         "runner-detect.ts",
+        "runner_name",
         "runpy",
         "runverifycommand",
         "rust",
@@ -1341,6 +1358,7 @@
         "settlement",
         "sev",
         "sev-1",
+        "sha",
         "shadowing",
         "shell",
         "shrink",
@@ -1479,6 +1497,8 @@
         "staledays",
         "standard",
         "start",
+        "starved",
+        "starved_confirmed",
         "stat",
         "static",
         "status",
@@ -1498,6 +1518,7 @@
         "subagents",
         "subdirectory",
         "subprocess",
+        "success",
         "suite",
         "superplans",
         "support",
@@ -1515,6 +1536,7 @@
         "tamper",
         "tampered",
         "target",
+        "target_sha",
         "targeted",
         "tasks",
         "tasks.md",
@@ -1593,6 +1615,7 @@
         "try/catch",
         "two",
         "txt",
+        "typecheck",
         "typeerror",
         "ubuntu",
         "ubuntu-latest",
@@ -1649,6 +1672,7 @@
         "verificationfreshness",
         "verified",
         "verify",
+        "verify-macos",
         "verify.js",
         "verify.ts",
         "verify_commands_untrusted",
@@ -1729,6 +1753,7 @@
         "次归档防膨胀守卫与多模块",
         "活规范上下文截断优先级保底与零噪音术语表提示",
         "活规范索引防膨胀与参数化重构友好契约守卫",
+        "流水线",
         "流水线防争抢加固",
         "清理闭环",
         "特化与裸路径安全展开",
@@ -1752,6 +1777,7 @@
         "软硬分级透明化与零膨胀技能升级",
         "适配器",
         "适配器诚实成熟度分层标识",
+        "队列饿死与真实失败权威",
         "防巨型文件回潮",
         "零仓库污染只读交接命令",
         "零依赖多语言词法器五项裂纹止血",
@@ -1877,6 +1903,11 @@
         {
           "file": "tests/v0110-step-b-handoff-git-guard.test.ts",
           "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0112-macos-release-resilience.test.ts",
+          "baselineTestCount": 2,
           "counterVersion": 2
         },
         {
@@ -2071,6 +2102,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0112-macos-release-resilience",
+          "summary": "V0112 Macos Release Resilience",
+          "updatedAt": "2026-12-24T00:00:06.741Z"
+        },
+        {
           "changeId": "v0110-step-b-handoff-git-guard",
           "summary": "V0110 Step B Handoff Git Guard",
           "updatedAt": "2026-12-23T12:12:50.179Z"
@@ -2079,14 +2115,9 @@
           "changeId": "wave1-v0107-hardening",
           "summary": "Wave1 V0107 Hardening",
           "updatedAt": "2026-12-23T11:36:10.941Z"
-        },
-        {
-          "changeId": "v0106-npm-release-gui-sandbox-and-zero-soft-warnings",
-          "summary": "V0106 Npm Release Gui Sandbox And Zero Soft Warnings",
-          "updatedAt": "2026-12-23T10:12:22.463Z"
         }
       ],
-      "updatedAt": "2026-12-23T12:12:50.179Z"
+      "updatedAt": "2026-12-24T00:00:06.741Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

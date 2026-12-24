@@ -5,6 +5,16 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.2] - 2026-12-24
+
+### Fixed (Fail-Closed macOS Runner-Starvation Resilience in Release Pipeline & Consolidated First npm/GitHub Release)
+- **Fail-Closed `verify-macos` Isolation in `.github/workflows/release.yml` (`tests/v0112-macos-release-resilience.test.ts`)**:
+  - Kept the supported `macos-latest` (`macos-15` Sequoia; `macos-14` retired on 2026-11-02) runner image and split `verify-macos` into an independent parallel job (`needs: wait-for-ci`, `ref: ${{ needs.wait-for-ci.outputs.target_sha }}`, full 9-step verification gate) alongside `verify` (`ubuntu-latest`, `windows-latest`).
+  - Added an authoritative fail-closed `macos_gate` verification step at the start of `publish` (`needs: [verify, verify-macos]`) that queries `/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100` (with retry backoff for eventual consistency):
+    - Proceeds **only** when `verify` (Linux + Windows) passed 100% AND either `verify-macos` passed (`success`) OR uniquely matched an unbooted runner-queue cancellation (`status === 'completed' && conclusion === 'cancelled' && runner_name === '' && steps.length === 0` with complete pagination `total_count <= jobs.length`), honestly disclosing any macOS runner-queue unavailability in the generated Release Notes.
+    - Strictly fails closed (`exit 1`) on any real macOS `failure`, mid-run `timeout-minutes` / manual cancellation (where a runner booted or steps > 0), pagination truncation, missing/duplicate job match, or API error — never relying on lossy job `outputs`.
+  - **Consolidated Release**: Delivers all `v0.11.0`–`v0.11.2` capabilities (Qoder `0.6.11` / DSH `0.3.0-rc.4` / ZCode `4.2.1` Level-2 promotions to `9 verified + 15 community`, read-only `specrule handoff`, opt-in L1 `specrule git-guard`, opt-in `workflow.guardDestructiveGit`, bilingual README dynamic 25-command lock, and resilient 3-OS release gating) together with the inaugural official `specrule` npm package publish.
+
 ## [0.11.1] - 2026-12-23
 
 ### Fixed (Bilingual README Command-Count Lock & Release `wait-for-ci` macOS Runner-Starvation Handling)

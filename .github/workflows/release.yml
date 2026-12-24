@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node-version: [22]
     steps:
       - name: Checkout repository
@@ -258,11 +258,152 @@ jobs:
         shell: bash
         run: node ./bin/specrule.js validate --all
 
+  verify-macos:
+    name: Cross-platform Release Gate (macos-latest, Node 22)
+    needs: wait-for-ci
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.wait-for-ci.outputs.target_sha }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache Maven & Gradle repositories
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gradle/caches
+          key: jvm-cache-${{ runner.os }}-v1
+          restore-keys: |
+            jvm-cache-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify Git tag matches package.json version
+        shell: bash
+        env:
+          TARGET_TAG: ${{ needs.wait-for-ci.outputs.target_tag }}
+        run: |
+          node -e 'const fs=require("fs"); const v=JSON.parse(fs.readFileSync("package.json","utf8")).version; const tag=(process.env.TARGET_TAG||"").replace(/^v/,""); if(v!==tag){ console.error(`Tag/version mismatch: tag=${tag}, package.json=${v}`); process.exit(1); }'
+
+      - name: Typecheck
+        shell: bash
+        run: npm run typecheck
+
+      - name: File-size budget guard
+        shell: bash
+        run: npm run lint:size
+
+      - name: Dependency cycle & case-sensitive import guard
+        shell: bash
+        run: npm run lint:cycles
+
+      - name: Build
+        shell: bash
+        run: npm run build
+
+      - name: Full test suite
+        shell: bash
+        run: npm test
+
+      - name: SpecRule doctor
+        shell: bash
+        run: node ./bin/specrule.js doctor
+
+      - name: Validate all specs
+        shell: bash
+        run: node ./bin/specrule.js validate --all
+
   publish:
     name: Publish npm & GitHub Release
-    needs: verify
+    needs: [verify, verify-macos]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled') }}
     runs-on: ubuntu-latest
     steps:
+      - name: Verify macOS Gate Result (Fail-Closed Against Mid-Run Cancel/Timeout)
+        id: macos_gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          MACOS_RESULT: ${{ needs.verify-macos.result }}
+          MACOS_JOB_NAME: Cross-platform Release Gate (macos-latest, Node 22)
+        run: |
+          set -euo pipefail
+          if [ "${MACOS_RESULT}" = "success" ]; then
+            echo "macos_starved=false" >> "${GITHUB_OUTPUT}"
+            echo "macOS release gate succeeded; full 3-OS verification confirmed."
+            exit 0
+          fi
+          if [ "${MACOS_RESULT}" != "cancelled" ]; then
+            echo "macOS release gate did not succeed (${MACOS_RESULT}); aborting publish fail-closed." >&2
+            exit 1
+          fi
+          JOBS_FILE="/tmp/release-attempt-jobs.json"
+          for attempt in 1 2 3 4 5; do
+            HTTP_CODE=$(curl -sS --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 30 \
+              -o "${JOBS_FILE}" -w "%{http_code}" \
+              -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${REPO}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" || true)
+            [ -n "${HTTP_CODE}" ] || HTTP_CODE="000"
+            if [ "${HTTP_CODE}" != "200" ]; then
+              echo "[macos_gate ${attempt}/5] GitHub API HTTP ${HTTP_CODE}" >&2
+              if [ "${attempt}" -lt 5 ]; then sleep 6; continue; fi
+              echo "Failed to verify verify-macos status via GitHub API; aborting fail-closed." >&2
+              exit 1
+            fi
+            VERDICT=$(node -e '
+              const fs = require("fs");
+              const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const targetName = process.argv[2];
+              const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+              if (typeof data.total_count === "number" && data.total_count > jobs.length) {
+                console.log("FAIL_CLOSED:truncated-pagination:" + data.total_count + ">" + jobs.length);
+                process.exit(0);
+              }
+              const matched = jobs.filter(j => j.name === targetName);
+              if (matched.length !== 1) {
+                console.log("FAIL_CLOSED:job-match-count=" + matched.length);
+                process.exit(0);
+              }
+              const job = matched[0];
+              if (job.status !== "completed") {
+                console.log("RETRY:status=" + job.status);
+                process.exit(0);
+              }
+              const runner = job.runner_name ? String(job.runner_name).trim() : "";
+              const stepCount = Array.isArray(job.steps) ? job.steps.length : -1;
+              if (job.conclusion === "cancelled" && runner === "" && stepCount === 0) {
+                console.log("STARVED_CONFIRMED");
+              } else {
+                console.log(`FAIL_CLOSED:conclusion=${job.conclusion},runner=${runner},steps=${stepCount}`);
+              }
+            ' "${JOBS_FILE}" "${MACOS_JOB_NAME}")
+            echo "[macos_gate ${attempt}/5] verdict: ${VERDICT}"
+            if [ "${VERDICT}" = "STARVED_CONFIRMED" ]; then
+              echo "macos_starved=true" >> "${GITHUB_OUTPUT}"
+              echo "Confirmed unbooted macOS runner-queue cancellation (0 steps, no runner); Linux + Windows 100% verified."
+              exit 0
+            fi
+            if [[ "${VERDICT}" == RETRY:* ]] && [ "${attempt}" -lt 5 ]; then
+              sleep 6
+              continue
+            fi
+            echo "Refusing to publish: verify-macos cancellation was not an unbooted runner starvation (${VERDICT})." >&2
+            exit 1
+          done
+          exit 1
       - name: Resolve validated tag reference
         id: tagmeta
         shell: bash
@@ -367,11 +508,19 @@ jobs:
           fi
 
       - name: Extract Release Notes from CHANGELOG.md
+        shell: bash
         env:
           TARGET_TAG: ${{ steps.tagmeta.outputs.target_tag }}
+          MACOS_STARVED: ${{ steps.macos_gate.outputs.macos_starved }}
         run: |
           VERSION="${TARGET_TAG#v}"
           node scripts/extract-changelog.mjs "$VERSION" > release-notes.md
+          if [ "${MACOS_STARVED}" = "true" ]; then
+            {
+              echo ""
+              echo "> **CI Verification Note**: Linux (\`ubuntu-latest\`) and Windows (\`windows-latest\`) passed 100% of release gates. GitHub Actions failed to allocate a \`macos-latest\` runner before its 15-minute queue cancellation (0 steps booted, verified fail-closed via GitHub Jobs API)."
+            } >> release-notes.md
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
