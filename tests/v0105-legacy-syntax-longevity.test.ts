@@ -321,7 +321,7 @@ describe('v0.10.5 legacy syntax hardening, Week-3 longevity guards & multi-modul
       metadata: { version: string };
       plugins: Array<{ version: string }>;
     };
-    expect(pkg.version).toMatch(/^0\.(?:10\.(?:[5-9]|\d{2,})|11\.\d+)$/);
+    expect(pkg.version).toMatch(/^0\.(?:10\.(?:[5-9]|\d{2,})|(?:1[1-9]|[2-9]\d)\.\d+)$/);
     expect(plugin.version).toBe(pkg.version);
     expect(market.metadata.version).toBe(pkg.version);
     expect(market.plugins[0]?.version).toBe(pkg.version);

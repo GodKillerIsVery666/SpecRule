@@ -5,6 +5,20 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-24
+
+### Added & Hardened (Lossless Living-Spec Split & `SPEC_BLOAT` Governance, Context-Aware Handoff, Black-Box Post-Compaction Eval & Polling Release Gate)
+- **Lossless Living-Spec Split Engine (`src/core/spec-split/`, `src/commands/sync.ts`, `src/cli.ts`)**:
+  - Extended `specrule sync` (strictly keeping **25/25** top-level CLI subcommands) with read-only `--split-plan <cap> [--max-lines <n>] [--json]` and atomic fail-closed `--split <cap> --plan <file> [--dry-run] [--allow-oversize] [--json]`, enforcing `SYNC_MODE_CONFLICT` mutual exclusion.
+  - Enforces 100% conservation across Requirements, Scenarios, full multi-line `### Invariant:` blocks (including bare heading + bullet blocks), `<!-- specrule-forbid/require: ... -->` guardrails, `trailing` prose sections, and bound `contractTests` baselines (`Math.max(old, cur)`, `counterVersion: 2`), alongside `sourceDigest` drift lock, strict `SPEC_INDEX_CORRUPT` refusal, active-change conflict checks across source and all targets, explicit `append: true` target merge conservation, symlink/escape containment, `POST_SPLIT_BLOAT` enforcement, and atomic rollback on write faults.
+  - **Self-Dogfooded `SPEC_BLOAT` Elimination**: Split SpecRule's own 1,240-line / 36-invariant `specrule/specs/spec-engine/spec.md` losslessly via `specrule sync --split` into 5 balanced domain capabilities (`spec-engine`, `tdd-verification`, `probe-runners`, `worktree-git`, `spec-governance`), bringing `specrule doctor` to **0 advisories** while conserving 100% of 83 requirements, 36 invariants, and 72+ bound `contractTests`.
+- **Dirty-Path & Monorepo Context-Aware `specrule handoff` (`src/core/handoff.ts`)**:
+  - Feeds Monorepo-normalized (`relPrefix`-stripped, C-unescaped) dirty files and active-change targets into `querySpecContext` (with workspace-overview fallback when dirty files match no specific domain), surfaces `activeGuardrails` (including global scope-free guardrails across all living specs), and emits shell-safe `contextHint` commands.
+- **Zero-Network Black-Box Post-Compaction Behavioral Eval (`scripts/eval-post-compaction.mjs`, `tests/v0120-post-compaction-eval.test.ts`)**:
+  - Executes real `bin/specrule.js` CLI subprocesses across 5 adversarial post-`/compact` scenarios (RED assertion weakening/skip, dual-change `specHash` misbinding, post-split `handoff`/`context`/`specrule-forbid` recall, post-split `CONTRACT_TEST_SHRINK` survival, and unverified direct `finish` block) with both negative block verification and positive clean controls (`falsePositives === 0`).
+- **Fail-Closed Polling `macos_gate` in Release Pipeline (`.github/workflows/release.yml`, `tests/v0115-macos-failure-starvation-gate.test.ts`)**:
+  - Decoupled `publish` from `verify-macos` skip cascades (`needs: [verify]`) while making `publish` step #1 (`macos_gate`) poll `/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100` until `verify-macos` completes — proceeding only on `MACOS_PASSED` or confirmed 10m+ unbooted runner-queue starvation (`STARVED_CONFIRMED`) and failing closed on every real macOS failure, mid-run cancel, short cancel, or timeout, enabling our inaugural pure-OIDC npm Trusted Publishing release.
+
 ## [0.11.5] - 2026-12-24
 
 ### Fixed (Release `publish.if` macOS Runner-Acquisition Failure Routing & Pure-OIDC Trusted Publishing Cutover)

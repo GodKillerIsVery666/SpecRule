@@ -186,7 +186,7 @@ describe('v0.11.4 safe non-destructive update (--dry-run / --force), skill polis
     const qoderPlugin = JSON.parse(
       fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8')
     ) as { version: string };
-    expect(pkg.version).toMatch(/^0\.11\.(?:[4-9]|\d{2,})$/);
+    expect(pkg.version).toMatch(/^0\.(?:11\.(?:[4-9]|\d{2,})|(?:1[2-9]|[2-9]\d)\.\d+)$/);
     expect(claudePlugin.version).toBe(pkg.version);
     expect(zcodePlugin.version).toBe(pkg.version);
     expect(qoderPlugin.version).toBe(pkg.version);

@@ -1,6 +1,6 @@
 {
   "name": "specrule",
-  "version": "0.11.5",
+  "version": "0.12.0",
   "description": "SDD (Spec-Driven Development) x TDD (Test-Driven Development) framework for AI coding agents — executable living specs, mechanically verified TDD RED receipts, scenario traceability, risk-tiered review, and isolated adversarial probes.",
   "author": {
     "name": "GodKillerIsVery666",

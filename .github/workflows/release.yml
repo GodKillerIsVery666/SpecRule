@@ -325,11 +325,11 @@ jobs:
 
   publish:
     name: Publish npm & GitHub Release
-    needs: [verify, verify-macos]
-    if: ${{ always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled' || needs.verify-macos.result == 'failure') }}
+    needs: [verify]
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     steps:
-      - name: Verify macOS Gate Result (Fail-Closed Against Mid-Run Cancel/Timeout)
+      - name: Wait & Verify macOS Gate Result (Fail-Closed Polling Against Runner Starvation)
         id: macos_gate
         shell: bash
         env:
@@ -337,29 +337,19 @@ jobs:
           REPO: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-          MACOS_RESULT: ${{ needs.verify-macos.result }}
           MACOS_JOB_NAME: Cross-platform Release Gate (macos-latest, Node 22)
         run: |
           set -euo pipefail
-          if [ "${MACOS_RESULT}" = "success" ]; then
-            echo "macos_starved=false" >> "${GITHUB_OUTPUT}"
-            echo "macOS release gate succeeded; full 3-OS verification confirmed."
-            exit 0
-          fi
-          if [ "${MACOS_RESULT}" != "cancelled" ] && [ "${MACOS_RESULT}" != "failure" ]; then
-            echo "macOS release gate did not succeed (${MACOS_RESULT}); aborting publish fail-closed." >&2
-            exit 1
-          fi
           JOBS_FILE="/tmp/release-attempt-jobs.json"
-          for attempt in 1 2 3 4 5; do
+          for attempt in $(seq 1 75); do
             HTTP_CODE=$(curl -sS --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 30 \
               -o "${JOBS_FILE}" -w "%{http_code}" \
               -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/${REPO}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" || true)
             [ -n "${HTTP_CODE}" ] || HTTP_CODE="000"
             if [ "${HTTP_CODE}" != "200" ]; then
-              echo "[macos_gate ${attempt}/5] GitHub API HTTP ${HTTP_CODE}" >&2
-              if [ "${attempt}" -lt 5 ]; then sleep 6; continue; fi
+              echo "[macos_gate ${attempt}/75] GitHub API HTTP ${HTTP_CODE}" >&2
+              if [ "${attempt}" -lt 75 ]; then sleep 20; continue; fi
               echo "Failed to verify verify-macos status via GitHub API; aborting fail-closed." >&2
               exit 1
             fi
@@ -382,6 +372,10 @@ jobs:
                 console.log("RETRY:status=" + job.status);
                 process.exit(0);
               }
+              if (job.conclusion === "success") {
+                console.log("MACOS_PASSED");
+                process.exit(0);
+              }
               const runner = job.runner_name ? String(job.runner_name).trim() : "";
               const stepCount = Array.isArray(job.steps) ? job.steps.length : -1;
               const createdMs = Date.parse(job.created_at || "");
@@ -393,19 +387,25 @@ jobs:
                 console.log(`FAIL_CLOSED:conclusion=${job.conclusion},runner=${runner},steps=${stepCount},queuedMs=${queuedMs}`);
               }
             ' "${JOBS_FILE}" "${MACOS_JOB_NAME}")
-            echo "[macos_gate ${attempt}/5] verdict: ${VERDICT}"
+            echo "[macos_gate ${attempt}/75] verdict: ${VERDICT}"
+            if [ "${VERDICT}" = "MACOS_PASSED" ]; then
+              echo "macos_starved=false" >> "${GITHUB_OUTPUT}"
+              echo "macOS release gate succeeded; full 3-OS verification confirmed."
+              exit 0
+            fi
             if [ "${VERDICT}" = "STARVED_CONFIRMED" ]; then
               echo "macos_starved=true" >> "${GITHUB_OUTPUT}"
               echo "Confirmed unbooted macOS runner-queue cancellation (0 steps, no runner); Linux + Windows 100% verified."
               exit 0
             fi
-            if [[ "${VERDICT}" == RETRY:* ]] && [ "${attempt}" -lt 5 ]; then
-              sleep 6
+            if [[ "${VERDICT}" == RETRY:* ]] && [ "${attempt}" -lt 75 ]; then
+              sleep 20
               continue
             fi
-            echo "Refusing to publish: verify-macos cancellation was not an unbooted runner starvation (${VERDICT})." >&2
+            echo "Refusing to publish: verify-macos did not pass or confirm unbooted runner starvation (${VERDICT})." >&2
             exit 1
           done
+          echo "Refusing to publish: timed out waiting for verify-macos completion." >&2
           exit 1
       - name: Resolve validated tag reference
         id: tagmeta

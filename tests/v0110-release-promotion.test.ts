@@ -49,7 +49,7 @@ describe('v0.11.0 Qoder, DSH & ZCode Level-2 real-device promotion & release syn
       fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8')
     ) as { version: string };
 
-    expect(pkg.version).toMatch(/^0\.11\.\d+$/);
+    expect(pkg.version).toMatch(/^0\.(?:1[1-9]|[2-9]\d)\.\d+$/);
     expect(claudePlugin.version).toBe(pkg.version);
     expect(market.metadata.version).toBe(pkg.version);
     expect(market.plugins[0]?.version).toBe(pkg.version);
@@ -57,7 +57,8 @@ describe('v0.11.0 Qoder, DSH & ZCode Level-2 real-device promotion & release syn
     expect(qoderPlugin.version).toBe(pkg.version);
 
     const securityMd = fs.readFileSync(path.join(repoRoot, 'SECURITY.md'), 'utf8');
-    expect(securityMd).toContain('| `0.11.x` | Yes |');
+    const [maj, min] = pkg.version.split('.');
+    expect(securityMd).toContain(`| \`${maj}.${min}.x\` | Yes |`);
 
     const verifyDoc = fs.readFileSync(
       path.join(repoRoot, 'docs', 'verification', 'adapter-verification-v090.md'),

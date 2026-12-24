@@ -20,17 +20,15 @@ describe('v0.11.5 release.yml macOS runner-acquisition failure routing into fail
     const rel = YAML.parse(relRaw) as Record<string, any>;
     const pubIf = String(rel.jobs?.publish?.if ?? '');
 
-    expect(pubIf).toContain('always()');
     expect(pubIf).not.toContain('!cancelled()');
-    expect(pubIf).toContain("needs.verify.result == 'success'");
-    expect(pubIf).toContain("needs.verify-macos.result == 'success'");
-    expect(pubIf).toContain("needs.verify-macos.result == 'cancelled'");
-    expect(pubIf).toContain("needs.verify-macos.result == 'failure'");
+    expect(rel.jobs?.publish?.needs).toEqual(['verify']);
 
     const publishSteps: Array<Record<string, any>> = rel.jobs?.publish?.steps ?? [];
     const gateStep = publishSteps.find((s) => String(s.id ?? '') === 'macos_gate');
     const gateRun = String(gateStep?.run ?? '');
-    expect(gateRun).toContain('[ "${MACOS_RESULT}" != "cancelled" ] && [ "${MACOS_RESULT}" != "failure" ]');
+    expect(gateRun).toContain('MACOS_PASSED');
+    expect(gateRun).toContain('STARVED_CONFIRMED');
+    expect(gateRun).toContain('for attempt in $(seq 1 75)');
 
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
       version: string;
@@ -188,8 +186,22 @@ describe('v0.11.5 release.yml macOS runner-acquisition failure routing into fail
       })
     ).toMatch(/^FAIL_CLOSED:/);
 
-    // 5. Verify shell guard still rejects skipped/unknown MACOS_RESULT before calling API
-    expect(gateRun).toContain('aborting publish fail-closed.');
+    // 5. Verify polling gate returns MACOS_PASSED on real macOS success and fails closed on timeout
+    expect(
+      runClassifier({
+        total_count: 1,
+        jobs: [
+          {
+            name: 'Cross-platform Release Gate (macos-latest, Node 22)',
+            status: 'completed',
+            conclusion: 'success',
+            runner_name: 'GitHub Actions 1000000888',
+            steps: [{ name: 'Validate all specs' }]
+          }
+        ]
+      })
+    ).toBe('MACOS_PASSED');
+    expect(gateRun).toContain('timed out waiting for verify-macos completion.');
   });
 
   it('[S1] unsets NODE_AUTH_TOKEN and NPM_CONFIG_USERCONFIG before upgrading npm@11.5.1 for pure-OIDC publish', () => {
@@ -200,5 +212,15 @@ describe('v0.11.5 release.yml macOS runner-acquisition failure routing into fail
     expect(unsetIdx).toBeGreaterThan(-1);
     expect(upgradeIdx).toBeGreaterThan(unsetIdx);
     expect(publishIdx).toBeGreaterThan(upgradeIdx);
+  });
+
+  it('[S6] polls attempt jobs API from publish without verify-macos skip cascade', () => {
+    const relRaw = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8');
+    const rel = YAML.parse(relRaw) as Record<string, any>;
+    expect(rel.jobs?.publish?.needs).toEqual(['verify']);
+    expect(rel.jobs?.publish?.['timeout-minutes']).toBeGreaterThanOrEqual(30);
+    const gateStep = (rel.jobs?.publish?.steps ?? []).find((s: any) => String(s.id ?? '') === 'macos_gate');
+    expect(String(gateStep?.run ?? '')).toContain('MACOS_PASSED');
+    expect(String(gateStep?.run ?? '')).toContain('STARVED_CONFIRMED');
   });
 });

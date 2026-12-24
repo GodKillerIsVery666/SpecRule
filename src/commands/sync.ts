@@ -3,11 +3,21 @@ import { ansi } from '../core/ansi.js';
 import { syncChangeSpecs } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { syncExternalStoresIntoSpecIndex } from '../core/spec-index.js';
+import {
+  executeSpecSplit,
+  generateSpecSplitPlan,
+  loadSplitPlanFromFile
+} from '../core/spec-split.js';
 import { syncSpecStores } from '../core/stores.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface SyncCommandOptions {
   stores?: boolean;
+  splitPlan?: string;
+  split?: string;
+  plan?: string;
+  maxLines?: string | number;
+  allowOversize?: boolean;
   dryRun?: boolean;
   force?: boolean;
   json?: boolean;
@@ -26,6 +36,141 @@ export function runSyncCommand(
   if (!configExists(projectRoot)) {
     console.error(ansi.red(t(lang, 'notInitialized')));
     process.exitCode = 1;
+    return;
+  }
+
+  const activeModes: string[] = [];
+  if (options.stores) activeModes.push('--stores');
+  if (options.splitPlan) activeModes.push('--split-plan');
+  if (options.split) activeModes.push('--split');
+  if (changeId) activeModes.push('<change-id>');
+
+  if (activeModes.length > 1) {
+    console.error(
+      ansi.red(
+        `✖ [SYNC_MODE_CONFLICT] Mutually exclusive sync modes combined: ${activeModes.join(' + ')}. Use only one mode per invocation.`
+      )
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  if (options.plan && !options.split) {
+    console.error(
+      ansi.red('✖ [SYNC_MODE_CONFLICT] Option `--plan <file>` can only be used together with `--split <capability>`.')
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  if (options.maxLines !== undefined && !options.splitPlan) {
+    console.error(
+      ansi.red('✖ [SYNC_MODE_CONFLICT] Option `--max-lines` is only valid with `--split-plan <capability>` (set `maxLines` inside the plan JSON for `--split`).')
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  if (options.allowOversize && !options.split) {
+    console.error(
+      ansi.red('✖ [SYNC_MODE_CONFLICT] Option `--allow-oversize` can only be used together with `--split <capability>`.')
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  if (options.splitPlan) {
+    try {
+      const parsedMaxLines =
+        options.maxLines !== undefined ? Number(options.maxLines) : undefined;
+      if (
+        parsedMaxLines !== undefined &&
+        (!Number.isInteger(parsedMaxLines) || parsedMaxLines < 20)
+      ) {
+        console.error(ansi.red('✖ [INVALID_ARGUMENT] `--max-lines` must be an integer >= 20.'));
+        process.exitCode = 1;
+        return;
+      }
+      const { plan, preview } = generateSpecSplitPlan(projectRoot, options.splitPlan, {
+        ...(parsedMaxLines !== undefined ? { maxLines: parsedMaxLines } : {})
+      });
+      if (options.json) {
+        console.log(JSON.stringify(plan, null, 2));
+        return;
+      }
+      console.log(
+        ansi.bold(
+          lang === 'zh-CN'
+            ? `活规范无损拆分草案：${plan.source}（只读预览，未写入磁盘）`
+            : `Lossless Living-Spec Split Plan: ${plan.source} (read-only preview, 0 files written)`
+        )
+      );
+      console.log(ansi.dim(`  sourceDigest: ${plan.sourceDigest}`));
+      for (const target of preview.targets) {
+        console.log(
+          `  - ${ansi.cyan(target.capability)}: ${target.requirementCount} req(s), ${target.scenarioCount} scenario(s), ${target.invariantCount} invariant(s), ${target.guardrailCount} guardrail(s), ${target.contractTestCount} contract(s), ~${target.estimatedLines} lines`
+        );
+      }
+      console.log(
+        ansi.dim(
+          lang === 'zh-CN'
+            ? `提示：运行 \`specrule sync --split-plan ${plan.source} --json > split-plan.json\` 保存后微调，再执行 \`specrule sync --split ${plan.source} --plan split-plan.json --dry-run\` 校验。`
+            : `Tip: Save via \`specrule sync --split-plan ${plan.source} --json > split-plan.json\`, refine if needed, then validate with \`specrule sync --split ${plan.source} --plan split-plan.json --dry-run\`.`
+        )
+      );
+    } catch (err) {
+      console.error(ansi.red(err instanceof Error ? err.message : String(err)));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  if (options.split) {
+    if (!options.plan) {
+      console.error(
+        ansi.red(
+          `✖ [INVALID_ARGUMENT] \`--split ${options.split}\` requires \`--plan <file>\` (generate a starter plan with \`specrule sync --split-plan ${options.split} --json\`).`
+        )
+      );
+      process.exitCode = 1;
+      return;
+    }
+    try {
+      const plan = loadSplitPlanFromFile(projectRoot, options.plan);
+      const result = executeSpecSplit(projectRoot, options.split, plan, {
+        dryRun: Boolean(options.dryRun),
+        allowOversize: Boolean(options.allowOversize)
+      });
+      if (options.json) {
+        console.log(JSON.stringify(result, null, 2));
+        return;
+      }
+      if (result.dryRun) {
+        console.log(
+          ansi.yellow(
+            lang === 'zh-CN'
+              ? `ℹ [Dry-Run] 无损拆分守恒校验通过（未修改磁盘）：${result.source}`
+              : `ℹ [Dry-Run] Lossless split conservation checks passed (0 files written): ${result.source}`
+          )
+        );
+      } else {
+        console.log(
+          ansi.green(
+            lang === 'zh-CN'
+              ? `✔ 已原子完成活规范无损拆分：${result.source} -> ${result.targets.length} 个能力域`
+              : `✔ Atomically split living spec "${result.source}" into ${result.targets.length} capability domain(s)`
+          )
+        );
+      }
+      for (const target of result.targets) {
+        console.log(
+          `  - ${ansi.cyan(target.capability)}${target.append ? ' (append)' : ''}: ${target.requirementCount} req(s), ${target.scenarioCount} scenario(s), ${target.invariantCount} invariant(s), ${target.guardrailCount} guardrail(s), ${target.contractTestCount} contract(s), ${target.estimatedLines} lines`
+        );
+      }
+    } catch (err) {
+      console.error(ansi.red(err instanceof Error ? err.message : String(err)));
+      process.exitCode = 1;
+    }
     return;
   }
 
@@ -81,8 +226,8 @@ export function runSyncCommand(
     console.error(
       ansi.red(
         lang === 'zh-CN'
-          ? '✖ 缺少 <change-id> 参数（若需同步共享规范库，请运行 `specrule sync --stores` 或 `specrule update`）。'
-          : '✖ Missing <change-id> argument (pass `--stores` or run `specrule update` to sync shared spec stores).'
+          ? '✖ 缺少 <change-id> 参数（若需同步共享规范库请用 `--stores`，若需拆分臃肿活规范请用 `--split-plan <cap>` / `--split <cap> --plan <file>`）。'
+          : '✖ Missing <change-id> argument (use `--stores` for shared stores, or `--split-plan <cap>` / `--split <cap> --plan <file>` for living-spec splitting).'
       )
     );
     process.exitCode = 1;

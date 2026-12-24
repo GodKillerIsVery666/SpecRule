@@ -29,7 +29,7 @@ describe('v0.11.2 release.yml fail-closed macOS runner-starvation resilience', (
     );
     expect(macCheckout?.with?.ref).toBe('${{ needs.wait-for-ci.outputs.target_sha }}');
 
-    expect(rel.jobs?.publish?.needs).toEqual(['verify', 'verify-macos']);
+    expect(rel.jobs?.publish?.needs).toEqual(['verify']);
     expect(String(rel.jobs?.publish?.if ?? '')).not.toContain('outputs.booted');
     expect(relRaw).not.toContain('macos-14');
     expect(relRaw).toContain('/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100');
@@ -46,7 +46,7 @@ describe('v0.11.2 release.yml fail-closed macOS runner-starvation resilience', (
     const qoderPlugin = JSON.parse(
       fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8')
     ) as { version: string };
-    expect(pkg.version).toMatch(/^0\.11\.(?:[2-9]|\d{2,})$/);
+    expect(pkg.version).toMatch(/^0\.(?:11\.(?:[2-9]|\d{2,})|(?:1[2-9]|[2-9]\d)\.\d+)$/);
     expect(claudePlugin.version).toBe(pkg.version);
     expect(zcodePlugin.version).toBe(pkg.version);
     expect(qoderPlugin.version).toBe(pkg.version);

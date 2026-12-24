@@ -1,0 +1,278 @@
+# Specification: spec-governance
+
+## Requirements
+
+### Requirement: STRICT 审查门禁防降级与归档地板复验
+`src/commands/review.ts` 与 `src/core/change-manager.ts` SHALL 封闭 `strict` 层的全部审查绕过通道（含 `reviewer=host` 豁免、`riskFloor=strict` 降至 `light`、非 TTY 自主降级与 `--allow-degraded`、中文阻断词 `--defer` 与含增量规范时的 `--skip-specs`），并在归档前重新校验严格层地板与显式审计 `--force`。
+
+#### Scenario [S2]: 拦截 STRICT 的 host 绕过、非 TTY 降级与归档元数据篡改
+- **GIVEN** 一个命中 `src/auth/`（`riskFloor === 'strict'`）的变更
+- **WHEN** 尝试 `--tier strict --reviewer host`、或 `--tier light --override-tier "..."`、或在非 TTY 尝试 `--tier standard --override-tier "..."` / `--allow-degraded`、或手改 `.specrule.yaml` 后执行 `specrule archive`
+- **THEN** 审查与归档均 fail-closed 拦截（分别报 `REVIEW_DEGRADED_BLOCKED` / `REVIEW_TIER_DOWNGRADE` / `PROBE_EVIDENCE_REQUIRED`），仅在合法盲测探针通过后放行；`--force` 归档写入显式审计标记与告警
+
+#### Scenario [S7]: 拦截中英文阻断词延迟项并豁免否定句，同时阻断含增量规范的 --skip-specs
+- **GIVEN** 审查 `--defer` 包含中文阻断词（如「严重」「阻断」「高危」「安全漏洞」）或英文阻断词（`CRITICAL`/`BLOCKING`/`Sev-1`），以及包含否定前缀（如「无严重问题」「非阻断」「non-blocking」）的普通记录；另有一个含 `specs/*/spec.md` 的变更尝试 `archive --skip-specs`
+- **WHEN** 执行 `specrule review` 与 `specrule archive`
+- **THEN** 真实阻断词被 `REVIEW_DEFER_BLOCKING` 拦截，否定句正常放行；存在增量规范文件且无 `--force` 时 `archive --skip-specs` 被 `ARCHIVE_SKIP_SPECS_BLOCKED` 拦截
+
+### Requirement: Symlink & Junction Containment for Adapter Installation
+`installToolAdapters` 在创建目录、写入技能/命令/Hook/规则/指令/协议清单及 `.gitignore` 前 MUST 逐级校验路径无符号链接/Junction 且真实路径严格位于 `projectRoot` 内。
+
+#### Scenario [S3]: 阻断指向仓外的符号链接或 Windows Junction 适配器写入
+- **GIVEN** 仓库内 `.claude` 或 `.agents` 是指向仓库外部受害目录的符号链接或 Windows Junction
+- **WHEN** 执行 `specrule init --tools claude --yes` 或 `installToolAdapters()`
+- **THEN** 引擎在写入前抛出 `ADAPTER_SYMLINK_ESCAPE` 并以非 0 退出，外部受害目录保持零新增与零修改；合法仓内目录及指向仓内规范目录的 `--symlink` 技能软链正常安装。
+
+### Requirement: Sanitized Config Normalization & Prototype Pollution Defense
+`loadConfig()` / `createDefaultConfig()` MUST 过滤所有非法数值（如负数/NaN `staleDays`、`idleTimeoutMs`、`maxTimeoutMs`）并递归剥离 `__proto__`/`constructor`/`prototype` 键。
+
+#### Scenario [S5]: 负值 `staleDays` 与 YAML 原型污染键不泄漏到配置对象
+- **GIVEN** `specrule/config.yaml` 包含 `workflow.staleDays: -5`、`verification.idleTimeoutMs: -100`、`maxTimeoutMs: NaN` 及 `__proto__` 块
+- **WHEN** 调用 `loadConfig()`
+- **THEN** `config.workflow.staleDays` 为 `undefined`（绝不为 `-5`），超时回退安全默认值，且 `Object.prototype` 及返回对象无污染属性。
+
+### Requirement: Bounded Ancestor Symlink Check for Managed Blocks
+`managed-block.ts` 的 `assertNotSymlinkTarget` MUST 仅校验目标文件相对于 `boundaryRoot`（或独立调用时的安全容器根 / Git 仓库根）之下的路径段，绝不因仓库之上的系统软链（如 macOS `/var -> /private/var`、`/tmp`）或用户工作区挂载软链误报失败，同时继续拦截仓库内任意深度的祖先符号链接或 Junction。
+
+#### Scenario [S1]: 放行仓库之上的系统/工作区祖先软链并继续拦截仓库内深层祖先软链
+- **GIVEN** 仓库位于符号链接/Junction 祖先目录（模拟 macOS `/var -> /private/var`）之下
+- **WHEN** 向该仓库根目录或常规子目录调用 `upsertManagedBlockFile` / `installToolAdapters`
+- **THEN** 正常成功写入；而当仓库内部任意深度（如 4 层以上 `a/b/c/d/CLAUDE.md`）存在指向仓外的软链/Junction 时仍然硬拒绝且零外部写入。
+
+### Requirement: Git-Bounded Subdirectory SpecRule Root Discovery
+非 `init`/`uninstall`/`tools` 命令在未显式传入 `options.cwd` 时 MUST 在当前 Git 仓库边界内自动向上定位最近的非软链 `specrule/config.yaml`，并仅向 `stderr` 输出一次根目录提示以保持 `--json` `stdout` 纯净。
+
+#### Scenario: [S5] Git 仓内子目录与 Monorepo 子包内嵌目录自动定位最近根且不污染 JSON 输出
+- **WHEN** 在已初始化仓库的 `specrule/changes/<id>/` 或 Monorepo 子包 `packages/billing/src/` 子目录运行 `specrule status --json` 或 `specrule validate`
+- **THEN** 命令自动定位到最近的 `specrule/config.yaml` 所在目录并成功执行，`stdout` 保持合法纯 JSON，向上解析提示仅输出至 `stderr`。
+
+#### Scenario: [S6:security] 非 Git 目录、Monorepo 未初始化兄弟包、软链 specrule 及 init 命令绝不上溯
+- **WHEN** 在非 Git 目录（即使父目录存在 `specrule/config.yaml`）、Monorepo 兄弟包 `packages/other/`（上层至 `.git` 根均无 `specrule/config.yaml`）、软链 `specrule/config.yaml`，或执行 `specrule init` / 显式传入 `options.cwd` 时
+- **THEN** 绝不越界向上解析，`packages/other/` 仍报告未初始化，`init` 严格在当前目录执行。
+
+### Requirement: 结构化 `--defer` 高危安全与数据损毁阻断门禁
+`isBlockingDeferItem` 与 `recordChangeReview` MUST 在子句级拦截中英文具体高危安全与数据损毁类延后项，同时不误伤良性或显式否定的延后项。
+
+#### Scenario: [S3] 具体安全与数据损毁类 `--defer`（含未修复/混合句/双重否定）硬拒绝
+- **GIVEN** 审查提交 `--defer` 包含 `未修复鉴权绕过与SQL注入漏洞`、`无严重问题，但存在SQL注入`、`无XSS且存在SQL注入`、`并非没有越权`、`unfixed auth bypass`、`SQL injection vulnerability`、`not without privilege escalation` 或 `data loss`
+- **WHEN** 执行 `specrule review` 或 `recordChangeReview`
+- **THEN** 必须抛出 `REVIEW_DEFER_BLOCKING` 并以非零退出码拒绝
+
+#### Scenario: [S4] 良性及显式否定 `--defer` 正常记录不误拒
+- **GIVEN** 审查提交 `--defer` 为 `后续可补充审计指标统计与日志脱敏埋点，不影响核心账本费率正确性`、`依赖注入重构，无SQL注入`、`未发现SQL注入漏洞` 或 `no XSS vulnerability`
+- **WHEN** 执行 `specrule review` 或 `recordChangeReview`
+- **THEN** 必须放行并写入 `evidence.md` 的 Deferred Items
+
+### Requirement: CI 单文件行数硬守卫（防巨型文件回潮）
+仓库 MUST 提供确定性行数检查脚本 `scripts/check-file-size.mjs` 并接入 CI 工作流（`.github/workflows/ci.yml` 与 `package.json#scripts.lint:size`）：五大拆解后模块及其全部子模块与新增文件 MUST 严格 `<=800` 行；其余未拆存量文件 MUST 受只降不升棘轮上限约束；超限时脚本 MUST 以非零退出码阻断 CI 并输出精准超限文件路径与行数。
+
+#### Scenario: [S2] 单文件行数检查通过与超限阻断
+- **WHEN** 在完成拆解的仓库执行 `node scripts/check-file-size.mjs`
+- **THEN** MUST 返回退出码 `0`（五大拆解模块及其全部子模块均 `<=800` 行）；当以临时目录或超限测试文件（如 850 行 `.ts` 文件）调用 `checkFileSizes()` 时 MUST 返回失败并列出超限文件路径与实际行数
+
+### Requirement: 非 src 目录项目语言探测
+当无显式测试命令线索且无顶层构建清单时，`detectProjectProbeLang()` MUST 除 `src/` 外一并扫描仓库根目录源码文件、Go 惯例目录（`cmd/`、`pkg/`、`internal/`）、Unity `Assets/Scripts/` 及 `lib/`/`app/`/`packages/`（跳过 `.git`/`node_modules`/`tests`/`scripts`/`specrule` 等非生产目录），防止合法非 `src/` 项目被误判回退为 `'js'`。
+
+#### Scenario: [S2] 非 src 布局（Go cmd/pkg、Unity Assets/Scripts、根目录 Python）准确探测
+- **WHEN** 在无构建清单且未配置 `testCommand` 的临时项目中分别仅放置 `cmd/server/main.go`、`Assets/Scripts/Player.cs`、`app.py`（根目录）
+- **THEN** `detectProjectProbeLang()` MUST 分别准确返回 `'go'`、`'csharp'`、`'python'` 而非误回退 `'js'`
+
+### Requirement: 适配器诚实成熟度分层标识
+`specrule tools --json` MUST 在保留 `maturity: 'verified' | 'community'` 向后兼容的同时输出显式 `experimental: boolean` 字段（4 个已实测核心工具为 `false`，20 个未真机实测社区适配器为 `true`），并在 CLI 与中英文 README 中清晰标注“4 个已真机验证（`verified`）+ 20 个实验性社区适配（`experimental / unverified`）”。
+
+#### Scenario: [S5] 适配器 CLI 与 README 诚实标注 experimental 状态
+- **WHEN** 执行 `specrule tools --json` 及核查 `README.md`、`README_en.md`
+- **THEN** `claude`/`codex`/`antigravity`/`universal` MUST 返回 `maturity: "verified", experimental: false`，其余 20 个适配器 MUST 返回 `maturity: "community", experimental: true`，且双语 README MUST 明确区分 4 个已验证核心与 20 个实验性社区适配
+
+### Requirement: 双向作用域活规范机械护栏
+`src/core/spec-guardrails.ts`（由 `spec-index.ts` 重导出）MUST 支持 `<!-- specrule-forbid: /regex/flags [in <glob>] | reason -->` 可选路径限定与 `<!-- specrule-require: /regex/flags in <glob> | reason -->` 正向必含契约，同时保持基线防篡改（`FORBID_RULE_TAMPER` / `REQUIRE_RULE_TAMPER`）与 ReDoS/非法作用域拦截（`FORBID_INVALID_RULE` / `REQUIRE_INVALID_RULE`）。
+
+#### Scenario [S3]: 作用域内正向/负向护栏精准拦截且不误伤无关模块、抗注释伪造与抗基线删改
+- **GIVEN** 活规范声明 `specrule-forbid: /eval\(/ in src/rules/**` 与 `specrule-require: /ERR_TENANT_REQUIRED/ in src/users/**`
+- **WHEN** 变更修改 `src/users/export.mjs` 缺失该错误码或仅写在注释中，或修改无关文件 `src/other/foo.mjs`，或删改基线 `specrule-require` 规则，或声明无作用域/越界/`specrule/**`/`tests/**` 的非法 `specrule-require`
+- **THEN** 命中作用域缺失或注释伪造报 `REQUIRE_VIOLATION`，无关模块零误报，删改基线报 `REQUIRE_RULE_TAMPER`，非法作用域或 ReDoS 报 `REQUIRE_INVALID_RULE`
+
+### Requirement: 全仓 `src/` 100% `<= 800` 行零历史棘轮清零与薄门面完全向后兼容
+- `scripts/check-file-size.mjs` 中 `LEGACY_RATCHET_CEILINGS` 不得包含任何 `src/` 路径（仅保留独立单文件副本 `hooks/pre-tool-guard.mjs`），且 `src/` 下所有 `.ts` 文件行数均严格 `<= 800` 行。
+- 原 6 个历史大文件（`src/core/review-planner.ts`、`src/core/spec-index.ts`、`src/adapters/installer.ts`、`src/commands/verify.ts`、`src/core/validator.ts`、`src/commands/finish.ts`）必须拆分为单一职责内聚子模块，并在原路径保留 `<= 80` 行的薄门面全量 re-export 原有全部公共函数、常量与类型，确保零破坏性变更与零循环依赖。
+- 发版元数据按 `0.10.x` 小版本策略同步至 `0.10.2`（`package.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`CHANGELOG.md`、`ARCHITECTURE.md`）。
+
+#### Scenario: [S1] 清零全部 6 条 `src/` 历史棘轮且全仓 `src/` 100% `<= 800` 行
+- GIVEN `scripts/check-file-size.mjs` 与整个 `src/` 目录
+- WHEN 核查 `LEGACY_RATCHET_CEILINGS` 键集合并执行 `checkFileSizes(repoRoot)`
+- THEN `LEGACY_RATCHET_CEILINGS` 中零 `src/` 条目、仅保留 `hooks/pre-tool-guard.mjs`，`checkFileSizes` 通过且全部 `src/**/*.ts` 行数 `<= 800`、6 个原门面文件均 `<= 80` 行
+
+#### Scenario: [S2] 6 个原模块门面全量运行时导出与既有语义 100% 向后兼容
+- GIVEN 拆分后的 6 个原路径门面（`review-planner.js`、`spec-index.js`、`installer.js`、`verify.js`、`validator.js`、`finish.js`）
+- WHEN 动态导入并逐一校验原有公共函数与常量导出
+- THEN 全部既有导出均存在且类型正确、无循环导入初始化异常，全量 64 套既有测试零行为回归
+
+#### Scenario: [S3] `v0.10.2` 版本锁与架构文档同步一致
+- GIVEN `package.json`、`.claude-plugin/*.json`、`CHANGELOG.md`、`ARCHITECTURE.md`
+- WHEN 核验版本号与模块化结构描述
+- THEN 版本一致为 `0.10.2`，`CHANGELOG.md` 记录 `## [0.10.2]`，`ARCHITECTURE.md` 准确反映 `src/` 零 legacy 棘轮全模块化布局
+
+### Requirement: 全仓 `src/` 零运行时循环依赖、常驻架构防漂移守卫与 Release 流水线防争抢加固
+遵循既有 `specrule/specs/spec-engine/spec.md` 不变量，全仓 `src/` MUST 保持 0 条运行时循环依赖与 0 条大小写敏感相对导入错误，由零依赖常驻脚本 `scripts/check-cycles.mjs`（`npm run lint:cycles`）在本地与 3-OS CI/Release 门禁强制拦截；全部 12 个核心/适配器/命令薄门面 MUST 保持 `dist/` 运行时导出与 `.d.ts` 完整一致；`hooks/pre-tool-guard.mjs` MUST 与核心引擎共享一致的冲突计划目录与只读存储拦截语义；`scripts/check-file-size.mjs` MUST 保留 800 行硬拦截并输出 700 行软预警；`.github/workflows/release.yml` MUST 在保留三平台（`ubuntu-latest`/`macos-latest`/`windows-latest`）验收底线的前提下，通过 `wait-for-ci`、`concurrency` 与 `workflow_dispatch`（`tag` 输入）彻底消除与 `CI (main)` 同秒争抢 `macos-latest` 导致的 15 分钟排队取消。
+
+#### Scenario [S1]: 零运行时循环依赖与大小写敏感导入常驻守卫（含正向与负向拦截）
+- **GIVEN** 全仓 `src/` 已清零全部 9 条历史运行时循环依赖且配置 `scripts/check-cycles.mjs`（`npm run lint:cycles`）
+- **WHEN** 在本仓运行 `checkSourceCyclesAndImports(repoRoot)` 及在隔离临时目录构造双文件循环依赖与大小写不匹配导入
+- **THEN** 本仓实测返回 `cycles: []` 且 `caseMismatches: []`（退出码 `0`）；负向隔离测试必须返回非零退出码并精准报告循环路径与大小写失配路径。
+
+#### Scenario [S2]: 12 个核心薄门面 `dist/` 运行时导出快照与 `.d.ts` 完整性锁定
+- **GIVEN** 已完成 `npm run build` 产出 `dist/` ESM 产物
+- **WHEN** 直接通过原生 ESM `import()` 加载全部 12 个模块化门面（含 `git-commits`、`red-receipt`、`probe-runner`、`worktree-manager`、`change-manager`、`traceability`、`review-planner`、`spec-index`、`validator`、`installer`、`verify`、`finish`）
+- **THEN** 每个门面的运行时具名导出集合均与契约快照 100% 匹配且对应 `.d.ts` 声明文件均存在。
+
+#### Scenario [S3]: `hooks/pre-tool-guard.mjs` 冲突计划目录与只读存储行为一致性防漂移
+- **GIVEN** 隔离仓库启用 `workflow.guardMode: block` 且存在 `specrule/config.yaml`
+- **WHEN** 通过子进程分别向 `hooks/pre-tool-guard.mjs` 输入写入 `docs/plans/x.md`、`docs/superplans/y.md`、`openspec/changes/c/proposal.md`、`specrule/.stores/ext/spec.md`、`specrule/stores.lock` 及合法 `specrule/changes/demo/proposal.md` 的工具载荷
+- **THEN** 所有与 `auditCompetingPlanDirs` / 只读存储契约匹配的非法写入均被非零退出码拦截，合法 `specrule/changes/` 写入放行（退出码 `0`）。
+
+#### Scenario [S4]: Release 流水线防争抢加固、700 行软预警与 `v0.10.3` 版本元数据同步
+- **GIVEN** `.github/workflows/release.yml`、`.github/workflows/ci.yml`、`scripts/check-file-size.mjs` 及版本清单已同步至 `0.10.3`
+- **WHEN** 校验工作流配置、`checkFileSizes` 对 720 行文件的软预警行为以及版本锁一致性
+- **THEN** `release.yml` 保留三平台 `verify` + `needs: verify` + `wait-for-ci` + `workflow_dispatch` + `concurrency` + `lint:cycles`；`checkFileSizes` 对 720 行文件返回 `ok: true` 且 `warnings.length === 1`；`package.json` 与插件清单一致锁定 `0.10.3` 且 `CHANGELOG.md` 含 `## [0.10.3]`。
+
+### Requirement: `specrule doctor --fix` 安全白名单一键自愈、幂等校验与防绕过边界
+`specrule doctor` MUST 默认保持严格只读（未传 `--fix` 时零文件写入），并新增显式 `--fix` 选项执行白名单自愈与修复后强制复检：
+1. 允许自动修复的白名单动作仅限两类可逆、幂等、非业务修复：
+   - **`adapters-and-hooks`**：修复缺失或 SHA-256 漂移的通用/适配器技能、托管规则/指令块、Claude 托管 Hook 脚本（`.claude/hooks/specrule-*.mjs`）与 `--local` 本地排除块（`.git/info/exclude`），完整遵守 `tool-adapters` `--local` 隐身不变量（严禁修改 `.gitignore` 或任何已被 Git 跟踪的文件）。
+   - **`spec-index`**：检测并原子重建缺失、损坏或与 `specrule/specs/*/spec.md` 漂移的 `specrule/spec-index.json`（新增缺失能力、清理已删能力、刷新不变量与关键词），且 MUST 严格保留既有仍在活规范中的 `contractTests` 基线（绝不降低或静默删除契约基线，防 `CONTRACT_TEST_SHRINK`）。
+2. `doctor` MUST 识别超期未更新的活跃变更（`staleDays`）并以 `warn` 给出 `specrule abandon` 建议，但 `--fix` MUST 严禁自动删除/归档任何变更目录、竞争计划目录、业务源码或测试文件，严禁执行 `git` 写操作或远程网络抓取。
+3. `--fix` MUST 输出修复前后差异（`before -> after`）与幂等性保证（二次执行 `applied` 为空且零写入）；当存在无法自愈的 `fail`（如缺失/损坏 `config.yaml`、`--local` 与已跟踪 `config.yaml` 冲突、规格验证失败或 `block` 模式下的竞争计划目录）时 MUST 保持非零退出码且绝不掩盖错误。
+
+#### Scenario [S1]: 默认只读诊断并精准检出漂移适配器、漂移 Hook 与漂移 `spec-index.json`
+- **GIVEN** 仓库已初始化 SpecRule，但 `.claude/skills/specrule-tdd/SKILL.md` 被篡改、`.claude/hooks/specrule-pre-tool-guard.mjs` 被篡改，且 `specrule/spec-index.json` 被删除或损坏
+- **WHEN** 运行 `specrule doctor --json`（不传 `--fix`）
+- **THEN** 诊断准确报告适配器/Hook 漂移与 `spec-index.json` 异常，且文件系统零写入（篡改与缺失状态保持原样）。
+
+#### Scenario [S2]: `specrule doctor --fix` 一键白名单自愈适配器、Hook 与 `spec-index.json`（保留契约基线）且二次运行严格幂等
+- **GIVEN** 仓库存在漂移的适配器技能/托管 Hook，以及缺失新增能力或 `invariants` 漂移但带有既有 `contractTests` 基线的 `specrule/spec-index.json`
+- **WHEN** 连续两次运行 `specrule doctor --fix --json`
+- **THEN** 第一次执行修复适配器/Hook 与 `spec-index.json`，复检全部转 `ok`（退出码 `0`），输出清晰 `before -> after` 变更记录，且既有活规范的 `contractTests` 基线完整保留未缩水；第二次执行 `applied` 为空（零写入、严格幂等）。
+
+#### Scenario [S3]: `--local` 隐身模式下 `doctor --fix` 严守零跟踪污染与零 `.gitignore` 写入
+- **GIVEN** 仓库在 `workflow.localOnly: true` 隐身模式下运行，`.gitignore` 与某托管指令文件已被 Git 跟踪，且 `.git/info/exclude` 排除块被删除、本地未跟踪技能被篡改
+- **WHEN** 运行 `specrule doctor --fix --json`
+- **THEN** `.git/info/exclude` 与未跟踪本地技能恢复同步，而 `.gitignore` 与所有已被 Git 跟踪的文件内容字节级未变；若 `specrule/config.yaml` 本身已被 Git 跟踪且启用 `localOnly: true`，`doctor --fix` 必须 fail-closed 拒绝写入并返回非零退出码。
+
+#### Scenario [S4]: 黑名单/不可自愈失败项与过期变更绝不误删且绝不掩盖非零退出码
+- **GIVEN** 仓库存在竞争计划文件 `docs/plans/rogue.md`（`guardMode: block`）、无效 YAML 的变更或超期活跃变更（`updatedAt` 超过 30 天）
+- **WHEN** 运行 `specrule doctor --fix --json`
+- **THEN** `docs/plans/rogue.md`、超期活跃变更目录与业务源码均原封不动，`skippedManual` 明确列出需人工处理项，且命令因未解决 `fail` 必须返回非零退出码（`exitCode !== 0`）。
+
+#### Scenario [S5]: `config.yaml` 缺失或损坏时 fail-closed 零写入，且版本锁与 `CHANGELOG.md` 同步至 `v0.10.4`
+- **GIVEN** 空目录或 `specrule/config.yaml` 为非法 YAML 语法
+- **WHEN** 运行 `specrule doctor --fix --json`
+- **THEN** 命令拒绝执行任何写入并返回非零退出码（`applied: []`）；本仓 `package.json` 与插件清单一致锁定 `0.10.4+` 且 `CHANGELOG.md` 包含 `## [0.10.4]`。
+
+### Requirement: v0.10.6 npm Official Publishing Readiness, GUI Sandbox Expansion & Zero Soft-Warning Codebase
+The system SHALL provide reproducible npm publishing automation with tarball integrity verification, expand the 60-second human-in-the-loop GUI IDE Level-2 sandbox harness to `copilot`, `qoder`, and `lingma`, and keep 100% of `src/` TypeScript modules strictly under the 700-line soft budget with zero runtime circular dependencies.
+
+#### Scenario [S1]: npm OIDC + NPM_TOKEN dual-path release workflow & tarball guard
+- **GIVEN** `package.json`, `.github/workflows/release.yml`, and `docs/publishing-npm.md`
+- **WHEN** auditing npm publishing readiness and tarball contents
+- **THEN** `package.json` declares `"publishConfig": { "access": "public", "provenance": true }`, `release.yml` validates tarball inclusions/exclusions and supports both OIDC Trusted Publishing (`NPM_OIDC_ENABLED`) and `NPM_TOKEN` with `npm view` idempotency, and `docs/publishing-npm.md` documents the setup without prematurely claiming live npm availability in `README.md`.
+
+#### Scenario [S2]: GUI IDE 60s Level-2 sandbox supports copilot, qoder & lingma without corrupting user custom rules
+- **GIVEN** `scripts/prepare-ide-level2-sandbox.mjs`
+- **WHEN** preparing and verifying isolated sandboxes for `copilot`, `qoder`, and `lingma` (and rejecting unsupported tool IDs)
+- **THEN** each sandbox initializes cleanly, SHA-256 locks all managed adapter files, preserves user custom rules intact on `--verify`, and keeps unverified adapters honestly marked `community` in `src/adapters/registry.ts`.
+
+#### Scenario [S3]: Zero >=700-line soft warnings across 100% of src/ with zero circular dependencies and preserved facade exports
+- **GIVEN** the refactored `src/` modules (`jvm-probe.ts`, `diff-audit.ts`, `spec-parser.ts`, `csharp-lexer.ts`, `test-counter.ts` and their extracted leaf modules)
+- **WHEN** running `npm run lint:size`, `npm run lint:cycles`, and importing all existing exports from `dist/`
+- **THEN** `lint:size` reports 0 files `>= 700` lines, `lint:cycles` reports 0 runtime cycles and 0 case mismatches, all legacy exports remain 100% intact, and `v0.10.6` version metadata + `CHANGELOG.md` are synced.
+
+### Requirement: 活规范上下文截断优先级保底与零噪音术语表提示
+`querySpecContext` 在执行 `maxLines` 行数截断时 MUST 优先保底高危告警（`storeWarnings`、`activeOverlaps`、`specrule-forbid` 活跃护栏），禁止因命中过多能力域摘要而静默截断高危告警；当项目存在 `specrule/GLOSSARY.md` 或 `GLOSSARY.md` 时输出单行可选术语提示，缺省不存在时保持零噪音。
+
+#### Scenario [S1]: 能力域摘要溢出时优先保底存储重叠与护栏告警
+- **WHEN** 仓库存在超过 25 个活规范能力域且同时存在活跃变更重叠、活跃 `specrule-forbid` 护栏与存储告警，并以 `maxLines: 20` 或默认 `80` 调用 `querySpecContext`
+- **THEN** 输出总行数不超过 `maxLines`，且所有高危告警均完整保留不被截断，仅裁剪低优先级能力域摘要并附截断提示
+
+#### Scenario [S2]: GLOSSARY.md 存在时提示且缺失时零噪音
+- **WHEN** `specrule/GLOSSARY.md`（或根目录 `GLOSSARY.md`）存在时调用 `querySpecContext`；以及二者均不存在时调用 `querySpecContext`
+- **THEN** 存在时输出单行领域术语表提示；不存在时不输出任何 `GLOSSARY` 提示且不自动创建文件
+
+### Requirement: 活规范索引防膨胀与参数化重构友好契约守卫
+`store-sync.ts` MUST 将单能力域 `aliases` 封顶为最近 32 条；`checkLivingContractIntegrity` MUST 在严格防止真实删测与伪参数化缩水的前提下，放行等效覆盖的参数化测试重构。
+
+#### Scenario [S8]: aliases 单能力域 32 条上限淘汰旧记录
+- **WHEN** 同一能力域经多次重命名/淘汰累计产生超过 32 条 `aliases`
+- **THEN** 落盘 `spec-index.json` 中该能力域 `aliases.length <= 32`，且保留最新产生的别名
+
+#### Scenario [S9]: CONTRACT_TEST_SHRINK 参数化重构友好放行与反绕过
+- **WHEN** 将 3 个独立单测重构为含 3 组数据的 `it.each`/`[Theory]`+`[InlineData]`/`@pytest.mark.parametrize`/`@ParameterizedTest`+`@CsvSource` 且保留真实断言；对比直接删减为 1 个普通测试或 1 组数据的伪参数化测试
+- **THEN** 真实等效参数化重构通过 `checkLivingContractIntegrity` 不报 `CONTRACT_TEST_SHRINK`；非参数化删测、数据行数萎缩的伪参数化及 0 断言空壳均继续严格报 `CONTRACT_TEST_SHRINK`
+
+### Requirement: 适配器 L0/L1/L2 软硬分级透明化与零膨胀技能升级
+`specrule tools` 与中英文 README MUST 诚实标示适配器约束层级（L0 软规则 / L1 可选 Git 钩子 / L2 宿主原生拦截）与词法护栏工程边界；核心技能 MUST 以零运行时成本吸收 `grilling` 四铁律（含 `quick` 豁免、最多 2 轮封顶与防锚定）、Seams 边界与 TDD 四反模式。
+
+#### Scenario [S10]: specrule tools 暴露 enforcementTier 且中英文 README 对齐透明分级
+- **WHEN** 执行 `runToolsCommand({ json: true })` 与终端输出，并检查 `README.md` 与 `README_en.md`
+- **THEN** `claude` 与 `antigravity` 标记为 `L2-native-hooks`，其余 22 个适配器标记为 `L0-soft-rules`，文档包含 L0/L1/L2 分级、诚实护栏定位与 `extraAssertionPatterns` 说明
+
+#### Scenario [S11]: 技能文档零膨胀升级与 .agents/skills 一致性
+- **WHEN** 检查 `skills/specrule-{explore,propose,tdd,review}/SKILL.md` 及同步后的 `.agents/skills/`
+- **THEN** `specrule-explore` 包含 `grilling` 四铁律、`quick` 豁免、2 轮封顶与防锚定；`propose`/`tdd`/`review` 包含 Seams 与 TDD 四反模式；且仓库 `.agents/skills/` 与 `skills/` SHA-256 完全一致
+
+### Requirement: 跨宿主可选 L1 Git pre-commit 护栏（绝不覆盖用户既有钩子）
+`specrule git-guard <install|uninstall|status>` MUST 通过可幂等卸载的托管标记段为普通 Git 仓库安装跨平台 `pre-commit` 守卫（拦截提交 `specrule/changes/*/.probes/*`、`docs/plans/*`、`openspec/changes/*`、`specrule/.stores/*` 与 `specrule/stores.lock`），遇 Husky、自定义 `core.hooksPath` 或非 shell 既有 hook MUST 安全跳过并给出提示，绝不覆盖用户脚本。
+
+#### Scenario [S3]: git-guard 安装后真实拦住 .probes 与冲突目录提交且无损保留既有用户钩子
+- **WHEN** 在已有自定义 `#!/bin/sh` `pre-commit` 钩子的仓库执行 `specrule git-guard install`，随后分别暂存并尝试提交 `specrule/changes/c1/.probes/a.test.ts`、`docs/plans/x.md` 及正常 `src/ok.ts`，最后执行 `specrule git-guard uninstall`
+- **THEN** 暂存 `.probes/` 与 `docs/plans/` 的 `git commit` 均被 `pre-commit` 拒绝（退出码非 0），正常 `src/ok.ts` 提交成功；`uninstall` 后仅移除托管段并 100% 保留用户原有 `pre-commit` 内容
+
+#### Scenario [S4]: 遇 Husky、自定义 core.hooksPath 或非 shell 钩子时安全跳过绝不覆盖
+- **WHEN** 仓库配置了 `core.hooksPath`（如 `.husky`）或既有 `pre-commit` 为 `#!/usr/bin/env python3` 时执行 `specrule git-guard install --json`
+- **THEN** 返回明确跳过状态（`skipped`），既有钩子内容字节级不变
+
+### Requirement: Release 流水线 macOS 队列饿死与真实失败权威 fail-closed 分离
+`.github/workflows/release.yml` MUST 保持受支持的 `macos-latest` 镜像并将 macOS 验证拆为独立 Job `verify-macos`（`needs: wait-for-ci`、`ref: ${{ needs.wait-for-ci.outputs.target_sha }}`、执行与 Linux/Windows 等价的完整 `typecheck`/`lint:size`/`lint:cycles`/`build`/`npm test`/`doctor`/`validate` 门禁）；`publish` MUST 依赖 `needs: [verify, verify-macos]` 并在任何打包/发布步骤之前执行权威 fail-closed GitHub API 核验（按当前 `GITHUB_RUN_ATTEMPT` 查询 `/jobs?per_page=100` 且带短暂退避重试）：仅在 `verify` 全绿且 `verify-macos` 为 `success`，或精确唯一匹配到 `status === 'completed' && conclusion === 'cancelled' && !runner_name && steps.length === 0` 且 `total_count <= jobs.length` 时允许发布，并在 `release-notes.md` 诚实披露队列未分配状态；任何真实 `failure`、中途超时/取消（`steps.length > 0` 或存在 `runner_name`）、分页截断、非唯一匹配或 API 错误 MUST 严格 `exit 1` 阻断。
+
+#### Scenario [S1]: release.yml 合法拆分 verify 与 verify-macos 且保持完整 3-OS 覆盖与 0.11.2 版本锁
+- **WHEN** 解析 `.github/workflows/release.yml`、`package.json` 及四份根插件清单
+- **THEN** YAML 解析无错，`verify` 覆盖 `ubuntu-latest`/`windows-latest`、`verify-macos` 覆盖 `macos-latest` 且依赖 `wait-for-ci` 并 checkout `target_sha`，`publish` 声明 `needs: [verify, verify-macos]` 且不使用易丢值的 `outputs.booted`，全部版本号锁死为 `0.11.2`
+
+#### Scenario [S2]: publish 首步权威 API 分类器放行 0 步无 runner 队列取消并严格阻断中途超时、真实失败与分页截断
+- **WHEN** 直接执行嵌入在 `.github/workflows/release.yml` `publish` 首步的 Node 分类脚本，分别输入“精确唯一 0 步空 runner 队列取消”正向载荷与“中途 30m 超时（有 runner/steps）”、“真实 failure”、“分页截断（total_count > jobs.length）”、“非唯一/缺失 job”、“仍 in_progress”五类负向载荷
+- **THEN** 仅正向载荷返回 `STARVED_CONFIRMED`；全部五类负向载荷分别返回 `RETRY:` 或 `FAIL_CLOSED:`，绝不误放行
+
+### Requirement: publish 条件采用 always() 配合最小排队时长防人工短时取消绕过
+`.github/workflows/release.yml` 中 `publish.if` MUST 使用 `always() && needs.verify.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'cancelled')`（禁止使用在上游 `cancelled` 时恒为 `false` 的 `!cancelled()`），同时 `macos_gate` 分类器 MUST 额外校验 `completed_at - created_at >= 600000`（>=10 分钟队列超时），对短时人工取消（如 30 秒）或缺失时间戳严格返回 `FAIL_CLOSED:`。
+
+#### Scenario [S1]: publish.if 使用 always() 而非 !cancelled() 且全仓锁定 0.11.3
+- **WHEN** 解析 `.github/workflows/release.yml` 与全仓版本清单
+- **THEN** `publish.if` 包含 `always() &&` 且不包含 `!cancelled()`，全仓版本锁死为 `0.11.3`
+
+#### Scenario [S2]: macos_gate 放行 15 分钟平台排队取消并严格阻断短时人工取消与无效时间戳
+- **WHEN** 向嵌入的 `macos_gate` Node 分类器分别输入 15m01s（901s）零步无 runner 排队取消载荷，以及 30s 短时人工取消、缺少 `created_at`/`completed_at` 两类负向载荷
+- **THEN** 901s 平台排队取消返回 `STARVED_CONFIRMED`，30s 短时取消与缺失时间戳均返回 `FAIL_CLOSED:`
+
+### Requirement: Fail-Closed macOS Runner-Acquisition Failure Routing in Release Publish Gate
+The release workflow's `publish` job MUST depend solely on `verify` (`needs: [verify]`) so GitHub Actions's infrastructure runner-acquisition cancellation of `verify-macos` cannot silently skip `publish`, and MUST execute a fail-closed polling `macos_gate` first step that polls the GitHub Attempt Jobs API until `verify-macos` completes — proceeding ONLY on `MACOS_PASSED` (`conclusion === "success"`) or `STARVED_CONFIRMED` (`conclusion === "cancelled"`, empty `runner_name`, `0` steps, `queuedMs >= 600000`, complete pagination) and aborting fail-closed on any real macOS failure, mid-run cancel, short cancel, or timeout.
+
+#### Scenario [S6]: Polling macos_gate passes on real macOS success or confirmed starvation and fails closed on every real failure
+- **WHEN** `release.yml`'s `publish` job runs after `verify` succeeds
+- **THEN** `publish.needs` equals `['verify']` (without `!cancelled()` or `verify-macos` skip cascade), and `macos_gate` polls `/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100` returning `MACOS_PASSED` on `conclusion === "success"`, `STARVED_CONFIRMED` on confirmed 10m+ unbooted runnerless cancellation, and `FAIL_CLOSED` on every failure, mid-run cancel, short cancel, or timeout.
+
+### Invariant: 跨进程文件锁严禁在超时或错误时降级为无锁写或误删他人锁；受控契约迁移严禁向纯 `ADDED` 变更开口子，且基线取值必须严格来自 `spec-index.json`；`specrule-forbid` 护栏对未声明该指令的仓库必须 100% 零影响、零误报，对只读 Store 与基线规则必须防篡改 fail-closed。
+
+### Invariant: 确定性安全护栏向后兼容不变量
+
+### Invariant: 确定性安全护栏与向后兼容不变量
+
+### Invariant:
+- 全仓 `src/` 运行时循环依赖数与大小写敏感相对导入错误数 MUST 永久为 `0`（由 `npm run lint:cycles` 在 CI 与 Release 中零依赖强制阻断），且 `.github/workflows/release.yml` 防争抢改造 MUST NOT 删减任何三平台（Ubuntu/macOS/Windows）验收门禁。
+
+### Invariant:
+- `release.yml` 必须在 npm 未配置凭据时优雅跳过 npm 发布而不阻断 GitHub Release，且绝不允许将 `tests/`、`specrule/` 或 `.git/` 打包进 npm tarball；未通过真机 Level-2 实测的 GUI 适配器绝不升格为 `verified`。
+
+### Invariant: 零原生依赖、零循环依赖与确定性安全守恒
+
+### Invariant: 绝不因弹性机制放行任何真实 macOS 失败或中途超时
+
+### Invariant: No Real macOS Test Failure May Ever Bypass Publish Gate

@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Starting with **`v0.8.0`**, SpecRule follows a permanent **`0.n.x` rolling-milestone cadence**: the active `0.11.x` line receives security and regression patches while public CLI, exit-code, hook, and `specrule/` on-disk contracts stay backward-compatible.
+Starting with **`v0.8.0`**, SpecRule follows a permanent **`0.n.x` rolling-milestone cadence**: the active `0.12.x` line receives security and regression patches while public CLI, exit-code, hook, and `specrule/` on-disk contracts stay backward-compatible.
 
 | Version | Supported |
 | :--- | :---: |
-| `0.11.x` | Yes |
-| `< 0.11.0` | No |
+| `0.12.x` | Yes |
+| `< 0.12.0` | No |
 
 ## Reporting a Vulnerability
 

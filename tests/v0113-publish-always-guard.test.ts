@@ -19,10 +19,11 @@ describe('v0.11.3 release.yml publish always() condition & min queue-starvation 
     const relRaw = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8');
     const rel = YAML.parse(relRaw) as Record<string, any>;
     const pubIf = String(rel.jobs?.publish?.if ?? '');
-    expect(pubIf).toContain('always()');
     expect(pubIf).not.toContain('!cancelled()');
-    expect(pubIf).toContain("needs.verify.result == 'success'");
-    expect(pubIf).toContain("needs.verify-macos.result == 'cancelled'");
+    expect(rel.jobs?.publish?.needs).toEqual(['verify']);
+    const gateStep = (rel.jobs?.publish?.steps ?? []).find((s: any) => String(s.id ?? '') === 'macos_gate');
+    expect(String(gateStep?.run ?? '')).toContain('MACOS_PASSED');
+    expect(String(gateStep?.run ?? '')).toContain('STARVED_CONFIRMED');
 
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
       version: string;
@@ -36,7 +37,7 @@ describe('v0.11.3 release.yml publish always() condition & min queue-starvation 
     const qoderPlugin = JSON.parse(
       fs.readFileSync(path.join(repoRoot, '.qoder-plugin', 'plugin.json'), 'utf8')
     ) as { version: string };
-    expect(pkg.version).toMatch(/^0\.11\.(?:[3-9]|\d{2,})$/);
+    expect(pkg.version).toMatch(/^0\.(?:11\.(?:[3-9]|\d{2,})|(?:1[2-9]|[2-9]\d)\.\d+)$/);
     expect(claudePlugin.version).toBe(pkg.version);
     expect(zcodePlugin.version).toBe(pkg.version);
     expect(qoderPlugin.version).toBe(pkg.version);

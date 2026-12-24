@@ -385,9 +385,14 @@ export function createProgram(): Command {
 
   program
     .command('sync [change-id]')
-    .description('Merge delta specs into specrule/specs/ without archiving, or sync configured read-only stores with --stores')
+    .description('Merge delta specs into specrule/specs/, sync stores (--stores), or losslessly split bloated living specs (--split-plan / --split)')
     .option('--stores', 'Sync configured read-only shared spec stores (specrule/.stores & stores.lock)')
-    .option('--dry-run', 'Preview delta merge without modifying living specs')
+    .option('--split-plan <capability>', 'Generate a read-only deterministic lossless split plan for a bloated living spec')
+    .option('--split <capability>', 'Atomically execute a lossless living-spec split plan preserving all contracts and invariants')
+    .option('--plan <file>', 'Path to a split plan JSON file (required with --split)')
+    .option('--max-lines <n>', 'Maximum target living-spec line threshold for --split-plan (default 400)')
+    .option('--allow-oversize', 'Explicitly allow post-split targets exceeding line/invariant hygiene thresholds')
+    .option('--dry-run', 'Preview delta merge or living-spec split without modifying any files')
     .option('--force', 'Ignore delta merge errors')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')

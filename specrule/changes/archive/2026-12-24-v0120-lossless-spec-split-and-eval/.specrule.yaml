@@ -1,0 +1,45 @@
+id: v0120-lossless-spec-split-and-eval
+title: V0120 Lossless Spec Split And Eval
+mode: full
+phase: archive
+createdAt: 2026-12-24T03:00:07.184Z
+updatedAt: 2026-12-24T03:40:07.195Z
+baseSha: 033a0c9be01d5af9d7dc8ddc83cc306e6e660ec4
+baseTree: 95c4acea20c9d52b0841a10c0099f71ef057f602
+verifiedAt: 2026-12-24T03:40:00.329Z
+verifiedFingerprint: 6b75e4d7e764edaa
+verifiedArtifactsFingerprint: 20bd61e5ebc906b2
+verifiedCommandsDigest: f96ebbe610efc43b
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-24T03:09:56.927Z
+  prodFingerprintAtRed: 6aef704185f3ea0c
+  testFiles:
+    - tests/v0120-lossless-spec-split.test.ts
+    - tests/v0120-post-compaction-eval.test.ts
+  failedCount: 1
+probe:
+  probeHash: 002509ad9982d6f6
+  codeFingerprint: 6b75e4d7e764edaa
+  specHash: 3698867a89232601
+  exitCode: 0
+  caseCount: 3
+  assertionCount: 11
+  durationMs: 4572
+  attempts: 1
+  updatedAt: 2026-12-24T03:36:04.720Z
+  probeFiles:
+    - specrule/changes/v0120-lossless-spec-split-and-eval/.probes/__sr_probe_v0120_blind_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0120-lossless-spec-split-and-eval/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 6b75e4d7e764edaa
+  artifactsFingerprint: 20bd61e5ebc906b2
+  updatedAt: 2026-12-24T03:40:04.715Z
+  notes: Verified STRICT change (16 prod file(s), probe 3 cases / 11 assertions PASS).

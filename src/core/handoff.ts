@@ -8,10 +8,13 @@ import { writeFileAtomically } from './atomic-fs.js';
 import { getChangeSummary, listActiveChangeIds } from './change-manager/lifecycle.js';
 import { SpecRuleError } from './errors.js';
 import { computeArtifactsFingerprint, computeWorkspaceFingerprint } from './fingerprint.js';
+import { resolveGitProjectContext, toProjectRelPath } from './git-commits.js';
 import { getChangeDir, toPosixPath } from './paths.js';
 import { computeChangeSpecHash } from './probe-runner/receipt-store.js';
+import { collectActiveGuardrailSummaries } from './spec-guardrails.js';
 import { querySpecContext } from './spec-index.js';
-import { readChangeMetadata } from './validator.js';
+import { extractMentionedPathsFromText } from './spec-index/helpers.js';
+import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
 
 export type VerificationFreshness = 'fresh' | 'stale' | 'unverified';
 
@@ -33,18 +36,78 @@ export interface HandoffSummary {
   probeStatus: string;
   reviewStatus: string;
   invariants: string[];
+  activeGuardrails: string[];
+  contextHint: string;
   nextStep: string;
 }
 
 const FORBIDDEN_HANDOFF_OUT_RE =
   /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|changes\/[^/]+\/(?:\.probes(?:\/|$)|\.specrule\.yaml$))|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
 
+function unescapeGitQuotedPath(quoted: string): string {
+  const inner = quoted.slice(1, -1);
+  const bytes: number[] = [];
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i]!;
+    if (ch === '\\' && i + 1 < inner.length) {
+      const next = inner[i + 1]!;
+      if (next >= '0' && next <= '7' && /^[0-7]{3}/.test(inner.slice(i + 1, i + 4))) {
+        bytes.push(parseInt(inner.slice(i + 1, i + 4), 8));
+        i += 3;
+        continue;
+      }
+      const map: Record<string, number> = {
+        '"': 0x22,
+        '\\': 0x5c,
+        n: 0x0a,
+        r: 0x0d,
+        t: 0x09
+      };
+      if (map[next] !== undefined) {
+        bytes.push(map[next]!);
+        i++;
+        continue;
+      }
+    }
+    const encoded = Buffer.from(ch, 'utf8');
+    for (const b of encoded) bytes.push(b);
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+function parsePorcelainPath(rawLine: string, relPrefix: string): string | null {
+  if (rawLine.length <= 3) return null;
+  const statusXY = rawLine.slice(0, 2);
+  let body = rawLine.slice(3).trim();
+  if (!body) return null;
+  if (statusXY.includes('R') || statusXY.includes('C')) {
+    const arrowIdx = body.lastIndexOf(' -> ');
+    if (arrowIdx !== -1) {
+      body = body.slice(arrowIdx + 4).trim();
+    }
+  }
+  if (body.length >= 2 && body.startsWith('"') && body.endsWith('"')) {
+    body = unescapeGitQuotedPath(body);
+  }
+  const gitRel = toPosixPath(body).replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!gitRel) return null;
+  const projRel = relPrefix ? toProjectRelPath(gitRel, relPrefix) : gitRel;
+  if (!projRel || projRel.startsWith('..') || path.isAbsolute(projRel)) return null;
+  return projRel;
+}
+
 function readGitReadOnlySnapshot(projectRoot: string): {
   branch: string | null;
   dirtyFiles: string[];
+  dirtyPaths: string[];
 } {
   let branch: string | null = null;
   const dirtyFiles: string[] = [];
+  const dirtyPaths: string[] = [];
+  const gitCtx = resolveGitProjectContext(projectRoot);
+  if (!gitCtx.isGit) {
+    return { branch: null, dirtyFiles: [], dirtyPaths: [] };
+  }
   try {
     const b = execFileSync('git', ['branch', '--show-current'], {
       cwd: projectRoot,
@@ -53,7 +116,7 @@ function readGitReadOnlySnapshot(projectRoot: string): {
     }).trim();
     branch = b || '(detached HEAD)';
   } catch {
-    return { branch: null, dirtyFiles: [] };
+    return { branch: null, dirtyFiles: [], dirtyPaths: [] };
   }
   try {
     const raw = execFileSync('git', ['-c', 'core.quotepath=false', 'status', '--porcelain'], {
@@ -62,10 +125,52 @@ function readGitReadOnlySnapshot(projectRoot: string): {
       stdio: ['ignore', 'pipe', 'ignore']
     });
     for (const line of raw.split(/\r?\n/)) {
-      if (line.trim()) dirtyFiles.push(line.trim());
+      if (!line.trim()) continue;
+      dirtyFiles.push(line.trim());
+      const p = parsePorcelainPath(line, gitCtx.relPrefix);
+      if (p) dirtyPaths.push(p);
     }
   } catch {}
-  return { branch, dirtyFiles: dirtyFiles.slice(0, 30) };
+  return {
+    branch,
+    dirtyFiles: dirtyFiles.slice(0, 30),
+    dirtyPaths: Array.from(new Set(dirtyPaths)).slice(0, 20)
+  };
+}
+
+function collectFocusContextTargets(
+  projectRoot: string,
+  dirtyPaths: string[],
+  targetId: string
+): string[] {
+  const focus = new Set<string>(
+    dirtyPaths.filter((p) => !p.startsWith('specrule/'))
+  );
+  if (targetId) {
+    const changeDir = getChangeDir(projectRoot, targetId);
+    for (const cap of listDeltaSpecCapabilities(changeDir)) {
+      focus.add(cap);
+      const deltaPath = path.join(changeDir, 'specs', cap, 'spec.md');
+      if (fs.existsSync(deltaPath)) {
+        try {
+          for (const mp of extractMentionedPathsFromText(fs.readFileSync(deltaPath, 'utf8'))) {
+            focus.add(mp);
+          }
+        } catch {}
+      }
+    }
+    for (const doc of ['proposal.md', 'spec.md']) {
+      const docAbs = path.join(changeDir, doc);
+      if (fs.existsSync(docAbs)) {
+        try {
+          for (const mp of extractMentionedPathsFromText(fs.readFileSync(docAbs, 'utf8'))) {
+            focus.add(mp);
+          }
+        } catch {}
+      }
+    }
+  }
+  return Array.from(focus).slice(0, 20);
 }
 
 export function buildHandoffSummary(
@@ -75,10 +180,6 @@ export function buildHandoffSummary(
 ): HandoffSummary {
   const activeChanges = listActiveChangeIds(projectRoot);
   const gitSnap = readGitReadOnlySnapshot(projectRoot);
-  const ctx = querySpecContext(projectRoot, [], { lang, maxLines: 25 });
-  const invariants = ctx.matchedSpecs
-    .flatMap((m) => m.invariants.slice(0, 2).map((inv) => `[${m.capability}] ${inv}`))
-    .slice(0, 8);
 
   let targetId = requestedChangeId?.trim() || '';
   if (targetId) {
@@ -88,6 +189,33 @@ export function buildHandoffSummary(
   } else if (activeChanges.length === 1) {
     targetId = activeChanges[0]!;
   }
+
+  const focusPaths = collectFocusContextTargets(projectRoot, gitSnap.dirtyPaths, targetId);
+  let ctx = querySpecContext(projectRoot, focusPaths, { lang, maxLines: 40 });
+  // Never drop to zero invariants when dirty files (e.g., README.md) do not match a specific living spec
+  if (focusPaths.length > 0 && ctx.matchedSpecs.length === 0) {
+    ctx = querySpecContext(projectRoot, [], { lang, maxLines: 40 });
+  }
+  const invariants = ctx.matchedSpecs
+    .flatMap((m) => m.invariants.slice(0, 3).map((inv) => `[${m.capability}] ${inv}`))
+    .slice(0, 12);
+  const matchedCaps = new Set(ctx.matchedSpecs.map((m) => m.capability));
+  // Surface BOTH matched-capability guardrails AND global scope-free guardrails across all living specs
+  const allGuardrails = collectActiveGuardrailSummaries(projectRoot);
+  const relevantGuardrails = allGuardrails.filter(
+    (g) => matchedCaps.size === 0 || matchedCaps.has(g.capability) || g.scopes.length === 0
+  );
+  const activeGuardrails = relevantGuardrails
+    .map((g) => {
+      const scope = g.scopes.length > 0 ? ` in ${g.scopes.join(',')}` : '';
+      return `[${g.kind}:${g.capability}] /${g.pattern}/${g.flags}${scope} — ${g.reason}`;
+    })
+    .slice(0, 8);
+  const formatHintArg = (p: string) => (/[\s"'`]/.test(p) ? JSON.stringify(p) : p);
+  const contextHint =
+    focusPaths.length > 0
+      ? `specrule context ${focusPaths.slice(0, 5).map(formatHintArg).join(' ')}`
+      : 'specrule context';
 
   if (!targetId) {
     const nextStep =
@@ -107,6 +235,8 @@ export function buildHandoffSummary(
       probeStatus: 'n/a',
       reviewStatus: 'n/a',
       invariants,
+      activeGuardrails,
+      contextHint,
       nextStep
     };
   }
@@ -158,6 +288,8 @@ export function buildHandoffSummary(
     probeStatus,
     reviewStatus,
     invariants,
+    activeGuardrails,
+    contextHint,
     nextStep: summary.recommendedNext
   };
 }
@@ -187,7 +319,17 @@ export function renderHandoffMarkdown(
     );
   }
 
-  lines.push(`- **${isZh ? '建议下一步' : 'Next Step'}**: ${summary.nextStep}`);
+  lines.push(
+    `- **${isZh ? '建议下一步' : 'Next Step'}**: ${summary.nextStep}`,
+    `- **${isZh ? '上下文雷达命令' : 'Context Radar'}**: \`${summary.contextHint}\``
+  );
+
+  if (summary.activeGuardrails.length > 0) {
+    lines.push('', isZh ? '## 生效中的活规范护栏' : '## Active Living-Spec Guardrails');
+    for (const g of summary.activeGuardrails) {
+      lines.push(`- ${g}`);
+    }
+  }
 
   if (summary.invariants.length > 0) {
     lines.push('', isZh ? '## 必须守住的活规范不变量' : '## Living-Spec Invariants (MUST Preserve)');
