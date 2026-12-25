@@ -1,0 +1,31 @@
+id: v0130-c1-crucible-battle-fixes
+title: "Crucible Battlegrounds 1-3 fixes: MCP JSON error unwrapping, bytecode
+  filter, Python body tags & Java inline assert"
+mode: full
+phase: archive
+createdAt: 2026-12-25T06:55:25.895Z
+updatedAt: 2026-12-25T07:04:58.449Z
+baseSha: b445431ef65145c236f0c2152a0ae6790837af9e
+baseTree: 5751521bcd77deb6607ede02c6fad988e464c36c
+verifiedAt: 2026-12-25T07:03:55.271Z
+verifiedFingerprint: b0e7385102c5785c
+verifiedArtifactsFingerprint: 31d7daf80e57db6c
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-25T06:56:16.497Z
+  prodFingerprintAtRed: b8b7336b2ce2ebfa
+  testFiles:
+    - tests/v0130-c1-crucible-battle-fixes.test.ts
+  failedCount: 4
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: b0e7385102c5785c
+  artifactsFingerprint: 31d7daf80e57db6c
+  updatedAt: 2026-12-25T07:04:53.499Z
+  notes: Helium 2-round red-team audit GO (src/target & src/obj safe, zero phantom
+    { assert } counts, MCP code unwrapping verified) + 97/97 suites green

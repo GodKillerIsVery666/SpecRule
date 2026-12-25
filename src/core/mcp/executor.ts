@@ -126,25 +126,71 @@ function parseTrailingJsonObject(raw: string): Record<string, unknown> | null {
   return null;
 }
 
+const SAFE_ERR_CODE_RE = /^[A-Z][A-Z0-9_]{1,64}$/;
+
 function extractCliErrorCode(parsed: Record<string, unknown> | null, rawText: string): string {
   const errObj = parsed?.error;
   if (
     errObj &&
     typeof errObj === 'object' &&
-    typeof (errObj as Record<string, unknown>).code === 'string'
+    typeof (errObj as Record<string, unknown>).code === 'string' &&
+    SAFE_ERR_CODE_RE.test(((errObj as Record<string, unknown>).code as string).trim())
   ) {
-    return (errObj as Record<string, unknown>).code as string;
+    return ((errObj as Record<string, unknown>).code as string).trim();
   }
-  const m = rawText.match(/\b([A-Z][A-Z0-9_]{3,40})\b/);
-  if (
-    m &&
-    /(?:REQUIRED|INVALID|DENIED|TAMPER|CONFLICT|VIOLATION|UNTRUSTED|TIMEOUT|NOT_FOUND|BLOCKED|ESCALAT|SHRINK|BLOAT)/.test(
-      m[1]!
-    )
-  ) {
-    return m[1]!;
+  if (typeof parsed?.code === 'string' && SAFE_ERR_CODE_RE.test(parsed.code.trim())) {
+    return parsed.code.trim();
+  }
+  if (parsed?.strictProbeRequired === true) return 'PROBE_EVIDENCE_REQUIRED';
+  if (parsed?.escalated === true) return 'QUICK_ESCALATION_REQUIRED';
+  if (parsed?.boundaryCheckRequired === true) return 'QUICK_BOUNDARY_CHECK_REQUIRED';
+
+  for (const m of rawText.matchAll(/\b([A-Z][A-Z0-9_]{3,40})\b/g)) {
+    const tok = m[1]!;
+    if (
+      tok.includes('_') &&
+      /(?:REQUIRED|INVALID|DENIED|TAMPER|CONFLICT|VIOLATION|UNTRUSTED|TIMEOUT|NOT_FOUND|BLOCKED|ESCALAT|SHRINK|BLOAT)/.test(
+        tok
+      )
+    ) {
+      return tok;
+    }
   }
   return 'E_CHILD_FAILED';
+}
+
+function extractCliErrorMessage(
+  parsed: Record<string, unknown> | null,
+  errCode: string,
+  rawOut: string,
+  rawErr: string,
+  exitCode: number | null
+): string {
+  const errObj = parsed?.error;
+  if (
+    errObj &&
+    typeof errObj === 'object' &&
+    typeof (errObj as Record<string, unknown>).message === 'string' &&
+    ((errObj as Record<string, unknown>).message as string).trim()
+  ) {
+    return ((errObj as Record<string, unknown>).message as string).trim();
+  }
+  if (Array.isArray(parsed?.reasons)) {
+    const joined = parsed.reasons
+      .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+      .join('; ');
+    if (joined) return joined;
+  }
+  if (typeof parsed?.message === 'string' && parsed.message.trim()) {
+    return parsed.message.trim();
+  }
+  if (typeof parsed?.next === 'string' && parsed.next.trim()) {
+    return `${errCode}: ${parsed.next.trim()}`;
+  }
+  if (parsed) {
+    return `${errCode}: SpecRule CLI gate stopped with exit code ${String(exitCode ?? 1)}.`;
+  }
+  return rawErr.trim() || rawOut.trim() || `SpecRule CLI exited with code ${String(exitCode)}`;
 }
 
 export class McpToolExecutor {
@@ -561,12 +607,7 @@ export class McpToolExecutor {
 
         const combined = `${rawOut}\n${rawErr}`.trim();
         const errCode = extractCliErrorCode(parsed, combined);
-        const errMessage =
-          parsed?.error &&
-          typeof parsed.error === 'object' &&
-          typeof (parsed.error as Record<string, unknown>).message === 'string'
-            ? ((parsed.error as Record<string, unknown>).message as string)
-            : rawErr.trim() || rawOut.trim() || `SpecRule CLI exited with code ${String(code)}`;
+        const errMessage = extractCliErrorMessage(parsed, errCode, rawOut, rawErr, code);
 
         resolve(
           makeToolError(errCode, errMessage, {

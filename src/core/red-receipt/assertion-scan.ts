@@ -220,7 +220,7 @@ export function stripStringsForAssertionScan(
 }
 
 export const SHARED_MULTI_LANG_ASSERT_PATTERN_SOURCE =
-  '(?:(?:^|:)\\s*assert(?:\\s+|\\()|(?<!\\.\\s*)(?<![.\\w$])expect(?:\\.(?:assertions|hasAssertions|soft|poll|unreachable|extend))?\\s*\\(|\\bself\\.assert\\w*\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])assert(?:\\.\\w+)?\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])(?:assertEquals|assertNotEquals|assertTrue|assertFalse|assertNull|assertNotNull|assertSame|assertNotSame|assertArrayEquals|assertIterableEquals|assertLinesMatch|assertThrows(?:[A-Z]\\w*)?|assertDoesNotThrow|assertAll|assertTimeout(?:Preemptively)?|assertThat)\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])verify\\s*\\((?:[^();]|(?:\\([^()]*\\)))+\\)\\s*\\.\\s*[A-Za-z_]\\w*\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])verify(?:NoInteractions|NoMoreInteractions)\\s*\\(|\\bMockito\\.verify(?:NoInteractions|NoMoreInteractions)?\\s*\\(|\\.Should\\s*\\(\\s*\\)\\s*\\.\\w+|\\bthrow\\s+new\\s+(?:java\\.lang\\.)?AssertionError\\s*\\(|\\b(?:debug_)?assert(?:_eq|_ne)?!\\s*\\(|\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\\s*\\(|\\b(?:require|assert)\\.\\w+\\s*\\(|\\bpytest\\.raises\\s*\\(|\\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\\w+)?\\s*\\(|\\b(?:Assert|Assertions)\\.\\w+\\s*\\()';
+  '(?:(?:^|[:;{}])\\s*assert(?:\\s+(?![},;:=)\\]]|(?:from|as)\\b)|\\()|(?<!\\.\\s*)(?<![.\\w$])expect(?:\\.(?:assertions|hasAssertions|soft|poll|unreachable|extend))?\\s*\\(|\\bself\\.assert\\w*\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])assert(?:\\.\\w+)?\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])(?:assertEquals|assertNotEquals|assertTrue|assertFalse|assertNull|assertNotNull|assertSame|assertNotSame|assertArrayEquals|assertIterableEquals|assertLinesMatch|assertThrows(?:[A-Z]\\w*)?|assertDoesNotThrow|assertAll|assertTimeout(?:Preemptively)?|assertThat)\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])verify\\s*\\((?:[^();]|(?:\\([^()]*\\)))+\\)\\s*\\.\\s*[A-Za-z_]\\w*\\s*\\(|(?<!\\.\\s*)(?<![.\\w$])verify(?:NoInteractions|NoMoreInteractions)\\s*\\(|\\bMockito\\.verify(?:NoInteractions|NoMoreInteractions)?\\s*\\(|\\.Should\\s*\\(\\s*\\)\\s*\\.\\w+|\\bthrow\\s+new\\s+(?:java\\.lang\\.)?AssertionError\\s*\\(|\\b(?:debug_)?assert(?:_eq|_ne)?!\\s*\\(|\\bt\\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\\s*\\(|\\b(?:require|assert)\\.\\w+\\s*\\(|\\bpytest\\.raises\\s*\\(|\\b(?:EXPECT|ASSERT|TEST_ASSERT|REQUIRE|CHECK)(?:_\\w+)?\\s*\\(|\\b(?:Assert|Assertions)\\.\\w+\\s*\\()';
 
 const MULTI_LANG_ASSERT_COUNT_RE = new RegExp(SHARED_MULTI_LANG_ASSERT_PATTERN_SOURCE, 'gm');
 
@@ -416,8 +416,8 @@ export function extractAssertionTokens(
     let stmtStart = hit.start;
     const matchSlice = stringMasked.slice(hit.start, hit.end);
 
-    // Trim leading `:` / whitespace captured by `(?:^|:)\s*assert`
-    while (stmtStart < hit.end && /[\s:]/.test(commentStripped[stmtStart]!)) {
+    // Trim leading `:`, `;`, `{`, `}` / whitespace captured by `(?:^|[:;{}])\s*assert`
+    while (stmtStart < hit.end && /[\s:;{}]/.test(commentStripped[stmtStart]!)) {
       stmtStart++;
     }
     // Include receiver identifier for FluentAssertions `.Should().X`

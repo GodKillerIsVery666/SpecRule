@@ -130,6 +130,7 @@ export function finalizeStrictTierFinish(ctx: FinishArchiveContext): void {
           {
             ...result,
             finished: false,
+            code: 'PROBE_EVIDENCE_REQUIRED',
             strictProbeRequired: true,
             reviewBriefPath: relBrief,
             plan,

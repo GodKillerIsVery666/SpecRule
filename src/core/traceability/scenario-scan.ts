@@ -333,23 +333,29 @@ function extractPythonDocstringTags(
     return [];
   };
 
-  // Inline single-line body: `def test_x(): """[S1]"""`
+  // Inline single-line body: `def test_x(): """[S1]"""` (or trailing `# [S1]` comment on def line)
   const inlineAfterColon = lines[sigEndIdx]!.slice(colonCol + 1).trim();
   if (inlineAfterColon && !inlineAfterColon.startsWith('#')) {
     return parseStringLiteralFrom(sigEndIdx, inlineAfterColon);
   }
 
-  // Multi-line body: skip blank & `#` comment lines until the FIRST logical statement
+  // Multi-line body: collect leading indented `# [Sn]` / `@spec Sn` comments BEFORE the first
+  // logical statement, plus syntax-position docstring if the first statement is a docstring.
+  const leadingCommentTags: string[] = [];
   const maxBodyScan = Math.min(lines.length - 1, sigEndIdx + 40);
   for (let row = sigEndIdx + 1; row <= maxBodyScan; row++) {
     const raw = lines[row]!;
     const trimmed = raw.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (!trimmed) continue;
     const indent = leadingIndentWidth(raw);
-    if (indent <= defIndent) return [];
-    return parseStringLiteralFrom(row, trimmed);
+    if (indent <= defIndent) return leadingCommentTags;
+    if (trimmed.startsWith('#')) {
+      leadingCommentTags.push(...extractTags(trimmed));
+      continue;
+    }
+    return [...leadingCommentTags, ...parseStringLiteralFrom(row, trimmed)];
   }
-  return [];
+  return leadingCommentTags;
 }
 
 /**
