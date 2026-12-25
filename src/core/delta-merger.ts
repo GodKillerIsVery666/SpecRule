@@ -1,5 +1,13 @@
 import type { MergeDeltaResult, ParsedLivingSpec, SpecRequirement } from '../types.js';
-import { computeFencedLineMask } from './markdown-fence.js';
+import {
+  computeFencedLineMask,
+  maskMarkdownCodeForInlineDirectives
+} from './markdown-fence.js';
+import { isTestSourcePath } from './review-planner/risk-rules.js';
+import {
+  extractGuardrailRulesFromMarkdown,
+  type ParsedGuardrailRule
+} from './spec-guardrails-parser.js';
 import {
   normalizeRequirementKey,
   parseDeltaSpec,
@@ -22,7 +30,7 @@ export interface MergeDeltaOptions {
 }
 
 function normalizeBodyForCompare(body: string): string {
-  return body
+  return stripTransientContractDirectivesOutsideFences(body)
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((line) => line.trimEnd())
@@ -141,6 +149,120 @@ function deduplicateInvariantHeadings(markdown: string): string {
     }
   }
   return compacted.join('\n').trimEnd() + '\n';
+}
+
+function guardrailCanonicalKey(rule: ParsedGuardrailRule): string {
+  const normFlags = [...new Set(rule.flags.split(''))].sort().join('');
+  const normScopes = [...rule.scopes].sort().join(',');
+  return `${rule.kind}|${rule.pattern}|${normFlags}|${normScopes}`;
+}
+
+function extractStandaloneContractsCommentPaths(markdown: string): string[] {
+  const cleaned = maskMarkdownCodeForInlineDirectives(markdown);
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  for (const m of cleaned.matchAll(/<!--\s*specrule-contracts\s*:\s*([^>]+)-->/gi)) {
+    for (const part of (m[1] ?? '').split(/[,\s]+/)) {
+      const token = part
+        .trim()
+        .replace(/^`|`$/g, '')
+        .replace(/\\/g, '/')
+        .replace(/^\.\//, '');
+      if (token && isTestSourcePath(token) && !seen.has(token)) {
+        seen.add(token);
+        paths.push(token);
+      }
+    }
+  }
+  return paths;
+}
+
+function buildEqualLengthCodeMask(normalized: string): string {
+  const lines = normalized.split('\n');
+  const { mask } = computeFencedLineMask(lines);
+  const blockMasked = lines
+    .map((line, i) =>
+      mask[i] || /^(?: {0,3}>[ \t]?)*(?: {4,}|\t)/.test(line) ? ' '.repeat(line.length) : line
+    )
+    .join('\n');
+
+  let out = '';
+  let i = 0;
+  while (i < blockMasked.length) {
+    if (blockMasked[i] === '\\' && i + 1 < blockMasked.length && blockMasked[i + 1] === '`') {
+      out += '\\`';
+      i += 2;
+      continue;
+    }
+    if (blockMasked[i] === '`') {
+      let tickLen = 0;
+      while (i + tickLen < blockMasked.length && blockMasked[i + tickLen] === '`') tickLen++;
+      const delim = '`'.repeat(tickLen);
+      const paraBreak = blockMasked.indexOf('\n\n', i + tickLen);
+      const limit = paraBreak === -1 ? blockMasked.length : paraBreak;
+      let search = i + tickLen;
+      let closeIdx = -1;
+      while (search < limit) {
+        const hit = blockMasked.indexOf(delim, search);
+        if (hit === -1 || hit >= limit) break;
+        const prevTick = hit > 0 && blockMasked[hit - 1] === '`';
+        const nextTick = hit + tickLen < blockMasked.length && blockMasked[hit + tickLen] === '`';
+        if (!prevTick && !nextTick) {
+          closeIdx = hit;
+          break;
+        }
+        search = hit + 1;
+      }
+      if (closeIdx !== -1) {
+        const end = closeIdx + tickLen;
+        for (let k = i; k < end; k++) {
+          out += blockMasked[k] === '\n' ? '\n' : ' ';
+        }
+        i = end;
+        continue;
+      }
+      out += delim;
+      i += tickLen;
+      continue;
+    }
+    out += blockMasked[i]!;
+    i++;
+  }
+  return out;
+}
+
+function stripTransientContractDirectivesOutsideFences(markdown: string): string {
+  const normalized = markdown.replace(/\r\n/g, '\n');
+  const equalMask = buildEqualLengthCodeMask(normalized);
+  const ranges: Array<[number, number]> = [];
+  const re = /<!--\s*specrule-(?:migrate|retire)-contract\s*:[\s\S]*?-->/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(equalMask)) !== null) {
+    let start = m.index;
+    let end = m.index + m[0].length;
+    // Remove entire line cleanly when the directive occupied its own line(s)
+    const lineStart = normalized.lastIndexOf('\n', start - 1) + 1;
+    const nextNl = normalized.indexOf('\n', end);
+    const lineEnd = nextNl === -1 ? normalized.length : nextNl;
+    if (
+      normalized.slice(lineStart, start).trim() === '' &&
+      normalized.slice(end, lineEnd).trim() === ''
+    ) {
+      start = lineStart;
+      end = nextNl === -1 ? lineEnd : nextNl + 1;
+    }
+    ranges.push([start, end]);
+  }
+  if (ranges.length === 0) return `${normalized.trimEnd()}\n`;
+  let rebuilt = '';
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    if (start < cursor) continue;
+    rebuilt += normalized.slice(cursor, start);
+    cursor = end;
+  }
+  rebuilt += normalized.slice(cursor);
+  return `${rebuilt.trimEnd()}\n`;
 }
 
 /**
@@ -319,15 +441,80 @@ export function mergeDeltaSpec(
     );
   }
 
+  // Fail-closed validation of all specrule-forbid / specrule-require directives in delta spec
+  // (reusing the single canonical parser in spec-guardrails-parser.ts).
+  const deltaGuardrails = extractGuardrailRulesFromMarkdown(capabilityName, deltaMarkdown);
+  let hasInvalidDeltaGuardrail = false;
+  for (const rule of deltaGuardrails) {
+    if (rule.invalidReason || !rule.regex) {
+      hasInvalidDeltaGuardrail = true;
+      errors.push(
+        `Invalid specrule-${rule.kind} directive in delta spec "${capabilityName}": ${rule.invalidReason ?? 'failed to compile regex'}`
+      );
+    }
+  }
+  if (hasInvalidDeltaGuardrail) {
+    return {
+      mergedMarkdown: baseMarkdown ?? '',
+      stats: unchanged > 0 ? { ...stats, unchanged } : stats,
+      warnings,
+      errors
+    };
+  }
+
   const mergedInvariants = [...(spec.invariants ?? []), ...(delta.invariants ?? [])];
 
-  const mergedMarkdown = deduplicateInvariantHeadings(
-    renderLivingSpec({
-      ...spec,
-      requirements,
-      ...(mergedInvariants.length > 0 ? { invariants: mergedInvariants } : {})
-    })
+  let mergedMarkdown = stripTransientContractDirectivesOutsideFences(
+    deduplicateInvariantHeadings(
+      renderLivingSpec({
+        ...spec,
+        requirements,
+        ...(mergedInvariants.length > 0 ? { invariants: mergedInvariants } : {})
+      })
+    )
   );
+
+  // Preserve & idempotently union all valid guardrails (existing base + delta) and specrule-contracts
+  const baseGuardrails = baseMarkdown
+    ? extractGuardrailRulesFromMarkdown(capabilityName, baseMarkdown)
+    : [];
+  const existingRenderedGuardrails = extractGuardrailRulesFromMarkdown(
+    capabilityName,
+    mergedMarkdown
+  );
+  const existingGuardrailKeys = new Set<string>(
+    existingRenderedGuardrails
+      .filter((r) => !r.invalidReason && r.regex)
+      .map(guardrailCanonicalKey)
+  );
+  const directivesToAppend: string[] = [];
+  for (const rule of [...baseGuardrails, ...deltaGuardrails]) {
+    if (rule.invalidReason || !rule.regex) continue;
+    const key = guardrailCanonicalKey(rule);
+    if (existingGuardrailKeys.has(key)) continue;
+    existingGuardrailKeys.add(key);
+    directivesToAppend.push(rule.rawDirective);
+  }
+
+  const existingContractPaths = new Set<string>(
+    extractStandaloneContractsCommentPaths(mergedMarkdown)
+  );
+  const missingContracts: string[] = [];
+  for (const p of [
+    ...(baseMarkdown ? extractStandaloneContractsCommentPaths(baseMarkdown) : []),
+    ...extractStandaloneContractsCommentPaths(deltaMarkdown)
+  ]) {
+    if (existingContractPaths.has(p)) continue;
+    existingContractPaths.add(p);
+    missingContracts.push(p);
+  }
+  if (missingContracts.length > 0) {
+    directivesToAppend.push(`<!-- specrule-contracts: ${missingContracts.join(', ')} -->`);
+  }
+
+  if (directivesToAppend.length > 0) {
+    mergedMarkdown = `${mergedMarkdown.trimEnd()}\n\n${directivesToAppend.join('\n')}\n`;
+  }
 
   return {
     mergedMarkdown,

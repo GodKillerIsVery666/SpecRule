@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import type { MergeDeltaStats } from '../../types.js';
@@ -16,9 +18,9 @@ import {
   getSpecRuleRoot,
   toPosixPath
 } from '../paths.js';
-import { computeChangeSpecHash, detectProjectProbeLang, probeFileHint, verifyProbeReceiptConsistency } from '../probe-runner.js';
+import { evaluateFreshProbeReceipt } from '../probe-runner/receipt-store.js';
 import { verifyRedReceiptAtGreen } from '../red-receipt.js';
-import { compareReviewTier, computeReviewPlan, isHostPytestAvailable, PYTHON_NO_PYTEST_PROBE_HINT } from '../review-planner.js';
+import { computeReviewPlan } from '../review-planner.js';
 import { checkForbidGuardrails, checkLivingContractIntegrity, updateSpecIndex } from '../spec-index.js';
 import { parseEvidenceStatus, parseTasks } from '../spec-parser.js';
 import { scanScenarioTraceability } from '../traceability.js';
@@ -97,30 +99,66 @@ interface RollbackSnapshot {
   previousContent: string | null;
 }
 
+interface SpecWriteBackupResult {
+  snapshots: RollbackSnapshot[];
+  backupRoot: string | null;
+}
+
+function ensureSafeTempPrivateDir(dirPath: string): void {
+  fs.mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+  const lst = fs.lstatSync(dirPath);
+  if (lst.isSymbolicLink() || !lst.isDirectory()) {
+    throw new Error(`Refusing symlink or non-directory temp backup path: ${dirPath}`);
+  }
+  if (typeof process.getuid === 'function' && lst.uid !== process.getuid()) {
+    throw new Error(`Refusing temp backup dir not owned by current user: ${dirPath}`);
+  }
+}
+
 function applySpecWritesWithBackup(
   projectRoot: string,
   changeId: string,
   planned: PlannedSpecWrite[],
   createDiskBackup: boolean
-): RollbackSnapshot[] {
+): SpecWriteBackupResult {
   const snapshots: RollbackSnapshot[] = [];
-  const backupStamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupRoot = path.join(
-    getSpecRuleRoot(projectRoot),
-    '.backup',
-    `${backupStamp}-${changeId}`
-  );
+  let backupRoot: string | null = null;
+  const ensureTempBackupRoot = (): string => {
+    if (backupRoot) return backupRoot;
+    const uidTag = typeof process.getuid === 'function' ? String(process.getuid()) : 'local';
+    const baseRoot = path.join(os.tmpdir(), `specrule-backups-${uidTag}`);
+    ensureSafeTempPrivateDir(baseRoot);
+    const repoHash = crypto
+      .createHash('sha256')
+      .update(path.resolve(projectRoot))
+      .digest('hex')
+      .slice(0, 16);
+    const parentRoot = path.join(baseRoot, repoHash);
+    ensureSafeTempPrivateDir(parentRoot);
+    const safePrefix = `${changeId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40)}-`;
+    backupRoot = fs.mkdtempSync(path.join(parentRoot, safePrefix));
+    if (process.platform !== 'win32') {
+      try {
+        fs.chmodSync(backupRoot, 0o700);
+      } catch {
+        // Best-effort permission hardening
+      }
+    }
+    return backupRoot;
+  };
 
-  for (const write of planned) {
+  for (let idx = 0; idx < planned.length; idx++) {
+    const write = planned[idx]!;
     const previousContent = fs.existsSync(write.targetPath)
       ? fs.readFileSync(write.targetPath, 'utf8')
       : null;
     snapshots.push({ targetPath: write.targetPath, previousContent });
 
     if (createDiskBackup && previousContent !== null) {
-      const backupFile = path.join(backupRoot, `${write.capability}.spec.md`);
-      fs.mkdirSync(path.dirname(backupFile), { recursive: true });
-      fs.writeFileSync(backupFile, previousContent, 'utf8');
+      const rootDir = ensureTempBackupRoot();
+      const safeCap = write.capability.replace(/[^A-Za-z0-9._\u4e00-\u9fff-]/g, '_');
+      const backupFile = path.join(rootDir, `${idx}-${safeCap}.spec.md`);
+      fs.writeFileSync(backupFile, previousContent, { encoding: 'utf8', mode: 0o600 });
     }
   }
 
@@ -129,14 +167,26 @@ function applySpecWritesWithBackup(
       writeFileAtomically(write.targetPath, write.content);
     }
   } catch (err) {
-    rollbackSpecWrites(snapshots);
+    const rolledBack = rollbackSpecWrites(snapshots);
+    if (rolledBack && backupRoot) {
+      try {
+        fs.rmSync(backupRoot, { recursive: true, force: true });
+      } catch {
+        // Best-effort cleanup
+      }
+    } else if (!rolledBack && backupRoot) {
+      throw new Error(
+        `${err instanceof Error ? err.message : String(err)} (rollback incomplete; disk backup preserved at ${backupRoot})`
+      );
+    }
     throw err;
   }
 
-  return snapshots;
+  return { snapshots, backupRoot };
 }
 
-function rollbackSpecWrites(snapshots: RollbackSnapshot[]): void {
+function rollbackSpecWrites(snapshots: RollbackSnapshot[]): boolean {
+  let ok = true;
   for (const snap of snapshots) {
     try {
       if (snap.previousContent === null) {
@@ -147,9 +197,10 @@ function rollbackSpecWrites(snapshots: RollbackSnapshot[]): void {
         writeFileAtomically(snap.targetPath, snap.previousContent);
       }
     } catch {
-      // Best-effort rollback
+      ok = false;
     }
   }
+  return ok;
 }
 
 export function archiveChange(
@@ -280,18 +331,14 @@ export function archiveChange(
     if (archivePlan.computedTier === 'strict' && meta.review) {
       const recTier = meta.review.tier ?? 'strict';
       const probe = meta.probe;
-      const receiptSync = verifyProbeReceiptConsistency(projectRoot, changeDir, probe, config);
-      const currentSpecHash = computeChangeSpecHash(changeDir);
-      const probeMatchesFp =
-        receiptSync.ok &&
-        Boolean(probe) &&
-        probe?.codeFingerprint === currentFingerprint &&
-        probe.caseCount >= 2 &&
-        probe.assertionCount >= 2;
-      const probePassed =
-        probeMatchesFp &&
-        probe?.exitCode === 0 &&
-        (!probe.specHash || probe.specHash === currentSpecHash);
+      const probeEval = evaluateFreshProbeReceipt(
+        projectRoot,
+        changeDir,
+        probe,
+        config,
+        currentFingerprint
+      );
+      const { receiptSync, matchesFingerprint: probeMatchesFp, passed: probePassed } = probeEval;
       const probeAdjudicated =
         probeMatchesFp &&
         probe?.exitCode !== 0 &&
@@ -417,10 +464,13 @@ export function archiveChange(
   let postArchiveValidation: { valid: boolean; errors: string[] } | undefined;
 
   if (!options.dryRun) {
-    const snapshots =
+    const writeOutcome =
       plannedWrites.length > 0
         ? applySpecWritesWithBackup(projectRoot, changeId, plannedWrites, true)
-        : [];
+        : { snapshots: [], backupRoot: null };
+    const { snapshots, backupRoot } = writeOutcome;
+    const metaFilePath = path.join(changeDir, CHANGE_META_FILE);
+    const prevMetaRaw = fs.existsSync(metaFilePath) ? fs.readFileSync(metaFilePath, 'utf8') : null;
 
     try {
       const archiveNow = new Date().toISOString();
@@ -457,10 +507,7 @@ export function archiveChange(
       }
       meta.phase = 'archive';
       meta.updatedAt = new Date().toISOString();
-      writeFileAtomically(
-        path.join(changeDir, CHANGE_META_FILE),
-        YAML.stringify(meta, { indent: 2 })
-      );
+      writeFileAtomically(metaFilePath, YAML.stringify(meta, { indent: 2 }));
 
       // Update active living-spec radar index (`specrule/spec-index.json`) before moving changeDir
       if (plannedWrites.length > 0) {
@@ -478,24 +525,49 @@ export function archiveChange(
         }
       }
 
-      // Clean up ephemeral review helpers (.probes/, .reviewed-snapshot.json, .close-warned) before archiving
-      const probesDir = path.join(changeDir, '.probes');
-      if (fs.existsSync(probesDir)) {
-        fs.rmSync(probesDir, { recursive: true, force: true });
+      fs.mkdirSync(archiveRoot, { recursive: true });
+      fs.renameSync(changeDir, targetArchiveDir);
+      deleteChangeBaselineAnchor(projectRoot, changeId);
+
+      // Clean up ephemeral review helpers AFTER rename succeeds so EBUSY rollback preserves `.probes/` intact
+      const archivedProbesDir = path.join(targetArchiveDir, '.probes');
+      if (fs.existsSync(archivedProbesDir)) {
+        fs.rmSync(archivedProbesDir, { recursive: true, force: true });
       }
       for (const tempFile of [REVIEWED_SNAPSHOT_FILE, '.close-warned']) {
-        const absTemp = path.join(changeDir, tempFile);
+        const absTemp = path.join(targetArchiveDir, tempFile);
         if (fs.existsSync(absTemp)) {
           fs.rmSync(absTemp, { force: true });
         }
       }
-
-      fs.mkdirSync(archiveRoot, { recursive: true });
-      fs.renameSync(changeDir, targetArchiveDir);
-      deleteChangeBaselineAnchor(projectRoot, changeId);
+      if (backupRoot) {
+        try {
+          fs.rmSync(backupRoot, { recursive: true, force: true });
+        } catch {
+          // Best-effort cleanup of temp rollback backup
+        }
+      }
     } catch (err) {
-      // Automatically roll back living spec updates if rename/move fails (e.g. Windows EBUSY)
-      rollbackSpecWrites(snapshots);
+      // Automatically roll back living spec updates & meta.phase if rename/move fails (e.g. Windows EBUSY)
+      const rolledBack = rollbackSpecWrites(snapshots);
+      if (prevMetaRaw !== null && fs.existsSync(changeDir)) {
+        try {
+          writeFileAtomically(metaFilePath, prevMetaRaw);
+        } catch {
+          // Best-effort meta rollback
+        }
+      }
+      if (rolledBack && backupRoot) {
+        try {
+          fs.rmSync(backupRoot, { recursive: true, force: true });
+        } catch {
+          // Best-effort cleanup
+        }
+      } else if (!rolledBack && backupRoot) {
+        throw new Error(
+          `${err instanceof Error ? err.message : String(err)} (rollback incomplete; disk backup preserved at ${backupRoot})`
+        );
+      }
       throw err;
     }
 
@@ -563,7 +635,7 @@ export function syncChangeSpecs(
   }
 
   if (!options.dryRun) {
-    applySpecWritesWithBackup(projectRoot, changeId, plannedWrites, false);
+    const { snapshots } = applySpecWritesWithBackup(projectRoot, changeId, plannedWrites, false);
     const meta = readChangeMetadata(changeDir, changeId);
     const now = new Date().toISOString();
     meta.syncedAt = now;
@@ -574,10 +646,15 @@ export function syncChangeSpecs(
       ])
     ).sort();
     meta.updatedAt = now;
-    writeFileAtomically(
-      path.join(changeDir, CHANGE_META_FILE),
-      YAML.stringify(meta, { indent: 2 })
-    );
+    try {
+      writeFileAtomically(
+        path.join(changeDir, CHANGE_META_FILE),
+        YAML.stringify(meta, { indent: 2 })
+      );
+    } catch (err) {
+      rollbackSpecWrites(snapshots);
+      throw err;
+    }
     try {
       updateSpecIndex(projectRoot, {
         changeId,

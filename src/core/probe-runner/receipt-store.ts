@@ -196,3 +196,45 @@ export function collectDeclaredSpecTokens(
 export function computeChangeSpecHash(changeDir: string): string {
   return collectDeclaredSpecTokens(changeDir).specHash;
 }
+
+export interface FreshProbeEvaluation {
+  receiptSync: { ok: boolean; reason?: string };
+  matchesFingerprint: boolean;
+  codeDrifted: boolean;
+  specDrifted: boolean;
+  passed: boolean;
+}
+
+/**
+ * Single source-of-truth freshness & integrity evaluation for a STRICT adversarial probe receipt.
+ * Enforces full-tree `codeFingerprint`, `.probes/receipt.json` consistency, `specHash`, and case/assertion minimums.
+ */
+export function evaluateFreshProbeReceipt(
+  projectRoot: string,
+  changeDir: string,
+  metaProbe: ProbeReceiptSummary | undefined,
+  config: SpecRuleConfig,
+  currentCodeFp: string,
+  currentSpecHash?: string
+): FreshProbeEvaluation {
+  const effectiveSpecHash = currentSpecHash ?? computeChangeSpecHash(changeDir);
+  const receiptSync = verifyProbeReceiptConsistency(projectRoot, changeDir, metaProbe, config);
+  const hasProbe = Boolean(metaProbe);
+  const codeDrifted = hasProbe && metaProbe!.codeFingerprint !== currentCodeFp;
+  const specDrifted =
+    hasProbe && (!metaProbe!.specHash?.trim() || metaProbe!.specHash !== effectiveSpecHash);
+  const matchesFingerprint =
+    receiptSync.ok &&
+    hasProbe &&
+    !codeDrifted &&
+    metaProbe!.caseCount >= 2 &&
+    metaProbe!.assertionCount >= 2;
+  const passed = matchesFingerprint && metaProbe!.exitCode === 0 && !specDrifted;
+  return {
+    receiptSync,
+    matchesFingerprint,
+    codeDrifted,
+    specDrifted,
+    passed
+  };
+}

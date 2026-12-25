@@ -13,7 +13,8 @@ import { loadConfig } from '../config.js';
 import { SpecRuleError } from '../errors.js';
 import { computeArtifactsFingerprint, computeWorkspaceFingerprint } from '../fingerprint.js';
 import { CHANGE_META_FILE, getChangeDir, toPosixPath } from '../paths.js';
-import { computeChangeSpecHash, detectProjectProbeLang, probeFileHint, verifyProbeReceiptConsistency } from '../probe-runner.js';
+import { detectProjectProbeLang, probeFileHint } from '../probe-runner.js';
+import { evaluateFreshProbeReceipt } from '../probe-runner/receipt-store.js';
 import { compareReviewTier, computeReviewPlan, isHostPytestAvailable, PYTHON_NO_PYTEST_PROBE_HINT } from '../review-planner.js';
 import { readChangeMetadata } from '../validator.js';
 import { isBlockingDeferItem, MAX_UNAPPROVED_DEFERRALS, VALID_SPEC_GAP_NOTE_REGEX } from './defer-policy.js';
@@ -239,18 +240,14 @@ export function recordChangeReview(
     !options.allowDegraded
   ) {
     const probe = meta.probe;
-    const currentSpecHash = computeChangeSpecHash(changeDir);
-    const receiptSync = verifyProbeReceiptConsistency(projectRoot, changeDir, probe, config);
-    const probeMatchesFp =
-      receiptSync.ok &&
-      Boolean(probe) &&
-      probe?.codeFingerprint === fingerprint &&
-      probe.caseCount >= 2 &&
-      probe.assertionCount >= 2;
-    const probePassed =
-      probeMatchesFp &&
-      probe?.exitCode === 0 &&
-      (!probe.specHash || probe.specHash === currentSpecHash);
+    const probeEval = evaluateFreshProbeReceipt(
+      projectRoot,
+      changeDir,
+      probe,
+      config,
+      fingerprint
+    );
+    const { receiptSync, matchesFingerprint: probeMatchesFp, passed: probePassed } = probeEval;
     const validSpecGapNote = Boolean(
       options.probeAdjudicationNote &&
         VALID_SPEC_GAP_NOTE_REGEX.test(options.probeAdjudicationNote.trim())
@@ -266,6 +263,12 @@ export function recordChangeReview(
         throw new SpecRuleError(
           'PROBE_EVIDENCE_REQUIRED',
           `PROBE_EVIDENCE_REQUIRED: Probe receipt integrity check failed for "${changeId}": ${receiptSync.reason} Re-run \`specrule probe ${changeId}\`.`
+        );
+      }
+      if (probe && probeEval.codeDrifted && probe.exitCode === 0) {
+        throw new SpecRuleError(
+          'PROBE_EVIDENCE_REQUIRED',
+          `PROBE_EVIDENCE_REQUIRED: Passing probe receipt for "${changeId}" is stale because code or test files changed afterward (probe FP \`${probe.codeFingerprint}\` != current FP \`${fingerprint}\`). Finish adding unit tests BEFORE \`specrule probe ${changeId}\`, or re-run \`specrule probe ${changeId}\`.`
         );
       }
       if (probeMatchesFp && probe?.exitCode !== 0) {

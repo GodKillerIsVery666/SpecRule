@@ -326,7 +326,11 @@ export async function runFinishCommand(
     // Hard stop #2: Unmapped explicit scenarios
     const missingIds = [...traceability.unmappedIds, ...traceability.skippedIds];
     if (traceability.explicitIds.length > 0 && missingIds.length > 0) {
-      const msg = `Unmapped/skipped spec scenario(s): ${missingIds.join(', ')}. Tag tests with [Sn] or @spec Sn and re-run \`specrule finish ${changeId}\`.`;
+      const hasRustSrcChange = plan.productionFiles.some((f) => /(?:^|\/)src\/.*\.rs$/i.test(f));
+      const rustTraceHint = hasRustSrcChange
+        ? ' (Rust tip: inline `#[cfg(test)]` blocks inside `src/*.rs` are not scanned as test files — place `@spec [Sn]` integration tests under `tests/*.rs`.)'
+        : '';
+      const msg = `Unmapped/skipped spec scenario(s): ${missingIds.join(', ')}. Tag tests with [Sn] or @spec Sn and re-run \`specrule finish ${changeId}\`.${rustTraceHint}`;
       if (options.json) {
         console.log(
           JSON.stringify(

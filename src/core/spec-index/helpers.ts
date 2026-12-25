@@ -88,57 +88,91 @@ export function extractDeclaredContractsFromSpec(markdown: string): string[] {
   return Array.from(found).sort();
 }
 
+export const MAX_KEYWORDS_PER_CAPABILITY = 48;
+
+function isNoisyKeywordToken(token: string): boolean {
+  if (!token) return true;
+  if (/^\d[\d_.]*$/.test(token)) return true;
+  if (/^0x[0-9a-f]{4,}$/i.test(token)) return true;
+  if (/^[0-9a-f]{16,}$/i.test(token)) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) return true;
+  return false;
+}
+
 export function extractInvariantsAndKeywords(
   capability: string,
   markdown: string
 ): { invariants: string[]; keywords: string[] } {
   const parsed = parseLivingSpec(markdown);
   const explicitInvs = extractInvariantsFromMarkdown(markdown);
+  const hasExplicitInvariants = explicitInvs.length > 0;
   const invariants: string[] = [...explicitInvs];
   const seenInv = new Set(explicitInvs.map((s) => normalizeInvariantKey(s)));
-  const kwSet = new Set<string>();
+  const primaryKw = new Set<string>();
+  const headingKw = new Set<string>();
+  const bodyKw = new Set<string>();
+  const addTo = (bucket: Set<string>, token: string): void => {
+    const clean = token.trim().toLowerCase();
+    if (clean.length < 3 || isNoisyKeywordToken(clean)) return;
+    bucket.add(clean);
+  };
 
   for (const part of capability.toLowerCase().split(/[-_./]+/)) {
-    if (part.length >= 3) kwSet.add(part);
+    addTo(primaryKw, part);
   }
 
   for (const req of parsed.requirements) {
-    const firstNonEmpty = req.body
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .find((l) => l && !l.startsWith('####') && !l.startsWith('<!--'));
-    const compact = firstNonEmpty
-      ? firstNonEmpty.length > 140
-        ? `${firstNonEmpty.slice(0, 137)}...`
-        : firstNonEmpty
-      : '';
-    const line = compact ? `${req.name}: ${compact}` : req.name;
-    const normLine = normalizeInvariantKey(line);
-    if (!seenInv.has(normLine)) {
-      invariants.push(line);
-      seenInv.add(normLine);
+    // Only fall back to Requirement summaries when a legacy living spec defines 0 explicit `### Invariant:` headings
+    if (!hasExplicitInvariants) {
+      const firstNonEmpty = req.body
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find((l) => l && !l.startsWith('####') && !l.startsWith('<!--'));
+      const compact = firstNonEmpty
+        ? firstNonEmpty.length > 140
+          ? `${firstNonEmpty.slice(0, 137)}...`
+          : firstNonEmpty
+        : '';
+      const line = compact ? `${req.name}: ${compact}` : req.name;
+      const normLine = normalizeInvariantKey(line);
+      if (!seenInv.has(normLine)) {
+        invariants.push(line);
+        seenInv.add(normLine);
+      }
     }
 
     for (const token of req.name.toLowerCase().split(/[^a-z0-9\u4e00-\u9fff]+/)) {
-      if (token.length >= 3) kwSet.add(token);
+      addTo(headingKw, token);
     }
-    const backticks = req.body.matchAll(/`([a-zA-Z0-9_./-]{3,})`/g);
+    const backticks = maskMarkdownFencedCodeBlocks(req.body).matchAll(/`([a-zA-Z0-9_./-]{3,})`/g);
     for (const m of backticks) {
       const raw = m[1]!.toLowerCase();
-      kwSet.add(raw);
+      addTo(bodyKw, raw);
       for (const seg of raw.split(/[^a-z0-9]+/)) {
-        if (seg.length >= 3) kwSet.add(seg);
+        addTo(bodyKw, seg);
       }
     }
   }
 
-  for (const m of maskMarkdownFencedCodeBlocks(markdown).matchAll(/`((?:src|lib|app|packages?)\/[a-zA-Z0-9_./-]+)`/g)) {
-    kwSet.add(m[1]!.toLowerCase());
+  for (const m of maskMarkdownFencedCodeBlocks(markdown).matchAll(/`((?:src|lib|app|packages?|server|client|api)\/[a-zA-Z0-9_./-]+)`/g)) {
+    addTo(primaryKw, m[1]!);
+  }
+
+  const capped: string[] = [];
+  const seenKw = new Set<string>();
+  for (const tier of [primaryKw, headingKw, bodyKw]) {
+    for (const kw of Array.from(tier).sort()) {
+      if (seenKw.has(kw)) continue;
+      seenKw.add(kw);
+      capped.push(kw);
+      if (capped.length >= MAX_KEYWORDS_PER_CAPABILITY) break;
+    }
+    if (capped.length >= MAX_KEYWORDS_PER_CAPABILITY) break;
   }
 
   return {
     invariants,
-    keywords: Array.from(kwSet).sort()
+    keywords: capped.sort()
   };
 }
 

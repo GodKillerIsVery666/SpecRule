@@ -2,13 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ansi } from '../../core/ansi.js';
 import { archiveChange, recordChangeReview } from '../../core/change-manager.js';
+import { VALID_SPEC_GAP_NOTE_REGEX } from '../../core/change-manager/defer-policy.js';
 import type { loadConfig } from '../../core/config.js';
 import { toPosixPath } from '../../core/paths.js';
-import {
-  buildStrictProbeActionGuidance,
-  computeChangeSpecHash,
-  verifyProbeReceiptConsistency
-} from '../../core/probe-runner.js';
+import { buildStrictProbeActionGuidance } from '../../core/probe-runner.js';
+import { evaluateFreshProbeReceipt } from '../../core/probe-runner/receipt-store.js';
 import { renderArchivedFlowBanner } from '../../core/protocol.js';
 import type { verifyRedReceiptAtGreen } from '../../core/red-receipt.js';
 import {
@@ -72,26 +70,18 @@ export function finalizeStrictTierFinish(ctx: FinishArchiveContext): void {
   } = ctx;
 
   const latestMeta = readChangeMetadata(changeDir, changeId);
-  const currentSpecHash = computeChangeSpecHash(changeDir);
-  const receiptSync = verifyProbeReceiptConsistency(
+  const probeEval = evaluateFreshProbeReceipt(
     projectRoot,
     changeDir,
     latestMeta.probe,
-    config
+    config,
+    result.fingerprint
   );
-  const probeBaseOk =
-    receiptSync.ok &&
-    Boolean(latestMeta.probe) &&
-    latestMeta.probe?.codeFingerprint === result.fingerprint &&
-    latestMeta.probe.caseCount >= 2 &&
-    latestMeta.probe.assertionCount >= 2;
-  const probePassed =
-    probeBaseOk &&
-    latestMeta.probe?.exitCode === 0 &&
-    (!latestMeta.probe.specHash || latestMeta.probe.specHash === currentSpecHash);
+  const probeBaseOk = probeEval.matchesFingerprint;
+  const probePassed = probeEval.passed;
   const validSpecGapNote = Boolean(
     latestMeta.probe?.adjudicationNote &&
-      /^UNSPECIFIED\s*[:：]\s*\S.{9,}/i.test(latestMeta.probe.adjudicationNote.trim())
+      VALID_SPEC_GAP_NOTE_REGEX.test(latestMeta.probe.adjudicationNote.trim())
   );
   const evidencePath = path.join(changeDir, 'evidence.md');
   const evidenceHasReviewBlock =
@@ -154,7 +144,13 @@ export function finalizeStrictTierFinish(ctx: FinishArchiveContext): void {
       for (const l of diffAudit.summaryLines) console.log(`  ${ansi.dim(l)}`);
       console.error(
         ansi.yellow(
-          `\n! [PROBE_EVIDENCE_REQUIRED] STRICT changes cannot auto-archive without a blind adversarial probe receipt.`
+          probeEval.codeDrifted && latestMeta.probe?.exitCode === 0
+            ? `\n! [PROBE_EVIDENCE_REQUIRED] Previous passing probe is stale because code or test files changed afterward (probe FP ${latestMeta.probe.codeFingerprint} != current FP ${result.fingerprint}). Finish adding unit tests BEFORE \`specrule probe ${changeId}\`, or re-run \`specrule probe ${changeId}\`.`
+            : probeEval.specDrifted && latestMeta.probe?.exitCode === 0
+              ? `\n! [PROBE_EVIDENCE_REQUIRED] Previous passing probe is stale because change specs changed afterward (specHash mismatch). Re-run \`specrule probe ${changeId}\`.`
+              : latestMeta.probe && !probeEval.receiptSync.ok
+                ? `\n! [PROBE_EVIDENCE_REQUIRED] Probe receipt integrity check failed (${probeEval.receiptSync.reason}). Re-run \`specrule probe ${changeId}\`.`
+                : `\n! [PROBE_EVIDENCE_REQUIRED] STRICT changes cannot auto-archive without a blind adversarial probe receipt.`
         )
       );
       if (plan.productionFiles.some((f) => f.toLowerCase().endsWith('.py')) && !isHostPytestAvailable()) {
@@ -229,6 +225,13 @@ export function finalizeStrictTierFinish(ctx: FinishArchiveContext): void {
     );
   } else {
     console.log(ansi.green(`\n✔ Verified, STRICT-reviewed (probe verified), and archived "${changeId}" -> ${relArch}`));
+    if (!config.verification.testCommand?.trim() && options.test?.trim()) {
+      console.log(
+        ansi.dim(
+          `  Tip: Persist \`verification.testCommand: ${JSON.stringify(options.test.trim())}\` in specrule/config.yaml so future runs don't need \`--test\`.`
+        )
+      );
+    }
     if (config.workflow.autoPromptFlow) {
       console.log(`\n${renderArchivedFlowBanner(changeId, 'full', lang, relArch)}\n`);
     }
@@ -345,6 +348,13 @@ export function finalizeStandardTierFinish(ctx: FinishArchiveContext): void {
   }
   for (const w of [...uncoveredSpecWarnings, ...arch.warnings]) {
     console.warn(ansi.yellow(`  ! ${w}`));
+  }
+  if (!config.verification.testCommand?.trim() && options.test?.trim()) {
+    console.log(
+      ansi.dim(
+        `  Tip: Persist \`verification.testCommand: ${JSON.stringify(options.test.trim())}\` in specrule/config.yaml so future runs don't need \`--test\`.`
+      )
+    );
   }
   if (config.workflow.autoPromptFlow) {
     console.log(`\n${renderArchivedFlowBanner(changeId, 'full', lang, relArch)}\n`);

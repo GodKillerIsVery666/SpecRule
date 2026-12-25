@@ -1,13 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { toPosixPath } from '../paths.js';
+import { detectCargoVirtualWorkspace } from './cargo-workspace-advisor.js';
 
 export type MultiModuleKind =
   | 'maven-multi-module'
   | 'gradle-multi-project'
   | 'csharp-multi-project'
   | 'csharp-unity'
-  | 'cmake-cpp';
+  | 'cmake-cpp'
+  | 'cargo-virtual-workspace';
 
 export interface MultiModuleCandidate {
   label: string;
@@ -499,6 +501,14 @@ export function detectMultiModuleManualProbeAdvice(
     detectGradleMultiProject(projectRoot) ??
     detectCSharpMultiProject(projectRoot) ??
     detectCMakeCpp(projectRoot) ??
+    detectCargoVirtualWorkspace(projectRoot, {
+      maxCandidates: MAX_CANDIDATES,
+      scanSkipDirs: SCAN_SKIP_DIRS,
+      readSafeRootManifest,
+      sanitizeSafeRelModulePath,
+      isSafeExistingDir,
+      buildYamlSnippet
+    }) ??
     makeEmptyAdvice()
   );
 }

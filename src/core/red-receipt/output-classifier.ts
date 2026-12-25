@@ -71,6 +71,204 @@ function isNonFatalSyntaxMentionLine(cleanLine: string): boolean {
   return false;
 }
 
+const PLACEHOLDER_TERM_RE =
+  /(?:not\s+(?:yet\s+)?implemented|\bunimplemented!?\b|\btodo!\s*\(|NotImplementedError|\bTODO\b(?:\s*[:!]|(?=\s|$|["'`\]\)])))/i;
+const PLACEHOLDER_EXPECTATION_CALL_RE =
+  /\b(?:toThrow|assert\.throws|assert\.rejects|pytest\.raises|assertRaises(?:Regex)?|should_panic)\s*\([^)\n]{0,100}(?:not\s+(?:yet\s+)?implemented|\bunimplemented!?\b|\btodo!\s*\(|NotImplementedError|\bTODO\b)/i;
+const PLACEHOLDER_EXPECTED_TO_THROW_RE =
+  /\bexpected\s+[^\n]{0,50}\bto\s+throw\b[^\n]{0,80}(?:not\s+(?:yet\s+)?implemented|\bunimplemented!?\b|\btodo!\s*\(|NotImplementedError|\bTODO\b)/i;
+const PLACEHOLDER_EXPECTED_LABEL_RE =
+  /^\s*(?:AssertionError(?:\s*\[[^\]]+\])?:\s*)?Expected\s*:(.*)$/i;
+const STUB_UNIMPLEMENTED_THROW_RE =
+  /\b(?:Error:\s*not\s+(?:yet\s+)?implemented|NotImplementedError|not yet implemented|todo!\s*\(|unimplemented!\s*\()/i;
+const REAL_BEHAVIORAL_ASSERTION_DIFF_RE =
+  /\b(?:AssertionError|Assertion failed|Expected:|Received:|Actual:|expected .+ to (?:be|equal|throw|contain|match|have)|assert(?:_eq|_ne)?!?\s*\(|assertion `[^`]+` failed)/i;
+const COMPILE_OR_MISSING_MODULE_RE =
+  /\b(?:Cannot find module|ERR_MODULE_NOT_FOUND|Failed to resolve import|TS2307|TS2305|ModuleNotFoundError|ImportError|undefined:|cannot find value|not found in this scope|could not compile)\b|\[build failed\]/i;
+
+function hasPlaceholderExpectationCheat(lines: string[]): boolean {
+  for (let i = 0; i < lines.length; i++) {
+    const cleanLine = lines[i]!;
+    if (PLACEHOLDER_EXPECTATION_CALL_RE.test(cleanLine)) return true;
+    if (PLACEHOLDER_EXPECTED_TO_THROW_RE.test(cleanLine)) return true;
+    const expMatch = cleanLine.match(PLACEHOLDER_EXPECTED_LABEL_RE);
+    if (expMatch) {
+      const rest = expMatch[1] ?? '';
+      const beforeActual = rest.split(/\b(?:Received|Actual)\s*:/i)[0] ?? rest;
+      if (PLACEHOLDER_TERM_RE.test(beforeActual)) return true;
+      // Multiline Expected:\n  "not implemented"\nReceived: window (stops before Received/Actual/Error)
+      if (!beforeActual.trim()) {
+        for (let k = 1; k <= 2 && i + k < lines.length; k++) {
+          const next = lines[i + k]!.trim();
+          if (!next || /^(?:Received|Actual|\+\s*actual|Error)\s*[: ]/i.test(next)) break;
+          if (PLACEHOLDER_TERM_RE.test(next)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Sums structured test execution and failure counts across multi-crate / multi-suite runner
+ * summaries so an empty binary crate (`0 passed; 0 failed`) never overrides real failures in
+ * sibling crates, while prose/test titles mentioning `"1 failed"` cannot spoof execution counts.
+ */
+function countStructuredTestResults(cleanText: string): {
+  totalExecuted: number;
+  totalFailed: number;
+} {
+  let summaryExecuted = 0;
+  let summaryFailed = 0;
+  let suiteExecuted = 0;
+  let suiteFailed = 0;
+  let tapExecuted = 0;
+  let tapFailed = 0;
+
+  for (const rawLine of cleanText.replace(/\r\n/g, '\n').split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // 1. Cargo / Rust test summary line
+    const cargoMatch = line.match(
+      /^test result:\s*(?:ok|FAILED)\.\s*(\d+)\s+passed;\s*(\d+)\s+failed;/i
+    );
+    if (cargoMatch) {
+      const passed = Number(cargoMatch[1]);
+      const failed = Number(cargoMatch[2]);
+      summaryExecuted += passed + failed;
+      summaryFailed += failed;
+      continue;
+    }
+
+    // 2a. Vitest / Jest Test Files / Test Suites summary line (separate bucket to avoid double-counting with Tests)
+    const jsSuiteMatch = line.match(
+      /^(?:Test Files|Test Suites):?\s+(\d+\s+(?:failed|passed|skipped|todo|total)\b.*)$/i
+    );
+    if (jsSuiteMatch) {
+      const rest = jsSuiteMatch[1]!;
+      for (const m of rest.matchAll(/\b(\d+)\s+failed\b/gi)) {
+        const n = Number(m[1]);
+        suiteExecuted += n;
+        suiteFailed += n;
+      }
+      for (const m of rest.matchAll(/\b(\d+)\s+passed\b/gi)) {
+        suiteExecuted += Number(m[1]);
+      }
+      continue;
+    }
+
+    // 2b. Vitest / Jest Tests summary line (count MUST immediately follow `Tests[:]`, blocking prose spoofing)
+    const jsTestsMatch = line.match(
+      /^(?:Tests|Suites):?\s+(\d+\s+(?:failed|passed|skipped|todo|total)\b.*)$/i
+    );
+    if (jsTestsMatch) {
+      const rest = jsTestsMatch[1]!;
+      for (const m of rest.matchAll(/\b(\d+)\s+failed\b/gi)) {
+        const n = Number(m[1]);
+        summaryExecuted += n;
+        summaryFailed += n;
+      }
+      for (const m of rest.matchAll(/\b(\d+)\s+passed\b/gi)) {
+        summaryExecuted += Number(m[1]);
+      }
+      continue;
+    }
+
+    // 3. Pytest summary banner (`=== 2 failed, 3 passed in 0.12s ===`)
+    const pytestMatch = line.match(/^=+\s+(.+?)\s+=+$/);
+    if (pytestMatch && /\b\d+\s+(?:failed|passed|errors?)\b/i.test(pytestMatch[1]!)) {
+      const rest = pytestMatch[1]!;
+      for (const m of rest.matchAll(/\b(\d+)\s+(?:failed|errors?)\b/gi)) {
+        const n = Number(m[1]);
+        summaryExecuted += n;
+        summaryFailed += n;
+      }
+      for (const m of rest.matchAll(/\b(\d+)\s+passed\b/gi)) {
+        summaryExecuted += Number(m[1]);
+      }
+      continue;
+    }
+
+    // 4. dotnet test summary line (`Failed!  - Failed:     1, Passed:     2, ...`)
+    const dotnetMatch = line.match(
+      /^(?:Passed|Failed)!\s*-\s*Failed:\s*(\d+),\s*Passed:\s*(\d+)/i
+    );
+    if (dotnetMatch) {
+      const failed = Number(dotnetMatch[1]);
+      const passed = Number(dotnetMatch[2]);
+      summaryExecuted += failed + passed;
+      summaryFailed += failed;
+      continue;
+    }
+
+    // 5. Maven Surefire / JUnit summary line (`Tests run: 5, Failures: 2, Errors: 0`)
+    const surefireMatch = line.match(
+      /^(?:\[(?:ERROR|INFO|WARNING)\]\s*)?Tests run:\s*(\d+),\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)/i
+    );
+    if (surefireMatch) {
+      summaryExecuted += Number(surefireMatch[1]);
+      summaryFailed += Number(surefireMatch[2]) + Number(surefireMatch[3]);
+      continue;
+    }
+
+    // 6. Python unittest summary line (`Ran 4 tests in 0.002s`)
+    const unittestMatch = line.match(/^Ran\s+(\d+)\s+tests?\s+in\b/i);
+    if (unittestMatch) {
+      summaryExecuted += Number(unittestMatch[1]);
+      continue;
+    }
+
+    // 7. Node test runner summary lines (`ℹ pass 5`, `ℹ fail 2`, `# pass 5`, `# fail 2`)
+    const nodeSummaryMatch = line.match(/^(?:ℹ|#)\s*(pass|fail)\s+(\d+)$/i);
+    if (nodeSummaryMatch) {
+      const n = Number(nodeSummaryMatch[2]);
+      summaryExecuted += n;
+      if (nodeSummaryMatch[1]!.toLowerCase() === 'fail') summaryFailed += n;
+      continue;
+    }
+
+    // 8. Generic `FAILURES (N)` / `FAILURE (N)` header
+    const failuresMatch = line.match(/^FAILURES?\s*\((\d+)\)/i);
+    if (failuresMatch) {
+      const n = Number(failuresMatch[1]);
+      summaryExecuted += n;
+      summaryFailed += n;
+      continue;
+    }
+
+    // 9a. Go verbose test lines (`--- FAIL: TestFoo` / `--- PASS: TestBar`)
+    const goLineMatch = line.match(/^---\s*(FAIL|PASS):\s+\S/);
+    if (goLineMatch) {
+      summaryExecuted += 1;
+      if (goLineMatch[1] === 'FAIL') summaryFailed += 1;
+      continue;
+    }
+
+    // 9b. Go non-verbose package summary lines (`FAIL\texample.com/pkg\t0.005s` / `ok\texample.com/pkg\t0.002s`)
+    const goPkgMatch = line.match(
+      /^(ok|FAIL)\s+[A-Za-z0-9_./-]+\s+(?:\d+(?:\.\d+)?s|\(cached\)|\[build failed\])/
+    );
+    if (goPkgMatch) {
+      suiteExecuted += 1;
+      if (goPkgMatch[1] === 'FAIL') suiteFailed += 1;
+      continue;
+    }
+
+    // 10. TAP lines (`not ok 1 ...` / `ok 1 ...`), excluding `# TODO` and `# SKIP` directives
+    const tapMatch = line.match(/^(not ok|ok)\s+\d+\b(.*)$/i);
+    if (tapMatch && !/#\s*(?:TODO|SKIP)\b/i.test(tapMatch[2] ?? '')) {
+      tapExecuted += 1;
+      if (tapMatch[1]!.toLowerCase() === 'not ok') tapFailed += 1;
+    }
+  }
+
+  return {
+    totalExecuted: Math.max(summaryExecuted, suiteExecuted, tapExecuted),
+    totalFailed: Math.max(summaryFailed, suiteFailed, tapFailed)
+  };
+}
+
 /**
  * Classifies RED test runner output into `strong` (real assertion failure),
  * `weak` (legitimate compile/missing-module/missing-ESM-export failure before prod implementation),
@@ -90,14 +288,22 @@ export function classifyRedOutput(
   }
 
   const text = output || '';
-  if (/\b(?:No test files found|collected 0 items|0 passed.*0 failed|no tests to run)\b/i.test(text)) {
+  const cleanFull = text.replace(ANSI_ESCAPE_RE, '');
+  const structuredCounts = countStructuredTestResults(cleanFull);
+  if (
+    structuredCounts.totalExecuted === 0 &&
+    !COMPILE_OR_MISSING_MODULE_RE.test(cleanFull) &&
+    /\b(?:No test files found|collected 0 items|0 passed.*0 failed|no tests to run)\b/i.test(
+      cleanFull
+    )
+  ) {
     return { quality: 'invalid', reason: 'Zero tests were executed during RED run.', failedCount: 0 };
   }
 
+  const cleanLines = cleanFull.replace(/\r\n/g, '\n').split('\n');
   const missingEsmExports: MissingEsmExportMatch[] = [];
   let hasFatalSyntaxError = false;
-  for (const rawLine of text.replace(/\r\n/g, '\n').split('\n')) {
-    const cleanLine = rawLine.replace(ANSI_ESCAPE_RE, '');
+  for (const cleanLine of cleanLines) {
     const esmMissing = extractEsmMissingExportFromLine(cleanLine);
     if (esmMissing) {
       missingEsmExports.push(esmMissing);
@@ -120,7 +326,7 @@ export function classifyRedOutput(
     };
   }
 
-  if (/\b(?:toThrow|Expected)[^\n]{0,80}(?:not implemented|TODO|NotImplementedError)/i.test(text)) {
+  if (hasPlaceholderExpectationCheat(cleanLines)) {
     return {
       quality: 'invalid',
       reason: 'RED assertion expects a placeholder TODO / not implemented error.',
@@ -128,12 +334,17 @@ export function classifyRedOutput(
     };
   }
 
-  // Estimate failed test count from common test runners
+  // Prefer structured multi-suite failure sum; fall back to single-pattern match
   const failCountMatch =
-    text.match(/(\d+)\s+failed\b/i) ??
-    text.match(/FAILURES?\s*\((\d+)\)/i) ??
-    text.match(/Tests?\s+(\d+)\s+failed/i);
-  const failedCount = failCountMatch ? Math.max(1, Number(failCountMatch[1])) : 1;
+    cleanFull.match(/(\d+)\s+failed\b/i) ??
+    cleanFull.match(/FAILURES?\s*\((\d+)\)/i) ??
+    cleanFull.match(/Tests?\s+(\d+)\s+failed/i);
+  const failedCount =
+    structuredCounts.totalFailed > 0
+      ? structuredCounts.totalFailed
+      : failCountMatch
+        ? Math.max(1, Number(failCountMatch[1]))
+        : 1;
 
   if (missingEsmExports.length > 0) {
     return {
@@ -146,11 +357,7 @@ export function classifyRedOutput(
   }
 
   // Legitimate compile / missing newly-tested module RED (common in pure TDD for TS/Go/Rust/Python)
-  if (
-    /\b(?:Cannot find module|ERR_MODULE_NOT_FOUND|Failed to resolve import|TS2307|TS2305|ModuleNotFoundError|ImportError|undefined:|cannot find value|not found in this scope)\b/i.test(
-      text
-    )
-  ) {
+  if (COMPILE_OR_MISSING_MODULE_RE.test(cleanFull)) {
     return {
       quality: 'weak',
       reason: 'Missing new module or symbol (valid compile-phase TDD RED; re-run or verify assertion failure once stubbed).',
@@ -158,10 +365,23 @@ export function classifyRedOutput(
     };
   }
 
+  // Uncaught stub `Error: not implemented` / `NotImplementedError` / `todo!()` without a real
+  // behavioral assertion diff is a legitimate stub-phase RED (`weak`), never `invalid` or falsely `strong`.
+  if (
+    STUB_UNIMPLEMENTED_THROW_RE.test(cleanFull) &&
+    !REAL_BEHAVIORAL_ASSERTION_DIFF_RE.test(cleanFull)
+  ) {
+    return {
+      quality: 'weak',
+      reason: 'Stub threw unimplemented error without behavioral assertion diff (valid stub-phase TDD RED).',
+      failedCount
+    };
+  }
+
   // Strong behavioral assertion failure (JS/TS, Python, Go, Rust, C/C++, C#, Java)
   if (
     /\b(?:AssertionError|Assertion failed|Expected:|Received:|Actual:|expected .+ to (?:be|equal|throw|contain|match|have)|assert\s|FAIL\s|FAILED\b|Failed!|--- FAIL:|×\s|✗\s|not ok \d+)/i.test(
-      text
+      cleanFull
     )
   ) {
     return {

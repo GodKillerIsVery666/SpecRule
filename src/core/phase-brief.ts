@@ -2,7 +2,11 @@ import type { ChangePhase, ChangeSummary, ResolvedLanguage, WorkflowMode } from 
 import { getChangeSummary, listActiveChangeIds, listLivingSpecs } from './change-manager.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
+import { computeWorkspaceFingerprint } from './fingerprint.js';
+import { getChangeDir } from './paths.js';
+import { evaluateFreshProbeReceipt } from './probe-runner/receipt-store.js';
 import { computeReviewPlan, REVIEW_BRIEF_FILE, type ReviewPlan } from './review-planner.js';
+import { readChangeMetadata } from './validator.js';
 
 export interface PhaseBriefCard {
   changeId: string | null;
@@ -22,7 +26,9 @@ function getPhaseGuardrails(
   phase: ChangePhase,
   mode: WorkflowMode,
   lang: ResolvedLanguage,
-  plan: ReviewPlan | null
+  plan: ReviewPlan | null,
+  strictProbePassed = false,
+  stalePassingProbe = false
 ): string[] {
   if (mode === 'quick') {
     return lang === 'zh-CN'
@@ -54,12 +60,16 @@ function getPhaseGuardrails(
         ];
       case 'verify':
         return [
-          '运行 `specrule finish <id>` 一步完成校验+测试+归档（light/standard 零告警直通；strict 自动停在探针门）。'
+          stalePassingProbe
+            ? '先前的 STRICT 盲探针因代码或测试改动已过期（Code FP 变更），请先重跑验证与 `specrule probe <id>`，再运行 `specrule finish <id>`。'
+            : '运行 `specrule finish <id>` 一步完成校验+测试+归档（light/standard 零告警直通；strict 自动停在探针门）。'
         ];
       case 'review': {
         const tierLine = plan
           ? plan.computedTier === 'strict'
-            ? `STRICT 档：派 1 名盲审子代理读 \`.review-brief.md\`+specs（禁读 design/tests），写 1 文件 ≤4 用例 ≤12 断言并跑 \`specrule probe <id>\`（失败即停禁重写）。`
+            ? strictProbePassed
+              ? `STRICT 档：盲探针已在当前代码指纹通过，直接运行 \`specrule finish <id>\` 完成审查并归档（请勿再改代码/测试以免刷新指纹）。`
+              : `STRICT 档：派 1 名盲审子代理读 \`.review-brief.md\`+specs（禁读 design/tests），写 1 文件 ≤4 用例 ≤12 断言并跑 \`specrule probe <id>\`（失败即停禁重写）。`
             : `${plan.computedTier.toUpperCase()} 档：无告警直接 \`specrule finish <id>\`；有 finding 时读 \`.review-brief.md\` 修复后再 \`finish\`。`
           : '直接读 `.review-brief.md` 或运行 `specrule finish <id>`。';
         return [tierLine];
@@ -88,12 +98,16 @@ function getPhaseGuardrails(
       ];
     case 'verify':
       return [
-        'Run `specrule finish <id>` (1-step verify + auto-review + archive on light/standard; stops at blind probe gate on strict).'
+        stalePassingProbe
+          ? 'Previous passing STRICT probe is stale because code or test files changed (Code FP drifted) — re-verify, re-run `specrule probe <id>`, then `specrule finish <id>`.'
+          : 'Run `specrule finish <id>` (1-step verify + auto-review + archive on light/standard; stops at blind probe gate on strict).'
       ];
     case 'review': {
       const tierLine = plan
         ? plan.computedTier === 'strict'
-          ? 'STRICT tier: 1 blind subagent on `.review-brief.md` + `specs/` writes 1 probe file (<=4 cases, <=12 expect) & runs `specrule probe <id>` (stop on FAIL).'
+          ? strictProbePassed
+            ? 'STRICT tier: blind probe already PASSED on current Code FP — run `specrule finish <id>` directly (avoid extra file/test edits that refresh Code FP).'
+            : 'STRICT tier: 1 blind subagent on `.review-brief.md` + `specs/` writes 1 probe file (<=4 cases, <=12 expect) & runs `specrule probe <id>` (stop on FAIL).'
           : `${plan.computedTier.toUpperCase()} tier: run \`specrule finish <id>\` directly when 0 findings, or fix findings in \`.review-brief.md\`.`
         : 'Read `.review-brief.md` or run `specrule finish <id>`.';
       return [tierLine];
@@ -171,6 +185,34 @@ export function buildPhaseBrief(
   const summary = getChangeSummary(projectRoot, resolvedId);
   const reviewPlan =
     summary.phase === 'review' ? computeReviewPlan(projectRoot, resolvedId) : null;
+  let strictProbePassed = false;
+  let stalePassingProbe = false;
+  if (
+    (summary.phase === 'review' && reviewPlan?.computedTier === 'strict') ||
+    summary.phase === 'verify'
+  ) {
+    try {
+      const changeDir = getChangeDir(projectRoot, resolvedId);
+      const meta = readChangeMetadata(changeDir, resolvedId);
+      if (meta.probe) {
+        const currentCodeFp = computeWorkspaceFingerprint(projectRoot, {
+          extraInputs: config.verification.inputs
+        });
+        const probeEval = evaluateFreshProbeReceipt(
+          projectRoot,
+          changeDir,
+          meta.probe,
+          config,
+          currentCodeFp
+        );
+        strictProbePassed = probeEval.passed;
+        stalePassingProbe = meta.probe.exitCode === 0 && (probeEval.codeDrifted || probeEval.specDrifted);
+      }
+    } catch {
+      strictProbePassed = false;
+      stalePassingProbe = false;
+    }
+  }
 
   const baseChange = `specrule/changes/${resolvedId}`;
   const filesToReadInBatch: string[] = [];
@@ -186,8 +228,21 @@ export function buildPhaseBrief(
     }
   }
 
-  const guardrails = getPhaseGuardrails(summary.phase, summary.mode, lang, reviewPlan);
-  const nextCommands = buildNextCommands(summary, reviewPlan, livingSpecPaths.length > 0);
+  const guardrails = getPhaseGuardrails(
+    summary.phase,
+    summary.mode,
+    lang,
+    reviewPlan,
+    strictProbePassed,
+    stalePassingProbe
+  );
+  const nextCommands = buildNextCommands(
+    summary,
+    reviewPlan,
+    livingSpecPaths.length > 0,
+    strictProbePassed,
+    stalePassingProbe
+  );
 
   const renderedText = formatPhaseCardText({
     changeId: resolvedId,
@@ -220,7 +275,9 @@ export function buildPhaseBrief(
 function buildNextCommands(
   summary: ChangeSummary,
   plan: ReviewPlan | null,
-  hasLivingSpecs: boolean
+  _hasLivingSpecs: boolean,
+  strictProbePassed = false,
+  stalePassingProbe = false
 ): string[] {
   const id = summary.id;
   if (summary.mode === 'quick') {
@@ -230,14 +287,17 @@ function buildNextCommands(
     case 'propose':
       return [`specrule verify ${id} --red --test "<targeted test command>"`, `specrule finish ${id}`];
     case 'execute':
-    case 'verify':
       return [`specrule finish ${id}`];
+    case 'verify':
+      return stalePassingProbe
+        ? [`specrule verify ${id}`, `specrule probe ${id}`, `specrule finish ${id}`]
+        : [`specrule finish ${id}`];
     case 'review': {
       const tier = plan?.computedTier ?? 'standard';
-      const reviewer = tier === 'strict' ? 'subagent' : 'host';
-      return [
-        `specrule review ${id} --stage1 pass --stage2 pass --tier ${tier} --reviewer ${reviewer} --notes "<summary>"`
-      ];
+      if (tier === 'strict' && !strictProbePassed) {
+        return [`specrule probe ${id}`, `specrule finish ${id}`];
+      }
+      return [`specrule finish ${id}`];
     }
     case 'archive':
       return [`specrule archive ${id}`];

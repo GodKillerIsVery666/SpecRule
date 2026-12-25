@@ -1,6 +1,6 @@
 import { maskMarkdownCodeForInlineDirectives } from './markdown-fence.js';
 import { toPosixPath } from './paths.js';
-import { isTestSourcePath } from './review-planner.js';
+import { isTestSourcePath } from './review-planner/risk-rules.js';
 
 export type GuardrailKind = 'forbid' | 'require';
 

@@ -28,13 +28,13 @@ const POSIX_SHEBANG_RE = /^#!\s*(?:\/usr\/bin\/env\s+(?:-S\s+)?(?:sh|bash|dash|a
 
 const MANAGED_GUARD_BLOCK = [
   GIT_GUARD_START,
-  '# SpecRule L1 cross-host pre-commit guard (blocks .probes/, conflicting plan dirs, and read-only .stores/)',
+  '# SpecRule L1 cross-host pre-commit guard (blocks .probes/, .backup/, conflicting plan dirs, and read-only .stores/)',
   'sr_staged=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMRT 2>/dev/null || true)',
   'if [ -n "$sr_staged" ]; then',
-  '  sr_bad=$(printf "%s\\n" "$sr_staged" | LC_ALL=C grep -Ei "(^|/)specrule/changes/[^/]+/\\.probes(/|$)|^[^A-Za-z0-9_./@-]?\\.probes/|(^|/)(docs/plans|docs/superplans|openspec/changes)(/|$)|(^|/)specrule/(\\.stores(/|$)|stores\\.lock$)" || true)',
+  '  sr_bad=$(printf "%s\\n" "$sr_staged" | LC_ALL=C grep -Ei "(^|/)specrule/changes/[^/]+/\\.probes(/|$)|^[^A-Za-z0-9_./@-]?\\.probes/|(^|/)specrule/\\.backup(/|$)|(^|/)(docs/plans|docs/superplans|openspec/changes)(/|$)|(^|/)specrule/(\\.stores(/|$)|stores\\.lock$)" || true)',
   '  if [ -n "$sr_bad" ]; then',
   '    printf "\\n[SpecRule L1 Git Guard] Commit blocked — forbidden staged path(s):\\n%s\\n" "$sr_bad" >&2',
-  '    printf "Unstage temporary .probes/ (root or change probe dir), conflicting docs/plans/ or openspec/changes/, or read-only specrule/.stores/ files.\\n" >&2',
+  '    printf "Unstage temporary .probes/ (root or change probe dir), specrule/.backup/, conflicting docs/plans/ or openspec/changes/, or read-only specrule/.stores/ files.\\n" >&2',
   '    exit 1',
   '  fi',
   'fi',
@@ -42,7 +42,7 @@ const MANAGED_GUARD_BLOCK = [
 ].join('\n');
 
 const MANUAL_HUSKY_SNIPPET = [
-  'sr_bad=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMRT | LC_ALL=C grep -Ei "(^|/)specrule/changes/[^/]+/\\.probes(/|$)|^[^A-Za-z0-9_./@-]?\\.probes/|(^|/)(docs/plans|docs/superplans|openspec/changes)(/|$)|(^|/)specrule/(\\.stores(/|$)|stores\\.lock$)" || true)',
+  'sr_bad=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMRT | LC_ALL=C grep -Ei "(^|/)specrule/changes/[^/]+/\\.probes(/|$)|^[^A-Za-z0-9_./@-]?\\.probes/|(^|/)specrule/\\.backup(/|$)|(^|/)(docs/plans|docs/superplans|openspec/changes)(/|$)|(^|/)specrule/(\\.stores(/|$)|stores\\.lock$)" || true)',
   '[ -z "$sr_bad" ] || { printf "[SpecRule L1 Git Guard] Blocked:\\n%s\\n" "$sr_bad" >&2; exit 1; }'
 ].join('\n');
 

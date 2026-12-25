@@ -614,6 +614,13 @@ export async function runVerifyCommand(
           ? `1) blind subagent writes ${probeHint} & runs \`specrule probe ${changeId}\`  2) specrule review ${changeId} --stage1 pass --stage2 pass --tier strict --reviewer subagent --notes "<summary>"`
           : `specrule review ${changeId} --stage1 pass --stage2 pass --tier ${plan.computedTier} --reviewer ${reviewerFlag} --notes "<summary>"`;
     console.log(`  ${ansi.cyan('Next')}: ${nextReviewCmd}`);
+    if (!config.verification.testCommand?.trim() && options.test?.trim()) {
+      console.log(
+        ansi.dim(
+          `  Tip: Persist \`verification.testCommand: ${JSON.stringify(options.test.trim())}\` in specrule/config.yaml so future runs don't need \`--test\`.`
+        )
+      );
+    }
 
     if (config.workflow.autoPromptFlow) {
       try {

@@ -1,0 +1,45 @@
+id: v0125-crucible-hardening
+title: V0125 Crucible Hardening
+mode: full
+phase: archive
+createdAt: 2026-12-25T00:50:47.498Z
+updatedAt: 2026-12-25T01:23:14.184Z
+baseSha: 8bcb5d29bae19437996ff749546dae1dbf9aac76
+baseTree: 910c3a4f9f6b6e4ab64fe6c5042326e459354dce
+verifiedAt: 2026-12-25T01:20:00.132Z
+verifiedFingerprint: f078e9451def08c7
+verifiedArtifactsFingerprint: 82d26e8e61572835
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-25T00:59:39.382Z
+  prodFingerprintAtRed: cb15a7fb97da2195
+  testFiles:
+    - tests/v0125-crucible-hardening.test.ts
+  failedCount: 9
+probe:
+  probeHash: ff9269169322d3f3
+  codeFingerprint: f078e9451def08c7
+  specHash: 1f9a96b9c74a5625
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 1615
+  attempts: 1
+  updatedAt: 2026-12-25T01:20:35.341Z
+  probeFiles:
+    - specrule/changes/v0125-crucible-hardening/.probes/__sr_probe_v0125_blind_audit.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0125-crucible-hardening/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: f078e9451def08c7
+  artifactsFingerprint: 82d26e8e61572835
+  updatedAt: 2026-12-25T01:23:12.299Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 16 prod file(s), 8
+    scenario(s) mapped, 9 test(s) added."

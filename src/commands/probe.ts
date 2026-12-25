@@ -109,7 +109,12 @@ export async function runProbeCommand(
       );
       process.exitCode = result.receipt.exitCode || 1;
     } else {
-      console.log('');
+      console.log(ansi.cyan(`  Next: specrule finish ${changeId}`));
+      console.log(
+        ansi.dim(
+          `  Note: Editing code or adding unit tests afterward refreshes Code FP and requires re-running \`specrule probe ${changeId}\`.\n`
+        )
+      );
     }
   } catch (err) {
     const code = isSpecRuleError(err) ? err.code : 'PROBE_ERROR';
