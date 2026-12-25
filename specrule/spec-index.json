@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-25T06:11:37.097Z",
+  "updatedAt": "2026-12-25T06:31:01.459Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -837,8 +837,11 @@
         "src/core/interactive-tty.ts",
         "src/core/lexer-helpers.ts",
         "src/core/lexer.ts",
+        "src/core/mcp/executor.ts",
         "src/core/phase-brief.ts",
         "src/core/probe-runner/cargo-workspace-advisor.ts",
+        "src/core/probe-runner/cli-bin-guard.ts",
+        "src/core/probe-runner/import-guard.ts",
         "src/core/probe-runner/multimodule-advisor.ts",
         "src/core/probe-runner/receipt-store.ts",
         "src/core/red-receipt.ts",
@@ -856,6 +859,7 @@
         "src/core/red-receipt/js-python-specializers.ts",
         "src/core/red-receipt/jvm-launcher.ts",
         "src/core/red-receipt/language-drivers.ts",
+        "src/core/red-receipt/local-scope.ts",
         "src/core/red-receipt/output-classifier.ts",
         "src/core/red-receipt/skeleton-guard.ts",
         "src/core/red-receipt/slice-guard.ts",
@@ -889,6 +893,7 @@
         "src/commands/verify/",
         "src/core/",
         "src/core/change-manager/",
+        "src/core/mcp/",
         "src/core/probe-runner/",
         "src/core/red-receipt/",
         "src/core/review-planner/",
@@ -938,23 +943,23 @@
         "audited",
         "auth",
         "base",
+        "black",
+        "box",
+        "branch",
         "case",
         "classification",
         "cli",
+        "closed",
         "cmd",
         "command",
+        "config",
         "conservation",
         "contract",
         "counting",
         "coverage",
         "cross",
         "declaration",
-        "diff",
-        "dml",
-        "docstring",
-        "downgrade",
-        "escalation",
-        "escape",
+        "destructuring",
         "src/authcontroller.java",
         "src/authentic.ts",
         "src/authenticationservice.java",
@@ -997,6 +1002,11 @@
         {
           "file": "tests/v0125-deepwater-fixes.test.ts",
           "baselineTestCount": 9,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0130-c0-conservation-probe-fixes.test.ts",
+          "baselineTestCount": 5,
           "counterVersion": 2
         },
         {
@@ -1092,6 +1102,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0130-c0-conservation-probe-fixes",
+          "summary": "Wave 0 conservation false-positive, CLI probe import guard & MCP config symlink parity",
+          "updatedAt": "2026-12-25T06:31:01.459Z"
+        },
+        {
           "changeId": "v0125-deepwater-fixes",
           "summary": "V0125 Deepwater Fixes",
           "updatedAt": "2026-12-25T03:41:02.878Z"
@@ -1100,14 +1115,9 @@
           "changeId": "v0125-crucible-hardening",
           "summary": "V0125 Crucible Hardening",
           "updatedAt": "2026-12-25T01:23:14.188Z"
-        },
-        {
-          "changeId": "split-from-spec-engine",
-          "summary": "Lossless split from spec-engine (19 req(s))",
-          "updatedAt": "2026-12-24T03:43:15.598Z"
         }
       ],
-      "updatedAt": "2026-12-25T03:41:02.878Z"
+      "updatedAt": "2026-12-25T06:31:01.459Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

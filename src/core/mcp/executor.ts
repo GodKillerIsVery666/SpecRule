@@ -202,6 +202,51 @@ export class McpToolExecutor {
   }
 
   /**
+   * Verifies `candidateRoot` contains a real (non-symlink) `specrule/` dir and `specrule/config.yaml`
+   * resolving strictly inside both `candidateRoot` and `anchorBaseReal` (fail-closed on symlinks/errors).
+   */
+  private inspectSpecRuleRootInsideAnchor(
+    candidateRoot: string,
+    anchorBaseReal: string
+  ): { status: 'ok'; rootReal: string } | { status: 'missing' } | { status: 'unsafe' } {
+    const srDir = path.join(candidateRoot, 'specrule');
+    let srLst: fs.Stats;
+    try {
+      srLst = fs.lstatSync(srDir);
+    } catch (err) {
+      return (err as NodeJS.ErrnoException)?.code === 'ENOENT' ? { status: 'missing' } : { status: 'unsafe' };
+    }
+    if (srLst.isSymbolicLink() || !srLst.isDirectory()) return { status: 'unsafe' };
+
+    const cfgFile = path.join(srDir, 'config.yaml');
+    let cfgLst: fs.Stats;
+    try {
+      cfgLst = fs.lstatSync(cfgFile);
+    } catch (err) {
+      return (err as NodeJS.ErrnoException)?.code === 'ENOENT' ? { status: 'missing' } : { status: 'unsafe' };
+    }
+    if (cfgLst.isSymbolicLink() || !cfgLst.isFile()) return { status: 'unsafe' };
+
+    try {
+      const rootReal = fs.realpathSync.native(candidateRoot);
+      const srReal = fs.realpathSync.native(srDir);
+      const cfgReal = fs.realpathSync.native(cfgFile);
+      if (
+        !isPathInsideOrEqual(rootReal, anchorBaseReal) ||
+        !isPathInsideOrEqual(srReal, rootReal) ||
+        !isPathInsideOrEqual(cfgReal, srReal) ||
+        !isPathInsideOrEqual(srReal, anchorBaseReal) ||
+        !isPathInsideOrEqual(cfgReal, anchorBaseReal)
+      ) {
+        return { status: 'unsafe' };
+      }
+      return { status: 'ok', rootReal };
+    } catch {
+      return { status: 'unsafe' };
+    }
+  }
+
+  /**
    * Discovers the nearest initialized SpecRule workspace strictly within `anchorBaseReal`
    * (supports both Git repositories/worktrees and non-Git workspaces initialized via `specrule init`,
    * while strictly preventing upward climbing above `--root` or following symlinked `specrule`/`config.yaml`).
@@ -209,47 +254,18 @@ export class McpToolExecutor {
   private resolveInitializedProjectRoot(cwdRes: AuthorizedCwdResolution): string | null {
     const { root } = resolveNearestSpecRuleRoot(cwdRes.effectiveCwd);
     if (configExists(root)) {
-      try {
-        const discoveredReal = fs.realpathSync.native(root);
-        if (isPathInsideOrEqual(discoveredReal, cwdRes.anchorBaseReal)) {
-          return discoveredReal;
-        }
-      } catch {
-        return null;
-      }
+      const primary = this.inspectSpecRuleRootInsideAnchor(root, cwdRes.anchorBaseReal);
+      if (primary.status === 'ok') return primary.rootReal;
+      if (primary.status === 'unsafe') return null;
     }
 
-    // Non-Git workspace fallback: walk upward strictly up to `anchorBaseReal` (fail-closed on symlinks)
+    // Non-Git workspace fallback: walk upward strictly up to `anchorBaseReal` (fail-closed on symlinks/non-ENOENT)
     let cur = cwdRes.effectiveCwd;
     for (let depth = 0; depth < 32; depth++) {
       if (!isPathInsideOrEqual(cur, cwdRes.anchorBaseReal)) break;
-      const srDir = path.join(cur, 'specrule');
-      const cfgFile = path.join(srDir, 'config.yaml');
-      let srLst: fs.Stats | null = null;
-      try {
-        srLst = fs.lstatSync(srDir);
-      } catch {
-        srLst = null;
-      }
-      if (srLst) {
-        if (srLst.isSymbolicLink() || !srLst.isDirectory()) return null;
-        let cfgLst: fs.Stats | null = null;
-        try {
-          cfgLst = fs.lstatSync(cfgFile);
-        } catch {
-          cfgLst = null;
-        }
-        if (cfgLst) {
-          if (cfgLst.isSymbolicLink() || !cfgLst.isFile()) return null;
-          try {
-            const cfgReal = fs.realpathSync.native(cfgFile);
-            if (!isPathInsideOrEqual(cfgReal, cwdRes.anchorBaseReal)) return null;
-            return fs.realpathSync.native(cur);
-          } catch {
-            return null;
-          }
-        }
-      }
+      const check = this.inspectSpecRuleRootInsideAnchor(cur, cwdRes.anchorBaseReal);
+      if (check.status === 'ok') return check.rootReal;
+      if (check.status === 'unsafe') return null;
       if (isSamePathOs(cur, cwdRes.anchorBaseReal)) break;
       const parent = path.dirname(cur);
       if (parent === cur) break;

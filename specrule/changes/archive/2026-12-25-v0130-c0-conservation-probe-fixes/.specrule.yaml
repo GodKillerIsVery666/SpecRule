@@ -1,0 +1,32 @@
+id: v0130-c0-conservation-probe-fixes
+title: Wave 0 conservation false-positive, CLI probe import guard & MCP config
+  symlink parity
+mode: full
+phase: archive
+createdAt: 2026-12-25T06:12:53.436Z
+updatedAt: 2026-12-25T06:31:01.455Z
+baseSha: 2e36816374a940e906c1b5509fcde883456be1d2
+baseTree: ff4bf34987cde9d894468ad8a96f2170bbeebe78
+verifiedAt: 2026-12-25T06:30:37.292Z
+verifiedFingerprint: dc955dd27f0efce0
+verifiedArtifactsFingerprint: 828e214c6e97b69d
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-25T06:14:12.003Z
+  prodFingerprintAtRed: e10cf0d6c9ede5c9
+  testFiles:
+    - tests/v0130-c0-conservation-probe-fixes.test.ts
+  failedCount: 4
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: dc955dd27f0efce0
+  artifactsFingerprint: 828e214c6e97b69d
+  updatedAt: 2026-12-25T06:30:55.463Z
+  notes: Helium 3-round red-team audit GO (all R1/R2/C1/C2 scope & CLI-probe
+    bypasses blocked, zero false positives) + 94/94 suites green + 0 soft
+    warnings

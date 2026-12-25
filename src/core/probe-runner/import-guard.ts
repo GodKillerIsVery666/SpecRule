@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { findMatchingParenEnd, stripCommentsAndStrings, stripCommentsPreservingLiterals } from '../lexer.js';
+import { probeSpawnsDeclaredCliBin } from './cli-bin-guard.js';
 import { collectCSharpProdTypeNames, maskCSharpCommentsAndStrings } from './csharp-probe.js';
 import { hasJavaAsciiUnicodeEscape, maskJvmCommentsAndStrings } from './jvm-lexer.js';
 import { RUST_NON_PROD_CRATES } from './types.js';
@@ -283,6 +284,9 @@ export function probeReferencesProdCode(raw: string, projectRoot?: string, relPa
       ) {
         return true;
       }
+    }
+    if (projectRoot && probeSpawnsDeclaredCliBin(code, masked, projectRoot)) {
+      return true;
     }
   }
   // Python imports (masked so docstrings/strings can never spoof imports!)

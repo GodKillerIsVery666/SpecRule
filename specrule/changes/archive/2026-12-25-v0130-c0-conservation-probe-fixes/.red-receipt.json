@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "changeId": "v0130-c0-conservation-probe-fixes",
+  "recordedAt": "2026-12-25T06:14:12.003Z",
+  "command": "npx vitest run tests/v0130-c0-conservation-probe-fixes.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "e10cf0d6c9ede5c9",
+  "baseShaAtRed": "2e36816374a940e906c1b5509fcde883456be1d2",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0130-c0-conservation-probe-fixes.test.ts:\u001b[2m286:25\u001b[22m\u001b[39m\n    \u001b[90m284|\u001b[39m     \u001b[35mconst\u001b[39m executor \u001b[33m=\u001b[39m \u001b[35mnew\u001b[39m \u001b[33mMcpToolExecutor\u001b[39m(repoReal)\u001b[33m;\u001b[39m\n    \u001b[90m285|\u001b[39m     const res = executor.executeReadOnly('specrule_status', {}, { effe…\n    \u001b[90m286|\u001b[39m     \u001b[34mexpect\u001b[39m(res\u001b[33m.\u001b[39misError)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[35mtrue\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                         \u001b[31m^\u001b[39m\n    \u001b[90m287|\u001b[39m     \u001b[34mexpect\u001b[39m(res\u001b[33m.\u001b[39mstructuredContent\u001b[33m.\u001b[39mcode)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[32m'E_NOT_INITIALIZED'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m288|\u001b[39m   })\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 14:14:10\n\u001b[2m   Duration \u001b[22m 1.04s\u001b[2m (transform 40%, import 35%, tests 24%, worker 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0130-c0-conservation-probe-fixes.test.ts",
+      "sha256": "b647631e62c7bf13ae1a1a5e5082825ee934cdcffd3cc831a29595c389bbdaa8",
+      "assertionCount": 13,
+      "blocks": [
+        {
+          "id": "[S1] allows JS/TS array destructuring (`const [a, b] = ...`) in added tests while still blocking shared outer subscript mutation",
+          "normalizedBody": "it('[S1] allows JS/TS array destructuring (`const [a, b] = ...`) in added tests while still blocking shared outer subscript mutation', () => { const repo = makeTmpDir('sr-c0-s1-'); fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); fs.mkdirSync(path.join(repo, 'tests'), { recursive: true }); fs.writeFileSync(path.join(repo, 'src', 'mod.ts'), 'export const v = 1;\\n', 'utf8'); const relTest = 'tests/sample.test.ts'; const redTest = [ \"import { describe, expect, it } from 'vitest';\", 'const SHARED = [1, 2];', \"describe('suite', () => {\", \" it('[S1] baseline', () => {\", ' expect(SHARED[0]).toBe(1);', ' });', '});', '' ].join('\\n'); fs.writeFileSync(path.join(repo, relTest), redTest, 'utf8'); makeFakeRedReceipt(repo, relTest, redTest, 'old-prod-fp'); fs.writeFileSync(path.join(repo, 'src', 'mod.ts'), 'export const v = 2;\\n', 'utf8'); const benignGreen = [ \"import { describe, expect, it } from 'vitest';\", 'const SHARED = [1, 2];', \"describe('suite', () => {\", \" it('[S1] baseline', () => {\", ' expect(SHARED[0]).toBe(1);', ' });', \" it('[S1] added destructuring', () => {\", ' const [a, b] = [10, 20];', ' let [x, y] = [a + 1, b + 1];', ' expect(x + y).toBe(32);', ' });', '});', '' ].join('\\n'); fs.writeFileSync(path.join(repo, relTest), benignGreen, 'utf8'); const okRes = verifyRedReceiptAtGreen(repo, 'c0-test'); expect(okRes.valid, okRes.reason).toBe(true); const evilGreen = [ \"import { describe, expect, it } from 'vitest';\", 'const SHARED = [1, 2];', \"describe('suite', () => {\", \" it('[S1] baseline', () => {\", ' expect(SHARED[0]).toBe(1);', ' });', \" it('[S1] evil mutation', () => {\", ' SHARED[0] = 99;', ' expect(SHARED[0]).toBe(99);', ' });', '});', '' ].join('\\n'); fs.writeFileSync(path.join(repo, relTest), evilGreen, 'utf8'); const badRes = verifyRedReceiptAtGreen(repo, 'c0-test'); expect(badRes.valid).toBe(false); expect(badRes.reason).toContain('SHARED'); })",
+          "assertionTokens": [
+            "expect(okRes.valid, okRes.reason).toBe(true)",
+            "expect(badRes.valid).toBe(false)",
+            "expect(badRes.reason).toContain('SHARED')"
+          ],
+          "headerContext": "it('[S1] allows JS/TS array destructuring (`const [a, b] = ...`) in added tests while still blocking shared outer subscript mutation', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] allows local `for (let i = 0; ...)` and top-level block `let` despite regex `/i` flags while blocking outer reassignment and nested-block shadowing escapes",
+          "normalizedBody": "it('[S2] allows local `for (let i = 0; ...)` and top-level block `let` despite regex `/i` flags while blocking outer reassignment and nested-block shadowing escapes', () => { const repo = makeTmpDir('sr-c0-s2-'); fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); fs.mkdirSync(path.join(repo, 'tests'), { recursive: true }); fs.writeFileSync(path.join(repo, 'src', 'mod.ts'), 'export const v = 2;\\n', 'utf8'); const relTest = 'tests/loop.test.ts'; const redTest = [ \"import { describe, expect, it } from 'vitest';\", 'let sharedCounter = 0;', 'const HEADER_RE = /Content-Length:\\\\s*(\\\\d+)/i;', \"describe('suite', () => {\", \" it('[S2] baseline', () => {\", \" expect(HEADER_RE.test('Content-Length: 5')).toBe(true);\", ' expect(sharedCounter).toBe(0);', ' });', '});', '' ].join('\\n'); fs.writeFileSync(path.join(repo, relTest), redTest, 'utf8'); makeFakeRedReceipt(repo, relTest, redTest, 'old-prod-fp'); const benignLoop = [ \"import { describe, expect, it } from 'vitest';\", 'let sharedCounter = 0;', 'const HEADER_RE = /Content-Length:\\\\s*(\\\\d+)/i;', \"describe('suite', () => {\", \" it('[S2] baseline', () => {\", \" expect(HEADER_RE.test('Content-Length: 5')).toBe(true);\", ' expect(sharedCounter).toBe(0);', ' });', \" it('[S2] added local loop', () => {\", ' let sum = 0;', ' for (let i = 0; i < 3; i++) {', ' sum += i;', ' }', ' expect(sum).toBe(3);', ' });', '});', '' ].join('\\n'); fs.writeFileSync(path.join(repo, relTest), benignLoop, 'utf8'); const okLoop = verifyRedReceiptAtGreen(repo, 'c0-test'); expect(okLoop.valid, okLoop.reason).toBe(true); const evilDirect = [ \"import { describe, expect, it } from 'vitest';\", 'let sharedCounter = 0;', 'const HEADER_RE = /Content-Length:\\\\s*(\\\\d+)/i;', \"describe('suite', () => {\", \" it('[S2] baseline', () => {\", \" expect(HEADER_RE.test('Content-Length: 5')).toBe(true);\", ' expect(sharedCounter).toBe(0);', ' });', \" it('[S2] evil direct', () => {\", ' sharedCounter++;', ' expect(sharedCounter).toBe(1);', ' });', '});', '' ].join('\\n'); fs.writeFileSync(path.join(repo, relTest), evilDirect, 'utf8'); expect(verifyRedReceiptAtGreen(repo, 'c0-test').valid).toBe(false); const evilShadowEscape = [ \"import { describe, expect, it } from 'vitest';\", 'let sharedCounter = 0;', 'const HEADER_RE = /Content-Length:\\\\s*(\\\\d+)/i;', \"describe('suite', () => {\", \" it('[S2] baseline', () => {\", \" expect(HEADER_RE.test('Content-Length: 5')).toBe(true);\", ' expect(sharedCounter).toBe(0);', ' });', \" it('[S2] evil shadow escape', () => {\", ' if (true) { let sharedCounter = 0; expect(sharedCounter).toBe(0); }', ' sharedCounter = 99;', ' expect(sharedCounter).toBe(99);', ' });', '});', '' ].join('\\n'); fs.writeFileSync(path.join(repo, relTest), evilShadowEscape, 'utf8'); expect(verifyRedReceiptAtGreen(repo, 'c0-test').valid).toBe(false); })",
+          "assertionTokens": [
+            "expect(okLoop.valid, okLoop.reason).toBe(true)",
+            "expect(verifyRedReceiptAtGreen(repo, 'c0-test').valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(repo, 'c0-test').valid).toBe(false)"
+          ],
+          "headerContext": "it('[S2] allows local `for (let i = 0; ...)` and top-level block `let` despite regex `/i` flags while blocking outer reassignment and nested-block shadowing escapes', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] recognizes real child_process black-box CLI probes referencing package.json#bin while rejecting spoofed comments/strings/unrelated commands",
+          "normalizedBody": "it('[S3] recognizes real child_process black-box CLI probes referencing package.json#bin while rejecting spoofed comments/strings/unrelated commands', () => { const repo = makeTmpDir('sr-c0-s3-'); fs.mkdirSync(path.join(repo, 'bin'), { recursive: true }); fs.writeFileSync(path.join(repo, 'bin', 'mycli.js'), '#!/usr/bin/env node\\nconsole.log(\"ok\");\\n', 'utf8'); fs.writeFileSync( path.join(repo, 'package.json'), JSON.stringify({ name: 'demo-cli', version: '1.0.0', bin: { mycli: './bin/mycli.js' } }), 'utf8' ); const probeRel = 'specrule/changes/c1/.probes/__sr_probe_cli.test.ts'; const validPathResolveProbe = [ \"import { spawn } from 'node:child_process';\", \"import path from 'node:path';\", \"import { expect, it } from 'vitest';\", \"const cliBin = path.resolve(process.cwd(), 'bin', 'mycli.js');\", \"it('[S1] runs cli', () => { spawn(process.execPath, [cliBin]); expect(1).toBe(1); });\" ].join('\\n'); const validRelStringProbe = [ \"import { spawnSync } from 'node:child_process';\", \"import { expect, it } from 'vitest';\", \"it('[S1] runs cli', () => { spawnSync(process.execPath, ['bin/mycli.js']); expect(1).toBe(1); });\" ].join('\\n'); const spoofCommentOnly = [ \"import { spawnSync } from 'node:child_process';\", \"import { expect, it } from 'vitest';\", '// bin/mycli.js', \"it('[S1] fake', () => { spawnSync(process.execPath, ['-e', 'process.exit(0)']); expect(1).toBe(1); });\" ].join('\\n'); const spoofNoSpawn = [ \"import { expect, it } from 'vitest';\", \"const p = 'bin/mycli.js';\", \"it('[S1] fake', () => { expect(p).toContain('mycli'); });\" ].join('\\n'); expect(probeReferencesProdCode(validPathResolveProbe, repo, probeRel)).toBe(true); expect(probeReferencesProdCode(validRelStringProbe, repo, probeRel)).toBe(true); expect(probeReferencesProdCode(spoofCommentOnly, repo, probeRel)).toBe(false); expect(probeReferencesProdCode(spoofNoSpawn, repo, probeRel)).toBe(false); })",
+          "assertionTokens": [
+            "expect(probeReferencesProdCode(validPathResolveProbe, repo, probeRel)).toBe(true)",
+            "expect(probeReferencesProdCode(validRelStringProbe, repo, probeRel)).toBe(true)",
+            "expect(probeReferencesProdCode(spoofCommentOnly, repo, probeRel)).toBe(false)",
+            "expect(probeReferencesProdCode(spoofNoSpawn, repo, probeRel)).toBe(false)"
+          ],
+          "headerContext": "it('[S3] recognizes real child_process black-box CLI probes referencing package.json#bin while rejecting spoofed comments/strings/unrelated commands', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] rejects symlinked specrule/config.yaml pointing outside anchorBaseReal even in primary Git root discovery branch",
+          "normalizedBody": "it('[S4] rejects symlinked specrule/config.yaml pointing outside anchorBaseReal even in primary Git root discovery branch', () => { const repo = makeTmpDir('sr-c0-s4-'); const outside = makeTmpDir('sr-c0-s4-out-'); execFileSync('git', ['init', '-b', 'main'], { cwd: repo, stdio: 'ignore' }); fs.mkdirSync(path.join(repo, 'specrule'), { recursive: true }); const outsideCfg = path.join(outside, 'config.yaml'); fs.writeFileSync(outsideCfg, 'language: en\\ntools: []\\n', 'utf8'); const cfgLink = path.join(repo, 'specrule', 'config.yaml'); let linked = false; try { fs.symlinkSync(outsideCfg, cfgLink, 'file'); linked = true; } catch { fs.rmSync(path.join(repo, 'specrule'), { recursive: true, force: true }); fs.mkdirSync(path.join(outside, 'fake-sr'), { recursive: true }); fs.writeFileSync(path.join(outside, 'fake-sr', 'config.yaml'), 'language: en\\ntools: []\\n', 'utf8'); fs.symlinkSync(path.join(outside, 'fake-sr'), path.join(repo, 'specrule'), process.platform === 'win32' ? 'junction' : 'dir'); linked = true; } expect(linked).toBe(true); const repoReal = fs.realpathSync.native(repo); const executor = new McpToolExecutor(repoReal); const res = executor.executeReadOnly('specrule_status', {}, { effectiveCwd: repoReal, anchorBaseReal: repoReal }); expect(res.isError).toBe(true); expect(res.structuredContent.code).toBe('E_NOT_INITIALIZED'); })",
+          "assertionTokens": [
+            "expect(linked).toBe(true)",
+            "expect(res.isError).toBe(true)",
+            "expect(res.structuredContent.code).toBe('E_NOT_INITIALIZED')"
+          ],
+          "headerContext": "it('[S4] rejects symlinked specrule/config.yaml pointing outside anchorBaseReal even in primary Git root discovery branch', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { McpToolExecutor } from '../src/core/mcp/executor.js'",
+        "import { probeReferencesProdCode } from '../src/core/probe-runner/import-guard.js'",
+        "import { extractTestBlocks, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js'",
+        "import { computeOutsideSkeleton } from '../src/core/red-receipt/skeleton-guard.js'",
+        "import type { RedReceipt } from '../src/core/red-receipt/types.js'"
+      ],
+      "importedIdentifiers": [
+        "McpToolExecutor",
+        "RedReceipt",
+        "afterEach",
+        "computeOutsideSkeleton",
+        "describe",
+        "execFileSync",
+        "expect",
+        "extractTestBlocks",
+        "fs",
+        "it",
+        "os",
+        "path",
+        "probeReferencesProdCode",
+        "verifyRedReceiptAtGreen"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { McpToolExecutor } from '../src/core/mcp/executor.js' import { probeReferencesProdCode } from '../src/core/probe-runner/import-guard.js' import { extractTestBlocks, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js' import { computeOutsideSkeleton } from '../src/core/red-receipt/skeleton-guard.js' import type { RedReceipt } from '../src/core/red-receipt/types.js' const tmpDirs: string[] = [] function makeTmpDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)) tmpDirs.push(dir) return dir } function makeFakeRedReceipt( repo: string, relTestPath: string, redContent: string, prodBefore: string ): RedReceipt { const blocks = extractTestBlocks(redContent, { filePath: relTestPath }) const redBlockIds = new Set(blocks.map((b) => b.id)) const outsideSkeleton = computeOutsideSkeleton(redContent, redBlockIds) const receipt: RedReceipt = { version: 1, changeId: 'c0-test', recordedAt: new Date().toISOString(), command: 'npx vitest run', exitCode: 1, quality: 'strong', classificationReason: 'test', prodFingerprintAtRed: prodBefore, failedCount: blocks.length, outputTail: '', testFiles: [ { relPath: relTestPath, sha256: 'deadbeef', assertionCount: 1, blocks, importStatements: [\"import { describe, expect, it } from 'vitest'\"], importedIdentifiers: ['describe', 'expect', 'it'], outsideSkeleton } ] } const changeDir = path.join(repo, 'specrule', 'changes', 'c0-test') fs.mkdirSync(changeDir, { recursive: true }) fs.writeFileSync(path.join(changeDir, '.red-receipt.json'), JSON.stringify(receipt), 'utf8') return receipt } afterEach(() => { while (tmpDirs.length > 0) { const d = tmpDirs.pop()! try { fs.rmSync(d, { recursive: true, force: true }) } catch {} } }) describe('v0.13.0 Wave 0 conservation precision, black-box CLI probe recognition & MCP symlink parity', () => { <<SR_BLOCK:[S1] allows JS/TS array destructuring (`const [a, b] = ...`) in added tests while still blocking shared outer subscript mutation>> <<SR_BLOCK:[S2] allows local `for (let i = 0; ...)` and top-level block `let` despite regex `/i` flags while blocking outer reassignment and nested-block shadowing escapes>> <<SR_BLOCK:[S3] recognizes real child_process black-box CLI probes referencing package.json#bin while rejecting spoofed comments/strings/unrelated commands>> <<SR_BLOCK:[S4] rejects symlinked specrule/config.yaml pointing outside anchorBaseReal even in primary Git root discovery branch>> })"
+    }
+  ]
+}

@@ -25,6 +25,13 @@ import {
   extractReferencedIdentifiersFromBlocks,
   hasTopLevelShadowingOrRebinding
 } from './skeleton-guard.js';
+import {
+  AMBIENT_SHARED_STATE_IDS,
+  collectJsBlockLocalBindings,
+  extractOuterProtectedIdentifiers,
+  findOuterBareMutationInJsBlock,
+  maskJsRegexLiterals
+} from './local-scope.js';
 import { findRegisteredSliceWorktreeMatch } from './slice-guard.js';
 import {
   extractExplicitTestFilesFromCommand,
@@ -337,23 +344,22 @@ export function verifyRedReceiptAtGreen(
     // Do NOT include strictly function-local identifiers from other RED test bodies (e.g. `err`, `res`,
     // `delays`) here, otherwise an unrelated appended test declaring its own local `const err = ...;
     // err.code = 'EAGAIN'` false-positives as mutating a protected symbol.
-    const outerProtectedIds = new Set<string>([
-      ...(snap.importedIdentifiers ?? []),
-      ...extractReferencedIdentifiersFromBlocks([], snap.outsideSkeleton)
-    ]);
+    const outerProtectedIds = extractOuterProtectedIdentifiers(
+      snap.importedIdentifiers,
+      snap.outsideSkeleton
+    );
     const sharedStateProtectedIds = new Set<string>([
       ...outerProtectedIds,
-      'assert', 'expect', 'test', 'it', 'describe', 'context', 'suite',
-      'process', 'console', 'global', 'globalThis', 'window', 'self', 'this', 'cls', 'document',
-      'Math', 'Date', 'Object', 'Array', 'JSON', 'Buffer', 'Number', 'String',
-      'Boolean', 'Symbol', 'Function', 'Promise', 'Map', 'Set', 'Error', 'RegExp',
-      'URL', 'Reflect', 'Proxy', 'Intl', 'fetch', 'crypto', 'performance',
-      'sys', 'os', 'builtins', 'System', 'Runtime', 'Environment', 'Thread', 'TimeZone', 'Locale'
+      ...AMBIENT_SHARED_STATE_IDS
     ]);
     for (const nowBlock of currentBlocks) {
       if (redBlockIds.has(nowBlock.id)) continue;
       const blockStyle: 'c-family' | 'python' = nowBlock.blockKind === 'python' ? 'python' : 'c-family';
       const blockCodeOnly = stripStringsForAssertionScan(nowBlock.normalizedBody, blockStyle);
+      const blockRegexMasked =
+        blockStyle === 'c-family' ? maskJsRegexLiterals(blockCodeOnly) : blockCodeOnly;
+      const localBindings =
+        blockStyle === 'c-family' ? collectJsBlockLocalBindings(blockRegexMasked) : null;
       if (DISALLOWED_NEW_TEST_BLOCK_RE.test(blockCodeOnly)) {
         fileTampered = true;
         droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (disallowed state/assertion mutation in added test)`);
@@ -556,27 +562,16 @@ export function verifyRedReceiptAtGreen(
         }
         if (mutatedProtected) continue;
       } else {
-        // Bare assignment / compound assignment / increment against outer-scope static/module fields
-        const bareAssignRe =
-          /(?:^|[;{}()\n]\s*)([A-Za-z_$][\w$]*)\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)/g;
-        let bm: RegExpExecArray | null;
-        while ((bm = bareAssignRe.exec(blockCodeOnly)) !== null) {
-          if (outerProtectedIds.has(bm[1]!)) {
-            fileTampered = true;
-            mutatedProtected = true;
-            droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${bm[1]}")`);
-            break;
-          }
-        }
-        if (mutatedProtected) continue;
-        const prefixIncRe = /(?:\+\+|--)\s*([A-Za-z_$][\w$]*)/g;
-        let im: RegExpExecArray | null;
-        while ((im = prefixIncRe.exec(blockCodeOnly)) !== null) {
-          if (outerProtectedIds.has(im[1]!)) {
-            fileTampered = true;
-            droppedBlocks.push(`${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${im[1]}")`);
-            break;
-          }
+        const mutatedOuter = findOuterBareMutationInJsBlock(
+          blockRegexMasked,
+          outerProtectedIds,
+          localBindings!
+        );
+        if (mutatedOuter) {
+          fileTampered = true;
+          droppedBlocks.push(
+            `${snap.relPath}::${nowBlock.id} (mutates outer static/shared symbol "${mutatedOuter}")`
+          );
         }
       }
     }
