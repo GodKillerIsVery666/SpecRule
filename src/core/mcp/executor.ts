@@ -12,6 +12,12 @@ import { querySpecContext } from '../spec-index.js';
 import { validateAll, validateChange } from '../validator.js';
 import { resolveLanguage } from '../../i18n/index.js';
 import {
+  extractCliErrorCode,
+  extractCliErrorMessage,
+  extractCliNextStep,
+  parseTrailingJsonObject
+} from './cli-error-extract.js';
+import {
   buildSanitizedChildEnv,
   isPathInsideOrEqual,
   isSamePathOs,
@@ -96,101 +102,6 @@ function makeToolOk(payload: Record<string, unknown>): McpToolExecutionResult {
     structuredContent: payload,
     text: JSON.stringify(payload, null, 2)
   };
-}
-
-function parseTrailingJsonObject(raw: string): Record<string, unknown> | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Scan candidate line-start `{` positions from the end if leading warning lines leaked to stdout
-    let searchFrom = trimmed.length;
-    while (searchFrom > 0) {
-      const idx = trimmed.lastIndexOf('{', searchFrom - 1);
-      if (idx === -1) break;
-      if (idx === 0 || trimmed[idx - 1] === '\n' || trimmed[idx - 1] === '\r') {
-        try {
-          const sliced = JSON.parse(trimmed.slice(idx));
-          if (sliced && typeof sliced === 'object' && !Array.isArray(sliced)) {
-            return sliced as Record<string, unknown>;
-          }
-        } catch {}
-      }
-      searchFrom = idx;
-    }
-  }
-  return null;
-}
-
-const SAFE_ERR_CODE_RE = /^[A-Z][A-Z0-9_]{1,64}$/;
-
-function extractCliErrorCode(parsed: Record<string, unknown> | null, rawText: string): string {
-  const errObj = parsed?.error;
-  if (
-    errObj &&
-    typeof errObj === 'object' &&
-    typeof (errObj as Record<string, unknown>).code === 'string' &&
-    SAFE_ERR_CODE_RE.test(((errObj as Record<string, unknown>).code as string).trim())
-  ) {
-    return ((errObj as Record<string, unknown>).code as string).trim();
-  }
-  if (typeof parsed?.code === 'string' && SAFE_ERR_CODE_RE.test(parsed.code.trim())) {
-    return parsed.code.trim();
-  }
-  if (parsed?.strictProbeRequired === true) return 'PROBE_EVIDENCE_REQUIRED';
-  if (parsed?.escalated === true) return 'QUICK_ESCALATION_REQUIRED';
-  if (parsed?.boundaryCheckRequired === true) return 'QUICK_BOUNDARY_CHECK_REQUIRED';
-
-  for (const m of rawText.matchAll(/\b([A-Z][A-Z0-9_]{3,40})\b/g)) {
-    const tok = m[1]!;
-    if (
-      tok.includes('_') &&
-      /(?:REQUIRED|INVALID|DENIED|TAMPER|CONFLICT|VIOLATION|UNTRUSTED|TIMEOUT|NOT_FOUND|BLOCKED|ESCALAT|SHRINK|BLOAT)/.test(
-        tok
-      )
-    ) {
-      return tok;
-    }
-  }
-  return 'E_CHILD_FAILED';
-}
-
-function extractCliErrorMessage(
-  parsed: Record<string, unknown> | null,
-  errCode: string,
-  rawOut: string,
-  rawErr: string,
-  exitCode: number | null
-): string {
-  const errObj = parsed?.error;
-  if (
-    errObj &&
-    typeof errObj === 'object' &&
-    typeof (errObj as Record<string, unknown>).message === 'string' &&
-    ((errObj as Record<string, unknown>).message as string).trim()
-  ) {
-    return ((errObj as Record<string, unknown>).message as string).trim();
-  }
-  if (Array.isArray(parsed?.reasons)) {
-    const joined = parsed.reasons
-      .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
-      .join('; ');
-    if (joined) return joined;
-  }
-  if (typeof parsed?.message === 'string' && parsed.message.trim()) {
-    return parsed.message.trim();
-  }
-  if (typeof parsed?.next === 'string' && parsed.next.trim()) {
-    return `${errCode}: ${parsed.next.trim()}`;
-  }
-  if (parsed) {
-    return `${errCode}: SpecRule CLI gate stopped with exit code ${String(exitCode ?? 1)}.`;
-  }
-  return rawErr.trim() || rawOut.trim() || `SpecRule CLI exited with code ${String(exitCode)}`;
 }
 
 export class McpToolExecutor {
@@ -608,10 +519,12 @@ export class McpToolExecutor {
         const combined = `${rawOut}\n${rawErr}`.trim();
         const errCode = extractCliErrorCode(parsed, combined);
         const errMessage = extractCliErrorMessage(parsed, errCode, rawOut, rawErr, code);
+        const nextStep = extractCliNextStep(parsed, errCode);
 
         resolve(
           makeToolError(errCode, errMessage, {
             exitCode: code ?? 1,
+            ...(nextStep ? { next: nextStep } : {}),
             ...(parsed ? { details: parsed } : {})
           })
         );

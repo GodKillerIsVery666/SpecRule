@@ -46,8 +46,9 @@ export function normalizeInvariantKey(text: string): string {
 }
 
 /**
- * Extracts explicit `### Invariant:` / `### 不变量:` lines from any SpecRule spec markdown
- * (ignoring HTML placeholder comments and deduplicating in order via NFKC normalization).
+ * Extracts explicit `### Invariant:` / `### 不变量:` entries AND top-level bullet items directly
+ * under `## Invariants` / `## 不变量` sections from any SpecRule spec markdown
+ * (ignoring fenced code blocks & HTML placeholder comments and deduplicating via NFKC).
  */
 export function extractInvariantsFromMarkdown(
   markdown: string,
@@ -57,35 +58,65 @@ export function extractInvariantsFromMarkdown(
   // Mask fenced code blocks & strip closed HTML comments strictly outside code spans
   const withoutComments = stripHtmlCommentsOutsideCode(markdown);
   const lines = withoutComments.replace(/\r\n/g, '\n').split('\n');
+  const { mask } = computeFencedLineMask(lines);
   const invariants: string[] = [];
   const seen = new Set<string>();
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i]!.match(/^###\s+(?:Invariant|不变量)\s*[:：]?\s*(.*)$/i);
-    if (!m) continue;
-    const inlineTitle = m[1]!.trim();
-    // Collect first non-empty body line if present
-    let detail = '';
-    for (let j = i + 1; j < lines.length; j++) {
-      const next = lines[j]!.trim();
-      if (/^#{1,4}\s+/.test(next)) break;
-      if (next) {
-        detail = next.replace(/^[-*]\s+/, '');
-        break;
-      }
+  const pushInvariant = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (!deduplicate) {
+      invariants.push(trimmed);
+      return;
     }
-    const combined =
-      inlineTitle && detail && !detail.includes(inlineTitle)
-        ? `${inlineTitle}: ${detail}`
-        : inlineTitle || detail;
-    if (combined) {
-      if (!deduplicate) {
-        invariants.push(combined);
-      } else {
-        const key = normalizeInvariantKey(combined);
-        if (!seen.has(key)) {
-          seen.add(key);
-          invariants.push(combined);
+    const key = normalizeInvariantKey(trimmed);
+    if (!seen.has(key)) {
+      seen.add(key);
+      invariants.push(trimmed);
+    }
+  };
+
+  let inInvariantsSection = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (mask[i]) continue;
+    const rawLine = lines[i]!;
+    if (/^##\s+(?:Invariants?|不变量)\s*$/i.test(rawLine.trim())) {
+      inInvariantsSection = true;
+      continue;
+    }
+    if (/^#{1,2}\s+/.test(rawLine)) {
+      inInvariantsSection = false;
+      continue;
+    }
+    const m = rawLine.match(/^###\s+(?:Invariant|不变量)\s*[:：]?\s*(.*)$/i);
+    if (m) {
+      inInvariantsSection = false;
+      const inlineTitle = m[1]!.trim();
+      // Collect first non-empty body line if present
+      let detail = '';
+      for (let j = i + 1; j < lines.length; j++) {
+        if (mask[j]) continue;
+        const next = lines[j]!.trim();
+        if (/^#{1,4}\s+/.test(next)) break;
+        if (next) {
+          detail = next.replace(/^[-*]\s+/, '');
+          break;
         }
+      }
+      const combined =
+        inlineTitle && detail && !detail.includes(inlineTitle)
+          ? `${inlineTitle}: ${detail}`
+          : inlineTitle || detail;
+      pushInvariant(combined);
+      continue;
+    }
+    if (/^#{3,4}\s+/.test(rawLine)) {
+      inInvariantsSection = false;
+      continue;
+    }
+    if (inInvariantsSection) {
+      const bm = rawLine.match(/^[-*]\s+(.+)$/);
+      if (bm?.[1]) {
+        pushInvariant(bm[1]);
       }
     }
   }

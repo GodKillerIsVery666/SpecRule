@@ -82,6 +82,20 @@ export function runVerifyClosePhase(ctx: VerifyClosePhaseContext): void {
     );
 
     if (options.json) {
+      const reasonSummary = sanitizedWarnings[0] ?? 'High-risk or contract path detected.';
+      const createdNote = createdRelFiles.length > 0 ? ` Created: ${createdRelFiles.join(', ')}.` : '';
+      const escMessage =
+        `QUICK_ESCALATION_REQUIRED: quick --close auto-upgraded "${changeId}" to full ` +
+        `(tier: ${plan.computedTier.toUpperCase()}). ${reasonSummary}${createdNote} Review brief: ${relBrief}.`;
+      const strictNote =
+        plan.computedTier === 'strict'
+          ? ` Because tier is STRICT, also run \`specrule probe ${changeId}\` (isolated blind probe) before final closure.`
+          : '';
+      const escNext =
+        `Review migrated delta spec & ${relBrief}; record a failing RED test via ` +
+        `specrule_verify({ changeId: "${changeId}", red: true }) (or \`specrule verify ${changeId} --red --test <test-file>\`), ` +
+        `then re-run specrule_finish / \`specrule finish ${changeId}\` ` +
+        `(if already implemented & green on CLI, you may pass \`--allow-no-red "escalated from quick: <summary>"\`).${strictNote}`;
       console.log(
         JSON.stringify(
           {
@@ -89,6 +103,8 @@ export function runVerifyClosePhase(ctx: VerifyClosePhaseContext): void {
             escalated: true,
             code: 'QUICK_ESCALATION_REQUIRED',
             exitCode: 4,
+            message: escMessage,
+            next: escNext,
             plan,
             upgrade,
             createdFiles: createdRelFiles,

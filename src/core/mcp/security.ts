@@ -405,10 +405,28 @@ export function buildSanitizedChildEnv(): NodeJS.ProcessEnv {
 const ABS_HOST_PATH_RE =
   /(?:file:\/\/\/[^\s"'`<>|)\]]+|\\\\\?\\[A-Za-z]:\\[^\s"'`<>|)\]]+|\\\\[^\\\s"'`<>|)\]]+\\[^\s"'`<>|)\]]+|[A-Za-z]:[\\/][^\s"'`<>|)\]]+|(?:\/(?:Users|home|tmp|var|private|etc|opt|root|mnt|srv|workspace)\/[^\s"'`<>|)\]]+))/g;
 
+const ANSI_OSC_CTRL_RE =
+  /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+
+const SECRET_TOKEN_RE =
+  /\b(?:Bearer\s+[A-Za-z0-9._~+/-]{12,}|(?:sk|pk|ghp|gho|ghu|ghs|ghr|npm|xoxb|xoxp)[_-][A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16})\b/g;
+
+export function scrubCommandOutputForMcp(raw: string): string {
+  return raw
+    .replace(ANSI_OSC_CTRL_RE, '')
+    .replace(ABS_HOST_PATH_RE, '<path>')
+    .replace(SECRET_TOKEN_RE, '<redacted>')
+    .replace(/^[ \t]+at\s+.*$/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function sanitizeErrorText(raw: string): string {
   return raw
+    .replace(ANSI_OSC_CTRL_RE, '')
     .replace(/(?:^|\r?\n)[ \t]+at\s+[\s\S]*$/m, '')
     .replace(ABS_HOST_PATH_RE, '<path>')
+    .replace(SECRET_TOKEN_RE, '<redacted>')
     .trim()
     .slice(0, 2048);
 }

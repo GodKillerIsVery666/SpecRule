@@ -12,6 +12,7 @@ import {
   formatActiveGuardrailsBannerLine,
   formatActiveGuardrailsContextLines
 } from '../spec-guardrails.js';
+import { matchPosixGlobLinear } from '../spec-guardrails-parser.js';
 import {
   analyzeParameterizedTestCases,
   hasParameterizedTestConstruct
@@ -54,6 +55,7 @@ function tokenizeTargetPath(relPath: string): string[] {
 
 function matchEntryAgainstTargets(
   entry: SpecIndexEntry,
+  queryPaths: string[],
   normalizedTargets: string[],
   targetTokens: Set<string>,
   projectRoot: string
@@ -104,6 +106,22 @@ function matchEntryAgainstTargets(
         }
       }
     } catch {}
+  }
+
+  // Lowest-priority fallback: scoped guardrail match surfaces security invariants/guardrails
+  // without shadowing semantic capability/keyword/symbol hits needed for contract enforcement.
+  if (entry.guardrailScopes && entry.guardrailScopes.length > 0) {
+    const isWin = process.platform === 'win32';
+    for (const scope of entry.guardrailScopes) {
+      const cmpScope = isWin ? scope.toLowerCase() : scope;
+      for (const q of queryPaths) {
+        if (!isProductionSourcePath(q)) continue;
+        const cmpQ = isWin ? q.toLowerCase() : q;
+        if (matchPosixGlobLinear(cmpScope, cmpQ)) {
+          return `guardrail scope (${scope})`;
+        }
+      }
+    }
   }
 
   return null;
@@ -165,7 +183,7 @@ export function querySpecContext(
   const { entries: allEntries, storeWarnings, missingStores } = buildEffectiveEntries(projectRoot);
 
   let queryPaths = rawPaths
-    .map((p) => toPosixPath(p.trim()).replace(/^\.\//, ''))
+    .map((p) => toPosixPath(p.trim()).replace(/\\/g, '/').replace(/^\.\//, ''))
     .filter(Boolean);
   let autoDetectedFromGit = false;
 
@@ -202,6 +220,7 @@ export function querySpecContext(
     for (const entry of allEntries) {
       const reason = matchEntryAgainstTargets(
         entry,
+        queryPaths,
         normalizedTargets,
         targetTokens,
         projectRoot
@@ -266,7 +285,7 @@ export function querySpecContext(
   }
   criticalAlertLines.push(
     ...formatActiveGuardrailsContextLines(
-      collectActiveGuardrailSummaries(projectRoot, matchedCapSet),
+      collectActiveGuardrailSummaries(projectRoot, matchedCapSet, queryPaths),
       isZh
     )
   );
@@ -355,6 +374,7 @@ export function checkLivingContractIntegrity(
   // refactors that rename/delete all old prod files still get audited properly.
   const matchedByCap = new Map<string, MatchedSpecContext>();
   for (const spec of ctx.matchedSpecs) {
+    if (spec.matchReason.startsWith('guardrail scope (')) continue;
     matchedByCap.set(spec.capability, spec);
   }
   if (options.changeId) {
@@ -518,8 +538,17 @@ export function renderTopInvariantsBanner(
   lang: ResolvedLanguage = 'en',
   maxLines = 8
 ): string[] {
+  if (maxLines <= 0) return [];
   const ctx = querySpecContext(projectRoot, targetPaths, { lang, maxLines: 40 });
-  if (ctx.matchedSpecs.length === 0) return [];
+  const activeGuardrails = collectActiveGuardrailSummaries(
+    projectRoot,
+    new Set(ctx.matchedSpecs.map((m) => m.capability)),
+    ctx.queryPaths
+  );
+  if (ctx.matchedSpecs.length === 0) {
+    const gLine = formatActiveGuardrailsBannerLine(activeGuardrails, lang === 'zh-CN');
+    return gLine ? [gLine] : [];
+  }
   const lines: string[] = [
     lang === 'zh-CN'
       ? `[活规范不变量提醒] 命中 ${ctx.matchedSpecs.length} 项既有契约（禁止静默破坏）：`
@@ -535,10 +564,7 @@ export function renderTopInvariantsBanner(
     lines.push(`  - [${m.capability}] ${inv}${cTag}`);
   }
   if (lines.length < maxLines) {
-    const gLine = formatActiveGuardrailsBannerLine(
-      collectActiveGuardrailSummaries(projectRoot, new Set(ctx.matchedSpecs.map((m) => m.capability))),
-      lang === 'zh-CN'
-    );
+    const gLine = formatActiveGuardrailsBannerLine(activeGuardrails, lang === 'zh-CN');
     if (gLine) lines.push(gLine);
   }
   return lines.slice(0, maxLines);
@@ -566,6 +592,7 @@ export function findUncoveredSpecWarnings(
   const warnings: string[] = [];
   for (const matched of ctx.matchedSpecs) {
     if (matched.readOnly) continue;
+    if (matched.matchReason.startsWith('guardrail scope (')) continue;
     if (deltaCaps.has(matched.capability)) continue;
     if (docText && docText.includes(matched.capability.toLowerCase())) continue;
     const topInv = matched.invariants[0] ? ` | Invariant: ${matched.invariants[0]}` : '';

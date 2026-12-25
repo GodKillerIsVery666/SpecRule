@@ -25,6 +25,7 @@ export interface SpecIndexEntry {
   aliases: string[];
   invariants: string[];
   keywords: string[];
+  guardrailScopes?: string[];
   contractTests?: ContractTestBaseline[];
   recentDecisions: SpecDecisionEntry[];
   updatedAt: string;

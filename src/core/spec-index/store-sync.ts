@@ -5,6 +5,8 @@ import { writeFileAtomically } from '../atomic-fs.js';
 import { loadConfig } from '../config.js';
 import { getLivingSpecsDir, toPosixPath } from '../paths.js';
 import { isProductionSourcePath, isTestSourcePath } from '../review-planner/risk-rules.js';
+import { readSafeLivingSpecMarkdown } from '../spec-guardrails-migration.js';
+import { extractGuardrailRulesFromMarkdown } from '../spec-guardrails-parser.js';
 import { parseLivingSpec } from '../spec-parser.js';
 import { loadCachedStoreSpecs } from '../stores.js';
 import {
@@ -37,6 +39,17 @@ import type {
 } from './types.js';
 
 export const MAX_ALIASES_PER_CAPABILITY = 32;
+
+function extractCompiledGuardrailScopes(source: string, markdown: string): string[] {
+  const scopes = new Set<string>();
+  for (const rule of extractGuardrailRulesFromMarkdown(source, markdown)) {
+    if (!rule.regex) continue;
+    for (const scope of rule.scopes) {
+      if (scope) scopes.add(scope);
+    }
+  }
+  return Array.from(scopes).sort();
+}
 
 /**
  * Atomically updates `specrule/spec-index.json` when specs are synced or archived.
@@ -110,6 +123,7 @@ export function updateSpecIndex(
     const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
     const specMentioned = extractMentionedPathsFromText(markdown);
     const declaredContracts = extractDeclaredContractsFromSpec(markdown);
+    const guardrailScopes = extractCompiledGuardrailScopes(`spec:${cap}`, markdown);
 
     const existing = index.capabilities[cap];
     const rawMergedPaths = Array.from(
@@ -204,6 +218,7 @@ export function updateSpecIndex(
       aliases: mergedAliases,
       invariants,
       keywords,
+      ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
       contractTests,
       recentDecisions,
       updatedAt: now
@@ -229,6 +244,7 @@ export function buildStoreIndexEntries(
   for (const spec of loaded.specs) {
     const { invariants, keywords } = extractInvariantsAndKeywords(spec.capability, spec.markdown);
     const mentioned = extractMentionedPathsFromText(spec.markdown);
+    const guardrailScopes = extractCompiledGuardrailScopes(spec.namespacedCapability, spec.markdown);
     entries.push({
       capability: spec.namespacedCapability,
       specPath: spec.relCachePath,
@@ -239,6 +255,7 @@ export function buildStoreIndexEntries(
       aliases: [],
       invariants,
       keywords,
+      ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
       contractTests: [],
       recentDecisions: [],
       updatedAt: now
@@ -299,13 +316,14 @@ export function buildEffectiveEntries(projectRoot: string): {
 
   if (fs.existsSync(livingDir)) {
     for (const entry of fs.readdirSync(livingDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
+      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.')) continue;
       const cap = entry.name;
+      const markdown = readSafeLivingSpecMarkdown(projectRoot, cap);
+      if (markdown === null) continue;
       const abs = path.join(livingDir, cap, 'spec.md');
-      if (!fs.existsSync(abs)) continue;
-      const markdown = fs.readFileSync(abs, 'utf8');
       const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
       const specMentioned = extractMentionedPathsFromText(markdown);
+      const guardrailScopes = extractCompiledGuardrailScopes(`spec:${cap}`, markdown);
       const declaredContracts: ContractTestBaseline[] = extractDeclaredContractsFromSpec(markdown)
         .filter((f) => fs.existsSync(path.join(projectRoot, ...f.split('/'))))
         .map((file) => ({
@@ -333,11 +351,13 @@ export function buildEffectiveEntries(projectRoot: string): {
           }
           // Legacy v1 entries (counterVersion < 2) are preserved verbatim until recalibrated by updateSpecIndex.
         }
+        const { guardrailScopes: _staleScopes, ...existingWithoutScopes } = existing;
         map.set(cap, {
-          ...existing,
+          ...existingWithoutScopes,
           aliases: (existing.aliases ?? []).slice(0, MAX_ALIASES_PER_CAPABILITY),
           invariants: invariants.length > 0 ? invariants : existing.invariants,
           keywords: Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort(),
+          ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
           contractTests: Array.from(mergedContracts.values())
         });
       } else {
@@ -349,6 +369,7 @@ export function buildEffectiveEntries(projectRoot: string): {
           aliases: [],
           invariants,
           keywords,
+          ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
           contractTests: declaredContracts,
           recentDecisions: [],
           updatedAt: new Date(fs.statSync(abs).mtimeMs).toISOString()

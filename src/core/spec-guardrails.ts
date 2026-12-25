@@ -581,25 +581,45 @@ export function checkForbidGuardrails(
  * Collects valid compiled `specrule-forbid` & `specrule-require` directives from living specs
  * and cached read-only external stores for proactive upfront surfacing in Living-Spec Radar
  * (`specrule new`, `specrule context`, and `session-start`) BEFORE coding begins.
- * Passing an explicit empty `matchedCapabilities` Set returns `[]` (never leaks unmatched specs).
+ * Passing an explicit empty `matchedCapabilities` Set without `targetPaths` returns `[]`
+ * (never leaks unmatched specs); when `targetPaths` are provided, rules whose explicit scope
+ * matches a target path (or global `forbid` rules on production targets) also surface cleanly.
  */
 export function collectActiveGuardrailSummaries(
   projectRoot: string,
-  matchedCapabilities?: ReadonlySet<string>
+  matchedCapabilities?: ReadonlySet<string>,
+  targetPaths?: readonly string[]
 ): ActiveGuardrailSummary[] {
-  if (matchedCapabilities !== undefined && matchedCapabilities.size === 0) {
+  const cleanTargets = (targetPaths ?? [])
+    .map((p) => toPosixPath(p.trim()).replace(/\\/g, '/').replace(/^\.\//, ''))
+    .filter(Boolean);
+  if (matchedCapabilities !== undefined && matchedCapabilities.size === 0 && cleanTargets.length === 0) {
     return [];
   }
+  const prodTargets = cleanTargets.filter((p) => isProductionSourcePath(p));
+  const hasProdTarget = prodTargets.length > 0;
   const results: ActiveGuardrailSummary[] = [];
   const seen = new Set<string>();
   const config = loadConfig(projectRoot);
 
   const pushValid = (capability: string, source: string, markdown: string) => {
-    if (matchedCapabilities !== undefined && !matchedCapabilities.has(capability)) {
+    const capMatched = matchedCapabilities === undefined || matchedCapabilities.has(capability);
+    if (!capMatched && !hasProdTarget) {
       return;
     }
     for (const r of extractGuardrailRulesFromMarkdown(source, markdown)) {
       if (!r.regex) continue;
+      const targetMatched =
+        !capMatched &&
+        hasProdTarget &&
+        (r.scopes.length > 0
+          ? prodTargets.some((t) =>
+              process.platform === 'win32'
+                ? ruleMatchesFile({ ...r, scopes: r.scopes.map((s) => s.toLowerCase()) }, t.toLowerCase())
+                : ruleMatchesFile(r, t)
+            )
+          : r.kind === 'forbid');
+      if (!capMatched && !targetMatched) continue;
       const key = `${r.kind}|${capability}|/${r.pattern}/${r.flags}|${r.scopes.join(',')}`;
       if (seen.has(key)) continue;
       seen.add(key);

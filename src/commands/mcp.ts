@@ -5,7 +5,7 @@ import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { SpecRuleError } from '../core/errors.js';
 import { startMcpStdioServer } from '../core/mcp/server.js';
-import { resolveCommandProjectRoot } from '../core/paths.js';
+import { resolveCommandProjectRoot, toPosixPath } from '../core/paths.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface McpCommandOptions {
@@ -43,12 +43,24 @@ function resolveCliBinAbsolute(): string {
   return path.resolve(here, '..', '..', 'bin', 'specrule.js');
 }
 
-function renderHostConfigSnippet(
+function normalizeClaudePathArg(raw: string, platform: NodeJS.Platform): string {
+  if (platform !== 'win32') return raw;
+  if (raw.startsWith('\\\\?\\UNC\\')) {
+    return `//${raw.slice('\\\\?\\UNC\\'.length).replace(/\\/g, '/')}`;
+  }
+  if (raw.startsWith('\\\\?\\')) {
+    return toPosixPath(raw.slice('\\\\?\\'.length));
+  }
+  return toPosixPath(raw);
+}
+
+export function renderHostConfigSnippet(
   target: string,
   nodePath: string,
   cliBin: string,
   projectRoot: string,
-  readOnly: boolean
+  readOnly: boolean,
+  platform: NodeJS.Platform = process.platform
 ): string {
   const baseArgs = [cliBin, 'mcp', '--root', projectRoot, ...(readOnly ? ['--read-only'] : [])];
   const roHint = readOnly
@@ -67,10 +79,22 @@ function renderHostConfigSnippet(
   }
 
   if (target === 'claude') {
+    const normNode = normalizeClaudePathArg(nodePath, platform);
+    const claudeArgs = [
+      normalizeClaudePathArg(cliBin, platform),
+      'mcp',
+      '--root',
+      normalizeClaudePathArg(projectRoot, platform),
+      ...(readOnly ? ['--read-only'] : [])
+    ];
     const q = (s: string) =>
       `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$').replace(/`/g, '\\`')}"`;
-    const cmd = `claude mcp add specrule -- ${q(nodePath)} ${baseArgs.map(q).join(' ')}`;
-    return [cmd, roHint, `# ${PASTE_HINTS.claude}`].join('\n');
+    const cmd = `claude mcp add specrule -- ${q(normNode)} ${claudeArgs.map(q).join(' ')}`;
+    const hasWinMeta = platform === 'win32' && [normNode, ...claudeArgs].some((a) => /[$%`]/.test(a));
+    const winMetaHint = hasWinMeta
+      ? '# Note: path contains $, %, or `; on Windows PowerShell/cmd prefer JSON .mcp.json or single-quote literal paths.'
+      : null;
+    return [cmd, ...(winMetaHint ? [winMetaHint] : []), roHint, `# ${PASTE_HINTS.claude}`].join('\n');
   }
 
   if (target === 'copilot') {

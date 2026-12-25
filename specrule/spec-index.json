@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-25T07:04:58.454Z",
+  "updatedAt": "2026-12-25T08:02:19.914Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -283,6 +283,7 @@
         "src/core/git-guard.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
+        "src/core/mcp/cli-error-extract.ts",
         "src/core/mcp/executor.ts",
         "src/core/mcp/framing.ts",
         "src/core/mcp/security.ts",
@@ -300,8 +301,12 @@
         "src/core/safe-path.ts",
         "src/core/spec-evidence-parser.ts",
         "src/core/spec-guardrails-parser.ts",
+        "src/core/spec-guardrails.ts",
         "src/core/spec-index.ts",
+        "src/core/spec-index/context-and-integrity.ts",
         "src/core/spec-index/helpers.ts",
+        "src/core/spec-index/store-sync.ts",
+        "src/core/spec-index/types.ts",
         "src/core/spec-parser.ts",
         "src/core/spec-split.ts",
         "src/core/spec-split/executor.ts",
@@ -311,6 +316,7 @@
         "src/core/spec-split/validator.ts",
         "src/core/traceability.ts",
         "src/core/traceability/scenario-scan.ts",
+        "src/core/traceability/spec-tags.ts",
         "src/core/validator.ts",
         "src/core/validator/change-validator.ts",
         "src/core/validator/conflicts.ts",
@@ -339,6 +345,7 @@
         "src/i18n/"
       ],
       "aliases": [
+        "packages/alpha/src/index.mjs",
         "src/cache/tokenCache.ts",
         "src/calc.py",
         "src/utils/tokenizer.ts",
@@ -369,8 +376,7 @@
         "src/ok.ts",
         "src/orders.mjs",
         "src/other/foo.mjs",
-        "src/payments/calc.ts",
-        "src/payments/checkout.ts"
+        "src/payments/calc.ts"
       ],
       "invariants": [
         "确定性安全门禁与用户正文不可逆保护",
@@ -380,7 +386,8 @@
         "always() 绝不弱化人工取消与真实失败防线",
         "Lossless Living-Spec Split Conservation and Zero-Regression Post-Compaction Enforcement",
         "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。",
-        "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。"
+        "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。",
+        "活规范雷达按护栏作用域命中只读共享库或全局 `specrule-forbid` 时，绝不得向未命中且非生产文件泄漏无关护栏，且只读外部共享库绝不得触发误报 `UNCOVERED_SPEC_REQUIREMENT`；MCP 诊断展开绝不得越过脱敏边界或误把用户测试输出中的大写标识符当作 SpecRule 错误码。"
       ],
       "keywords": [
         "actionable",
@@ -390,6 +397,7 @@
         "and",
         "artifacts",
         "assert",
+        "aware",
         "bilingual",
         "block",
         "body",
@@ -400,23 +408,22 @@
         "change",
         "class",
         "classification",
+        "clean",
         "closure",
         "code",
         "command",
         "comment",
         "compiled",
         "concise",
+        "config",
         "continuity",
         "counting",
         "cwd",
         "deep",
         "deferrals",
         "delta",
-        "destructive",
-        "deterministic",
-        "diagnostics",
-        "dual",
         "engine",
+        "packages/alpha/src/index.mjs",
         "spec",
         "src/__pycache__/calc.cpython-314.pyc",
         "src/cache/tokencache.ts",
@@ -464,6 +471,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0130-round2-crucible-fixes.test.ts",
+          "baselineTestCount": 7,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v040-features.test.ts",
           "baselineTestCount": 5,
           "counterVersion": 2
@@ -506,6 +518,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0130-c2-round2-crucible-fixes",
+          "summary": "Fix Round-2 crucible guardrail radar and MCP diagnostics",
+          "updatedAt": "2026-12-25T08:02:19.914Z"
+        },
+        {
           "changeId": "v0130-c1-crucible-battle-fixes",
           "summary": "Crucible Battlegrounds 1-3 fixes: MCP JSON error unwrapping, bytecode filter, Python body tags & Java inline assert",
           "updatedAt": "2026-12-25T07:04:58.454Z"
@@ -514,14 +531,9 @@
           "changeId": "v0130-cross-host-mcp-server",
           "summary": "V0130 Cross Host Mcp Server",
           "updatedAt": "2026-12-25T06:11:37.097Z"
-        },
-        {
-          "changeId": "v0125-crucible-hardening",
-          "summary": "V0125 Crucible Hardening",
-          "updatedAt": "2026-12-25T01:23:14.188Z"
         }
       ],
-      "updatedAt": "2026-12-25T07:04:58.454Z"
+      "updatedAt": "2026-12-25T08:02:19.914Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

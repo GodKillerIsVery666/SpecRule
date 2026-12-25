@@ -1,0 +1,56 @@
+id: v0130-c2-round2-crucible-fixes
+title: Fix Round-2 crucible guardrail radar and MCP diagnostics
+mode: full
+phase: archive
+createdAt: 2026-12-25T07:41:27.267Z
+updatedAt: 2026-12-25T08:02:19.910Z
+baseSha: 73e21df6e065d6f24d7f1da0fa6d18d1f9791a12
+baseTree: 05f5e8318e23461decec33115ee218d7f622fa89
+touchGlobs:
+  - src/core/spec-index/**
+  - src/core/spec-guardrails.ts
+  - src/core/mcp/executor.ts
+  - src/commands/mcp.ts
+  - src/commands/verify/close-phase.ts
+  - tests/v0130-round2-crucible-fixes.test.ts
+verifiedAt: 2026-12-25T07:58:55.847Z
+verifiedFingerprint: 2263840c5b2da6e2
+verifiedArtifactsFingerprint: b7cefa560c0458ca
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: weak
+  recordedAt: 2026-12-25T07:56:23.341Z
+  prodFingerprintAtRed: 1b7bdba888bdea18
+  testFiles:
+    - tests/v0130-round2-crucible-fixes.test.ts
+  failedCount: 1
+probe:
+  probeHash: 46abd621021a24fe
+  codeFingerprint: 2263840c5b2da6e2
+  specHash: 55538143a8a4cd62
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 5516
+  attempts: 1
+  updatedAt: 2026-12-25T08:01:41.076Z
+  probeFiles:
+    - specrule/changes/v0130-c2-round2-crucible-fixes/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0130-c2-round2-crucible-fixes/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 2263840c5b2da6e2
+  artifactsFingerprint: b7cefa560c0458ca
+  updatedAt: 2026-12-25T08:02:17.553Z
+  notes: "Helium 2-round blind red-team audit GO + independent blind probe PASS (4
+    cases, 12 assertions, exit 0); full suite + test:heavy + lint:size (0 soft
+    warnings) + lint:cycles (0 cycles) all green. | Round-2 crucible fixes
+    verified: guardrail-scope radar, MCP Gate B diagnostics + top-level next,
+    Windows print-config claude paths, and top-level ## Invariants bullet
+    extraction."
