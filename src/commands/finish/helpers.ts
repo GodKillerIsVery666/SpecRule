@@ -7,6 +7,7 @@ import {
   trustAdditionalVerificationCommands
 } from '../../core/trust.js';
 import { t, type resolveLanguage } from '../../i18n/index.js';
+import { canPromptInteractive } from '../../core/interactive-tty.js';
 import type { ChangeReviewRecord, ReviewTier } from '../../types.js';
 
 export interface FinishCommandOptions {
@@ -159,8 +160,8 @@ export async function authorizeFinishCommands(
   ].filter(Boolean);
   const commandsToTrust = [
     ...configCommands,
-    // Never silently auto-trust config.yaml#probeCommand during non-TTY `finish --trust`
-    ...(process.stdin.isTTY && config.verification.probeCommand?.trim()
+    // Never silently auto-trust config.yaml#probeCommand during non-dual-TTY `finish --trust`
+    ...(canPromptInteractive({ json: options.json }) && config.verification.probeCommand?.trim()
       ? [config.verification.probeCommand.trim()]
       : [])
   ];
@@ -186,7 +187,7 @@ export async function authorizeFinishCommands(
     allCommandsToExecute.length > 0 &&
     !isCommandSetTrusted(projectRoot, allCommandsToExecute)
   ) {
-    if (process.stdin.isTTY && !options.json) {
+    if (canPromptInteractive({ json: options.json })) {
       console.log(ansi.yellow(`\n! ${t(lang, 'verifyUntrustedTitle')}`));
       for (const cmd of allCommandsToExecute) {
         console.log(`    $ ${ansi.cyan(cmd)}`);

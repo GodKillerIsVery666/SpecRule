@@ -7,6 +7,7 @@ import { getToolById } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
 import { listActiveChangeIds } from '../core/change-manager/change-ids.js';
 import { configExists, loadConfigSafe } from '../core/config.js';
+import { getGitGuardStatus } from '../core/git-guard.js';
 import {
   hasManagedBlock,
   LOCAL_EXCLUDE_BLOCK_END,
@@ -294,13 +295,18 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
     detail: `v${process.versions.node} (requires >=20.0.0)`
   });
 
+  const isGitRepo = fs.existsSync(path.join(projectRoot, '.git'));
   checks.push({
     name: 'Git repository',
-    status: fs.existsSync(path.join(projectRoot, '.git')) ? 'ok' : 'warn',
-    detail: fs.existsSync(path.join(projectRoot, '.git'))
+    status: isGitRepo ? 'ok' : 'warn',
+    detail: isGitRepo
       ? '.git detected (worktree & branch workflows supported)'
       : 'Not a git repository (git worktree features unavailable)'
   });
+  const guardStatus = getGitGuardStatus(projectRoot);
+  if (guardStatus.status === 'inactive-missing-dispatcher') {
+    checks.push({ name: 'L1 Git Guard (Husky)', status: 'warn', detail: guardStatus.message });
+  }
 
   const cfgPath = getConfigPath(projectRoot);
   if (

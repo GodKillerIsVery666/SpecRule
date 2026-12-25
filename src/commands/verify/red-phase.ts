@@ -16,6 +16,7 @@ import {
   trustAdditionalVerificationCommands
 } from '../../core/trust.js';
 import { t, type resolveLanguage } from '../../i18n/index.js';
+import { canPromptInteractive } from '../../core/interactive-tty.js';
 import {
   diagnoseRedUntrustedReason,
   formatSafeRedFixCommand,
@@ -118,7 +119,7 @@ export async function runVerifyRedPhase(
             return;
           }
         }
-      } else if (process.stdin.isTTY && !options.json) {
+      } else if (canPromptInteractive({ json: options.json })) {
         console.log(ansi.yellow(`\n! ${t(lang, 'verifyUntrustedTitle')}`));
         console.log(`    $ ${ansi.cyan(redRawCmd)}`);
         const rl = readline.createInterface({ input, output });

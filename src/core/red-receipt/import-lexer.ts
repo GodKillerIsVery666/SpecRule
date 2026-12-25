@@ -175,6 +175,22 @@ export function maskCommentsPreservingOffsets(
       return k;
     };
 
+    if ((ch === 'r' || ((ch === 'b' || ch === 'c') && next === 'r')) && !/[A-Za-z0-9_$]/.test(text[i - 1] ?? '')) {
+      let j = ch === 'b' || ch === 'c' ? i + 2 : i + 1;
+      let hashes = 0;
+      while (j < n && text[j] === '#') {
+        hashes++;
+        j++;
+      }
+      if (j < n && text[j] === '"') {
+        const closeSeq = `"${'#'.repeat(hashes)}`;
+        const closeIdx = text.indexOf(closeSeq, j + 1);
+        const end = closeIdx === -1 ? n : closeIdx + closeSeq.length;
+        for (let k = i; k < end; k++) out[k] = text[k]!;
+        i = end;
+        continue;
+      }
+    }
     if (ch === '"' || ch === "'") {
       i = copyQuotedPreservingOffsets(i, ch);
       continue;

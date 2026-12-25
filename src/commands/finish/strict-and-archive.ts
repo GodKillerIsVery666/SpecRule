@@ -9,6 +9,7 @@ import { buildStrictProbeActionGuidance } from '../../core/probe-runner.js';
 import { evaluateFreshProbeReceipt } from '../../core/probe-runner/receipt-store.js';
 import { renderArchivedFlowBanner } from '../../core/protocol.js';
 import type { verifyRedReceiptAtGreen } from '../../core/red-receipt.js';
+import { formatUncoveredSpecWarningsForCli } from '../../core/spec-index/context-and-integrity.js';
 import {
   isHostPytestAvailable,
   PYTHON_NO_PYTEST_PROBE_HINT,
@@ -346,7 +347,7 @@ export function finalizeStandardTierFinish(ctx: FinishArchiveContext): void {
   if (redCheck.present && !redCheck.valid) {
     console.warn(ansi.yellow(`  ! TDD RED Warning: ${redCheck.reason}`));
   }
-  for (const w of [...uncoveredSpecWarnings, ...arch.warnings]) {
+  for (const w of [...formatUncoveredSpecWarningsForCli(uncoveredSpecWarnings), ...arch.warnings]) {
     console.warn(ansi.yellow(`  ! ${w}`));
   }
   if (!config.verification.testCommand?.trim() && options.test?.trim()) {

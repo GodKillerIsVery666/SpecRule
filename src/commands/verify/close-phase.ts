@@ -10,6 +10,7 @@ import type { loadConfig } from '../../core/config.js';
 import { toPosixPath } from '../../core/paths.js';
 import { renderArchivedFlowBanner } from '../../core/protocol.js';
 import type { verifyRedReceiptAtGreen } from '../../core/red-receipt.js';
+import { formatUncoveredSpecWarningsForCli } from '../../core/spec-index/context-and-integrity.js';
 import {
   writeReviewBriefFile,
   type computeReviewPlan
@@ -286,7 +287,7 @@ export function runVerifyClosePhase(ctx: VerifyClosePhaseContext): void {
   for (const w of advisoryWarnings) {
     console.warn(ansi.yellow(`  ! ${w}`));
   }
-  for (const w of uncoveredSpecWarnings) {
+  for (const w of formatUncoveredSpecWarningsForCli(uncoveredSpecWarnings, { hasReviewBrief: false })) {
     console.warn(ansi.yellow(`  ! ${w}`));
   }
   for (const w of archiveRes.warnings) {

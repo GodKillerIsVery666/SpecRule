@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-25T01:23:27.461Z",
+  "updatedAt": "2026-12-25T03:41:02.878Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -793,15 +793,24 @@
       "capability": "tdd-verification",
       "specPath": "specrule/specs/tdd-verification/spec.md",
       "paths": [
+        "src/commands/doctor.ts",
+        "src/commands/finish/helpers.ts",
         "src/commands/finish/orchestrator.ts",
         "src/commands/finish/strict-and-archive.ts",
+        "src/commands/init.ts",
         "src/commands/probe.ts",
         "src/commands/sync.ts",
+        "src/commands/verify/close-phase.ts",
+        "src/commands/verify/command-auth.ts",
         "src/commands/verify/green-phase.ts",
+        "src/commands/verify/red-phase.ts",
         "src/core/change-manager/archive-sync.ts",
         "src/core/change-manager/review-record.ts",
+        "src/core/change-manager/review-snapshot.ts",
         "src/core/delta-merger.ts",
+        "src/core/git-guard-husky.ts",
         "src/core/git-guard.ts",
+        "src/core/interactive-tty.ts",
         "src/core/lexer-helpers.ts",
         "src/core/lexer.ts",
         "src/core/phase-brief.ts",
@@ -817,6 +826,7 @@
         "src/core/red-receipt/driver-specializers.ts",
         "src/core/red-receipt/esm-bindings.ts",
         "src/core/red-receipt/fingerprint.ts",
+        "src/core/red-receipt/helper-sanitize.ts",
         "src/core/red-receipt/helper-strip.ts",
         "src/core/red-receipt/import-lexer.ts",
         "src/core/red-receipt/js-python-specializers.ts",
@@ -835,6 +845,7 @@
         "src/core/review-planner/types.ts",
         "src/core/review-planner/workspace-diff.ts",
         "src/core/spec-guardrails-parser.ts",
+        "src/core/spec-index/context-and-integrity.ts",
         "src/core/spec-index/helpers.ts",
         "src/core/traceability.ts",
         "src/core/traceability/code-strip.ts",
@@ -890,10 +901,12 @@
         "零静默绕过且不破坏既有 4 语言特化与跨平台安全边界: 新增编译型 `LanguageDriver` 特化 MUST 严格限定为只读单目标过滤参数（`shell: false`、系统 PATH 仓外可执行文件解析），绝不得削弱既有 Vitest / Cargo / Pytest / Go 的信任守卫、`node_modules` 外部符号链接阻断、或跨 Windows/macOS/Linux 原生运行契约。",
         "单文件 RED 特化绝不绕过 `shell: false` 与 `realpath` 仓库边界校验，且活规范双向护栏（`forbid`/`require`）在注释剥离态执行并严禁作用域覆盖 `specrule/` 或测试文件自身。",
         "参数化测试提取与计数 MUST 保守且绝不放水（禁止将 `describe.each`/`skip`/`todo` 计为有效测试）；多模块 `manual-cmd` 建议器与活规范膨胀提醒 MUST 严格只读（绝不自动写入 `config.yaml`、绝不替用户选择模块、绝不删改任何活规范 `Invariant` 或 `contractTests` 基线）。",
-        "`classifyRedOutput` 绝不得被测试名称中的伪造失败字样欺骗，对 0 测试执行、语法错误与显式期望 TODO/not implemented 的占位作弊必须保持 fail-closed 拦截。"
+        "`classifyRedOutput` 绝不得被测试名称中的伪造失败字样欺骗，对 0 测试执行、语法错误与显式期望 TODO/not implemented 的占位作弊必须保持 fail-closed 拦截。",
+        "任何防误报豁免（`helper-strip.ts`、`NON_PRODUCTION_PATTERNS`、CLI 摘要折叠）MUST NOT 削弱 RED 守恒防篡改语义、`--refresh-review` 敏感文件保护、Husky L1 真实拦截校验或非双 TTY fail-closed 信任门禁。"
       ],
       "keywords": [
         "additive",
+        "allow",
         "and",
         "assertion",
         "attribution",
@@ -918,7 +931,6 @@
         "downgrade",
         "escalation",
         "escape",
-        "esm",
         "src/authcontroller.java",
         "src/authentic.ts",
         "src/authenticationservice.java",
@@ -949,7 +961,17 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0124-real-world-battle-fixes.test.ts",
+          "baselineTestCount": 7,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v0125-crucible-hardening.test.ts",
+          "baselineTestCount": 9,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0125-deepwater-fixes.test.ts",
           "baselineTestCount": 9,
           "counterVersion": 2
         },
@@ -1046,6 +1068,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0125-deepwater-fixes",
+          "summary": "V0125 Deepwater Fixes",
+          "updatedAt": "2026-12-25T03:41:02.878Z"
+        },
+        {
           "changeId": "v0125-crucible-hardening",
           "summary": "V0125 Crucible Hardening",
           "updatedAt": "2026-12-25T01:23:14.188Z"
@@ -1056,7 +1083,7 @@
           "updatedAt": "2026-12-24T03:43:15.598Z"
         }
       ],
-      "updatedAt": "2026-12-25T01:23:14.188Z"
+      "updatedAt": "2026-12-25T03:41:02.878Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

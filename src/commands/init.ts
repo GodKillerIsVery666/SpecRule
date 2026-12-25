@@ -31,6 +31,7 @@ import {
   resolveLanguage,
   t
 } from '../i18n/index.js';
+import { canPromptInteractive } from '../core/interactive-tty.js';
 
 export interface InitCommandOptions {
   tools?: string;
@@ -96,7 +97,7 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
   let rawToolTokens: string[];
   if (options.tools) {
     rawToolTokens = options.tools.split(',').map((s) => s.trim());
-  } else if (options.yes || !process.stdin.isTTY) {
+  } else if (!canPromptInteractive({ yes: options.yes })) {
     rawToolTokens = existing ? currentConfig.tools : defaultToolIds;
   } else {
     const rl = readline.createInterface({ input, output });
@@ -220,7 +221,7 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     mergedVerification.buildCommand
   ].filter(Boolean);
   let trustedOnInit = false;
-  if (initCmds.length > 0 && process.stdin.isTTY && !options.yes) {
+  if (initCmds.length > 0 && canPromptInteractive({ yes: options.yes })) {
     console.log(ansi.yellow(`\n! ${t(displayLang, 'verifyUntrustedTitle')}`));
     for (const cmd of initCmds) {
       console.log(`    $ ${ansi.cyan(cmd)}`);

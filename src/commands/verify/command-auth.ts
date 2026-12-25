@@ -7,6 +7,7 @@ import {
   trustAdditionalVerificationCommands
 } from '../../core/trust.js';
 import { t, type resolveLanguage } from '../../i18n/index.js';
+import { canPromptInteractive } from '../../core/interactive-tty.js';
 import type { VerifyCommandOptions } from './helpers.js';
 
 /**
@@ -85,8 +86,8 @@ export async function authorizeVerifyCommands(
   ].filter(Boolean);
   const commandsToTrust = [
     ...configCommands,
-    // Never silently auto-trust config.yaml#probeCommand during non-TTY `verify --trust`
-    ...(process.stdin.isTTY && config.verification.probeCommand?.trim()
+    // Never silently auto-trust config.yaml#probeCommand during non-dual-TTY `verify --trust`
+    ...(canPromptInteractive({ json: options.json }) && config.verification.probeCommand?.trim()
       ? [config.verification.probeCommand.trim()]
       : [])
   ];
@@ -106,7 +107,7 @@ export async function authorizeVerifyCommands(
     allCommandsToExecute.length > 0 &&
     !isCommandSetTrusted(projectRoot, allCommandsToExecute)
   ) {
-    if (process.stdin.isTTY && !options.json) {
+    if (canPromptInteractive({ json: options.json })) {
       console.log(ansi.yellow(`\n! ${t(lang, 'verifyUntrustedTitle')}`));
       for (const cmd of allCommandsToExecute) {
         console.log(`    $ ${ansi.cyan(cmd)}`);

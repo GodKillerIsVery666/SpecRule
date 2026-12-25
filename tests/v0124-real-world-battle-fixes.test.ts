@@ -346,6 +346,11 @@ describe('v0.12.4 real-world battle-test fixes (NestJS, Flask, ripgrep, FluentVa
   it('[S6] supports opt-in --husky install/status/uninstall on Husky v9 hooks while keeping default skip and symlink rejection', () => {
     const dir = makeTmpRepo('sr-v0124-s6-');
     fs.mkdirSync(path.join(dir, '.husky', '_'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, '.husky', '_', 'pre-commit'),
+      '#!/usr/bin/env sh\n. "$(dirname "$0")/../pre-commit"\n',
+      { encoding: 'utf8', mode: 0o755 }
+    );
     const huskyPreCommit = path.join(dir, '.husky', 'pre-commit');
     fs.writeFileSync(huskyPreCommit, 'npx lint-staged\n', 'utf8');
     execFileSync('git', ['config', 'core.hooksPath', '.husky/_'], { cwd: dir, stdio: 'ignore' });
@@ -424,6 +429,11 @@ describe('v0.12.4 real-world battle-test fixes (NestJS, Flask, ripgrep, FluentVa
     // 3. Default uninstall removes Husky guard even when an unrelated .git/hooks/pre-commit exists
     const hDir = makeTmpRepo('sr-v0124-ba-husky-');
     fs.mkdirSync(path.join(hDir, '.husky', '_'), { recursive: true });
+    fs.writeFileSync(
+      path.join(hDir, '.husky', '_', 'pre-commit'),
+      '#!/usr/bin/env sh\n. "$(dirname "$0")/../pre-commit"\n',
+      { encoding: 'utf8', mode: 0o755 }
+    );
     fs.mkdirSync(path.join(hDir, '.git', 'hooks'), { recursive: true });
     fs.writeFileSync(path.join(hDir, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\necho unrelated\n', 'utf8');
     fs.writeFileSync(path.join(hDir, '.husky', 'pre-commit'), 'npx lint-staged\n', 'utf8');

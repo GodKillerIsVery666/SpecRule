@@ -1,4 +1,10 @@
 import { findMatchingBraceEnd, findMatchingParenEnd } from '../lexer.js';
+import {
+  advancePastJsStringLiteral,
+  buildSanitizedHelperForSafetyCheck,
+  hasDerefAssignment,
+  inspectContiguousRustHelperAttributes
+} from './helper-sanitize.js';
 
 export const RESERVED_TEST_HELPER_NAMES = new Set([
   'assert',
@@ -23,7 +29,7 @@ export const RESERVED_TEST_HELPER_NAMES = new Set([
 ]);
 
 export const DISALLOWED_HELPER_BODY_RE =
-  /\b(?:eval|exec|Function|global|globals|locals|vars|nonlocal|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe|before|beforeEach|beforeAll|after|afterEach|afterAll|skip|only|todo)\b|\b(?:process\.exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.|t\.Skip(?:Now|f)?|pytest\.skip|unittest\.skip)\b|(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\]|::[A-Za-z_]\w*)\s*(?:(?:\*\*|\/\/|<<|>>|>>>|\|\||&&|\?\?|[+\-*/%&|^@])?=(?!=)|\+\+|--)|(?:^|[^\w.$])delete\s+[A-Za-z_$][\w$]*|=\s*(?:assert|expect|test|it|describe)\b/;
+  /\b(?:eval|exec|Function|global|globals|locals|vars|nonlocal|globalThis|window|__proto__|prototype|setattr|delattr|builtins|__builtins__|__import__|__dict__|__setitem__|__setattr__|monkeypatch|unsafe|before|beforeEach|beforeAll|after|afterEach|afterAll|skip|only|todo)\b|\b(?:process\.exit|(?:std::)?process::exit|sys\.modules|sys\.exit|os\._exit|os\.Exit|os\.Args|flag\.Set|pytest\.exit|unittest\.mock|Object\.(?:assign|definePropert(?:y|ies)|setPrototypeOf)|Reflect\.|t\.Skip(?:Now|f)?|pytest\.skip|unittest\.skip)\b|(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\]|::[A-Za-z_]\w*)\s*(?:(?:\*\*|\/\/|<<|>>|>>>|\|\||&&|\?\?|[+\-*/%&|^@])?=(?!=)|\+\+|--)|(?:^|[^\w.$])delete\s+[A-Za-z_$][\w$]*|=\s*(?:assert|expect|test|it|describe)\b/;
 
 /**
  * Strictly allowlisted pure Python helper decorators with literal-only arguments
@@ -41,6 +47,7 @@ const DISALLOWED_PY_DUNDER_RE =
 export function isHelperBodySafe(body: string, protectedIds: Set<string>): boolean {
   if (body.includes('<<SR_BLOCK:')) return false;
   if (DISALLOWED_HELPER_BODY_RE.test(body)) return false;
+  if (hasDerefAssignment(body)) return false;
 
   // 1. Direct, compound, walrus (`:=`), and postfix `++`/`--` writes to protected identifiers
   const writeRe =
@@ -68,49 +75,6 @@ export function isHelperBodySafe(body: string, protectedIds: Set<string>): boole
   }
 
   return true;
-}
-
-/**
- * Advances past a JS/TS single-quoted, double-quoted, or template literal (including multiline
- * templates and balanced `${...}` expressions). Returns index immediately after closing quote,
- * or `-1` if unterminated so malformed literals can NEVER swallow subsequent top-level statements.
- */
-function advancePastJsStringLiteral(text: string, startIdx: number): number {
-  const quote = text[startIdx]!;
-  const n = text.length;
-  let i = startIdx + 1;
-  if (quote === "'" || quote === '"') {
-    while (i < n) {
-      const ch = text[i]!;
-      if (ch === '\\') {
-        i += 2;
-        continue;
-      }
-      if (ch === quote) return i + 1;
-      if (ch === '\n' || ch === '\r') return -1;
-      i++;
-    }
-    return -1;
-  }
-  if (quote === '`') {
-    while (i < n) {
-      const ch = text[i]!;
-      if (ch === '\\') {
-        i += 2;
-        continue;
-      }
-      if (ch === '`') return i + 1;
-      if (ch === '$' && text[i + 1] === '{') {
-        const exprEnd = findMatchingBraceEnd(text, i + 1);
-        if (exprEnd === -1) return -1;
-        i = exprEnd;
-        continue;
-      }
-      i++;
-    }
-    return -1;
-  }
-  return startIdx + 1;
 }
 
 /**
@@ -477,9 +441,24 @@ export function stripBenignAdditiveHelpers(
     if (between.includes('<<SR_BLOCK:')) continue;
     const endIdx = findMatchingBraceEnd(rebuilt, openBrace);
     if (endIdx === -1) continue;
-    const fullHelper = rebuilt.slice(matchStart, endIdx);
-    if (!isHelperBodySafe(fullHelper, protectedIds)) continue;
-    rangesToStrip.push([matchStart, endIdx]);
+    const langKind: 'js' | 'rust' | 'go' = m[1] ? 'js' : m[2] ? 'rust' : 'go';
+    let stripStart = matchStart;
+    if (langKind === 'rust') {
+      const attrInfo = inspectContiguousRustHelperAttributes(rebuilt, matchStart);
+      if (!attrInfo.allAttrsSafe) continue;
+      stripStart = attrInfo.attrStart;
+    }
+    const sanitizedHelper = buildSanitizedHelperForSafetyCheck(
+      rebuilt,
+      matchStart,
+      openParen,
+      closeParen,
+      openBrace,
+      endIdx,
+      langKind
+    );
+    if (!isHelperBodySafe(sanitizedHelper, protectedIds)) continue;
+    rangesToStrip.push([stripStart, endIdx]);
     helperHeaderRe.lastIndex = endIdx;
   }
 
@@ -517,8 +496,16 @@ export function stripBenignAdditiveHelpers(
       endIdx = findConciseArrowExprEnd(rebuilt, bodyStart);
     }
     if (endIdx <= matchStart) continue;
-    const fullHelper = rebuilt.slice(matchStart, endIdx);
-    if (!isHelperBodySafe(fullHelper, protectedIds)) continue;
+    const sanitizedArrow = buildSanitizedHelperForSafetyCheck(
+      rebuilt,
+      matchStart,
+      openParen,
+      closeParen,
+      bodyStart,
+      endIdx,
+      'js'
+    );
+    if (!isHelperBodySafe(sanitizedArrow, protectedIds)) continue;
     rangesToStrip.push([matchStart, endIdx]);
     arrowHelperRe.lastIndex = endIdx;
   }

@@ -575,3 +575,40 @@ export function findUncoveredSpecWarnings(
   }
   return warnings;
 }
+
+/**
+ * Compacts human-readable CLI advisory warnings for `UNCOVERED_SPEC_REQUIREMENT` into a single
+ * deduplicated summary line pointing to `.review-brief.md` (preserving full arrays for `--json`
+ * and full `Invariant:` text inside `.review-brief.md`).
+ */
+export function formatUncoveredSpecWarningsForCli(
+  warnings: readonly string[],
+  options: { hasReviewBrief?: boolean } = {}
+): string[] {
+  if (warnings.length === 0) return [];
+  const caps: string[] = [];
+  const seen = new Set<string>();
+  const passthrough: string[] = [];
+  for (const w of warnings) {
+    const m = w.match(/^UNCOVERED_SPEC_REQUIREMENT:[\s\S]*?living spec "([^"]+)"/);
+    if (m?.[1]) {
+      if (!seen.has(m[1])) {
+        seen.add(m[1]);
+        caps.push(m[1]);
+      }
+    } else {
+      passthrough.push(w);
+    }
+  }
+  if (caps.length === 0) return passthrough;
+  const shown = caps.slice(0, 6).join(', ');
+  const extra = caps.length > 6 ? `, +${caps.length - 6} more` : '';
+  const where =
+    options.hasReviewBrief === false
+      ? 'run `specrule context` to inspect full Invariant(s)'
+      : 'inspect full Invariant(s) in .review-brief.md';
+  return [
+    `UNCOVERED_SPEC_REQUIREMENT: matched ${caps.length} living spec(s) (${shown}${extra}) — ${where}`,
+    ...passthrough
+  ];
+}

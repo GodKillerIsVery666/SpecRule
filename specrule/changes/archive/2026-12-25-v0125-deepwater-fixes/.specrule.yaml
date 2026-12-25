@@ -1,0 +1,51 @@
+id: v0125-deepwater-fixes
+title: V0125 Deepwater Fixes
+mode: full
+phase: archive
+createdAt: 2026-12-25T02:59:01.787Z
+updatedAt: 2026-12-25T03:41:02.872Z
+baseSha: cecb746c2264c1014b9368b4481a89a3cb449159
+baseTree: 56f9d6c736bfed68cafdca80b283d30f0d8f712a
+verifiedAt: 2026-12-25T03:34:58.921Z
+verifiedFingerprint: ea40bc392d33888a
+verifiedArtifactsFingerprint: 5281988d26323333
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-25T03:07:54.369Z
+  prodFingerprintAtRed: 95763a7286b8452c
+  testFiles:
+    - tests/v0125-deepwater-fixes.test.ts
+  failedCount: 7
+probe:
+  probeHash: 83d6969166d239e0
+  codeFingerprint: ea40bc392d33888a
+  specHash: 4ae904d57e3573bc
+  exitCode: 1
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 2790
+  attempts: 2
+  adjudication: spec-gap
+  adjudicationNote: "UNSPECIFIED: Blind probe invoked 2-arg
+    hasStrictRiskSignal(relPath, addedText) with 1 arg and imported
+    computeOutsideSkeleton from red-receipt barrel instead of skeleton-guard
+    (Probe Hash 83d6969166d239e0; 0 product defects, 94/94 suites & v105 4/4
+    GO)."
+  updatedAt: 2026-12-25T03:36:53.517Z
+  probeFiles:
+    - specrule/changes/v0125-deepwater-fixes/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0125-deepwater-fixes/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: ea40bc392d33888a
+  artifactsFingerprint: 5281988d26323333
+  updatedAt: 2026-12-25T03:40:58.009Z
+  notes: Roundtable v105 4/4 unanimous GO; Helium 3-round red-team audit GO; 94/94
+    suites & quota-gateway live regression green

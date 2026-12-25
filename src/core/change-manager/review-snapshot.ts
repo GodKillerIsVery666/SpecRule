@@ -63,7 +63,7 @@ export const MAX_PROD_SNAPSHOT_BYTES = 256 * 1024;
 export const MAX_TEST_SNAPSHOT_BYTES = 4 * 1024 * 1024;
 
 export const SENSITIVE_CONFIG_REGEX =
-  /^(?:\.github\/|\.husky\/|\.gitlab-ci\.ya?ml$|package\.json$|package-lock\.json$|pnpm-lock\.yaml$|yarn\.lock$|bun\.lockb?$|Dockerfile(?:\.[^/]+)?$|docker-compose[^/]*\.ya?ml$|Makefile$|tsconfig(?:\.[^/]+)?\.json$|vitest\.config\.[^/]+$|jest\.config\.[^/]+$|pyproject\.toml$|Cargo\.toml$|Cargo\.lock$|go\.mod$|go\.sum$)/i;
+  /^(?:(?:[^/]+\/)*\.(?:github|husky)\/|\.gitlab-ci\.ya?ml$|package\.json$|package-lock\.json$|pnpm-lock\.yaml$|yarn\.lock$|bun\.lockb?$|Dockerfile(?:\.[^/]+)?$|docker-compose[^/]*\.ya?ml$|Makefile$|tsconfig(?:\.[^/]+)?\.json$|vitest\.config\.[^/]+$|jest\.config\.[^/]+$|pyproject\.toml$|Cargo\.toml$|Cargo\.lock$|go\.mod$|go\.sum$)/i;
 
 const TEST_SKIP_MARKER_RE =
   /\b(?:it|test|describe|suite|context)\s*\.\s*(?:skip|only|todo|skipIf|runIf)\b|\b(?:xit|xtest|xdescribe|fit|ftest|fdescribe)\s*\(|\{\s*(?:skip|only|todo)\s*:\s*(?!false\b|0\b|null\b|undefined\b)|@(?:unittest\.skip(?:If|Unless)?|pytest\.mark\.(?:skip|skipif|xfail)|Disabled|Ignore)\b|^[ \t]*@(?:skip|skipIf|skipUnless|xfail)\b|\b(?:self\.skipTest|pytest\.(?:skip|xfail)|t\.Skip(?:Now|f)?)\s*\(|#\[\s*ignore\b|\[(?:Fact|Theory)\s*\([^\]]*\bSkip\s*=/gm;

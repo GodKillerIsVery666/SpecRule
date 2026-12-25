@@ -1,7 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SpecRuleError } from './errors.js';
+import {
+  inspectHookFileNoFollow,
+  inspectHuskyDispatcher,
+  resolveVerifiedHuskyPreCommitPath
+} from './git-guard-husky.js';
 
 export const GIT_GUARD_START = '# >>> SPECRULE-L1-GIT-GUARD:START >>>';
 export const GIT_GUARD_END = '# <<< SPECRULE-L1-GIT-GUARD:END <<<';
@@ -9,6 +13,7 @@ export const GIT_GUARD_END = '# <<< SPECRULE-L1-GIT-GUARD:END <<<';
 export type GitGuardInstallStatus =
   | 'installed'
   | 'updated'
+  | 'inactive-missing-dispatcher'
   | 'skipped-custom-hooks-path'
   | 'skipped-non-shell-hook'
   | 'not-a-git-repo';
@@ -48,89 +53,6 @@ const MANUAL_HUSKY_SNIPPET = [
 
 export interface GitGuardOptions {
   husky?: boolean;
-}
-
-function isContainedInRealDir(targetAbs: string, rootReal: string): boolean {
-  const normRoot = path.resolve(rootReal);
-  const normTarget = path.resolve(targetAbs);
-  const cmpRoot = process.platform === 'win32' || process.platform === 'darwin' ? normRoot.toLowerCase() : normRoot;
-  const cmpTarget = process.platform === 'win32' || process.platform === 'darwin' ? normTarget.toLowerCase() : normTarget;
-  return cmpTarget === cmpRoot || cmpTarget.startsWith(cmpRoot.endsWith(path.sep) ? cmpRoot : cmpRoot + path.sep);
-}
-
-function inspectHookFileNoFollow(filePath: string): { exists: boolean } {
-  try {
-    const lst = fs.lstatSync(filePath);
-    if (lst.isSymbolicLink() || !lst.isFile()) {
-      throw new SpecRuleError(
-        'INVALID_ARGUMENT',
-        `Refusing to modify symlink or non-file Git hook: ${filePath}`
-      );
-    }
-    return { exists: true };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
-      return { exists: false };
-    }
-    throw err;
-  }
-}
-
-function resolveVerifiedHuskyPreCommitPath(
-  repoTopLevel: string,
-  customHooksPath: string | null
-): string {
-  const repoReal = fs.realpathSync.native(path.resolve(repoTopLevel));
-  const huskyDir = path.join(repoTopLevel, '.husky');
-  let huskyLst: fs.Stats;
-  try {
-    huskyLst = fs.lstatSync(huskyDir);
-  } catch {
-    throw new SpecRuleError(
-      'INVALID_ARGUMENT',
-      'Cannot use --husky: `.husky/` directory does not exist in repository root.'
-    );
-  }
-  if (huskyLst.isSymbolicLink() || !huskyLst.isDirectory()) {
-    throw new SpecRuleError(
-      'INVALID_ARGUMENT',
-      'Refusing --husky: `.husky` must be a real non-symlink directory inside the repository.'
-    );
-  }
-  const huskyReal = fs.realpathSync.native(huskyDir);
-  if (!isContainedInRealDir(huskyReal, repoReal)) {
-    throw new SpecRuleError(
-      'INVALID_ARGUMENT',
-      'Refusing --husky: `.husky` resolves outside the repository boundary.'
-    );
-  }
-  if (customHooksPath) {
-    const resolvedCustom = path.resolve(repoTopLevel, customHooksPath);
-    let customReal = resolvedCustom;
-    try {
-      customReal = fs.realpathSync.native(resolvedCustom);
-    } catch {
-      // Allow uninitialized `.husky/_` subdirectory inside verified `.husky`
-    }
-    if (!isContainedInRealDir(customReal, huskyReal)) {
-      throw new SpecRuleError(
-        'INVALID_ARGUMENT',
-        `Refusing --husky: core.hooksPath="${customHooksPath}" does not point inside repository .husky/.`
-      );
-    }
-  }
-  const preCommitPath = path.join(huskyDir, 'pre-commit');
-  const hookCheck = inspectHookFileNoFollow(preCommitPath);
-  if (hookCheck.exists) {
-    const realHook = fs.realpathSync.native(preCommitPath);
-    if (!isContainedInRealDir(realHook, huskyReal)) {
-      throw new SpecRuleError(
-        'INVALID_ARGUMENT',
-        `Refusing --husky: hook path escapes .husky directory: ${preCommitPath}`
-      );
-    }
-  }
-  return preCommitPath;
 }
 
 function resolveGitHooksContext(projectRoot: string): {
@@ -238,6 +160,18 @@ export function getGitGuardStatus(projectRoot: string): GitGuardResult {
       try {
         const verifiedHuskyHook = resolveVerifiedHuskyPreCommitPath(ctx.repoTopLevel, ctx.customHooksPath);
         if (inspectHookFileNoFollow(verifiedHuskyHook).exists && hasManagedBlock(fs.readFileSync(verifiedHuskyHook, 'utf8'))) {
+          const dispatcher = inspectHuskyDispatcher(ctx.repoTopLevel, ctx.customHooksPath);
+          if (!dispatcher.active) {
+            return {
+              action: 'status',
+              status: 'inactive-missing-dispatcher',
+              installed: false,
+              hookPath: verifiedHuskyHook,
+              customHooksPath: ctx.customHooksPath,
+              hasHusky: true,
+              message: `SpecRule L1 guard is present in ${verifiedHuskyHook} but INACTIVE (${dispatcher.reason}). Run \`npx husky\` to initialize the Husky pre-commit dispatcher.`
+            };
+          }
           return {
             action: 'status',
             status: 'active',
@@ -306,20 +240,42 @@ export function installGitGuard(
 
   if (options.husky) {
     const huskyHookPath = resolveVerifiedHuskyPreCommitPath(ctx.repoTopLevel, ctx.customHooksPath);
+    const finalizeHuskyResult = (
+      activeStatus: 'installed' | 'updated',
+      activeMsg: string
+    ): GitGuardResult => {
+      const dispatcher = inspectHuskyDispatcher(ctx.repoTopLevel, ctx.customHooksPath);
+      if (!dispatcher.active) {
+        return {
+          action: 'install',
+          status: 'inactive-missing-dispatcher',
+          installed: false,
+          hookPath: huskyHookPath,
+          customHooksPath: ctx.customHooksPath,
+          hasHusky: true,
+          message: `Wrote SpecRule L1 guard into ${huskyHookPath}, but it is INACTIVE (${dispatcher.reason}). Run \`npx husky\` so Git invokes .husky/pre-commit.`
+        };
+      }
+      return {
+        action: 'install',
+        status: activeStatus,
+        installed: true,
+        hookPath: huskyHookPath,
+        customHooksPath: ctx.customHooksPath,
+        hasHusky: true,
+        message: activeMsg
+      };
+    };
+
     if (!inspectHookFileNoFollow(huskyHookPath).exists) {
       fs.writeFileSync(huskyHookPath, `${MANAGED_GUARD_BLOCK}\n`, { encoding: 'utf8', mode: 0o755 });
       try {
         fs.chmodSync(huskyHookPath, 0o755);
       } catch {}
-      return {
-        action: 'install',
-        status: 'installed',
-        installed: true,
-        hookPath: huskyHookPath,
-        customHooksPath: ctx.customHooksPath,
-        hasHusky: true,
-        message: `Installed SpecRule L1 pre-commit guard into Husky hook ${huskyHookPath}.`
-      };
+      return finalizeHuskyResult(
+        'installed',
+        `Installed SpecRule L1 pre-commit guard into Husky hook ${huskyHookPath}.`
+      );
     }
 
     const existing = fs.readFileSync(huskyHookPath, 'utf8');
@@ -341,15 +297,10 @@ export function installGitGuard(
       try {
         fs.chmodSync(huskyHookPath, 0o755);
       } catch {}
-      return {
-        action: 'install',
-        status: 'updated',
-        installed: true,
-        hookPath: huskyHookPath,
-        customHooksPath: ctx.customHooksPath,
-        hasHusky: true,
-        message: `Updated SpecRule L1 pre-commit guard inside Husky hook ${huskyHookPath}.`
-      };
+      return finalizeHuskyResult(
+        'updated',
+        `Updated SpecRule L1 pre-commit guard inside Husky hook ${huskyHookPath}.`
+      );
     }
 
     const normalizedFirst = existing.replace(/\r\n/g, '\n').split('\n')[0] ?? '';
@@ -384,15 +335,10 @@ export function installGitGuard(
     try {
       fs.chmodSync(huskyHookPath, 0o755);
     } catch {}
-    return {
-      action: 'install',
-      status: 'installed',
-      installed: true,
-      hookPath: huskyHookPath,
-      customHooksPath: ctx.customHooksPath,
-      hasHusky: true,
-      message: `Installed SpecRule L1 pre-commit guard non-destructively into Husky hook ${huskyHookPath}.`
-    };
+    return finalizeHuskyResult(
+      'installed',
+      `Installed SpecRule L1 pre-commit guard non-destructively into Husky hook ${huskyHookPath}.`
+    );
   }
 
   if (ctx.customHooksPath || ctx.hasHusky) {

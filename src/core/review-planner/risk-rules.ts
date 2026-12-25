@@ -20,7 +20,7 @@ export const DEFAULT_QUICK_FORBIDDEN_GLOBS = [
 
 export const NON_PRODUCTION_PATTERNS: RegExp[] = [
   /(?:^|\/)specrule\//i,
-  /(?:^|\/)\.(?:agents|claude|codex|cursor|windsurf|cline|roo|kilocode|trae|zcode|continue|augment|opencode|qoder|codebuddy|lingma|amazonq|gemini|github)\//i,
+  /(?:^|\/)\.(?:agents|claude|codex|cursor|windsurf|cline|roo|kilocode|trae|zcode|continue|augment|opencode|qoder|codebuddy|lingma|amazonq|gemini|github|husky)\//i,
   /^docs\//i,
   /^(?:dist|build|out|coverage|node_modules)\//i,
   /\.(?:md|mdx|txt|rst)$/i,
@@ -76,6 +76,10 @@ export const SOFT_STRICT_CONTENT_REGEX =
 
 export const STRICT_CONTENT_REGEX =
   /(?:from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|createHmac|timingSafeEqual|pbkdf2|scrypt|bcrypt|argon2)\b|\bhmac\.(?:new|compare_digest)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b|\b(?:\$queryRawUnsafe|\$executeRawUnsafe|FromSqlRaw)\b/i;
+
+// Case-sensitive narrow native socket listeners & Rust cryptographic primitives (zero CRUD/lowercase `.listen()` noise)
+export const STRICT_NATIVE_CONTENT_REGEX =
+  /\b(?:TcpListener\s*::\s*bind|UdpSocket\s*::\s*bind|net\.Listen(?:Packet|TCP|UDP|Unix)?|tls\.Listen|TlsAcceptor|SslContext|subtle\s*::\s*ConstantTimeEq|ring\s*::\s*hmac)\b|\bhmac\s*::/;
 
 // Structured SQL DML detection (avoids plain English prose like "Delete the temporary item from cart",
 // "Please insert into the slot", "Update settings set by user", and "Please select an option from menu",
@@ -444,7 +448,12 @@ export function hasStrictRiskSignal(
   const sqlRisk = addedText
     ? hasLinearSqlRisk(addedText, clean)
     : { hasDml: false, hasInterpolatedDml: false };
-  if (addedText && (STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasInterpolatedDml)) {
+  if (
+    addedText &&
+    (STRICT_CONTENT_REGEX.test(addedText) ||
+      STRICT_NATIVE_CONTENT_REGEX.test(addedText) ||
+      sqlRisk.hasInterpolatedDml)
+  ) {
     return true;
   }
   const authDecl = addedText

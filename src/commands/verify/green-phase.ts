@@ -26,6 +26,7 @@ import {
   findUncoveredSpecWarnings,
   renderTopInvariantsBanner
 } from '../../core/spec-index.js';
+import { formatUncoveredSpecWarningsForCli } from '../../core/spec-index/context-and-integrity.js';
 import {
   computeDiffToTestAudit,
   scanScenarioTraceability
@@ -599,7 +600,7 @@ export async function runVerifyCommand(
     for (const invLine of invariantBannerLines) {
       console.log(`  ${ansi.cyan(invLine)}`);
     }
-    for (const warn of uncoveredSpecWarnings) {
+    for (const warn of formatUncoveredSpecWarningsForCli(uncoveredSpecWarnings)) {
       console.warn(ansi.yellow(`  ! ${warn}`));
     }
     for (const warn of plan.quickScopeWarnings) {
