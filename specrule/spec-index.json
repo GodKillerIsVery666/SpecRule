@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-25T03:41:02.878Z",
+  "updatedAt": "2026-12-25T06:11:37.097Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -246,6 +246,7 @@
         "src/commands/finish/strict-and-archive.ts",
         "src/commands/init.ts",
         "src/commands/list.ts",
+        "src/commands/mcp.ts",
         "src/commands/migrate.ts",
         "src/commands/mode.ts",
         "src/commands/new.ts",
@@ -282,6 +283,11 @@
         "src/core/git-guard.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
+        "src/core/mcp/executor.ts",
+        "src/core/mcp/framing.ts",
+        "src/core/mcp/security.ts",
+        "src/core/mcp/server.ts",
+        "src/core/mcp/tools.ts",
         "src/core/paths.ts",
         "src/core/phase-brief.ts",
         "src/core/probe-runner/cargo-workspace-advisor.ts",
@@ -307,6 +313,7 @@
         "src/core/validator/conflicts.ts",
         "src/core/validator/metadata.ts",
         "src/i18n/index.ts",
+        "src/index.ts",
         "src/types.ts",
         "vitest.config.ts"
       ],
@@ -318,6 +325,7 @@
         "src/commands/verify/",
         "src/core/",
         "src/core/change-manager/",
+        "src/core/mcp/",
         "src/core/probe-runner/",
         "src/core/red-receipt/",
         "src/core/spec-index/",
@@ -326,6 +334,8 @@
         "src/i18n/"
       ],
       "aliases": [
+        "src/cache/tokenCache.ts",
+        "src/utils/tokenizer.ts",
         "packages/ledger/dist/bundle.js",
         "packages/ledger/src/dist/helper.ts",
         "packages/other/src/auth.ts",
@@ -347,7 +357,6 @@
         "src/auth/unrelated.ts",
         "src/authentic.ts",
         "src/billing/calc.ts",
-        "src/cache/tokenCache.ts",
         "src/dist/helper.ts",
         "src/mod-a/a.ts",
         "src/mod-b/b.ts",
@@ -356,8 +365,7 @@
         "src/other/foo.mjs",
         "src/payments/calc.ts",
         "src/payments/checkout.ts",
-        "src/reconcile/LedgerPager.java",
-        "src/utils/tokenizer.ts"
+        "src/reconcile/LedgerPager.java"
       ],
       "invariants": [
         "确定性安全门禁与用户正文不可逆保护",
@@ -366,7 +374,8 @@
         "`specrule doctor --fix` MUST 严格限定白名单范围（仅托管适配器/Hook/排除块同步与保留既有 `contractTests` 基线的 `spec-index.json` 重建），严禁修改业务源码、`tests/`、`.gitignore`（`--local` 下严禁修改任何 Git 已跟踪文件）、竞争计划目录或活跃变更，且绝不绕过任何验证门禁或掩盖剩余 `fail` 退出码。",
         "always() 绝不弱化人工取消与真实失败防线",
         "Lossless Living-Spec Split Conservation and Zero-Regression Post-Compaction Enforcement",
-        "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。"
+        "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。",
+        "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。"
       ],
       "keywords": [
         "actionable",
@@ -386,6 +395,7 @@
         "code",
         "command",
         "continuity",
+        "cwd",
         "deep",
         "deferrals",
         "delta",
@@ -404,8 +414,6 @@
         "finish",
         "first",
         "follow",
-        "full",
-        "gate",
         "spec",
         "src/cache/tokencache.ts",
         "src/core/delta-merger.ts",
@@ -416,6 +424,7 @@
         "src/core/traceability.ts",
         "src/core/validator.ts",
         "src/ext-link",
+        "src/index.ts",
         "src/utils/tokenizer.ts"
       ],
       "contractTests": [
@@ -437,6 +446,11 @@
         {
           "file": "tests/v0125-crucible-hardening.test.ts",
           "baselineTestCount": 9,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0130-mcp-server.test.ts",
+          "baselineTestCount": 8,
           "counterVersion": 2
         },
         {
@@ -468,9 +482,24 @@
           "file": "tests/v058-hardening.test.ts",
           "baselineTestCount": 16,
           "counterVersion": 2
+        },
+        {
+          "file": "tests/v060-worktree-stores.test.ts",
+          "baselineTestCount": 14,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v061-probe-mounts-subagent.test.ts",
+          "baselineTestCount": 10,
+          "counterVersion": 2
         }
       ],
       "recentDecisions": [
+        {
+          "changeId": "v0130-cross-host-mcp-server",
+          "summary": "V0130 Cross Host Mcp Server",
+          "updatedAt": "2026-12-25T06:11:37.097Z"
+        },
         {
           "changeId": "v0125-crucible-hardening",
           "summary": "V0125 Crucible Hardening",
@@ -480,14 +509,9 @@
           "changeId": "v0120-lossless-spec-split-and-eval",
           "summary": "Lossless Living-Spec Split, Context-Aware Handoff & Post-Compaction Eval (v0.12.0)",
           "updatedAt": "2026-12-24T03:43:14.409Z"
-        },
-        {
-          "changeId": "v0115-macos-failure-starvation-gate",
-          "summary": "V0115 Macos Failure Starvation Gate",
-          "updatedAt": "2026-12-24T02:54:52.550Z"
         }
       ],
-      "updatedAt": "2026-12-25T01:23:14.188Z"
+      "updatedAt": "2026-12-25T06:11:37.097Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

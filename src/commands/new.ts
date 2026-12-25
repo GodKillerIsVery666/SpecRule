@@ -3,6 +3,7 @@ import type { WorkflowMode } from '../types.js';
 import { ansi } from '../core/ansi.js';
 import { createChange, getChangeSummary } from '../core/change-manager.js';
 import { configExists, loadConfig } from '../core/config.js';
+import { isSpecRuleError } from '../core/errors.js';
 import { toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import { buildPhaseBrief } from '../core/phase-brief.js';
 import { renderFlowBanner } from '../core/protocol.js';
@@ -15,6 +16,7 @@ export interface NewCommandOptions {
   capability?: string;
   noTasks?: boolean;
   touch?: string | string[];
+  json?: boolean;
   lang?: string;
   cwd?: string;
 }
@@ -25,7 +27,17 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
   const lang = resolveLanguage(config.language, options.lang);
 
   if (!configExists(projectRoot)) {
-    console.error(ansi.red(t(lang, 'notInitialized')));
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          { error: { code: 'NOT_INITIALIZED', message: t(lang, 'notInitialized') } },
+          null,
+          2
+        )
+      );
+    } else {
+      console.error(ansi.red(t(lang, 'notInitialized')));
+    }
     process.exitCode = 1;
     return;
   }
@@ -60,13 +72,36 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
       lang
     });
 
+    const relCreatedFiles = result.createdFiles.map((f) =>
+      toPosixPath(path.relative(projectRoot, f))
+    );
+    if (options.json) {
+      let topInvariants: string[] = [];
+      try {
+        topInvariants = renderTopInvariantsBanner(projectRoot, [], lang, 6);
+      } catch {}
+      console.log(
+        JSON.stringify(
+          {
+            changeId: result.changeId,
+            mode,
+            createdFiles: relCreatedFiles,
+            topInvariants
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
     console.log(
       ansi.green(
         `✔ ${t(lang, 'changeCreated')}: ${ansi.bold(result.changeId)} (${mode})`
       )
     );
-    for (const file of result.createdFiles) {
-      console.log(`  - ${toPosixPath(path.relative(projectRoot, file))}`);
+    for (const file of relCreatedFiles) {
+      console.log(`  - ${file}`);
     }
     try {
       const invLines = renderTopInvariantsBanner(projectRoot, [], lang, 6);
@@ -97,7 +132,13 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
       // Best-effort Phase Card & Flow Banner echo
     }
   } catch (err) {
-    console.error(ansi.red(err instanceof Error ? err.message : String(err)));
+    const code = isSpecRuleError(err) ? err.code : 'NEW_ERROR';
+    const message = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      console.log(JSON.stringify({ error: { code, message } }, null, 2));
+    } else {
+      console.error(ansi.red(message));
+    }
     process.exitCode = 1;
   }
 }

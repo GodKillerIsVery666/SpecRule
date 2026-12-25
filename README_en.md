@@ -8,7 +8,7 @@
 
 > **In one sentence**: SpecRule is an open-source **SDD + TDD engineering framework** for AI coding agents — combining executable living specs, mechanically verified TDD RED-to-GREEN receipts, scenario-to-test traceability, risk-tiered review, and isolated adversarial probes into one lean workflow across 24 AI coding tools (with Zero-Command Natural Dialogue and single-language consistency).
 >
-> **Zero-Command Experience**: In daily use, simply talk to your AI agent in natural language — no need to memorize all 25 CLI subcommands (the core loop is just 5 commands: `init`, `new`, `verify`, `finish`, `status`).
+> **Zero-Command Experience**: In daily use, simply talk to your AI agent in natural language — no need to memorize all 26 CLI subcommands (the core loop is just 5 commands: `init`, `new`, `verify`, `finish`, `status`).
 
 **SDD (Spec-Driven Development) × TDD (Test-Driven Development)** — a deterministic CLI-enforced quality engine for AI coding agents.
 

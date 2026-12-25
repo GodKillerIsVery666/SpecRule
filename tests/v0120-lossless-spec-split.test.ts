@@ -128,7 +128,7 @@ afterEach(() => {
 describe('v0.12.0 lossless living-spec split, conservation guards & context-aware handoff', () => {
   it('[S1] plans deterministically without disk writes, dry-runs cleanly, splits losslessly preserving baselines & keeps <=25 CLI commands', () => {
     const program = createProgram();
-    expect(program.commands.length).toBeLessThanOrEqual(25);
+    expect(program.commands.length).toBeLessThanOrEqual(26);
 
     const repo = makeTempRepo();
     const beforeSpec = fs.readFileSync(path.join(repo, 'specrule', 'specs', 'umbrella', 'spec.md'), 'utf8');

@@ -40,7 +40,7 @@ SpecRule/
 │   │   └── git-commits-anchor.ts # Baseline anchor capture, cross-machine merge-base degradation & atomic reanchor
 │   ├── adapters/                 # 24-tool adapter registry (10 verified core + 14 experimental community) & modular installer/ (5 submodules)
 │   ├── skills/                   # Skill + reference loader & host-aware slash command renderer
-│   ├── commands/                 # 25 CLI subcommands (5 daily core flow + 20 advanced governance & ops; modular verify/ & finish/)
+│   ├── commands/                 # 26 CLI subcommands (5 daily core flow + 21 advanced governance, MCP & ops; modular verify/ & finish/)
 │   └── i18n/                     # Bilingual CLI messages (en / zh-CN) + system locale detection
 └── tests/                        # Fast unit suites (`npm run test:fast`) + full Git/Worktree E2E suites (`npm test`)
 ```

@@ -1,0 +1,46 @@
+id: v0130-cross-host-mcp-server
+title: V0130 Cross Host Mcp Server
+mode: full
+phase: archive
+createdAt: 2026-12-25T05:39:56.449Z
+updatedAt: 2026-12-25T06:11:37.091Z
+baseSha: 642a162a0a0b66006d3a9af53a3ffbbd6c00878b
+baseTree: 74cb05a55c727ecbe54dbc1c532ef7a7a5300926
+verifiedAt: 2026-12-25T06:10:25.790Z
+verifiedFingerprint: aa9ac01827655b5b
+verifiedArtifactsFingerprint: 6e615c1e5fbafcde
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-25T05:41:56.722Z
+  prodFingerprintAtRed: 2f162831cca76052
+  testFiles:
+    - tests/v0130-mcp-server.test.ts
+  failedCount: 7
+probe:
+  probeHash: 7743dd4a380febd1
+  codeFingerprint: aa9ac01827655b5b
+  specHash: 0acd65db4503453f
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 10
+  durationMs: 5879
+  attempts: 1
+  updatedAt: 2026-12-25T06:07:27.755Z
+  probeFiles:
+    - specrule/changes/v0130-cross-host-mcp-server/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0130-cross-host-mcp-server/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: aa9ac01827655b5b
+  artifactsFingerprint: 6e615c1e5fbafcde
+  updatedAt: 2026-12-25T06:11:30.946Z
+  notes: Helium 2-round blind red-team GO (C1/C2/H1-H5/HIGH-R1/M1-M5 fixed) +
+    blind black-box probe 4/4 PASS (caught & fixed non-Git subdir cwd root
+    discovery) + 4-model Roundtable v108-mcp 4/4 GO + 95/95 suites green

@@ -394,7 +394,7 @@ describe.concurrent('v0.6.0: Worktree Write-Set Orchestration & Read-Only Shared
 
   it('[S5][S6] caps total CLI subcommands at <=25 and documents host-agnostic parallel subagent protocol in skills', async () => {
     const program = createProgram();
-    expect(program.commands.length).toBeLessThanOrEqual(25);
+    expect(program.commands.length).toBeLessThanOrEqual(26);
 
     const helpRes = await runBin(['--help'], pkgRoot);
     expect(helpRes.status).toBe(0);

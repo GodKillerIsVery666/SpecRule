@@ -169,6 +169,7 @@ export function createProgram(): Command {
       collectRepeatable,
       []
     )
+    .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'Template language override (zh-CN | en)')
     .action(async (changeId, opts) => {
       const { runNewCommand } = await import('./commands/new.js');
@@ -469,6 +470,21 @@ export function createProgram(): Command {
     });
 
   program
+    .command('mcp')
+    .description('Start zero-dependency cross-host MCP stdio server (or print read-only host config snippet)')
+    .option('--root <dir>', 'Anchor repository root directory for MCP tools')
+    .option('--read-only', 'Expose only the 5 read-only SpecRule tools (disable write/gate tools)')
+    .option(
+      '--print-config [tool]',
+      'Print read-only copy-paste MCP config snippet (cursor | claude | codex | trae | windsurf | copilot | qoder | generic)'
+    )
+    .option('-l, --lang <locale>', 'CLI output language override')
+    .action(async (opts) => {
+      const { runMcpCommand } = await import('./commands/mcp.js');
+      await runMcpCommand(opts);
+    });
+
+  program
     .command('migrate-openspec')
     .description('Import an existing openspec/ repository cleanly into specrule/')
     .option('--dry-run', 'Preview migration counts without writing files')
@@ -485,7 +501,7 @@ export function createProgram(): Command {
       'Command Tiers (in Natural Dialogue mode, your AI agent invokes these automatically):',
       '  Daily Core (5):     init, new, verify, finish, status',
       '  Review & Probes:    probe, review, diff, validate, archive, abandon, mode',
-      '  Workspace & Scale:  worktree, sync, context, phase, list, view, handoff, git-guard, doctor, tools, update, uninstall, migrate-openspec',
+      '  Workspace & Scale:  mcp, worktree, sync, context, phase, list, view, handoff, git-guard, doctor, tools, update, uninstall, migrate-openspec',
       ''
     ].join('\n')
   );
