@@ -79,7 +79,8 @@ SpecRule synchronizes tool-specific skills, subagent `references/` templates, `/
 >
 > **Transparent Enforcement Tiers (`L0` / `L1` / `L2`, exposed via `specrule tools --json`)**:
 > - **`L2` Native Host Hooks (`L2-native-hooks`, 2 adapters: `claude`, `antigravity`)**: Native plugin manifests + `SessionStart` / `PreToolUse` lifecycle hooks for automatic living-spec injection and conflicting-directory interception.
-> - **`L1` Cross-Host Git Hooks (`L1-git-hooks`, opt-in)**: Run `specrule git-guard install` to add a non-destructive managed `pre-commit` guard blocking `.probes/`, conflicting dirs, and `.stores/` (skips safely when Husky or custom `core.hooksPath` is detected); `PreToolUse`-capable hosts also support opt-in `workflow.guardDestructiveGit: true`.
+> - **`L1` Cross-Host Git Hooks (`L1-git-hooks`, opt-in)**: Run `specrule git-guard install` to add a non-destructive managed `pre-commit` guard blocking `.probes/`, conflicting dirs, and `.stores/` (skips Husky safely by default; pass `--husky` for opt-in non-destructive chaining); `PreToolUse`-capable hosts also support opt-in `workflow.guardDestructiveGit: true`.
+> - **`MCP` Cross-Host Protocol Server (`specrule mcp`, zero extra dependencies)**: Built-in local-only `stdio` MCP server (NDJSON + `Content-Length` framing, 5 read-only + 3 governed write tools, plus `--read-only` mode) so Cursor, Codex, Windsurf, Copilot, Trae, Qoder, Claude, and any MCP client can invoke SpecRule's living-spec radar and verification gates directly (strictly anchored to `--root` and live Git worktrees, blocking privilege-waiver flags, zero open network ports).
 > - **`L0` Soft Rules & Skills (`L0-soft-rules`, remaining 22 adapters)**: Static rules, skills, and slash commands guiding the agent to invoke SpecRule's CLI verification gates (no native host hook interception).
 
 ### Tier 1 — Flagship Core & Open Standard (10 `verified` adapters)
@@ -159,6 +160,22 @@ specrule init --yes --tools flagship,zcode,trae --lang zh-CN --gitignore-adapter
 specrule init --yes --tools all
 ```
 
+### Cross-Host Zero-Dependency MCP Server (`specrule mcp`)
+
+Connect any MCP-capable host (Cursor, Claude Code, Codex CLI, Trae, Windsurf, GitHub Copilot, Qoder, etc.) with zero extra dependencies and zero network ports — print a ready-to-paste `stdio` config snippet without modifying any file:
+
+```bash
+# Print host-ready MCP config snippet (cursor|claude|codex|trae|windsurf|copilot|qoder|generic)
+specrule mcp --print-config claude
+specrule mcp --print-config cursor
+specrule mcp --print-config codex
+
+# Read-only mode (exposes ONLY the 5 read-only tools: context, status, handoff, doctor, validate)
+specrule mcp --print-config cursor --read-only
+```
+
+By default `specrule mcp` exposes **8 governed tools** (5 read-only: `specrule_context`, `specrule_status`, `specrule_handoff`, `specrule_doctor`, `specrule_validate`; 3 write-governed: `specrule_new`, `specrule_verify`, `specrule_finish`). Write calls run serialized in isolated child processes, hard-block waiver flags (`--trust`, `--allow-no-red`, `--override-tier`, `--force`), and stop high-risk `STRICT` changes cleanly at `PROBE_EVIDENCE_REQUIRED`.
+
 ### Zero-Command Natural Dialogue (Autopilot Mode)
 
 Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `specrule ...` commands** — just talk to your AI coding agent in plain language:
@@ -190,6 +207,9 @@ Once `specrule init` has run, **you never need to memorize or type `/sr:*` or `s
 | `specrule sync <id> [--dry-run]` | Idempotently sync stable Delta Specs into `specrule/specs/` and update `spec-index.json` |
 | `specrule archive <id> [--dry-run] [--skip-specs]` | Atomically merge Delta Specs, update `spec-index.json`, clean `.probes/`, auto-validate `--all`, and archive |
 | `specrule view [--html [file]] [--json]` | Render terminal progress dashboard or export an offline single-file HTML overview |
+| `specrule handoff [id] [--temp\|--json]` | Strictly read-only cross-session handoff snapshot (stdout or OS temp dir, zero repo footprint, includes `specHash`, staleness & invariants) |
+| `specrule git-guard <install\|uninstall\|status> [--husky]` | Opt-in cross-host L1 Git `pre-commit` guard blocking `.probes/`, conflicting plan dirs & `.stores/` (skips Husky safely by default; `--husky` opts in non-destructively) |
+| `specrule mcp [--root <dir>] [--read-only] [--print-config <target>]` | Zero-dependency local `stdio` MCP server (5 read-only + 3 governed write tools, dual framing, worktree-safe `cwd` anchor & 8-host config snippets) |
 | `specrule doctor [--json]` | Diagnose runtime, SHA-256 skill sync integrity, orphan dirs, conflicts, and spec validity |
 | `specrule tools [--json]` | List all 24 supported AI tools with `verified`/`community` maturity, detection & config status |
 | `specrule migrate-openspec [--dry-run]` | Compatibility importer: non-destructively import an existing `openspec/` directory into `specrule/` |
@@ -203,7 +223,7 @@ To remain zero-native/zero-WASM and fast to install, SpecRule explicitly defines
 - **Zero-dependency lexical/regex guardrails ≠ AST/control-flow security auditor**: `red-receipt` and `spec-guardrails` are designed as deterministic drift and shortcut guards for AI coding agents — not compiler-grade AST static analysis or mutation testing. Custom domain assertion helpers can be registered via `verification.extraAssertionPatterns`.
 - **Multi-module compiled builds use `manual-cmd` by design**: Single-module repos (JS/TS, Python, Go, Rust, single-test `.csproj`, single-module Maven/Gradle) work out of the box; multi-module Maven/Gradle, multi-project `.sln`/Unity solutions, and C/C++ (`CMakeLists.txt`) fail closed to explicit `manual-cmd` configuration (assisted by copy-paste YAML snippets from `specrule doctor`).
 - **Fail-closed contract test conservation**: Consolidating tests into genuine parameterized constructs (`it.each`, `@pytest.mark.parametrize`, `[Theory]`, `@ParameterizedTest`) is allowed automatically; non-parameterized consolidation that lowers static test counts intentionally triggers `CONTRACT_TEST_SHRINK` until authorized via `specrule-migrate-contract` or `specrule-retire-contract` in the delta spec.
-- **Cross-host enforcement tiers (L0 / L1 / L2)**: `claude` and `antigravity` ship L2 native lifecycle hooks; the other 22 adapters provide L0 static rules/skills backed by CLI gates. The opt-in L1 `specrule git-guard install` pre-commit guard protects standard `.git/hooks/pre-commit` repos and safely skips **Husky** / custom `core.hooksPath` setups (printing a minimal snippet to append manually).
+- **Cross-host enforcement tiers (L0 / L1 / L2 + MCP)**: `claude` and `antigravity` ship L2 native lifecycle hooks; all 24 adapters can also connect directly through `specrule mcp` for structured living-spec radar and deterministic gate execution. The opt-in L1 `specrule git-guard install` pre-commit guard protects standard `.git/hooks/pre-commit` repos, skips **Husky** safely by default, and supports opt-in `--husky` non-destructive chaining.
 
 ---
 

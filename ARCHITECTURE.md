@@ -28,7 +28,8 @@ SpecRule/
 ├── examples/                     # Complete bilingual end-to-end change examples (zh & en)
 ├── specrule/                     # SpecRule's own dogfooded Living Specs
 ├── src/
-│   ├── core/                     # Modularized engine (64 cohesive <=800-line submodules behind thin facades)
+│   ├── core/                     # Modularized engine (70 cohesive <=800-line submodules behind thin facades)
+│   │   ├── mcp/                  # 6 submodules: zero-dep stdio MCP server (NDJSON + Content-Length framing, root/worktree containment, sanitized child queue & error extraction)
 │   │   ├── red-receipt/          # 18 submodules: LanguageDriver (8 langs), out-of-repo JVM launcher, lexical guards, RED->GREEN conservation
 │   │   ├── probe-runner/         # 14 submodules: isolated blind probe audit, multi-lang native runners (incl. C#, Maven & Gradle JVM), safe mount & --promote
 │   │   ├── worktree-manager/     # 6 submodules: slice write-set globs, lifecycle, cross-machine path safety & atomic cleanup

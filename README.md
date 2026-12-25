@@ -79,7 +79,8 @@ SpecRule 通过跨平台安全同步（原生兼容 Windows / macOS / Linux）�
 >
 > **透明约束分级（L0 / L1 / L2，详见 `specrule tools --json`）**：
 > - **`L2` 宿主原生拦截（`L2-native-hooks`，当前 2 个：`claude`、`antigravity`）**：通过原生插件与 `SessionStart` / `PreToolUse` 生命周期钩子自动注入活规范不变量并拦截冲突目录写入。
-> - **`L1` 跨宿主 Git 钩子（`L1-git-hooks`，可选启用）**：通过 `specrule git-guard install` 为任意工具提供无损托管 `pre-commit`（禁提交 `.probes/`、冲突目录与只读 `.stores/`，遇 Husky/自定义 `core.hooksPath` 自动安全跳过）；`PreToolUse` 宿主另可显式开启 `workflow.guardDestructiveGit: true` 拦截高危 Git 命令。
+> - **`L1` 跨宿主 Git 钩子（`L1-git-hooks`，可选启用）**：通过 `specrule git-guard install` 为任意工具提供无损托管 `pre-commit`（禁提交 `.probes/`、冲突目录与只读 `.stores/`，默认遇 Husky 安全跳过，可传 `--husky` 显式无损接入）；`PreToolUse` 宿主另可显式开启 `workflow.guardDestructiveGit: true` 拦截高危 Git 命令。
+> - **`MCP` 跨宿主协议接入（`specrule mcp`，零新增依赖）**：内置纯本地 `stdio` MCP Server（支持 NDJSON 与 `Content-Length` 双帧、5 只读 + 3 受控写工具与 `--read-only` 模式），让 Cursor / Codex / Windsurf / Copilot / Trae / Qoder / Claude 等任意支持 MCP 的宿主直接调用活规范雷达与确定性验审门禁（严格锚定 `--root` 与活跃 Git Worktree，禁传特权绕过参数，零网络监听端口）。
 > - **`L0` 软规则模板 + 技能（`L0-soft-rules`，其余 22 个适配器）**：通过静态规则、技能与斜杠命令引导 Agent 遵循流程并在后台执行 `specrule` CLI 校验闭环（无宿主原生 hook 拦截）。
 
 ### 第一梯队 — 核心主力与通用标准（10 个真机实测 `verified`）
@@ -162,6 +163,22 @@ specrule init --yes --tools flagship,china --lang zh-CN
 specrule init --yes --tools all --lang zh-CN
 ```
 
+### 跨宿主零依赖 MCP 接入（Cursor / Claude / Codex / Trae / Windsurf / Copilot / Qoder）
+
+无需安装任何额外依赖或开启本地网络端口，直接用一条命令打印对应宿主的原生 `stdio` 配置片段（零磁盘修改）：
+
+```bash
+# 为目标客户端生成即插即用的 MCP 配置（支持 cursor|claude|codex|trae|windsurf|copilot|qoder|generic）
+specrule mcp --print-config claude
+specrule mcp --print-config cursor
+specrule mcp --print-config codex
+
+# 只读观察模式（仅暴露 5 个只读工具：context / status / handoff / doctor / validate）
+specrule mcp --print-config cursor --read-only
+```
+
+默认暴露 **8 个受控工具**（5 只读：`specrule_context` / `specrule_status` / `specrule_handoff` / `specrule_doctor` / `specrule_validate`；3 受控写：`specrule_new` / `specrule_verify` / `specrule_finish`）。所有写操作经 FIFO 队列串行隔离执行，严禁传入 `--trust` / `--allow-no-red` / `--override-tier` / `--force` 等豁免参数，高危 `STRICT` 变更会自动停在 `PROBE_EVIDENCE_REQUIRED` 交由独立盲探针闭环。
+
 ### 懒人模式：零命令直接聊天（日常不用记任何指令）
 
 装完 `specrule init` 之后，**你不需要记、也不需要敲任何 `/sr:*` 或 `specrule ...` 命令**，像平时 Vibe Coding 一样直接用大白话提需求即可：
@@ -194,7 +211,8 @@ specrule init --yes --tools all --lang zh-CN
 | `specrule archive <id> [--dry-run] [--skip-specs]` | 原子合并主规范、更新 `spec-index.json`、清理 `.probes/`、静默全库 `validate --all` 并归档 |
 | `specrule view [--html [file]] [--json]` | 渲染终端全局看板，或导出零依赖离线单文件 HTML 工程总览报表 |
 | `specrule handoff [id] [--temp\|--json]` | 严格只读生成跨会话交接摘要（默认输出 stdout 或系统临时目录，零仓库污染，含 `specHash`/新鲜度与不变量） |
-| `specrule git-guard <install\|uninstall\|status>` | 跨宿主可选 L1 Git `pre-commit` 守卫（托管段无损包装，禁提交 `.probes/` 与冲突目录，遇 Husky 自动跳过） |
+| `specrule git-guard <install\|uninstall\|status> [--husky]` | 跨宿主可选 L1 Git `pre-commit` 守卫（托管段无损包装，禁提交 `.probes/` 与冲突目录，默认跳过 Husky、传 `--husky` 可显式无损接入） |
+| `specrule mcp [--root <dir>] [--read-only] [--print-config <target>]` | 零依赖本地 `stdio` MCP Server（5 只读 + 3 受控写工具、双帧/多协议协商、Worktree 隔离锚定与 8 宿主配置片段生成） |
 | `specrule doctor [--json]` | 诊断 Node/Git 环境、SHA-256 技能内容一致性、孤儿目录、跨变更冲突与竞争目录 |
 | `specrule tools [--json]` | 查看全部 24 个支持工具清单（含 `已实测`/`社区适配` 成熟度与配置状态） |
 | `specrule migrate-openspec [--dry-run]` | 兼容工具：无损将已有 `openspec/` 目录导入至 `specrule/` |
@@ -208,7 +226,7 @@ specrule init --yes --tools all --lang zh-CN
 - **零依赖词法/正则护栏 ≠ AST/控制流级安全审计器**：`red-receipt` 与 `spec-guardrails` 定位于**确定性防止 AI 漂移、删断言与常见偷懒**；在极端条件宏、动态反射或刻意对抗的控制流早退面前存在固有上限，不等价于编译期 AST 静态安全分析或变异测试（自定义断言可通过 `verification.extraAssertionPatterns` 扩展）。
 - **多模块企业构建以 `manual-cmd` 为设计边界**：单模块项目（JS/TS、Python、Go、Rust、单测试 `.csproj`、单模块 Maven/Gradle）开箱支持原生盲探针；多模块 Maven/Gradle、多测试 `.sln`/Unity 工程与 C/C++（`CMakeLists.txt`）默认 fail-closed 退回 `manual-cmd`（可借助 `specrule doctor` 的 `multimodule-advisor` 生成候选 YAML 片段后显式授权）。
 - **契约测试守恒保守优先**：重构为参数化测试（`it.each`/`@pytest.mark.parametrize`/`[Theory]`/`@ParameterizedTest`）已自动放行；非参数化合并旧单测若导致静态用例数下降，会保守触发 `CONTRACT_TEST_SHRINK`，须在 Delta Spec 中显式声明 `specrule-migrate-contract` 或 `specrule-retire-contract` 授权。
-- **跨宿主约束分级（L0 / L1 / L2）**：24 个适配器中 `claude` 与 `antigravity` 提供 L2 原生生命周期钩子拦截，其余 22 个为 L0 静态规则/技能模板配合后台 CLI 门禁；跨宿主可选 L1 防线（`specrule git-guard install`）针对普通 `.git/hooks/pre-commit` 提供路径级防误提交保护，遇到 **Husky** 或自定义 `core.hooksPath` 时会安全跳过并打印可手工追加的最小钩子片段。
+- **跨宿主约束分级（L0 / L1 / L2 + MCP）**：24 个适配器中 `claude` 与 `antigravity` 提供 L2 原生生命周期钩子拦截，其余 22 个为 L0 静态规则/技能模板，均可直接通过 `specrule mcp` 接入统一确定性门禁与活规范雷达；跨宿主可选 L1 防线（`specrule git-guard install`）保护普通 `.git/hooks/pre-commit`，遇到 **Husky** 默认安全跳过并支持显式 `--husky` 无损追加。
 
 ---
 

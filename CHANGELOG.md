@@ -5,6 +5,33 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-25
+
+### Added
+- **Zero-Dependency Cross-Host MCP Stdio Server (`specrule mcp`, `src/commands/mcp.ts`, `src/core/mcp/{server,tools,framing,security,executor,cli-error-extract}.ts`)**:
+  - Added a local-only, zero-new-dependency MCP `stdio` server (still only 2 runtime deps: `commander` and `yaml`) supporting both newline-delimited JSON (NDJSON) and `Content-Length` framed transports, protocol negotiation (`2024-11-05` through `2026-07-28`), and strict stdout isolation.
+  - Exposes **8 governed tools** — 5 read-only (`specrule_context`, `specrule_status`, `specrule_handoff`, `specrule_doctor`, `specrule_validate`) and 3 serialized write-governed tools (`specrule_new`, `specrule_verify`, `specrule_finish`) — plus `--read-only` to expose only the 5 read-only tools.
+  - Hardened security boundaries: anchors every tool call `cwd` strictly inside `--root` or a live registered Git worktree (blocking path traversal and external symlinks/junctions on both Git and non-Git upward discovery), rejects privilege-waiver/injection flags (`--trust`, `--allow-no-red`, `--override-tier`, `--force`, unknown schema keys), strips sensitive child env vars (`NODE_OPTIONS`, `NODE_PATH`, `SPECRULE_HUMAN_APPROVAL`, `SPECRULE_MCP_MAX_FRAME`), and cleanly terminates child process trees on request cancellation or EOF shutdown.
+  - Added `specrule mcp --print-config <cursor|claude|codex|trae|windsurf|copilot|qoder|generic>` (zero-mutation host snippets) and `specrule new <id> --json`.
+
+### Improved & Hardened
+- **Guardrail-Scope Aware Living-Spec Radar & Top-Level `## Invariants` Extraction (`src/core/spec-index/{types,store-sync,context-and-integrity}.ts`, `src/core/spec-guardrails.ts`, `src/core/traceability/spec-tags.ts`)**:
+  - `querySpecContext`, `collectActiveGuardrailSummaries`, and `renderTopInvariantsBanner` now proactively surface read-only external store & local living-spec `specrule-forbid`/`specrule-require` guardrails matching production paths via compiled scope globs, plus global `specrule-forbid` rules on production targets — while keeping non-production files isolated, avoiding false `UNCOVERED_SPEC_REQUIREMENT` / `CONTRACT_TEST_SHRINK` on guardrail-only matches, clearing stale `guardrailScopes` immediately on removal, and guarding living-spec reads with `readSafeLivingSpecMarkdown`.
+  - `extractInvariantsFromMarkdown` now also extracts top-level bullet items directly under `## Invariants` / `## 不变量` (ignoring indented sub-bullets, fenced code blocks, and HTML comments, with NFKC deduplication).
+- **Actionable MCP Gate Diagnostics & Top-Level `next` Guidance (`src/core/mcp/{cli-error-extract,executor,security}.ts`, `src/commands/verify/close-phase.ts`, `src/commands/finish/strict-and-archive.ts`)**:
+  - Unwrapped structured CLI gate codes (`PROBE_EVIDENCE_REQUIRED`, `QUICK_ESCALATION_REQUIRED`, `QUICK_BOUNDARY_CHECK_REQUIRED`, `VERIFY_COMMAND_FAILED`, `VERIFY_COMMAND_TIMEOUT`, `SPEC_VALIDATION_FAILED`, `NO_VERIFY_COMMANDS`) with concise messages and top-level `next` recovery guidance so MCP hosts self-heal cleanly without degrading to opaque `E_CHILD_FAILED` or scraping user test error identifiers.
+  - Scrubbed ANSI/OSC/control bytes, host absolute paths, common secret tokens, and stack lines from `outputTail` **before** code-point-safe tail truncation.
+- **Deep-Water Engine & Multi-Language Fixes (`src/core/red-receipt/{local-scope,conservation,assertion-scan}.ts`, `src/core/probe-runner/cli-bin-guard.ts`, `src/core/review-planner/risk-rules.ts`, `src/core/traceability/scenario-scan.ts`, `src/core/git-guard.ts`)**:
+  - Hardened JS/TS RED→GREEN conservation against false positives on destructuring (`const [a, b] = ...`), regex flags, and block-local loop variables while closing chained/compound/destructuring/braceless-loop bypasses.
+  - Enabled verified black-box CLI probes spawning `package.json#bin` targets (`cli-bin-guard.ts`) while keeping arbitrary shell/command spawns blocked.
+  - Excluded Python bytecode (`__pycache__/*.pyc`) and compiled `.class` artifacts from production risk classification without swallowing `src/target/**` or `src/obj/**`; added leading indented `# [Sn]` traceability inside Python `def test_*:` bodies and Java inline `{ assert }` / `; assert` / `} assert` counting without phantom-counting `import { assert }`.
+  - Hardened Husky detection, non-TTY interactive prompts, risk snapshots, helper stripping, and case-sensitive content regex checks.
+
+### Upgrade Notes & Known Boundaries
+- **Windows `--print-config claude` path formatting**: Windows paths (including `\\?\C:\...` and `\\?\UNC\...`) are now normalized to POSIX `/` slashes to avoid doubled `\\` backslashes across shells; paths containing `$`, `%`, or `` ` `` emit a PowerShell/cmd quoting note.
+- **Documentation & Verification Honesty**: Added bilingual MCP quickstart & 26-command tables across `README.md` and `README_en.md`, and documented local-stdio MCP trust boundaries in `SECURITY.md`. Live MCP interoperability was verified end-to-end on Claude Code (`2.1.356`), Python `3.14` `Content-Length` client, clean-room packed `.tgz` installs, and multi-model zero-Bash brownfield sessions; OpenAI Codex CLI (`0.180.0`) passed native `codex mcp list --json` registration (LLM execution subject to account model availability) and Gemini CLI requires `GEMINI_API_KEY`.
+- **Known minor edge cases (scheduled for `v0.13.1`)**: (1) If a previously indexed living spec is later replaced by a symlink, `buildEffectiveEntries` may retain its cached metadata until the next index rewrite (runtime guardrail enforcement already fails closed via `readSafeLivingSpecMarkdown`); (2) `failedCmd.label` sanitization and trailing Base64 `=` characters in `Bearer` token redaction will be tightened in `v0.13.1`.
+
 ## [0.12.4] - 2026-12-24
 
 ### Fixed & Hardened (Real-World Open-Source Battle-Test Fixes Across `nestjs/nest`, `pallets/flask`, `BurntSushi/ripgrep` & `FluentValidation`)

@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-The active `0.12.x` release line receives security and regression patches while public CLI, exit-code, hook, and `specrule/` on-disk contracts remain backward-compatible.
+The active `0.13.x` release line receives security and regression patches while public CLI, exit-code, hook, and `specrule/` on-disk contracts remain backward-compatible.
 
 | Version | Supported |
 | :--- | :---: |
-| `0.12.x` | Yes |
-| `< 0.12.0` | No |
+| `0.13.x` | Yes |
+| `< 0.13.0` | No |
 
 ## Reporting a Vulnerability
 
@@ -25,3 +25,4 @@ We aim to acknowledge reports within 48 hours and release a patch promptly once 
 - **Trust model**: SpecRule protects against accidental drift, unverified AI claims, untrusted command execution (`--trust`), path/symlink escapes, and unreviewed changes to protected paths.
 - **Not an AST / control-flow security sandbox**: SpecRule's zero-dependency lexers and regex guardrails (`red-receipt`, `spec-guardrails`) are deterministic engineering guardrails rather than compiler-grade AST or control-flow security analyzers; they do not replace code review, sandboxing, or dedicated SAST/mutation-testing tools.
 - **Opt-in L1 `git-guard`**: Client-side Git hooks (including `specrule git-guard`) guard against accidental commits of `.probes/` or conflicting plan directories and can be bypassed locally with `--no-verify`; enforce authoritative checks in CI.
+- **Local-only stdio MCP server (`specrule mcp`)**: Operates strictly over local `stdin`/`stdout` with zero network listeners or open ports, anchors every `cwd` inside `--root` or a live registered Git worktree (no symlink/junction escapes), blocks privilege-waiver flags (`--trust`, `--allow-no-red`, `--override-tier`, `--force`), strips dangerous child env vars, and supports `--read-only` to expose only the 5 read-only tools.
