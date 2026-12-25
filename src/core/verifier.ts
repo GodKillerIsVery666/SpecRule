@@ -209,9 +209,26 @@ async function runVerificationCommand(
       }
 
       const combined = parts.join('\n').trim();
-      const tailLines = combined
-        ? combined.split(/\r?\n/).slice(-15).join('\n')
-        : '(no output)';
+      let tailLines = '(no output)';
+      if (combined) {
+        const allLines = combined.split(/\r?\n/);
+        const keepCount = exitCode === 0 ? 15 : 40;
+        const tailSlice = allLines.slice(-keepCount);
+        if (exitCode !== 0 && allLines.length > keepCount) {
+          const headEnd = allLines.length - keepCount;
+          const failIdx = allLines
+            .slice(0, headEnd)
+            .findIndex((l) => /^\s*(?:not ok\b|FAIL\b|FAILED\b|✖)|(?:AssertionError|Error:|error:\s*')/.test(l));
+          if (failIdx !== -1) {
+            const excerpt = allLines.slice(failIdx, Math.min(headEnd, failIdx + 10));
+            tailLines = [...excerpt, '...', ...tailSlice].join('\n');
+          } else {
+            tailLines = tailSlice.join('\n');
+          }
+        } else {
+          tailLines = tailSlice.join('\n');
+        }
+      }
 
       resolve({
         label,

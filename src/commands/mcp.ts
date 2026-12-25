@@ -5,7 +5,7 @@ import { ansi } from '../core/ansi.js';
 import { configExists, loadConfig } from '../core/config.js';
 import { SpecRuleError } from '../core/errors.js';
 import { startMcpStdioServer } from '../core/mcp/server.js';
-import { resolveCommandProjectRoot, toPosixPath } from '../core/paths.js';
+import { resolveCommandProjectRoot } from '../core/paths.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface McpCommandOptions {
@@ -49,9 +49,9 @@ function normalizeClaudePathArg(raw: string, platform: NodeJS.Platform): string 
     return `//${raw.slice('\\\\?\\UNC\\'.length).replace(/\\/g, '/')}`;
   }
   if (raw.startsWith('\\\\?\\')) {
-    return toPosixPath(raw.slice('\\\\?\\'.length));
+    return raw.slice('\\\\?\\'.length).replace(/\\/g, '/');
   }
-  return toPosixPath(raw);
+  return raw.replace(/\\/g, '/');
 }
 
 export function renderHostConfigSnippet(

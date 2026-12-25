@@ -475,6 +475,19 @@ describe('v0.13.0 Round-2 Crucible Fixes (B5-BUG-01, B5-BUG-02, B6-UX-01, B4-UX-
     expect(msg).not.toContain('eyJhbGciOi');
     expect(msg).toContain('AssertionError: expected 1 to equal 2');
 
+    // Node 20/22 TAP reporter: failing test 1 appears BEFORE long passing test 2 + summary footer
+    const tapTail =
+      `TAP version 13\nnot ok 1 - [S1] fails\n  ---\n  error: 'TAP_ERR_42'\n  ...\n` +
+      `ok 2 - [S2] passes\n${'# padding line '.repeat(45)}\n# tests 2\n# pass 1\n# fail 1\n`;
+    const tapMsg = extractCliErrorMessage(
+      { allPassed: false, commands: [{ label: 'Test', passed: false, exitCode: 1, outputTail: tapTail }] },
+      'VERIFY_COMMAND_FAILED',
+      '',
+      '',
+      1
+    );
+    expect(tapMsg).toContain('TAP_ERR_42');
+
     // Timeout & zero-command & explicit guardrail precedence
     expect(
       extractCliErrorCode(

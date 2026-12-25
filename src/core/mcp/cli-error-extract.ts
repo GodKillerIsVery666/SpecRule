@@ -145,7 +145,23 @@ export function extractCliErrorMessage(
       // Sanitize full outputTail BEFORE slicing so host paths/secrets/ANSI/surrogate pairs are never split
       const scrubbed = scrubCommandOutputForMcp(tailRaw);
       const chars = Array.from(scrubbed);
-      const tail = chars.length > 450 ? `...${chars.slice(-450).join('')}` : scrubbed;
+      let tail = scrubbed;
+      if (chars.length > 450) {
+        const tailStart = chars.length - 450;
+        const failMatch = scrubbed.match(
+          /(?:not ok\b|AssertionError|TypeError|RangeError|ReferenceError|Error:|FAIL\b|error:\s*')/
+        );
+        const failCpIdx =
+          failMatch && failMatch.index !== undefined
+            ? Array.from(scrubbed.slice(0, failMatch.index)).length
+            : -1;
+        if (failCpIdx !== -1 && failCpIdx < tailStart) {
+          const start = Math.max(0, failCpIdx);
+          tail = `${start > 0 ? '...' : ''}${chars.slice(start, start + 450).join('')}...`;
+        } else {
+          tail = `...${chars.slice(-450).join('')}`;
+        }
+      }
       return tail
         ? `${errCode} (${label}, exit ${String(cmdExit)}): ${tail}`
         : `${errCode} (${label}, exit ${String(cmdExit)}).`;
