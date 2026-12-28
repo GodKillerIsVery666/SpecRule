@@ -8,8 +8,11 @@ import {
   JS_REGEX_PREFIX_KEYWORDS,
   MAX_TEMPLATE_RECURSION,
   skipBlockCommentEnd,
+  skipBlockCommentEndChecked,
   tryMatchRustRawStringEnd,
+  tryMatchRustRawStringEndChecked,
   tryMatchTripleDoubleQuoteEnd,
+  tryMatchTripleDoubleQuoteEndChecked,
   type CommentLexStyle,
   type DetectedLexOptions,
   type LexOptions
@@ -53,11 +56,16 @@ function findBacktickLiteralEnd(
   return code.length;
 }
 
+interface StripState {
+  unbalanced: boolean;
+}
+
 function stripCommentsPreservingLiteralsInternal(
   code: string,
   style: CommentLexStyle = 'c-family',
   options: LexOptions = {},
-  depth = 0
+  depth = 0,
+  state?: StripState
 ): string {
   const len = code.length;
   const nested = Boolean(options.nestedBlockComments);
@@ -76,6 +84,9 @@ function stripCommentsPreservingLiteralsInternal(
       }
       if ((ch === '"' || ch === "'") && code.slice(i, i + 3) === ch.repeat(3)) {
         const sliceEnd = findPythonTripleQuoteEnd(code, i, ch);
+        if (state && (sliceEnd < i + 6 || code.slice(sliceEnd - 3, sliceEnd) !== ch.repeat(3))) {
+          state.unbalanced = true;
+        }
         out += code.slice(i, sliceEnd);
         i = sliceEnd - 1;
         continue;
@@ -83,6 +94,7 @@ function stripCommentsPreservingLiteralsInternal(
       if (ch === '"' || ch === "'") {
         const quote = ch;
         let j = i + 1;
+        let closed = false;
         while (j < len) {
           if (code[j] === '\\' && j + 1 < len) {
             j += 2;
@@ -90,11 +102,13 @@ function stripCommentsPreservingLiteralsInternal(
           }
           if (code[j] === quote) {
             j++;
+            closed = true;
             break;
           }
           if (code[j] === '\n') break;
           j++;
         }
+        if (state && !closed) state.unbalanced = true;
         out += code.slice(i, j);
         i = j - 1;
         continue;
@@ -110,7 +124,10 @@ function stripCommentsPreservingLiteralsInternal(
     }
 
     if (ch === '/' && next === '*') {
-      const end = skipBlockCommentEnd(code, i, nested);
+      const { end, closed } = skipBlockCommentEndChecked(code, i, nested);
+      if (state && !closed) {
+        state.unbalanced = true;
+      }
       let sawNewline = false;
       for (let k = i + 2; k < end; k++) {
         if (code[k] === '\n') {
@@ -125,27 +142,41 @@ function stripCommentsPreservingLiteralsInternal(
       continue;
     }
 
+    if (ch === '*' && next === '/') {
+      if (state) state.unbalanced = true;
+      out += '*/';
+      i++;
+      continue;
+    }
+
     if (ch === 'r' || ((ch === 'b' || ch === 'c') && next === 'r')) {
-      const rawEnd = tryMatchRustRawStringEnd(code, i);
-      if (rawEnd !== -1) {
-        out += code.slice(i, rawEnd);
-        i = rawEnd - 1;
+      const rawMatch = tryMatchRustRawStringEndChecked(code, i);
+      if (rawMatch) {
+        if (state && !rawMatch.closed) {
+          state.unbalanced = true;
+        }
+        out += code.slice(i, rawMatch.end);
+        i = rawMatch.end - 1;
         continue;
       }
     }
 
     if (ch === '"' && code[i + 1] === '"' && code[i + 2] === '"') {
-      const tbEnd = tryMatchTripleDoubleQuoteEnd(code, i, isCSharp);
-      if (tbEnd !== -1) {
-        out += code.slice(i, tbEnd);
-        i = tbEnd - 1;
+      const tbMatch = tryMatchTripleDoubleQuoteEndChecked(code, i, isCSharp);
+      if (tbMatch) {
+        if (state && !tbMatch.closed) {
+          state.unbalanced = true;
+        }
+        out += code.slice(i, tbMatch.end);
+        i = tbMatch.end - 1;
         continue;
       }
     }
 
     if (ch === '"') {
-      const isVerbatim = i > 0 && code[i - 1] === '@';
+      const isVerbatim = isCSharp && i > 0 && code[i - 1] === '@';
       let j = i + 1;
+      let closed = false;
       while (j < len) {
         if (isVerbatim) {
           if (code[j] === '"' && code[j + 1] === '"') {
@@ -154,6 +185,7 @@ function stripCommentsPreservingLiteralsInternal(
           }
           if (code[j] === '"') {
             j++;
+            closed = true;
             break;
           }
           j++;
@@ -164,12 +196,14 @@ function stripCommentsPreservingLiteralsInternal(
           }
           if (code[j] === '"') {
             j++;
+            closed = true;
             break;
           }
           if (code[j] === '\n') break;
           j++;
         }
       }
+      if (state && !closed) state.unbalanced = true;
       out += code.slice(i, j);
       i = j - 1;
       continue;
@@ -178,11 +212,13 @@ function stripCommentsPreservingLiteralsInternal(
     if (ch === '`') {
       if (options.goRawBackticks) {
         const end = findBacktickLiteralEnd(code, i, options, depth);
+        if (state && (end < i + 2 || code[end - 1] !== '`')) state.unbalanced = true;
         out += code.slice(i, end);
         i = end - 1;
         continue;
       }
       let j = i + 1;
+      let closedBacktick = false;
       out += '`';
       while (j < len) {
         const tc = code[j]!;
@@ -194,12 +230,14 @@ function stripCommentsPreservingLiteralsInternal(
         if (tc === '$' && code[j + 1] === '{' && depth < MAX_TEMPLATE_RECURSION) {
           const exprEnd = findMatchingDelimiterEndInternal(code, j + 1, '{', '}', options, depth + 1);
           const closed = exprEnd > j + 1 && exprEnd <= len && code[exprEnd - 1] === '}';
+          if (state && !closed) state.unbalanced = true;
           const innerEnd = closed ? exprEnd - 1 : exprEnd === -1 ? len : exprEnd;
           const innerStripped = stripCommentsPreservingLiteralsInternal(
             code.slice(j + 2, innerEnd),
             'c-family',
             options,
-            depth + 1
+            depth + 1,
+            state
           );
           out += '${' + innerStripped + (closed ? '}' : '');
           j = exprEnd === -1 ? len : exprEnd;
@@ -207,8 +245,12 @@ function stripCommentsPreservingLiteralsInternal(
         }
         out += tc;
         j++;
-        if (tc === '`') break;
+        if (tc === '`') {
+          closedBacktick = true;
+          break;
+        }
       }
+      if (state && !closedBacktick) state.unbalanced = true;
       i = j - 1;
       continue;
     }
@@ -219,6 +261,14 @@ function stripCommentsPreservingLiteralsInternal(
         out += code.slice(i, end + 1);
         i = end;
         continue;
+      }
+      if (state) {
+        const isRustLifetime =
+          Boolean(options.isRust) &&
+          /^(?:[A-Za-z_][A-Za-z0-9_]*)\b/.test(code.slice(i + 1));
+        if (!isRustLifetime) {
+          state.unbalanced = true;
+        }
       }
     }
 
@@ -247,6 +297,21 @@ export function stripCommentsPreservingLiterals(
   options: LexOptions = {}
 ): string {
   return stripCommentsPreservingLiteralsInternal(code, style, options, 0);
+}
+
+/**
+ * Like `stripCommentsPreservingLiterals`, but also reports `safe: false` when the input
+ * (e.g. a truncated diff hunk) contains an unclosed block comment, stray block-close token,
+ * or unclosed string/template literal so security scanners can fail closed on the raw text.
+ */
+export function stripCommentsPreservingLiteralsChecked(
+  code: string,
+  style: CommentLexStyle = 'c-family',
+  options: LexOptions = {}
+): { text: string; safe: boolean } {
+  const state: StripState = { unbalanced: false };
+  const text = stripCommentsPreservingLiteralsInternal(code, style, options, 0, state);
+  return { text, safe: !state.unbalanced };
 }
 
 function findMatchingDelimiterEndInternal(

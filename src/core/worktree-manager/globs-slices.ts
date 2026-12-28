@@ -19,12 +19,85 @@ export function isSafeBranchRef(branch: string): boolean {
 }
 
 export function normalizeGlob(raw: string): string {
-  return toPosixPath(raw.trim()).replace(/^\.\//, '').replace(/^\/+/, '');
+  const cleaned = toPosixPath(raw.trim()).replace(/\/{2,}/g, '/').replace(/^\/+/, '');
+  if (!cleaned) return '';
+  const resolved: string[] = [];
+  for (const seg of cleaned.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      const prev = resolved[resolved.length - 1];
+      if (prev && prev !== '..' && !/[*?]/.test(prev)) {
+        resolved.pop();
+      } else {
+        resolved.push('..');
+      }
+      continue;
+    }
+    resolved.push(seg);
+  }
+  return resolved.join('/');
 }
 
-function staticPrefixOfGlob(glob: string): string {
-  const wildcardIdx = glob.search(/[*?]/);
-  return wildcardIdx === -1 ? glob : glob.slice(0, wildcardIdx);
+function singleSegmentsCanOverlap(segA: string, segB: string): boolean {
+  const wA = /[*?]/.test(segA);
+  const wB = /[*?]/.test(segB);
+  if (!wA && !wB) return segA === segB;
+  if (!wA && wB) return matchesSimpleGlob(segA, segB);
+  if (wA && !wB) return matchesSimpleGlob(segB, segA);
+  // Exact O(m*n) NFA/DP character intersection of two single-segment globs (`*` and `?`)
+  const m = segA.length;
+  const n = segB.length;
+  const memo = new Int8Array((m + 1) * (n + 1));
+  const dfs = (i: number, j: number): boolean => {
+    if (i === m && j === n) return true;
+    const key = i * (n + 1) + j;
+    if (memo[key] !== 0) return memo[key] === 1;
+    let ok = false;
+    const ca = i < m ? segA[i] : '';
+    const cb = j < n ? segB[j] : '';
+    if (ca === '*') {
+      ok = dfs(i + 1, j) || (j < n && (cb === '*' ? dfs(i, j + 1) : dfs(i, j + 1)));
+    } else if (cb === '*') {
+      ok = dfs(i, j + 1) || (i < m && dfs(i + 1, j));
+    } else if (i < m && j < n && (ca === '?' || cb === '?' || ca === cb)) {
+      ok = dfs(i + 1, j + 1);
+    }
+    memo[key] = ok ? 1 : -1;
+    return ok;
+  };
+  return dfs(0, 0);
+}
+
+function globSegmentsCanOverlap(segsA: readonly string[], segsB: readonly string[]): boolean {
+  const m = segsA.length;
+  const n = segsB.length;
+  const memo = new Int8Array((m + 1) * (n + 1));
+  const dfs = (i: number, j: number): boolean => {
+    if (i === m && j === n) return true;
+    const key = i * (n + 1) + j;
+    if (memo[key] !== 0) return memo[key] === 1;
+    let ok = false;
+    const sa = i < m ? segsA[i]! : '';
+    const sb = j < n ? segsB[j]! : '';
+    if (sa === '**') {
+      ok = dfs(i + 1, j) || (j < n && dfs(i, j + 1));
+    } else if (sb === '**') {
+      ok = dfs(i, j + 1) || (i < m && dfs(i + 1, j));
+    } else if (i < m && j < n && singleSegmentsCanOverlap(sa, sb)) {
+      ok = dfs(i + 1, j + 1);
+    }
+    memo[key] = ok ? 1 : -1;
+    return ok;
+  };
+  return dfs(0, 0);
+}
+
+function isDirectoryLikePath(raw: string, normalized: string): boolean {
+  const trimmed = raw.trim().replace(/\\/g, '/');
+  if (trimmed.endsWith('/')) return true;
+  const lastSeg = normalized.split('/').pop() ?? '';
+  // Dotted version/package dirs (e.g. `src/auth.v2`, `pkg.01`) stay directory-capable; only pure alphabetic/known file extensions are concrete files
+  return !/\.(?:[a-z]{1,6}|[a-z][a-z0-9]*proj|sqlite3|h5)$/i.test(lastSeg);
 }
 
 /**
@@ -44,51 +117,66 @@ export function globsPotentiallyOverlap(rawA: string, rawB: string): boolean {
   const hasWildB = /[*?]/.test(cmpB);
 
   if (!hasWildA && !hasWildB) {
-    return cmpA === cmpB;
+    return cmpA === cmpB || cmpA.startsWith(`${cmpB}/`) || cmpB.startsWith(`${cmpA}/`);
   }
+  const segsA = cmpA.split('/');
+  const segsB = cmpB.split('/');
   if (!hasWildA && hasWildB) {
-    return matchesSimpleGlob(cmpA, cmpB);
+    if (globSegmentsCanOverlap(segsA, segsB) || cmpB.startsWith(`${cmpA}/`)) return true;
+    return isDirectoryLikePath(rawA, cmpA) && globSegmentsCanOverlap([...segsA, '**'], segsB);
   }
   if (hasWildA && !hasWildB) {
-    return matchesSimpleGlob(cmpB, cmpA);
+    if (globSegmentsCanOverlap(segsA, segsB) || cmpA.startsWith(`${cmpB}/`)) return true;
+    return isDirectoryLikePath(rawB, cmpB) && globSegmentsCanOverlap(segsA, [...segsB, '**']);
   }
 
-  // Both contain wildcards: compare concrete samples + static prefixes
-  const sampleA = cmpA.replace(/\*\*/g, 'a/b').replace(/\*/g, 'x').replace(/\?/g, 'x');
-  const sampleB = cmpB.replace(/\*\*/g, 'a/b').replace(/\*/g, 'x').replace(/\?/g, 'x');
-  if (matchesSimpleGlob(sampleA, cmpB) || matchesSimpleGlob(sampleB, cmpA)) {
-    return true;
-  }
+  return globSegmentsCanOverlap(segsA, segsB);
+}
 
-  // Both contain wildcards without `**`: compare segment-by-segment (exact segment count)
-  if (!cmpA.includes('**') && !cmpB.includes('**')) {
-    const segsA = cmpA.split('/');
-    const segsB = cmpB.split('/');
-    if (segsA.length !== segsB.length) return false;
-    for (let i = 0; i < segsA.length; i++) {
-      const sa = segsA[i]!;
-      const sb = segsB[i]!;
-      const wA = /[*?]/.test(sa);
-      const wB = /[*?]/.test(sb);
-      if (!wA && !wB) {
-        if (sa !== sb) return false;
-      } else if (!wA && wB) {
-        if (!matchesSimpleGlob(sa, sb)) return false;
-      } else if (wA && !wB) {
-        if (!matchesSimpleGlob(sb, sa)) return false;
-      }
+function stripInlineBacktickSpans(line: string): string {
+  let out = '';
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === '\\' && i + 1 < line.length && (line[i + 1] === '\\' || line[i + 1] === '`')) {
+      out += line.slice(i, i + 2);
+      i += 2;
+      continue;
     }
-    return true;
+    if (line[i] === '`') {
+      let tickLen = 0;
+      while (i + tickLen < line.length && line[i + tickLen] === '`') tickLen++;
+      const delim = '`'.repeat(tickLen);
+      let search = i + tickLen;
+      let closeIdx = -1;
+      while (search < line.length) {
+        const hit = line.indexOf(delim, search);
+        if (hit === -1) break;
+        const prevTick = hit > 0 && line[hit - 1] === '`';
+        const nextTick = hit + tickLen < line.length && line[hit + tickLen] === '`';
+        if (!prevTick && !nextTick) {
+          closeIdx = hit;
+          break;
+        }
+        search = hit + 1;
+      }
+      if (closeIdx !== -1) {
+        out += ' '.repeat(closeIdx + tickLen - i);
+        i = closeIdx + tickLen;
+        continue;
+      }
+      out += delim;
+      i += tickLen;
+      continue;
+    }
+    out += line[i]!;
+    i++;
   }
-
-  const prefA = staticPrefixOfGlob(cmpA);
-  const prefB = staticPrefixOfGlob(cmpB);
-  if (!prefA || !prefB) return true;
-  return prefA.startsWith(prefB) || prefB.startsWith(prefA);
+  return out;
 }
 
 /**
  * Parses optional `[files: src/a.ts, src/b/**]` annotations on checkbox items in `tasks.md`.
+ * Ignores `[files: ...]` inside inline backtick code spans and collects all occurrences on a line.
  */
 export function parseTaskFileSlices(tasksMarkdown: string): TaskFileSlice[] {
   const lines = tasksMarkdown.replace(/\r\n/g, '\n').split('\n');
@@ -99,12 +187,19 @@ export function parseTaskFileSlices(tasksMarkdown: string): TaskFileSlice[] {
     if (!cb) continue;
     const done = cb[1]!.toLowerCase() === 'x';
     const text = cb[2]!.trim();
-    const filesMatch = text.match(/\[files\s*:\s*([^\]]+)\]/i);
-    if (!filesMatch) continue;
-    const files = filesMatch[1]!
-      .split(/[,\s]+/)
-      .map((s) => normalizeGlob(s))
-      .filter(Boolean);
+    const cleaned = stripInlineBacktickSpans(text);
+    const seen = new Set<string>();
+    const files: string[] = [];
+    for (const m of cleaned.matchAll(/\[files\s*:\s*([^\]]+)\]/gi)) {
+      for (const rawPart of (m[1] ?? '').split(/[,\s]+/)) {
+        const unquoted = rawPart.trim().replace(/^(["'])(.*)\1$/, '$2');
+        const norm = normalizeGlob(unquoted);
+        if (norm && !seen.has(norm)) {
+          seen.add(norm);
+          files.push(norm);
+        }
+      }
+    }
     if (files.length > 0) {
       slices.push({ line: i + 1, text, done, files });
     }

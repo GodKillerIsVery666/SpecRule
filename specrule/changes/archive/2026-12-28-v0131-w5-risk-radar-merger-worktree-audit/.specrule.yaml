@@ -1,0 +1,47 @@
+id: v0131-w5-risk-radar-merger-worktree-audit
+title: V0131 W5 Risk Radar Merger Worktree Audit
+mode: full
+phase: archive
+createdAt: 2026-12-28T05:25:35.639Z
+updatedAt: 2026-12-28T05:59:33.609Z
+baseSha: b1038352ace43e6635e8143b51ca93a9e1586401
+baseTree: 00d3beb169420516d8f899381e6b92c8ffc73b73
+verifiedAt: 2026-12-28T05:59:26.837Z
+verifiedFingerprint: 2cd65b59b6e5692b
+verifiedArtifactsFingerprint: 129bacea2a1982d8
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T05:34:03.763Z
+  prodFingerprintAtRed: c58e5cc926098c66
+  testFiles:
+    - tests/v0131-w5-risk-radar-merger-worktree-audit.test.ts
+  failedCount: 6
+probe:
+  probeHash: 246c1251087981fd
+  codeFingerprint: 2cd65b59b6e5692b
+  specHash: 74e8ceed3c3fa810
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 1897
+  attempts: 1
+  updatedAt: 2026-12-28T05:56:29.517Z
+  probeFiles:
+    - specrule/changes/v0131-w5-risk-radar-merger-worktree-audit/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0131-w5-risk-radar-merger-worktree-audit/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 2cd65b59b6e5692b
+  artifactsFingerprint: 129bacea2a1982d8
+  updatedAt: 2026-12-28T05:59:30.777Z
+  notes: Wave 5 comment-stripped fail-closed risk scanning, symlink-safe
+    radar/guardrails, lossless delta merger, DP worktree glob overlap (incl.
+    blind-probe dotted-dir fix), doctor semantic/symlink preflight & probe
+    anti-cheat hardening verified across 103 suites

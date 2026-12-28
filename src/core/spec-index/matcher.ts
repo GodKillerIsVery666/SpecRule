@@ -1,9 +1,77 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { detectLexOptions, stripCommentsAndStrings } from '../lexer.js';
 import { toPosixPath } from '../paths.js';
 import { isProductionSourcePath } from '../review-planner/risk-rules.js';
 import { matchPosixGlobLinear } from '../spec-guardrails-parser.js';
 import type { SpecIndexEntry } from './types.js';
+
+const SYMBOL_SCAN_STOPWORDS = new Set([
+  'export', 'import', 'return', 'default', 'function', 'const', 'class', 'interface',
+  'struct', 'public', 'private', 'protected', 'static', 'async', 'await', 'string',
+  'number', 'boolean', 'object', 'array', 'record', 'result', 'error', 'errors',
+  'throws', 'catch', 'finally', 'switch', 'break', 'continue', 'while', 'typeof',
+  'instanceof', 'extends', 'implements', 'package', 'module', 'namespace', 'using',
+  'require', 'define', 'global', 'window', 'process', 'console', 'length', 'values',
+  'entries', 'filter', 'reduce', 'foreach', 'invalid', 'valid', 'normal', 'simple',
+  'double', 'single', 'format', 'output', 'inputs', 'target', 'source', 'status',
+  'config', 'option', 'options', 'params', 'method', 'helper', 'create', 'update',
+  'delete', 'remove', 'insert', 'select', 'handle', 'render', 'assert', 'expect',
+  'verify', 'checks', 'system', 'client', 'server', 'change', 'changes', 'policy',
+  'common', 'shared', 'domain'
+]);
+
+function stripWinLongPrefix(p: string): string {
+  return process.platform === 'win32' && p.startsWith('\\\\?\\') ? p.slice(4) : p;
+}
+
+function readSafeTargetFileForSymbolScan(projectRoot: string, relTarget: string): string | null {
+  const clean = toPosixPath(relTarget).replace(/^\/+/, '');
+  if (!clean) return null;
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => p === '.' || p === '..')) return null;
+
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = stripWinLongPrefix(path.resolve(fs.realpathSync.native(path.resolve(projectRoot))));
+  } catch {
+    return null;
+  }
+  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+  const normRootCmp = caseInsensitive ? canonicalRoot.toLowerCase() : canonicalRoot;
+
+  let cur = path.resolve(projectRoot);
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]!);
+    const isLeaf = i === parts.length - 1;
+    let lst: fs.Stats;
+    try {
+      lst = fs.lstatSync(cur);
+    } catch {
+      return null;
+    }
+    if (lst.isSymbolicLink()) return null;
+    if (isLeaf) {
+      if (!lst.isFile() || lst.size > 64 * 1024) return null;
+    } else if (!lst.isDirectory()) {
+      return null;
+    }
+    let realCur: string;
+    try {
+      realCur = stripWinLongPrefix(path.resolve(fs.realpathSync.native(cur)));
+    } catch {
+      return null;
+    }
+    const cmpCur = caseInsensitive ? realCur.toLowerCase() : realCur;
+    if (cmpCur !== normRootCmp && !cmpCur.startsWith(normRootCmp + path.sep)) return null;
+  }
+
+  try {
+    return fs.readFileSync(cur, 'utf8');
+  } catch {
+    return null;
+  }
+}
 
 export const GENERIC_PATH_STOPWORDS = new Set([
   'src',
@@ -147,29 +215,35 @@ export function matchEntryAgainstTargets(
   }
 
   for (const target of normalizedTargets) {
-    const abs = path.join(projectRoot, ...target.split('/'));
-    if (!fs.existsSync(abs)) continue;
-    try {
-      const stat = fs.statSync(abs);
-      if (!stat.isFile() || stat.size > 64 * 1024) continue;
-      const content = fs.readFileSync(abs, 'utf8').toLowerCase();
-      for (const kw of entry.keywords) {
-        if (kw.length >= 6 && /^[a-z][a-z0-9_]+$/i.test(kw) && content.includes(kw.toLowerCase())) {
-          return `symbol reference (\`${kw}\` in ${target})`;
-        }
+    const rawContent = readSafeTargetFileForSymbolScan(projectRoot, target);
+    if (rawContent === null) continue;
+    const lex = detectLexOptions(target);
+    const stripped = stripCommentsAndStrings(rawContent, lex.style, lex.isRust, lex).toLowerCase();
+    const identTokens = new Set(stripped.match(/[a-z_][a-z0-9_]{5,}/g) ?? []);
+    if (identTokens.size === 0) continue;
+    for (const kw of entry.keywords) {
+      const lowerKw = kw.toLowerCase();
+      if (
+        lowerKw.length >= 6 &&
+        /^[a-z_][a-z0-9_]+$/.test(lowerKw) &&
+        !/^_+$/.test(lowerKw) &&
+        !SYMBOL_SCAN_STOPWORDS.has(lowerKw) &&
+        identTokens.has(lowerKw)
+      ) {
+        return `symbol reference (\`${kw}\` in ${target})`;
       }
-    } catch {}
+    }
   }
 
   // Lowest-priority fallback: scoped guardrail match surfaces security invariants/guardrails
   // without shadowing semantic capability/keyword/symbol hits needed for contract enforcement.
   if (entry.guardrailScopes && entry.guardrailScopes.length > 0) {
-    const isWin = process.platform === 'win32';
+    const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
     for (const scope of entry.guardrailScopes) {
-      const cmpScope = isWin ? scope.toLowerCase() : scope;
+      const cmpScope = caseInsensitive ? scope.toLowerCase() : scope;
       for (const q of queryPaths) {
         if (!isProductionSourcePath(q)) continue;
-        const cmpQ = isWin ? q.toLowerCase() : q;
+        const cmpQ = caseInsensitive ? q.toLowerCase() : q;
         if (matchPosixGlobLinear(cmpScope, cmpQ)) {
           return `guardrail scope (${scope})`;
         }

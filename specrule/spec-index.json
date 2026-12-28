@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T04:27:05.148Z",
+  "updatedAt": "2026-12-28T05:59:33.612Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -603,10 +603,13 @@
         "src/core/change-manager.ts",
         "src/core/change-manager/lifecycle.ts",
         "src/core/config.ts",
+        "src/core/delta-merger.ts",
         "src/core/errors.ts",
         "src/core/fingerprint.ts",
         "src/core/git-guard.ts",
         "src/core/handoff.ts",
+        "src/core/lexer-helpers.ts",
+        "src/core/lexer.ts",
         "src/core/markdown-fence.ts",
         "src/core/mcp/cli-error-extract.ts",
         "src/core/mcp/executor.ts",
@@ -617,8 +620,10 @@
         "src/core/probe-runner/mount-helpers.ts",
         "src/core/probe-runner/multimodule-advisor.ts",
         "src/core/probe-runner/rust-probe.ts",
+        "src/core/probe-runner/static-audit.ts",
         "src/core/protocol.ts",
         "src/core/red-receipt/base-unwrap.ts",
+        "src/core/red-receipt/block-extract.ts",
         "src/core/red-receipt/command-policy.ts",
         "src/core/red-receipt/conservation.ts",
         "src/core/red-receipt/driver-specializers.ts",
@@ -648,7 +653,8 @@
         "src/core/toolchain-probe.ts",
         "src/core/traceability/spec-tags.ts",
         "src/core/validator.ts",
-        "src/core/validator/change-validator.ts"
+        "src/core/validator/change-validator.ts",
+        "src/core/worktree-manager/globs-slices.ts"
       ],
       "dirPrefixes": [
         ".claude-plugin/",
@@ -669,17 +675,21 @@
         "src/core/spec-index/",
         "src/core/spec-split/",
         "src/core/traceability/",
-        "src/core/validator/"
+        "src/core/validator/",
+        "src/core/worktree-manager/"
       ],
       "aliases": [
         "src/app.py",
         "src/auth/login.ts",
         "src/billing/refund.ts",
         "src/discount.mjs",
+        "src/discounts/calc.mjs",
         "src/ok.ts",
         "src/other/foo.mjs",
         "src/promo-engine.mjs",
-        "src/users/export.mjs"
+        "src/reports/export.mjs",
+        "src/users/export.mjs",
+        "src/x/../auth/login.ts"
       ],
       "invariants": [
         "跨进程文件锁严禁在超时或错误时降级为无锁写或误删他人锁；受控契约迁移严禁向纯 `ADDED` 变更开口子，且基线取值必须严格来自 `spec-index.json`；`specrule-forbid` 护栏对未声明该指令的仓库必须 100% 零影响、零误报，对只读 Store 与基线规则必须防篡改 fail-closed。",
@@ -694,7 +704,8 @@
         "Splitting slow soak tests into `test:heavy` MUST NEVER drop any test file from CI/Release execution or shrink any bound `contractTests` baseline, and `readStdinBounded` MUST NEVER busy-spin indefinitely on `EAGAIN`.",
         "Unwrapping `npm test` or memoizing fingerprint directory prefixes MUST NEVER relax symlink/boundary containment or allow shell execution, and bare source files MUST NEVER be recorded as `weak` RED receipts even when `--trust` is passed.",
         "`specrule mcp` 绝不暴露 `specrule_probe` 工具或绕过参数；关键词去噪不得误杀有效领域词或改变 `aliases` 既有重命名追溯语义。",
-        "只读 Store 缓存严禁跟进软链/Junction 或静默接受篡改内容；无损拆分严禁静默丢弃任何不变量、契约注释或围栏代码块正文。"
+        "只读 Store 缓存严禁跟进软链/Junction 或静默接受篡改内容；无损拆分严禁静默丢弃任何不变量、契约注释或围栏代码块正文。",
+        "去注释风险分级遇截断块注释/未闭合字符串必须 fail-closed 保留原文；雷达、合并器、工作树与探针审计严禁跟进仓外软链或静默放行空断言/语义非法配置。"
       ],
       "keywords": [
         "acquisition",
@@ -714,9 +725,6 @@
         "bug",
         "bullet",
         "busy",
-        "call",
-        "capability",
-        "cargo",
         "governance",
         "src/adapters/installer.ts",
         "src/adapters/registry.ts",
@@ -843,6 +851,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0131-w5-risk-radar-merger-worktree-audit.test.ts",
+          "baselineTestCount": 8,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v064-hardening.test.ts",
           "baselineTestCount": 6,
           "counterVersion": 2
@@ -875,6 +888,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0131-w5-risk-radar-merger-worktree-audit",
+          "summary": "V0131 W5 Risk Radar Merger Worktree Audit",
+          "updatedAt": "2026-12-28T05:59:33.612Z"
+        },
+        {
           "changeId": "v0131-w4-security-split-stores-hardening",
           "summary": "波次四纵深安全加固（风险分级、无损拆分、只读Store防篡改、全局护栏与L1钩子）",
           "updatedAt": "2026-12-28T04:27:05.148Z"
@@ -883,14 +901,9 @@
           "changeId": "v0131-w2-mcp-handoff-and-hygiene",
           "summary": "波次二 MCP 终态交接协议、活规范关键词清理与 W1 遗留加固",
           "updatedAt": "2026-12-28T02:11:50.915Z"
-        },
-        {
-          "changeId": "v0124-real-world-battle-fixes",
-          "summary": "Real-world battle-test fixes: RED specialization, init/doctor hygiene, Monorepo new speed, C# benchmark filter & Husky guard",
-          "updatedAt": "2026-12-24T09:58:53.097Z"
         }
       ],
-      "updatedAt": "2026-12-28T04:27:05.148Z"
+      "updatedAt": "2026-12-28T05:59:33.612Z"
     },
     "tdd-verification": {
       "capability": "tdd-verification",

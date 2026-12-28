@@ -7,6 +7,8 @@ export interface LexOptions {
   goRawBackticks?: boolean;
   /** Treats 3+ double-quote raw string literals as C# 11+ raw strings (no `\` escape). */
   isCSharp?: boolean;
+  /** Treats `'ident` without closing `'` on the same line as Rust lifetimes (not unclosed char literals). */
+  isRust?: boolean;
 }
 
 export interface DetectedLexOptions extends LexOptions {
@@ -117,7 +119,11 @@ export function findRegexLiteralEnd(code: string, slashIdx: number): number {
   return -1;
 }
 
-export function skipBlockCommentEnd(code: string, startIdx: number, nested: boolean): number {
+export function skipBlockCommentEndChecked(
+  code: string,
+  startIdx: number,
+  nested: boolean
+): { end: number; closed: boolean } {
   let depth = 1;
   let j = startIdx + 2;
   while (j < code.length) {
@@ -129,42 +135,55 @@ export function skipBlockCommentEnd(code: string, startIdx: number, nested: bool
     if (code[j] === '*' && code[j + 1] === '/') {
       depth--;
       j += 2;
-      if (depth === 0) return j;
+      if (depth === 0) return { end: j, closed: true };
       continue;
     }
     j++;
   }
-  return code.length;
+  return { end: code.length, closed: false };
 }
 
-export function tryMatchRustRawStringEnd(code: string, startIdx: number): number {
+export function skipBlockCommentEnd(code: string, startIdx: number, nested: boolean): number {
+  return skipBlockCommentEndChecked(code, startIdx, nested).end;
+}
+
+export function tryMatchRustRawStringEndChecked(
+  code: string,
+  startIdx: number
+): { end: number; closed: boolean } | null {
   const ch = code[startIdx];
   const isTwoCharPrefix = (ch === 'b' || ch === 'c') && code[startIdx + 1] === 'r';
-  if (ch !== 'r' && !isTwoCharPrefix) return -1;
+  if (ch !== 'r' && !isTwoCharPrefix) return null;
   const prev = startIdx > 0 ? code[startIdx - 1]! : '';
-  if (/[A-Za-z0-9_$]/.test(prev)) return -1;
+  if (/[A-Za-z0-9_$]/.test(prev)) return null;
   const rStart = isTwoCharPrefix ? startIdx + 2 : startIdx + 1;
   let hashes = 0;
   while (rStart + hashes < code.length && code[rStart + hashes] === '#') hashes++;
-  if (code[rStart + hashes] !== '"') return -1;
+  if (code[rStart + hashes] !== '"') return null;
   const closing = '"' + '#'.repeat(hashes);
   const closePos = code.indexOf(closing, rStart + hashes + 1);
-  return closePos === -1 ? code.length : closePos + closing.length;
+  return closePos === -1
+    ? { end: code.length, closed: false }
+    : { end: closePos + closing.length, closed: true };
+}
+
+export function tryMatchRustRawStringEnd(code: string, startIdx: number): number {
+  return tryMatchRustRawStringEndChecked(code, startIdx)?.end ?? -1;
 }
 
 /**
  * Matches Java/Kotlin `"""..."""` text blocks and C# 11+ raw string literals (`"""..."""`,
  * `""""...""""`, `"""""..."""""`, etc.) without swallowing C# verbatim `@""""` or C `""""`.
  */
-export function tryMatchTripleDoubleQuoteEnd(
+export function tryMatchTripleDoubleQuoteEndChecked(
   code: string,
   startIdx: number,
   isCSharp = false
-): number {
+): { end: number; closed: boolean } | null {
   if (code[startIdx] !== '"' || code[startIdx + 1] !== '"' || code[startIdx + 2] !== '"') {
-    return -1;
+    return null;
   }
-  if (startIdx > 0 && code[startIdx - 1] === '@') return -1;
+  if (startIdx > 0 && code[startIdx - 1] === '@') return null;
   let quoteCount = 3;
   while (startIdx + quoteCount < code.length && code[startIdx + quoteCount] === '"') {
     quoteCount++;
@@ -173,12 +192,12 @@ export function tryMatchTripleDoubleQuoteEnd(
   if (quoteCount >= 4 || isCSharp) {
     const closePos = code.indexOf(closing, startIdx + quoteCount);
     if (closePos === -1) {
-      return isCSharp ? code.length : -1;
+      return isCSharp ? { end: code.length, closed: false } : null;
     }
     let end = closePos + quoteCount;
     // C# 11+ raw strings may end with >N quotes (e.g. `""""hello"""""` -> content `hello"` + 4 closing quotes)
     while (end < code.length && code[end] === '"') end++;
-    return end;
+    return { end, closed: true };
   }
   let j = startIdx + 3;
   while (j < code.length) {
@@ -187,11 +206,19 @@ export function tryMatchTripleDoubleQuoteEnd(
       continue;
     }
     if (code.slice(j, j + 3) === '"""') {
-      return j + 3;
+      return { end: j + 3, closed: true };
     }
     j++;
   }
-  return code.length;
+  return { end: code.length, closed: false };
+}
+
+export function tryMatchTripleDoubleQuoteEnd(
+  code: string,
+  startIdx: number,
+  isCSharp = false
+): number {
+  return tryMatchTripleDoubleQuoteEndChecked(code, startIdx, isCSharp)?.end ?? -1;
 }
 
 export function findPythonTripleQuoteEnd(code: string, startIdx: number, quote: '"' | "'"): number {

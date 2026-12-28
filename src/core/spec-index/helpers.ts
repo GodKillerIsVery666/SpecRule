@@ -98,8 +98,11 @@ const KEYWORD_STOPWORDS = new Set([
   'must', 'shall', 'should', 'not', 'all', 'any', 'are', 'was', 'were', 'been', 'has',
   'have', 'had', 'can', 'will', 'non', 'new', 'old', 'via', 'per', 'use', 'using', 'only',
   'when', 'then', 'given', 'also', 'but', 'its', 'out', 'off', 'too', 'more', 'most',
-  // Generic code/repo terms & file extensions (preserve real domain terms like lock/rust/python/java/cpp)
+  // Generic code/repo terms, syntax keywords & file extensions (preserve real domain terms like lock/rust/python/java/cpp)
   'core', 'pkg', 'dist', 'build', 'specs', 'file', 'files', 'code', 'data', 'item', 'items',
+  'export', 'import', 'return', 'default', 'function', 'class', 'interface', 'struct',
+  'public', 'private', 'static', 'async', 'await', 'string', 'number', 'boolean', 'object',
+  'invalid', 'valid',
   'mjs', 'cjs', 'jsx', 'tsx', 'mts', 'cts', 'json', 'yaml', 'yml', 'toml', 'txt', 'hpp'
 ]);
 

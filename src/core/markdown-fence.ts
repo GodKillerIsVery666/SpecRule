@@ -249,17 +249,13 @@ function matchListMarkerContentIndent(rest: string): number | null {
 }
 
 /**
- * Replaces fenced code blocks, CommonMark-compliant indented code blocks (respecting
- * tab-to-4-column expansion, blockquote-internal blank lines, ATX headings / thematic breaks,
- * and active list-item content indentation), and inline backtick code spans
- * with spaces/empty lines while preserving exact newline positions.
+ * Computes a CommonMark-compliant boolean line mask marking both fenced code blocks
+ * and 4-space/tab indented code blocks (respecting tab-to-4-column expansion,
+ * blockquote-internal blank lines, ATX headings / thematic breaks, and active list-item indentation).
  */
-export function maskMarkdownCodeForInlineDirectives(markdown: string): string {
-  const normalized = markdown.replace(/\r\n/g, '\n');
-  const rawLines = normalized.split('\n');
+export function computeBlockCodeLineMask(rawLines: string[]): boolean[] {
   const { mask: fencedMask } = computeFencedLineMask(rawLines);
-
-  const lines: string[] = [];
+  const codeMask = new Array<boolean>(rawLines.length).fill(false);
   let canStartIndentedCode = true;
   let inIndentedCode = false;
   const listStack: Array<{ bqDepth: number; contentIndent: number }> = [];
@@ -269,11 +265,10 @@ export function maskMarkdownCodeForInlineDirectives(markdown: string): string {
     const { bqDepth, rest } = stripLeadingBlockquotes(line);
 
     if (fencedMask[i]) {
-      // Preserve active list context across a fenced code block inside a list item
       while (listStack.length > 0 && bqDepth < listStack[listStack.length - 1]!.bqDepth) {
         listStack.pop();
       }
-      lines.push('');
+      codeMask[i] = true;
       inIndentedCode = false;
       canStartIndentedCode = true;
       continue;
@@ -284,7 +279,6 @@ export function maskMarkdownCodeForInlineDirectives(markdown: string): string {
     }
 
     if (rest.trim() === '') {
-      lines.push(line);
       canStartIndentedCode = true;
       inIndentedCode = false;
       continue;
@@ -306,7 +300,7 @@ export function maskMarkdownCodeForInlineDirectives(markdown: string): string {
     const codeThreshold = activeListIndent + 4;
 
     if (indent >= codeThreshold && (inIndentedCode || canStartIndentedCode)) {
-      lines.push('');
+      codeMask[i] = true;
       inIndentedCode = true;
       canStartIndentedCode = false;
       continue;
@@ -317,20 +311,31 @@ export function maskMarkdownCodeForInlineDirectives(markdown: string): string {
     const listContentIndent = indent < codeThreshold ? matchListMarkerContentIndent(rest) : null;
     if (listContentIndent !== null) {
       listStack.push({ bqDepth, contentIndent: listContentIndent });
-      lines.push(line);
       canStartIndentedCode = false;
       continue;
     }
 
-    // CommonMark: ATX headings and thematic breaks terminate paragraphs and allow an indented code block on the next line
     const isAtxHeading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(rest);
     const isThematicBreak = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(
       rest
     );
-    lines.push(line);
     canStartIndentedCode = isAtxHeading || isThematicBreak;
   }
-  const text = lines.join('\n');
+
+  return codeMask;
+}
+
+/**
+ * Replaces fenced code blocks, CommonMark-compliant indented code blocks (respecting
+ * tab-to-4-column expansion, blockquote-internal blank lines, ATX headings / thematic breaks,
+ * and active list-item content indentation), and inline backtick code spans
+ * with spaces/empty lines while preserving exact newline positions.
+ */
+export function maskMarkdownCodeForInlineDirectives(markdown: string): string {
+  const normalized = markdown.replace(/\r\n/g, '\n');
+  const rawLines = normalized.split('\n');
+  const codeMask = computeBlockCodeLineMask(rawLines);
+  const text = rawLines.map((line, i) => (codeMask[i] ? '' : line)).join('\n');
 
   let out = '';
   let i = 0;

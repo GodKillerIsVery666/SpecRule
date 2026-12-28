@@ -1,10 +1,25 @@
 import type { BehaviorDomain } from '../../types.js';
 import {
   detectCommentStyle,
+  detectLexOptions,
   findMatchingParenEnd,
   stripCommentsAndStrings,
-  stripCommentsPreservingLiterals
+  stripCommentsPreservingLiterals,
+  stripCommentsPreservingLiteralsChecked
 } from '../lexer.js';
+
+/**
+ * Strips pure code comments before risk-pattern matching while preserving all string,
+ * template, raw-string, and SQL literals verbatim. Fails closed (returns normalized raw text)
+ * if a truncated diff hunk contains an unclosed block comment, stray block-close, or unclosed literal.
+ */
+export function stripCommentsForRiskScan(text: string, relPath = ''): string {
+  if (!text) return '';
+  const normalized = text.replace(/\r\n/g, '\n');
+  const lex = relPath ? detectLexOptions(relPath) : { style: 'c-family' as const, isRust: false };
+  const res = stripCommentsPreservingLiteralsChecked(normalized, lex.style, lex);
+  return res.safe ? res.text : normalized;
+}
 
 export const DEFAULT_QUICK_FORBIDDEN_GLOBS = [
   'package.json',
@@ -132,10 +147,13 @@ export function detectAuthDeclarationRisk(
   text: string,
   relPath = ''
 ): { hasAuthDecl: boolean; hasTenantContext: boolean; hasAuthSecurityContext: boolean } {
-  const style = relPath ? detectCommentStyle(relPath) : 'c-family';
-  const isRust = /\.rs$/i.test(relPath);
-  const commentsStripped = stripCommentsPreservingLiterals(text.replace(/\r\n/g, '\n'), style);
-  const codeOnly = stripCommentsAndStrings(text, style, isRust);
+  const normalized = text.replace(/\r\n/g, '\n');
+  const lex = relPath ? detectLexOptions(relPath) : { style: 'c-family' as const, isRust: false };
+  const checked = stripCommentsPreservingLiteralsChecked(normalized, lex.style, lex);
+  const commentsStripped = checked.safe ? checked.text : normalized;
+  const codeOnly = checked.safe
+    ? stripCommentsAndStrings(normalized, lex.style, lex.isRust, lex)
+    : normalized;
 
   const hasTenantContext =
     AUTH_TENANT_CONTEXT_RE.test(codeOnly) || /\bFORBIDDEN_TENANT\b/.test(commentsStripped);
@@ -207,8 +225,7 @@ export function hasLinearSqlRisk(
   text: string,
   relPath = ''
 ): { hasDml: boolean; hasInterpolatedDml: boolean } {
-  const style = relPath ? detectCommentStyle(relPath) : 'c-family';
-  const stripped = stripCommentsPreservingLiterals(text.replace(/\r\n/g, '\n'), style);
+  const stripped = stripCommentsForRiskScan(text, relPath);
   const lines = stripped.split('\n');
   let hasDml = false;
   for (let i = 0; i < lines.length; i++) {
@@ -361,7 +378,8 @@ export function detectBehaviorDomains(
 ): { behaviorDomains: BehaviorDomain[]; failureClassChecklist: string[] } {
   const domains = new Set<BehaviorDomain>();
   for (const rel of productionFiles) {
-    const added = addedTextByFile.get(rel) ?? '';
+    const rawAdded = addedTextByFile.get(rel) ?? '';
+    const added = rawAdded ? stripCommentsForRiskScan(rawAdded, rel) : '';
     if (PARSING_BOUNDARY_PATH_REGEX.test(rel) || (added && PARSING_BOUNDARY_CONTENT_REGEX.test(added))) {
       domains.add('parsing-boundary');
     }
@@ -449,13 +467,14 @@ export function hasStrictRiskSignal(
   const clean = relPosixPath.replace(/\\/g, '/');
   if (customRiskGlobs.some((g) => matchesSimpleGlob(clean, g))) return true;
   if (isHardStrictPath(clean)) return true;
+  const scannedText = addedText ? stripCommentsForRiskScan(addedText, clean) : '';
   const sqlRisk = addedText
     ? hasLinearSqlRisk(addedText, clean)
     : { hasDml: false, hasInterpolatedDml: false };
   if (
-    addedText &&
-    (STRICT_CONTENT_REGEX.test(addedText) ||
-      STRICT_NATIVE_CONTENT_REGEX.test(addedText) ||
+    scannedText &&
+    (STRICT_CONTENT_REGEX.test(scannedText) ||
+      STRICT_NATIVE_CONTENT_REGEX.test(scannedText) ||
       sqlRisk.hasInterpolatedDml)
   ) {
     return true;
@@ -468,8 +487,8 @@ export function hasStrictRiskSignal(
   }
   if (
     isSoftStrictPath(clean) &&
-    addedText &&
-    (SOFT_STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasDml)
+    scannedText &&
+    (SOFT_STRICT_CONTENT_REGEX.test(scannedText) || sqlRisk.hasDml)
   ) {
     return true;
   }

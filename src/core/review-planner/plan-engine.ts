@@ -22,7 +22,8 @@ import {
   isProductionSourcePath,
   isSoftStrictPath,
   isStandardRiskPath,
-  matchesSimpleGlob
+  matchesSimpleGlob,
+  stripCommentsForRiskScan
 } from './risk-rules.js';
 import {
   maxReviewTier,
@@ -127,13 +128,14 @@ export function computeReviewPlanWithPaths(
     }
 
     const addedText = snapshot.addedTextByFile.get(rel) ?? '';
+    const scannedText = addedText ? stripCommentsForRiskScan(addedText, rel) : '';
     const sqlRisk = addedText
       ? hasLinearSqlRisk(addedText, rel)
       : { hasDml: false, hasInterpolatedDml: false };
     if (
-      addedText &&
-      (STRICT_CONTENT_REGEX.test(addedText) ||
-        STRICT_NATIVE_CONTENT_REGEX.test(addedText) ||
+      scannedText &&
+      (STRICT_CONTENT_REGEX.test(scannedText) ||
+        STRICT_NATIVE_CONTENT_REGEX.test(scannedText) ||
         sqlRisk.hasInterpolatedDml)
     ) {
       riskFloor = maxReviewTier(riskFloor, 'strict');
@@ -165,7 +167,7 @@ export function computeReviewPlanWithPaths(
     }
 
     if (isSoftStrictPath(rel)) {
-      if (addedText && (SOFT_STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasDml)) {
+      if (scannedText && (SOFT_STRICT_CONTENT_REGEX.test(scannedText) || sqlRisk.hasDml)) {
         riskFloor = maxReviewTier(riskFloor, 'strict');
         riskHits.push({
           file: rel,
@@ -210,7 +212,7 @@ export function computeReviewPlanWithPaths(
         level: 'standard',
         reason: 'domain-sensitive path (currency/rounding/workflow/parser/store)'
       });
-    } else if (addedText && STANDARD_CONTENT_REGEX.test(addedText)) {
+    } else if (scannedText && STANDARD_CONTENT_REGEX.test(scannedText)) {
       riskFloor = maxReviewTier(riskFloor, 'standard');
       riskHits.push({
         file: rel,

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { SpecRuleConfig } from '../types.js';
 import {
   installToolAdapters,
@@ -127,7 +129,7 @@ export function runDoctorAutoFix(
     };
   }
 
-  const { config, parseError } = loadConfigSafe(projectRoot);
+  const { config, parseError, configErrors } = loadConfigSafe(projectRoot);
   if (parseError) {
     return {
       healthy: false,
@@ -136,6 +138,20 @@ export function runDoctorAutoFix(
       skippedManual: buildSkipped(beforeChecks),
       warnings,
       errors: [`Invalid YAML in specrule/config.yaml: ${parseError}. Fix config.yaml manually before running --fix.`],
+      beforeChecks,
+      checks: beforeChecks
+    };
+  }
+  if (configErrors.length > 0) {
+    return {
+      healthy: false,
+      fixed: false,
+      applied,
+      skippedManual: buildSkipped(beforeChecks),
+      warnings,
+      errors: configErrors.map(
+        (e) => `CONFIG_VALIDATION_ERROR in specrule/config.yaml: ${e}. Fix config.yaml manually before running --fix.`
+      ),
       beforeChecks,
       checks: beforeChecks
     };
@@ -173,32 +189,77 @@ export function runDoctorAutoFix(
         )
         .map((c) => `${c.name}: ${c.detail}`)
         .join(' | ');
-      try {
-        const res = installToolAdapters({
-          projectRoot,
-          config,
-          tools,
-          useSymlink: false,
-          gitignoreAdapters: Boolean(config.workflow.gitignoreAdapters),
-          localOnly: Boolean(config.workflow.localOnly)
-        });
-        warnings.push(...res.warnings);
-        const touched = Array.from(
-          new Set([
-            ...res.syncedSkillDirs,
-            ...res.writtenFiles,
-            ...res.updatedInstructionFiles,
-            ...res.prunedPaths
-          ])
-        ).sort();
-        applied.push({
-          id: 'adapters-and-hooks',
-          before: beforeSummary || 'Adapter/hook drift detected',
-          after: `Synced ${tools.length} tool adapter(s) (${res.syncedSkillDirs.length} skill dir(s), ${res.writtenFiles.length} file(s), ${res.updatedInstructionFiles.length} instruction file(s))`,
-          files: touched
-        });
-      } catch (err) {
-        errors.push(err instanceof Error ? err.message : String(err));
+      // Preflight ALL managed adapter/skills/rules/hooks/settings targets so symlink/junction escape
+      // fails closed with ZERO partial writes (while never blocking unrelated `.agents` when unused).
+      const candidateManagedPaths = new Set<string>();
+      const addWithParents = (relPath: string | null | undefined) => {
+        if (!relPath) return;
+        const clean = relPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+        if (!clean) return;
+        const segs = clean.split('/').filter(Boolean);
+        let acc = '';
+        for (const s of segs) {
+          acc = acc ? `${acc}/${s}` : s;
+          candidateManagedPaths.add(acc);
+        }
+      };
+      const needsUniversalSkills = tools.some((t) => t.skillsDir === null);
+      if (needsUniversalSkills || fs.existsSync(path.join(projectRoot, '.agents', 'skills'))) {
+        addWithParents('.agents/skills');
+      }
+      if (config.workflow.gitignoreAdapters) addWithParents('.gitignore');
+      if (config.workflow.localOnly) addWithParents('.git');
+      for (const tool of tools) {
+        addWithParents(tool.skillsDir);
+        addWithParents(tool.commandsDir);
+        addWithParents(tool.instructionFile?.path);
+        addWithParents(tool.ruleFile?.path);
+        if (tool.pluginStyle === 'claude') {
+          addWithParents('.claude/hooks');
+          addWithParents('.claude/settings.json');
+          addWithParents('.claude/settings.local.json');
+          if (config.workflow.localOnly) addWithParents('CLAUDE.local.md');
+        }
+        if (tool.pluginStyle === 'antigravity') {
+          addWithParents('.agents/plugins/specrule/hooks');
+          addWithParents('.agents/plugins/specrule/rules');
+        }
+      }
+      const symlinkedManaged = Array.from(candidateManagedPaths).find((rel) =>
+        hasUnsafeSymlinkPath(projectRoot, path.join(projectRoot, ...rel.split('/')))
+      );
+      if (symlinkedManaged) {
+        errors.push(
+          `DOCTOR_FIX_SYMLINK_ESCAPE: Refusing adapter repair because "${symlinkedManaged}" traverses a symbolic link or junction.`
+        );
+      } else {
+        try {
+          const res = installToolAdapters({
+            projectRoot,
+            config,
+            tools,
+            useSymlink: false,
+            gitignoreAdapters: Boolean(config.workflow.gitignoreAdapters),
+            localOnly: Boolean(config.workflow.localOnly)
+          });
+          warnings.push(...res.warnings);
+          const touched = Array.from(
+            new Set([
+              ...res.syncedSkillDirs,
+              ...res.writtenFiles,
+              ...res.updatedInstructionFiles,
+              ...res.prunedPaths
+            ])
+          ).sort();
+          applied.push({
+            id: 'adapters-and-hooks',
+            before: beforeSummary || 'Adapter/hook drift detected',
+            after: `Synced ${tools.length} tool adapter(s) (${res.syncedSkillDirs.length} skill dir(s), ${res.writtenFiles.length} file(s), ${res.updatedInstructionFiles.length} instruction file(s))`,
+            files: touched
+          });
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
+        }
       }
     }
   }

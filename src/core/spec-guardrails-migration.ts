@@ -236,7 +236,15 @@ export interface ActiveGuardrailSummary {
 
 const ANSI_AND_CTRL_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
 
-function sanitizeGuardrailDisplay(raw: string, maxLen: number): string {
+function sanitizeGuardrailDisplay(raw: string, maxLen: number, preserveSpaces = false): string {
+  if (preserveSpaces) {
+    const clean = raw
+      .replace(/\t/g, '\\t')
+      .replace(/\r?\n/g, ' ')
+      .replace(ANSI_AND_CTRL_RE, ' ');
+    if (clean.length <= maxLen) return clean;
+    return `${clean.slice(0, Math.max(1, maxLen - 3))}...`;
+  }
   const clean = raw
     .replace(ANSI_AND_CTRL_RE, ' ')
     .replace(/\s+/g, ' ')
@@ -257,7 +265,7 @@ export function formatActiveGuardrailsContextLines(
   ];
   for (const g of rules.slice(0, 6)) {
     const cap = sanitizeGuardrailDisplay(g.capability, 48);
-    const pat = sanitizeGuardrailDisplay(g.pattern, 80);
+    const pat = sanitizeGuardrailDisplay(g.pattern, 80, true);
     const reason = sanitizeGuardrailDisplay(g.reason, 120);
     const scopeTag =
       g.scopes.length > 0
@@ -277,7 +285,7 @@ export function formatActiveGuardrailsBannerLine(
   const compact = rules
     .slice(0, 3)
     .map((g) => {
-      const pat = sanitizeGuardrailDisplay(g.pattern, 60);
+      const pat = sanitizeGuardrailDisplay(g.pattern, 60, true);
       const scopeSuffix =
         g.scopes.length > 0
           ? ` in ${sanitizeGuardrailDisplay(g.scopes[0]!, 48)}${g.scopes.length > 1 ? ` (+${g.scopes.length - 1})` : ''}`

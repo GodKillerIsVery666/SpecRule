@@ -584,6 +584,10 @@ export function collectActiveGuardrailSummaries(
     return [];
   }
   const prodTargets = cleanTargets.filter((p) => isProductionSourcePath(p));
+  // Explicit targetPaths containing ONLY non-production files (e.g. docs/tests) never match production guardrails
+  if (cleanTargets.length > 0 && prodTargets.length === 0) {
+    return [];
+  }
   const hasProdTarget = prodTargets.length > 0;
   const results: ActiveGuardrailSummary[] = [];
   const seen = new Set<string>();
@@ -596,13 +600,18 @@ export function collectActiveGuardrailSummaries(
     }
     for (const r of extractGuardrailRulesFromMarkdown(source, markdown)) {
       if (!r.regex) continue;
-      const targetMatched =
-        !capMatched &&
-        hasProdTarget &&
-        (r.scopes.length > 0
-          ? prodTargets.some((t) => ruleMatchesFile(r, t))
-          : r.kind === 'forbid');
-      if (!capMatched && !targetMatched) continue;
+      if (hasProdTarget) {
+        const matchesProdTarget =
+          r.scopes.length > 0
+            ? prodTargets.some((t) => ruleMatchesFile(r, t))
+            : r.kind === 'forbid';
+        // When explicit production targetPaths are queried, suppress scoped guardrails whose
+        // `in <glob>` cannot possibly match ANY queried file (prevents cross-domain radar noise!)
+        if (r.scopes.length > 0 && !matchesProdTarget) continue;
+        if (!capMatched && !matchesProdTarget) continue;
+      } else if (!capMatched) {
+        continue;
+      }
       const key = `${r.kind}|${capability}|/${r.pattern}/${r.flags}|${r.scopes.join(',')}`;
       if (seen.has(key)) continue;
       seen.add(key);

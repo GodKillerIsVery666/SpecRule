@@ -1,5 +1,6 @@
 import type { MergeDeltaResult, ParsedLivingSpec, SpecRequirement } from '../types.js';
 import {
+  computeBlockCodeLineMask,
   computeFencedLineMask,
   maskMarkdownCodeForInlineDirectives
 } from './markdown-fence.js';
@@ -78,11 +79,20 @@ function deduplicateInvariantHeadings(markdown: string): string {
       }
       return false;
     };
-    // Consume multi-line invariant body lines up to the next heading, fenced code block, or blank separator after body
+    // Consume multi-line invariant body lines (including fenced code blocks, aligned with spec-parser.ts)
     let sawBody = false;
+    let sawFencedInInv = false;
     for (let j = i + 1; j < lines.length; j++) {
-      if (mask[j]) break;
       const nextRaw = lines[j]!;
+      if (mask[j]) {
+        sawBody = true;
+        sawFencedInInv = true;
+        const trimmedCode = nextRaw.trim();
+        if (trimmedCode) detailLines.push(trimmedCode);
+        blockLines.push(nextRaw);
+        endIdx = j;
+        continue;
+      }
       const nextTrim = nextRaw.trim();
       if (/^#{1,4}\s+/.test(nextRaw)) break;
       if (!nextTrim) {
@@ -91,7 +101,9 @@ function deduplicateInvariantHeadings(markdown: string): string {
           endIdx = j;
           continue;
         }
-        if (sawBody && nextNonBlankIsBullet(j + 1)) {
+        // Once a fenced code block inside an invariant closes and a blank line follows, do NOT
+        // swallow unrelated trailing bullet lists after the blank separator.
+        if (sawBody && !sawFencedInInv && nextNonBlankIsBullet(j + 1)) {
           blockLines.push(nextRaw);
           endIdx = j;
           continue;
@@ -153,7 +165,12 @@ function deduplicateInvariantHeadings(markdown: string): string {
 
 function guardrailCanonicalKey(rule: ParsedGuardrailRule): string {
   const normFlags = [...new Set(rule.flags.split(''))].sort().join('');
-  const normScopes = [...rule.scopes].sort().join(',');
+  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+  const normScopes = Array.from(
+    new Set(rule.scopes.map((s) => (caseInsensitive ? s.toLowerCase() : s)))
+  )
+    .sort()
+    .join(',');
   return `${rule.kind}|${rule.pattern}|${normFlags}|${normScopes}`;
 }
 
@@ -179,11 +196,17 @@ function extractStandaloneContractsCommentPaths(markdown: string): string[] {
 
 function buildEqualLengthCodeMask(normalized: string): string {
   const lines = normalized.split('\n');
-  const { mask } = computeFencedLineMask(lines);
+  const codeMask = computeBlockCodeLineMask(lines);
+  // Track exact character boundaries of masked block-code lines so inline backtick spans NEVER
+  // pair across a fenced/indented code block (exact equivalence with `maskMarkdownCodeForInlineDirectives`).
+  const codeLineStarts: number[] = [];
+  let charOff = 0;
+  for (let idx = 0; idx < lines.length; idx++) {
+    if (codeMask[idx]) codeLineStarts.push(charOff);
+    charOff += (lines[idx]?.length ?? 0) + 1;
+  }
   const blockMasked = lines
-    .map((line, i) =>
-      mask[i] || /^(?: {0,3}>[ \t]?)*(?: {4,}|\t)/.test(line) ? ' '.repeat(line.length) : line
-    )
+    .map((line, i) => (codeMask[i] ? ' '.repeat(line.length) : line))
     .join('\n');
 
   let out = '';
@@ -199,7 +222,13 @@ function buildEqualLengthCodeMask(normalized: string): string {
       while (i + tickLen < blockMasked.length && blockMasked[i + tickLen] === '`') tickLen++;
       const delim = '`'.repeat(tickLen);
       const paraBreak = blockMasked.indexOf('\n\n', i + tickLen);
-      const limit = paraBreak === -1 ? blockMasked.length : paraBreak;
+      let limit = paraBreak === -1 ? blockMasked.length : paraBreak;
+      for (const cls of codeLineStarts) {
+        if (cls >= i + tickLen) {
+          if (cls < limit) limit = cls;
+          break;
+        }
+      }
       let search = i + tickLen;
       let closeIdx = -1;
       while (search < limit) {

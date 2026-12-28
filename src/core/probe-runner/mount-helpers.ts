@@ -412,3 +412,76 @@ export function resolveGoProbeTargetDir(
   }
   return null;
 }
+
+/**
+ * Verifies every segment of a probe file path is non-symlink/non-junction and resolves strictly
+ * within both the repository root and `<changeDir>/.probes/`. Returns the verified absolute path.
+ */
+export function resolveVerifiedProbeFileInProbesDir(
+  projectRoot: string,
+  changeDir: string,
+  rel: string
+): string {
+  const stripWinLongPrefix = (p: string): string =>
+    process.platform === 'win32' && p.startsWith('\\\\?\\') ? p.slice(4) : p;
+  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+  let canonicalRoot: string;
+  let canonicalProbesDir: string;
+  try {
+    canonicalRoot = stripWinLongPrefix(path.resolve(fs.realpathSync.native(path.resolve(projectRoot))));
+    canonicalProbesDir = stripWinLongPrefix(path.resolve(fs.realpathSync.native(path.resolve(changeDir, '.probes'))));
+  } catch {
+    throw new SpecRuleError(
+      'PROBE_INVALID',
+      'PROBE_INVALID: Cannot resolve canonical repository or .probes/ directory.'
+    );
+  }
+  const cmpRoot = caseInsensitive ? canonicalRoot.toLowerCase() : canonicalRoot;
+  const cmpProbes = caseInsensitive ? canonicalProbesDir.toLowerCase() : canonicalProbesDir;
+
+  const cleanRel = rel.replace(/\\/g, '/').replace(/^\.\//, '');
+  const segs = cleanRel.split('/').filter(Boolean);
+  if (segs.length === 0 || segs.some((s) => s === '.' || s === '..')) {
+    throw new SpecRuleError('PROBE_INVALID', `PROBE_INVALID: Unsafe probe path "${rel}".`);
+  }
+  let cur = path.resolve(projectRoot);
+  for (let idx = 0; idx < segs.length; idx++) {
+    cur = path.join(cur, segs[idx]!);
+    let lst: fs.Stats;
+    try {
+      lst = fs.lstatSync(cur);
+    } catch {
+      throw new SpecRuleError('PROBE_INVALID', `PROBE_INVALID: Probe file "${rel}" is missing or unreadable.`);
+    }
+    if (lst.isSymbolicLink()) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Refusing symlink/junction in probe path "${rel}".`
+      );
+    }
+    const isLeaf = idx === segs.length - 1;
+    if (isLeaf ? !lst.isFile() : !lst.isDirectory()) {
+      throw new SpecRuleError('PROBE_INVALID', `PROBE_INVALID: Invalid probe path entry "${rel}".`);
+    }
+    let realCur: string;
+    try {
+      realCur = stripWinLongPrefix(path.resolve(fs.realpathSync.native(cur)));
+    } catch {
+      throw new SpecRuleError('PROBE_INVALID', `PROBE_INVALID: Unresolvable probe path "${rel}".`);
+    }
+    const cmpCur = caseInsensitive ? realCur.toLowerCase() : realCur;
+    if (cmpCur !== cmpRoot && !cmpCur.startsWith(cmpRoot + path.sep)) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Probe path "${rel}" escapes repository boundary.`
+      );
+    }
+    if (isLeaf && cmpCur !== cmpProbes && !cmpCur.startsWith(cmpProbes + path.sep)) {
+      throw new SpecRuleError(
+        'PROBE_INVALID',
+        `PROBE_INVALID: Probe file "${rel}" resolves outside change .probes/ directory.`
+      );
+    }
+  }
+  return path.join(projectRoot, ...segs);
+}

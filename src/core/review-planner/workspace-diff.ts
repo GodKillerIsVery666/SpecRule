@@ -17,7 +17,8 @@ import {
   hasLinearSqlRisk,
   isProductionSourcePath,
   STRICT_CONTENT_REGEX,
-  STRICT_NATIVE_CONTENT_REGEX
+  STRICT_NATIVE_CONTENT_REGEX,
+  stripCommentsForRiskScan
 } from './risk-rules.js';
 import type { WorkspaceDiffSnapshot } from './types.js';
 
@@ -344,10 +345,11 @@ export function inspectWorkspaceChanges(
       parseAddedLinesFromUnifiedDiff(gapRaw, gapAdded, gitCtx.relPrefix);
       for (const [gapFile, gapText] of gapAdded.entries()) {
         if (!isProductionSourcePath(gapFile)) continue;
+        const scannedGap = stripCommentsForRiskScan(gapText, gapFile);
         const sqlRisk = hasLinearSqlRisk(gapText, gapFile);
         if (
-          STRICT_CONTENT_REGEX.test(gapText) ||
-          STRICT_NATIVE_CONTENT_REGEX.test(gapText) ||
+          STRICT_CONTENT_REGEX.test(scannedGap) ||
+          STRICT_NATIVE_CONTENT_REGEX.test(scannedGap) ||
           sqlRisk.hasInterpolatedDml
         ) {
           const prevText = addedTextByFile.get(gapFile);

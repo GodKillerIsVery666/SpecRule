@@ -4,9 +4,15 @@ import path from 'node:path';
 import type { SpecRuleConfig } from '../../types.js';
 import { loadConfig } from '../config.js';
 import { SpecRuleError } from '../errors.js';
+import {
+  detectLexOptions,
+  stripCommentsPreservingLiterals,
+  stripCommentsPreservingLiteralsChecked
+} from '../lexer.js';
 import { toPosixPath } from '../paths.js';
 import { countAssertionsInTestContent, extractTestBlocks } from '../red-receipt.js';
 import { hasForbiddenTestsImport, probeReferencesProdCode } from './import-guard.js';
+import { resolveVerifiedProbeFileInProbesDir } from './mount-helpers.js';
 import { collectDeclaredSpecTokens } from './receipt-store.js';
 import {
   MAX_PROBE_ASSERTIONS,
@@ -106,6 +112,87 @@ export function assertProbeStackMatchesRepo(projectRoot: string, probeRelPaths: 
   }
 }
 
+function stripUnquotedShellComments(command: string): string {
+  let inSingle = false;
+  let inDouble = false;
+  let out = '';
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (ch === '\\' && !inSingle && i + 1 < command.length) {
+      out += ch + command[i + 1]!;
+      i++;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      out += ch;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      out += ch;
+      continue;
+    }
+    // PowerShell `<# ... #>` block comment outside quotes
+    if (!inSingle && !inDouble && ch === '<' && command[i + 1] === '#') {
+      const endIdx = command.indexOf('#>', i + 2);
+      if (endIdx === -1) break;
+      i = endIdx + 1;
+      out += ' ';
+      continue;
+    }
+    if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(command[i - 1]!))) {
+      break;
+    }
+    out += ch;
+  }
+  return out.trim();
+}
+
+function splitTopLevelShellSubcommands(command: string): string[] {
+  const parts: string[] = [];
+  let cur = '';
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (ch === '\\' && !inSingle && i + 1 < command.length) {
+      cur += ch + command[i + 1]!;
+      i++;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      cur += ch;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      cur += ch;
+      continue;
+    }
+    if (!inSingle && !inDouble) {
+      if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) {
+        if (cur.trim()) parts.push(cur.trim());
+        cur = '';
+        i++;
+        continue;
+      }
+      if (ch === ';' || ch === '|' || ch === '&') {
+        if (cur.trim()) parts.push(cur.trim());
+        cur = '';
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+const DECOY_NOOP_CMD_RE =
+  /^(?:(?:echo|printf|true|rem|write-output|write-host|noop|cat|type|findstr)\b|::|:(\s|$))/i;
+
 export function assertProbeCommandNotReusingOrdinaryTestCmd(
   config: SpecRuleConfig,
   command: string,
@@ -113,9 +200,15 @@ export function assertProbeCommandNotReusingOrdinaryTestCmd(
   mountedCount: number
 ): void {
   if (mountedCount > 0) return;
-  const trimmed = command.trim();
-  const referencesProbe =
-    trimmed.includes('.probes') || probeRelPaths.some((p) => trimmed.includes(path.basename(p)));
+  const trimmed = stripUnquotedShellComments(command.trim());
+  const subcommands = splitTopLevelShellSubcommands(trimmed);
+  const effectiveSubcommands = subcommands.filter((sc) => !DECOY_NOOP_CMD_RE.test(sc));
+  const targetSubcommands = effectiveSubcommands.length > 0 ? effectiveSubcommands : [trimmed];
+  const referencesProbe = targetSubcommands.some(
+    (sc) =>
+      /(?:^|[\s"'=/\\])\.probes(?:$|[\s"'=/\\])/i.test(sc) ||
+      probeRelPaths.some((p) => sc.includes(path.basename(p)))
+  );
   if (referencesProbe) return;
   const ordinaryCmds = [
     config.verification.testCommand,
@@ -124,7 +217,7 @@ export function assertProbeCommandNotReusingOrdinaryTestCmd(
   ]
     .map((c) => c?.trim())
     .filter((c): c is string => Boolean(c));
-  if (ordinaryCmds.includes(trimmed)) {
+  if (ordinaryCmds.includes(trimmed) || targetSubcommands.some((sc) => ordinaryCmds.includes(sc))) {
     throw new SpecRuleError(
       'PROBE_INVALID',
       `PROBE_INVALID: Refusing to reuse ordinary verification command ("${trimmed}") as a probe command when no probe file was mounted and the command does not target .probes/.`
@@ -132,30 +225,14 @@ export function assertProbeCommandNotReusingOrdinaryTestCmd(
   }
 }
 
-function countEffectiveCodeLines(normalized: string): number {
+function countEffectiveCodeLines(normalized: string, relPath: string): number {
+  const lex = detectLexOptions(relPath);
+  const checked = stripCommentsPreservingLiteralsChecked(normalized, lex.style, lex);
+  // Fail closed on unclosed block comment / string so an unclosed token can never hide code lines
+  const textToCount = checked.safe ? checked.text : normalized;
   let count = 0;
-  let inBlockComment = false;
-  for (const rawLine of normalized.split('\n')) {
-    let line = rawLine.trim();
-    if (!line) continue;
-    if (inBlockComment) {
-      const endIdx = line.indexOf('*/');
-      if (endIdx === -1) continue;
-      inBlockComment = false;
-      line = line.slice(endIdx + 2).trim();
-      if (!line) continue;
-    }
-    if (line.startsWith('/*')) {
-      const endIdx = line.indexOf('*/', 2);
-      if (endIdx === -1) {
-        inBlockComment = true;
-        continue;
-      }
-      line = line.slice(endIdx + 2).trim();
-      if (!line) continue;
-    }
-    if (line.startsWith('//') || line.startsWith('#')) continue;
-    count += 1;
+  for (const rawLine of textToCount.split('\n')) {
+    if (rawLine.trim().length > 0) count += 1;
   }
   return count;
 }
@@ -442,10 +519,10 @@ export function staticAuditProbeFiles(
   const unknownTags: string[] = [];
 
   for (const rel of probeRelPaths) {
-    const abs = path.join(projectRoot, ...rel.split('/'));
+    const abs = resolveVerifiedProbeFileInProbesDir(projectRoot, changeDir, rel);
     const raw = fs.readFileSync(abs, 'utf8');
     const normalized = raw.replace(/\r\n/g, '\n');
-    totalLines += countEffectiveCodeLines(normalized);
+    totalLines += countEffectiveCodeLines(normalized, rel);
     hash.update(`PR:${rel}:${normalized}\0`);
 
     if (hasForbiddenTestsImport(raw, rel)) {
@@ -456,7 +533,41 @@ export function staticAuditProbeFiles(
     }
 
     const blocks = extractTestBlocks(raw, { extraAssertionPatterns, filePath: rel });
-    const assertions = countAssertionsInTestContent(raw, { extraAssertionPatterns, filePath: rel });
+    const rawAssertions = countAssertionsInTestContent(raw, { extraAssertionPatterns, filePath: rel });
+    const probeExt = path.extname(rel).toLowerCase();
+    const hasValidExpectedExceptionAttr = (b: (typeof blocks)[number]): boolean => {
+      if (
+        probeExt !== '.rs' &&
+        probeExt !== '.cs' &&
+        probeExt !== '.java' &&
+        probeExt !== '.kt' &&
+        probeExt !== '.kts'
+      ) {
+        return false;
+      }
+      const rawHdr = `${b.headerContext ?? ''}\n${b.normalizedBody.split('{')[0] ?? ''}`;
+      const cleanHdr = stripCommentsPreservingLiterals(rawHdr, 'c-family', detectLexOptions(rel));
+      if (probeExt === '.rs') return /#\[should_panic(?:\s*\([^\]]*\))?\]/.test(cleanHdr);
+      if (probeExt === '.cs') return /\[ExpectedException(?:\s*\([^\]]*\))?\]/.test(cleanHdr);
+      return /@Test\s*\([^)]*\bexpected\s*=/.test(cleanHdr);
+    };
+    let attrAssertionBonus = 0;
+    for (const b of blocks) {
+      const hasExplicitAssert =
+        (b.assertionTokens?.length ?? 0) > 0 ||
+        countAssertionsInTestContent(b.normalizedBody, { extraAssertionPatterns, filePath: rel }) > 0;
+      const hasExpectedExcAttr = hasValidExpectedExceptionAttr(b);
+      if (!hasExplicitAssert && !hasExpectedExcAttr) {
+        throw new SpecRuleError(
+          'PROBE_INVALID',
+          `PROBE_INVALID: Probe "${rel}" defines case "${b.id}" with 0 assertions. Every adversarial probe case must assert observable behavior.`
+        );
+      }
+      if (!hasExplicitAssert && hasExpectedExcAttr) {
+        attrAssertionBonus += 1;
+      }
+    }
+    const assertions = rawAssertions + attrAssertionBonus;
     totalCases += blocks.length;
     totalAssertions += assertions;
 
@@ -484,7 +595,9 @@ export function staticAuditProbeFiles(
           (tag) =>
             !/^I\d+$/.test(tag) &&
             !specInfo.scenarioIds.has(tag) &&
-            /^[A-Z]+\d+$/.test(tag)
+            /^(?:(?:S|SC|REQ|CASE|AC|TC|FR|NFR|BR|SPEC)[-_]?\d+[A-Z0-9_-]*|P[1-9]\d*[A-Z0-9_-]*)$/.test(
+              tag
+            )
         );
         const hasInvariantTag =
           identWordsUpper.has('INVARIANT') ||
