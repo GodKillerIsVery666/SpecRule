@@ -1,0 +1,45 @@
+id: v0131-w7-longrun-perf-precision-polyglot-fixes
+title: V0131 W7 Longrun Perf Precision Polyglot Fixes
+mode: full
+phase: archive
+createdAt: 2026-12-28T09:20:50.605Z
+updatedAt: 2026-12-28T09:47:17.844Z
+baseSha: 0e8779ccf39660d59eb50cb2fd9ac03552c187de
+baseTree: cfa1695c4c510f36fe2578c6c57d5ea177193d31
+verifiedAt: 2026-12-28T09:46:12.623Z
+verifiedFingerprint: 7e5dd8c56cc08dc2
+verifiedArtifactsFingerprint: 69f95efa041c1d92
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T09:26:42.552Z
+  prodFingerprintAtRed: 12534f3ab6f53487
+  testFiles:
+    - tests/v0131-w7-longrun-perf-precision-polyglot.test.ts
+  failedCount: 5
+probe:
+  probeHash: 495ebb1d69aea913
+  codeFingerprint: 7e5dd8c56cc08dc2
+  specHash: 84738817ea5f573d
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 3814
+  attempts: 1
+  updatedAt: 2026-12-28T09:46:50.634Z
+  probeFiles:
+    - specrule/changes/v0131-w7-longrun-perf-precision-polyglot-fixes/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0131-w7-longrun-perf-precision-polyglot-fixes/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 7e5dd8c56cc08dc2
+  artifactsFingerprint: 69f95efa041c1d92
+  updatedAt: 2026-12-28T09:47:16.019Z
+  notes: Wave 7 ultra-long-horizon real pain-point fixes verified by Helium R1+R2
+    GO and STRICT blind probe PASS (4 cases / 11 assertions)

@@ -35,6 +35,7 @@ import {
   extractProbeDirDirective,
   hasRustPackageManifest,
   isExecutableWorking,
+  isProbeCommandCompatibleWithStack,
   resolveContainedProbeTargetDir,
   resolveGoProbeTargetDir,
   resolveTrustedProbeCommand
@@ -95,7 +96,11 @@ export function detectProbeRunnerCommand(
       PYTHONDONTWRITEBYTECODE: '1',
       PYTHONPATH: existingPyPath ? `${projectRoot}${path.delimiter}${existingPyPath}` : projectRoot
     };
-    const cfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config);
+    const cfgProbeRaw = config.verification.probeCommand?.trim() ?? '';
+    const cfgCmd =
+      cfgProbeRaw && isProbeCommandCompatibleWithStack(cfgProbeRaw, 'python')
+        ? resolveTrustedProbeCommand(projectRoot, changeId, config)
+        : null;
     if (cfgCmd) {
       assertProbeCommandNotReusingOrdinaryTestCmd(config, cfgCmd.command, pyProbes, 0);
       return {
@@ -434,7 +439,11 @@ export function detectProbeRunnerCommand(
       `PROBE_INVALID: CLI --cmd is forbidden for JS/TS probes because SpecRule provides a deterministic native runner (Vitest / Node test runner). Remove --cmd so SpecRule executes .probes/ directly (or configure a trusted verification.probeCommand in specrule/config.yaml).`
     );
   }
-  const cfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config);
+  const cfgProbeRaw = config.verification.probeCommand?.trim() ?? '';
+  const cfgCmd =
+    cfgProbeRaw && isProbeCommandCompatibleWithStack(cfgProbeRaw, 'js')
+      ? resolveTrustedProbeCommand(projectRoot, changeId, config)
+      : null;
   if (cfgCmd) {
     assertProbeCommandNotReusingOrdinaryTestCmd(config, cfgCmd.command, probeRelPaths, 0);
     return {

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { computeFencedLineMask } from './markdown-fence.js';
@@ -222,6 +223,108 @@ export function hasConservedMigratedRule(
       normalizeGuardrailFlags(cand.flags) === baseFlags &&
       isMonotonicScopeSuperset(cand.scopes, baselineRule.scopes, baselineRule.kind)
   );
+}
+
+/**
+ * Reads all top-level living-spec blobs (`<livingRel>/<cap>/spec.md`) at Git revision `rev`
+ * using ONE `git ls-tree -r -z` + ONE `git cat-file --batch` (parsing exact UTF-8 byte lengths),
+ * transparently falling back to per-file `git show` if batch execution fails or overflows `maxBuffer`
+ * so baseline tamper checks NEVER silently fail-open.
+ */
+export function readGitLivingSpecBlobsBatch(
+  repoRoot: string,
+  rev: string,
+  livingRel: string
+): Array<{ gitPath: string; content: string }> {
+  const lsRes = spawnSync(
+    'git',
+    ['-c', 'core.quotepath=false', 'ls-tree', '-r', '-z', rev, '--', livingRel],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      maxBuffer: 20 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore']
+    }
+  );
+  if (lsRes.error || lsRes.status !== 0) {
+    throw new Error(`git ls-tree failed for ${rev}:${livingRel}`);
+  }
+  if (!lsRes.stdout) return [];
+
+  const normPrefix = livingRel.replace(/\\/g, '/').replace(/\/+$/, '');
+  const singleCapPrefix = `${normPrefix}/`;
+  const targets: Array<{ sha: string; gitPath: string }> = [];
+  for (const record of lsRes.stdout.split('\0')) {
+    if (!record) continue;
+    const tabIdx = record.indexOf('\t');
+    if (tabIdx === -1) continue;
+    const meta = record.slice(0, tabIdx);
+    const gitPath = record.slice(tabIdx + 1);
+    if (!gitPath.startsWith(singleCapPrefix) || !gitPath.endsWith('/spec.md')) continue;
+    // Strictly single-level `<livingRel>/<cap>/spec.md` (ignore nested subdirs/fixtures)
+    const inner = gitPath.slice(singleCapPrefix.length, -'/spec.md'.length);
+    if (!inner || inner.includes('/')) continue;
+    const parts = meta.split(/\s+/);
+    // Only regular file blobs (skip symlinks `120000` & trees/submodules)
+    if (parts.length < 3 || parts[1] !== 'blob' || parts[0] === '120000') continue;
+    targets.push({ sha: parts[2]!, gitPath });
+  }
+  if (targets.length === 0) return [];
+
+  const readSingleFallback = (gitPath: string): string | null => {
+    const showRes = spawnSync('git', ['-c', 'core.quotepath=false', 'show', `${rev}:${gitPath}`], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      maxBuffer: 20 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    return !showRes.error && showRes.status === 0 && typeof showRes.stdout === 'string'
+      ? showRes.stdout
+      : null;
+  };
+
+  const fallbackAll = (): Array<{ gitPath: string; content: string }> => {
+    const out: Array<{ gitPath: string; content: string }> = [];
+    for (const target of targets) {
+      const content = readSingleFallback(target.gitPath);
+      if (content !== null) out.push({ gitPath: target.gitPath, content });
+    }
+    return out;
+  };
+
+  const batchInput = `${targets.map((t) => t.sha).join('\n')}\n`;
+  const batchRes = spawnSync('git', ['cat-file', '--batch'], {
+    cwd: repoRoot,
+    input: batchInput,
+    maxBuffer: 50 * 1024 * 1024,
+    stdio: ['pipe', 'pipe', 'ignore']
+  });
+  if (batchRes.error || batchRes.status !== 0 || !Buffer.isBuffer(batchRes.stdout)) {
+    return fallbackAll();
+  }
+
+  const buf = batchRes.stdout;
+  const out: Array<{ gitPath: string; content: string }> = [];
+  let offset = 0;
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i]!;
+    if (offset >= buf.length) return fallbackAll();
+    const nlIdx = buf.indexOf(0x0a, offset);
+    if (nlIdx === -1) return fallbackAll();
+    const header = buf.subarray(offset, nlIdx).toString('utf8').replace(/\r$/, '');
+    offset = nlIdx + 1;
+    const hParts = header.split(' ');
+    if (hParts[1] === 'missing' || hParts.length < 3) continue;
+    const byteSize = Number(hParts[2]);
+    if (!Number.isInteger(byteSize) || byteSize < 0 || offset + byteSize > buf.length) {
+      return fallbackAll();
+    }
+    const content = buf.subarray(offset, offset + byteSize).toString('utf8');
+    offset += byteSize;
+    if (offset < buf.length && buf[offset] === 0x0a) offset++;
+    out.push({ gitPath: target.gitPath, content });
+  }
+  return out;
 }
 
 export interface ActiveGuardrailSummary {

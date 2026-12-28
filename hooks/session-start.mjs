@@ -266,7 +266,7 @@ function readProtocol(rootDir) {
 }
 
 function summarizeActiveChanges(dir) {
-  if (!fs.existsSync(dir)) return { shown: [], stale: [], overflow: 0 };
+  if (!fs.existsSync(dir)) return { shown: [], stale: [], overflow: 0, activeDirs: [] };
   const dirs = fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== 'archive' && entry.name !== 'abandoned')
@@ -318,7 +318,7 @@ function summarizeActiveChanges(dir) {
     }
   }
 
-  return { shown, stale, overflow: Math.max(0, dirs.length - MAX_CHANGES_SHOWN) };
+  return { shown, stale, overflow: Math.max(0, dirs.length - MAX_CHANGES_SHOWN), activeDirs: dirs };
 }
 
 const FENCE_SENTINEL = '\u0000SR_FENCE\u0000';
@@ -479,18 +479,91 @@ function stripFencedCodeAndComments(markdown) {
   return out;
 }
 
-function summarizeTopInvariants(rootDir) {
+function collectActiveChangeHints(rootDir, activeDirs) {
+  const priorityCaps = new Set();
+  const mentionedPaths = new Set();
+  const changesDir = path.join(rootDir, 'specrule', 'changes');
+  for (const id of activeDirs.slice(0, MAX_CHANGES_SHOWN)) {
+    const chgDir = path.join(changesDir, id);
+    const deltaSpecsDir = path.join(chgDir, 'specs');
+    try {
+      if (fs.existsSync(deltaSpecsDir)) {
+        for (const e of fs.readdirSync(deltaSpecsDir, { withFileTypes: true })) {
+          if (e.isDirectory() && !e.name.startsWith('.')) priorityCaps.add(e.name);
+        }
+      }
+    } catch {
+      // Ignore unreadable delta specs dir
+    }
+    for (const doc of ['spec.md', 'proposal.md']) {
+      const p = path.join(chgDir, doc);
+      try {
+        if (!fs.existsSync(p)) continue;
+        const text = fs.readFileSync(p, 'utf8').slice(0, 8192);
+        // Linear O(n) tokenization: never backtracks on slash chains and ignores URLs (`://`)
+        for (const rawTok of text.split(/[\s`"'\[\](){}<>,;!?|]+/)) {
+          if (!rawTok || rawTok.includes('://') || !rawTok.includes('/')) continue;
+          const rel = rawTok
+            .replace(/^[:.]+(?=\/)/, '')
+            .replace(/^:+|:+$/g, '')
+            .replace(/^\.\//, '')
+            .replace(/\.+$/, '')
+            .replace(/\\/g, '/')
+            .toLowerCase();
+          if (
+            rel.startsWith('specrule/') ||
+            rel.startsWith('/') ||
+            rel.includes(':') ||
+            rel.includes('..') ||
+            !/^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+\.[a-z0-9]{1,10}$/.test(rel)
+          ) {
+            continue;
+          }
+          mentionedPaths.add(rel);
+        }
+      } catch {
+        // Ignore unreadable doc
+      }
+    }
+  }
+  return { priorityCaps, mentionedPaths };
+}
+
+function summarizeTopInvariants(rootDir, activeDirs = []) {
   const indexPath = path.join(rootDir, 'specrule', 'spec-index.json');
+  const { priorityCaps, mentionedPaths } = collectActiveChangeHints(rootDir, activeDirs);
   const invs = [];
   if (fs.existsSync(indexPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
       const caps = parsed && parsed.capabilities ? Object.values(parsed.capabilities) : [];
+      const prioritized = [];
+      const others = [];
       for (const entry of caps) {
-        if (entry && Array.isArray(entry.invariants) && entry.invariants[0]) {
-          invs.push(`[${entry.capability}] ${String(entry.invariants[0]).slice(0, 90)}`);
-        }
-        if (invs.length >= 4) break;
+        if (!entry || !Array.isArray(entry.invariants) || !entry.invariants[0]) continue;
+        const isPriority =
+          priorityCaps.has(entry.capability) ||
+          (mentionedPaths.size > 0 &&
+            ((Array.isArray(entry.paths) &&
+              entry.paths.some((p) => mentionedPaths.has(String(p).toLowerCase()))) ||
+              (Array.isArray(entry.aliases) &&
+                entry.aliases.some((a) => mentionedPaths.has(String(a).toLowerCase()))) ||
+              (Array.isArray(entry.dirPrefixes) &&
+                entry.dirPrefixes.some((dp) => {
+                  const low = String(dp ?? '').trim().toLowerCase();
+                  if (!low) return false;
+                  for (const mp of mentionedPaths) {
+                    if (mp.startsWith(low)) return true;
+                  }
+                  return false;
+                }))));
+        if (isPriority) prioritized.push(entry);
+        else others.push(entry);
+      }
+      const maxShown = Math.min(6, Math.max(4, prioritized.length));
+      for (const entry of [...prioritized, ...others]) {
+        invs.push(`[${entry.capability}] ${String(entry.invariants[0]).slice(0, 90)}`);
+        if (invs.length >= maxShown) break;
       }
     } catch {
       // Corrupt spec-index.json -> fall back to living specs below
@@ -500,9 +573,14 @@ function summarizeTopInvariants(rootDir) {
     const specsDir = path.join(rootDir, 'specrule', 'specs');
     if (fs.existsSync(specsDir)) {
       try {
-        for (const e of fs.readdirSync(specsDir, { withFileTypes: true })) {
-          if (!e.isDirectory()) continue;
-          const sp = path.join(specsDir, e.name, 'spec.md');
+        const capDirs = fs
+          .readdirSync(specsDir, { withFileTypes: true })
+          .filter((e) => e.isDirectory())
+          .map((e) => e.name)
+          .sort((a, b) => Number(priorityCaps.has(b)) - Number(priorityCaps.has(a)) || a.localeCompare(b));
+        const maxShown = Math.min(6, Math.max(4, priorityCaps.size));
+        for (const capName of capDirs) {
+          const sp = path.join(specsDir, capName, 'spec.md');
           if (!fs.existsSync(sp)) continue;
           const raw = fs.readFileSync(sp, 'utf8');
           const unmasked = stripFencedCodeAndComments(raw);
@@ -510,9 +588,9 @@ function summarizeTopInvariants(rootDir) {
           const fallbackMatch =
             invMatch ?? unmasked.match(/^###\s+(?:Requirement|需求)\s*[:：]?\s*(.+)$/im);
           if (fallbackMatch) {
-            invs.push(`[${e.name}] ${fallbackMatch[1].trim().slice(0, 90)}`);
+            invs.push(`[${capName}] ${fallbackMatch[1].trim().slice(0, 90)}`);
           }
-          if (invs.length >= 4) break;
+          if (invs.length >= maxShown) break;
         }
       } catch {
         // Ignore unreadable specs
@@ -530,7 +608,7 @@ function buildDynamicCard() {
 
   const proto = readProtocol(rootDir);
   const changesDir = path.join(rootDir, 'specrule', 'changes');
-  const { shown, stale, overflow } = summarizeActiveChanges(changesDir);
+  const { shown, stale, overflow, activeDirs } = summarizeActiveChanges(changesDir);
   const changesText =
     shown.length > 0
       ? `${shown.join(', ')}${overflow > 0 ? ` (+${overflow} more)` : ''}`
@@ -543,7 +621,7 @@ function buildDynamicCard() {
         ? 'en (English consistently for CLI, chat, steps/todo, status, tool summaries, docs/specs)'
         : 'auto (English CLI/keywords; mirror user language consistently for chat, steps/todo, status, tool summaries, docs/specs)';
 
-  const topInvs = summarizeTopInvariants(rootDir);
+  const topInvs = summarizeTopInvariants(rootDir, activeDirs);
   const lines = [
     `[SpecRule Active] lang=${langHint} | defaultMode=${proto.defaultMode}`,
     `- Active changes: ${changesText}`,

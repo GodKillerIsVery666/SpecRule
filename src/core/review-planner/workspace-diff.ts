@@ -81,20 +81,20 @@ export function readAddedDiffLinesByFile(
 ): Map<string, string> {
   const addedByFile = new Map<string, string>();
   const argSets: string[][] = hasHead
-    ? [['-c', 'core.quotepath=false', 'diff', '-U0', 'HEAD']]
+    ? [['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '-U0', 'HEAD']]
     : [
-        ['-c', 'core.quotepath=false', 'diff', '-U0'],
-        ['-c', 'core.quotepath=false', 'diff', '--cached', '-U0']
+        ['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '-U0'],
+        ['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '--cached', '-U0']
       ];
   if (validMergedCommits.length > 0) {
     for (const mc of validMergedCommits) {
-      argSets.push(['-c', 'core.quotepath=false', 'diff', '-U0', `${mc.baseSha}..${mc.mergeSha}`]);
+      argSets.push(['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '-U0', `${mc.baseSha}..${mc.mergeSha}`]);
     }
     for (const rng of extraDirectDiffRanges) {
-      argSets.push(['-c', 'core.quotepath=false', 'diff', '-U0', ...rng]);
+      argSets.push(['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '-U0', ...rng]);
     }
   } else if (baselineDiffArgs) {
-    argSets.push(['-c', 'core.quotepath=false', 'diff', '-U0', ...baselineDiffArgs]);
+    argSets.push(['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '-U0', ...baselineDiffArgs]);
   }
   for (const args of argSets) {
     try {
@@ -179,8 +179,8 @@ export function inspectWorkspaceChanges(
   //    Always pass `--no-renames -z` so renamed & non-ASCII paths emit exact literal paths.
   try {
     const numstatArgs = hasHead
-      ? ['-c', 'core.quotepath=false', 'diff', '--numstat', '--no-renames', '-z', 'HEAD']
-      : ['-c', 'core.quotepath=false', 'diff', '--numstat', '--no-renames', '-z'];
+      ? ['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '--numstat', '--no-renames', '-z', 'HEAD']
+      : ['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '--numstat', '--no-renames', '-z'];
     const numstatRaw = execFileSync('git', numstatArgs, {
       cwd: projectRoot,
       encoding: 'utf8',
@@ -193,7 +193,7 @@ export function inspectWorkspaceChanges(
     if (!hasHead) {
       const cachedRaw = execFileSync(
         'git',
-        ['-c', 'core.quotepath=false', 'diff', '--cached', '--numstat', '--no-renames', '-z'],
+        ['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '--cached', '--numstat', '--no-renames', '-z'],
         {
           cwd: projectRoot,
           encoding: 'utf8',
@@ -216,6 +216,7 @@ export function inspectWorkspaceChanges(
             '-c',
             'core.quotepath=false',
             'diff',
+            '--ignore-cr-at-eol',
             '--numstat',
             '--no-renames',
             '-z',
@@ -241,6 +242,7 @@ export function inspectWorkspaceChanges(
             '-c',
             'core.quotepath=false',
             'diff',
+            '--ignore-cr-at-eol',
             '--numstat',
             '--no-renames',
             '-z',
@@ -266,6 +268,7 @@ export function inspectWorkspaceChanges(
           '-c',
           'core.quotepath=false',
           'diff',
+          '--ignore-cr-at-eol',
           '--numstat',
           '--no-renames',
           '-z',
@@ -333,7 +336,7 @@ export function inspectWorkspaceChanges(
     try {
       const gapRaw = execFileSync(
         'git',
-        ['-c', 'core.quotepath=false', 'diff', '-U0', ...gapRng],
+        ['-c', 'core.quotepath=false', 'diff', '--ignore-cr-at-eol', '-U0', ...gapRng],
         {
           cwd: projectRoot,
           encoding: 'utf8',

@@ -28,6 +28,7 @@ import {
   formatActiveGuardrailsContextLines,
   hasConservedMigratedRule,
   normalizeGuardrailRuleKey,
+  readGitLivingSpecBlobsBatch,
   readSafeLivingSpecMarkdown,
   type ActiveGuardrailSummary
 } from './spec-guardrails-migration.js';
@@ -346,13 +347,8 @@ export function checkForbidGuardrails(
 
     for (const rev of revsToCheck) {
       try {
-        const revFilesRaw = execFileSync(
-          'git',
-          ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', rev, '--', livingRel],
-          { cwd: gitCtx.repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
-        );
-        for (const gitPath of revFilesRaw.split('\n').map((s) => s.replace(/\r$/, '')).filter(Boolean)) {
-          if (!gitPath.endsWith('/spec.md')) continue;
+        const revBlobs = readGitLivingSpecBlobsBatch(gitCtx.repoRoot, rev, livingRel);
+        for (const { gitPath, content: revMd } of revBlobs) {
           const projRel = toProjectRelPath(gitPath, gitCtx.relPrefix);
           if (!projRel) continue;
           const capMatch = projRel.match(/^specrule\/specs\/([^/]+)\/spec\.md$/);
@@ -360,16 +356,6 @@ export function checkForbidGuardrails(
           const cap = capMatch[1]!;
           checkedLivingCaps.add(cap);
 
-          let revMd = '';
-          try {
-            revMd = execFileSync('git', ['-c', 'core.quotepath=false', 'show', `${rev}:${gitPath}`], {
-              cwd: gitCtx.repoRoot,
-              encoding: 'utf8',
-              stdio: ['ignore', 'pipe', 'ignore']
-            });
-          } catch {
-            continue;
-          }
           const revRules = extractGuardrailRulesFromMarkdown(`spec:${cap}`, revMd);
           // Strictly validate every path segment (specrule/ -> specs/ -> <cap>/spec.md) is non-symlink & inside root!
           const workingMd = readSafeLivingSpecMarkdown(projectRoot, cap) ?? '';

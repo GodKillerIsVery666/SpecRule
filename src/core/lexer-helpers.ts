@@ -92,6 +92,12 @@ export function findSameLineSingleQuoteEnd(code: string, startIdx: number): numb
 }
 
 export function findRegexLiteralEnd(code: string, slashIdx: number): number {
+  // Never misparse JSX/TSX closing tags (`</div>`, `</Comp.Item>`, `</>`) as regex literals
+  if (slashIdx > 0 && code[slashIdx - 1] === '<') {
+    if (/^(?:[A-Za-z_$][A-Za-z0-9_$.:-]*\s*)?>/.test(code.slice(slashIdx + 1))) {
+      return -1;
+    }
+  }
   let inClass = false;
   for (let i = slashIdx + 1; i < code.length; i++) {
     const ch = code[i]!;

@@ -5,6 +5,7 @@ import {
   stripCommentsPreservingLiterals,
   type LexOptions
 } from '../lexer.js';
+import { canPrecedeRegexLiteralAt, findRegexLiteralEnd } from '../lexer-helpers.js';
 
 export interface AssertionScanOptions {
   extraAssertionPatterns?: readonly string[];
@@ -126,6 +127,25 @@ export function stripStringsForAssertionScan(
       pushMasked(i, j, ch + ch);
       i = j;
       continue;
+    }
+    // JS/TS regex literals (`/pattern/flags`): skip so odd quotes/backticks inside `/['"`]/`
+    // or `/``[^`]*`[^`]*``/` never open unclosed strings and swallow subsequent assertions.
+    if (
+      style === 'c-family' &&
+      ch === '/' &&
+      code[i + 1] !== '/' &&
+      code[i + 1] !== '*' &&
+      !options.isRust &&
+      !options.goRawBackticks &&
+      !options.isCSharp &&
+      canPrecedeRegexLiteralAt(code, i)
+    ) {
+      const regexEnd = findRegexLiteralEnd(code, i);
+      if (regexEnd !== -1) {
+        pushMasked(i, regexEnd + 1, '/r/');
+        i = regexEnd + 1;
+        continue;
+      }
     }
     // Standard single / double / template / Go raw backtick strings
     if (ch === '"' || ch === "'" || (style === 'c-family' && ch === '`')) {

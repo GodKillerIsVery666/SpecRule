@@ -241,6 +241,85 @@ export function resolveContainedProbeTargetDir(
   }
 }
 
+const COMPILED_STACK_RUNNER_EXE_RE =
+  /^(?:cargo|dotnet|mvn|mvnw|gradle|gradlew|ctest|go)$/i;
+
+function extractPrimaryCommandExe(command: string, depth = 0): string {
+  if (depth > 3) return '';
+  // Never treat chained/piped/subshell commands as a pure compiled-stack probe runner
+  if (/[;&|`\r\n]|\$\(/.test(command)) return '';
+  const tokens = command.trim().match(/(?:"[^"]*"|'[^']*'|[^\s]+)/g) ?? [];
+  for (let i = 0; i < tokens.length; i++) {
+    const clean = tokens[i]!.replace(/^["']|["']$/g, '');
+    if (!clean) continue;
+    // Skip leading env assignments (`FOO=bar`)
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(clean)) continue;
+    const base = (clean.replace(/\\/g, '/').split('/').pop() ?? clean).replace(
+      /\.(?:exe|cmd|bat|ps1|sh)$/i,
+      ''
+    );
+    const low = base.toLowerCase();
+    // Unwrap `env [-u VAR] [-i] [--]` and `cross-env`
+    if (low === 'env' || low === 'cross-env') {
+      while (i + 1 < tokens.length) {
+        const next = tokens[i + 1]!.replace(/^["']|["']$/g, '');
+        if (next === '--') {
+          i++;
+          break;
+        }
+        if (/^-[uSC]$/.test(next) && i + 2 < tokens.length) {
+          i += 2;
+          continue;
+        }
+        if (next.startsWith('-')) {
+          i++;
+          continue;
+        }
+        break;
+      }
+      continue;
+    }
+    // Unwrap shell wrappers (`sh -c "..."`, `bash -lc "..."`, `cmd /c ...`, `powershell -Command ...`)
+    if (low === 'sh' || low === 'bash' || low === 'zsh' || low === 'cmd' || low === 'powershell' || low === 'pwsh') {
+      for (let j = i + 1; j < tokens.length; j++) {
+        const flag = tokens[j]!.replace(/^["']|["']$/g, '').toLowerCase();
+        if (
+          flag === '-c' ||
+          flag === '-lc' ||
+          flag === '/c' ||
+          flag === '-command' ||
+          flag === '-encodedcommand'
+        ) {
+          if (flag === '-encodedcommand') return low;
+          const inner = tokens
+            .slice(j + 1)
+            .map((t) => t.replace(/^["']|["']$/g, ''))
+            .join(' ');
+          return inner ? extractPrimaryCommandExe(inner, depth + 1) : low;
+        }
+      }
+    }
+    return base;
+  }
+  return '';
+}
+
+/**
+ * Returns false ONLY when `config.verification.probeCommand` is a pure compiled-language test
+ * runner (`cargo`, `dotnet`, `mvn`/`mvnw`, `gradle`/`gradlew`, `ctest`, `go` with no shell
+ * chaining), allowing JS/TS and Python probes in polyglot repositories to use their deterministic
+ * native runners while keeping all arbitrary/scripting untrusted `probeCommand` entries strictly
+ * guarded by `VERIFY_COMMANDS_UNTRUSTED`.
+ */
+export function isProbeCommandCompatibleWithStack(
+  command: string,
+  _stack: 'js' | 'python'
+): boolean {
+  const exe = extractPrimaryCommandExe(command);
+  if (!exe) return true;
+  return !COMPILED_STACK_RUNNER_EXE_RE.test(exe);
+}
+
 export function resolveTrustedProbeCommand(
   projectRoot: string,
   changeId: string,
@@ -264,7 +343,7 @@ export function resolveTrustedProbeCommand(
   if (!isCommandSetTrusted(projectRoot, [cfgProbeCmd])) {
     throw new SpecRuleError(
       'VERIFY_COMMANDS_UNTRUSTED',
-      `VERIFY_COMMANDS_UNTRUSTED: Configured verification.probeCommand in specrule/config.yaml is not trusted on this machine: "${cfgProbeCmd}". Trust it via \`specrule verify ${changeId} --trust\` / \`specrule probe ${changeId} --trust\`.`
+      `VERIFY_COMMANDS_UNTRUSTED: Configured verification.probeCommand in specrule/config.yaml is not trusted on this machine: "${cfgProbeCmd}". Trust it in an interactive terminal via \`specrule probe ${changeId} --trust\` (or \`specrule verify ${changeId} --trust\`).`
     );
   }
   return { command: cfgProbeCmd, runnerKind: 'configured' };

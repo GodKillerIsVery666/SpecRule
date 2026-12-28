@@ -131,6 +131,21 @@ export function querySpecContext(
     for (const t of normalizedTargets) {
       for (const tok of tokenizeTargetPath(t)) targetTokens.add(tok);
     }
+    // Concrete file targets explicitly claimed by at least one spec's exact path or alias
+    // should not pull in unrelated sibling specs merely sharing a parent `dirPrefix` (e.g. `src/`).
+    const exactOwnedTargets = new Set<string>();
+    for (const t of normalizedTargets) {
+      if (t.endsWith('/')) continue;
+      if (
+        allEntries.some(
+          (e) =>
+            e.paths.some((p) => p.toLowerCase() === t) ||
+            e.aliases.some((a) => a.toLowerCase() === t)
+        )
+      ) {
+        exactOwnedTargets.add(t);
+      }
+    }
 
     for (const entry of allEntries) {
       const reason = matchEntryAgainstTargets(
@@ -138,7 +153,8 @@ export function querySpecContext(
         queryPaths,
         normalizedTargets,
         targetTokens,
-        projectRoot
+        projectRoot,
+        exactOwnedTargets
       );
       if (reason) {
         matchedSpecs.push({

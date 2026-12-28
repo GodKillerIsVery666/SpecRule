@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T08:26:54.201Z",
+  "updatedAt": "2026-12-28T09:47:17.847Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -251,6 +251,7 @@
       "specPath": "specrule/specs/spec-engine/spec.md",
       "paths": [
         "hooks.json",
+        "hooks/session-start.mjs",
         "package.json",
         "src/adapters/installer.ts",
         "src/adapters/installer/fs-guards.ts",
@@ -304,6 +305,7 @@
         "src/core/errors.ts",
         "src/core/fingerprint.ts",
         "src/core/git-guard.ts",
+        "src/core/lexer-helpers.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
         "src/core/mcp/cli-error-extract.ts",
@@ -315,19 +317,24 @@
         "src/core/paths.ts",
         "src/core/phase-brief.ts",
         "src/core/probe-runner/cargo-workspace-advisor.ts",
+        "src/core/probe-runner/mount-helpers.ts",
         "src/core/probe-runner/multimodule-advisor.ts",
         "src/core/probe-runner/receipt-store.ts",
+        "src/core/probe-runner/runner-detect.ts",
         "src/core/protocol.ts",
         "src/core/red-receipt/assertion-scan.ts",
         "src/core/red-receipt/output-classifier.ts",
         "src/core/review-planner/risk-rules.ts",
+        "src/core/review-planner/workspace-diff.ts",
         "src/core/safe-path.ts",
         "src/core/spec-evidence-parser.ts",
+        "src/core/spec-guardrails-migration.ts",
         "src/core/spec-guardrails-parser.ts",
         "src/core/spec-guardrails.ts",
         "src/core/spec-index.ts",
         "src/core/spec-index/context-and-integrity.ts",
         "src/core/spec-index/helpers.ts",
+        "src/core/spec-index/matcher.ts",
         "src/core/spec-index/store-sync.ts",
         "src/core/spec-index/types.ts",
         "src/core/spec-parser.ts",
@@ -350,6 +357,7 @@
         "vitest.config.ts"
       ],
       "dirPrefixes": [
+        "hooks/",
         "src/adapters/",
         "src/adapters/installer/",
         "src/commands/",
@@ -411,14 +419,14 @@
         "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。",
         "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。",
         "活规范雷达按护栏作用域命中只读共享库或全局 `specrule-forbid` 时，绝不得向未命中且非生产文件泄漏无关护栏，且只读外部共享库绝不得触发误报 `UNCOVERED_SPEC_REQUIREMENT`；MCP 诊断展开绝不得越过脱敏边界或误把用户测试输出中的大写标识符当作 SpecRule 错误码。",
-        "`buildEffectiveEntries` 绝不得仅凭 `fs.existsSync` 放行软链、目录联接（junction）、隐藏目录或穿越键对应的陈旧 `spec-index.json` 缓存条目；MCP 脱敏器绝不得在 `Bearer` Base64 token 后残留 `=` 填充或在 `failedCmd.label` 中泄漏 ANSI/路径/凭据。"
+        "`buildEffectiveEntries` 绝不得仅凭 `fs.existsSync` 放行软链、目录联接（junction）、隐藏目录或穿越键对应的陈旧 `spec-index.json` 缓存条目；MCP 脱敏器绝不得在 `Bearer` Base64 token 后残留 `=` 填充或在 `failedCmd.label` 中泄漏 ANSI/路径/凭据。",
+        "零误杀、零安全降级与长程大仓稳定性不变量: 正则字面量跳过、多语言探针按栈分流、批量 `git cat-file`、活跃域优先注入、共享目录 `dirPrefixes` 精确消歧与 `--ignore-cr-at-eol` 均 MUST NOT 放行任何真实高危代码、违例护栏、未授权同栈命令或缺失的红灯断言。"
       ],
       "keywords": [
         "actionable",
         "active",
         "adapter",
         "aligned",
-        "and",
         "artifacts",
         "assert",
         "aware",
@@ -431,11 +439,9 @@
         "capability",
         "cards",
         "change",
-        "class",
         "classification",
         "clean",
         "closure",
-        "code",
         "command",
         "comment",
         "compiled",
@@ -444,14 +450,12 @@
         "config",
         "continuity",
         "counting",
+        "crlf",
         "cwd",
         "deep",
+        "deferrals",
+        "delta",
         "engine",
-        "packages/alpha/src/index.mjs",
-        "spec",
-        "src/__pycache__/calc.cpython-314.pyc",
-        "src/cache/tokencache.ts",
-        "src/calc.py",
         "src/core/delta-merger.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
@@ -459,9 +463,7 @@
         "src/core/spec-parser.ts",
         "src/core/traceability.ts",
         "src/core/validator.ts",
-        "src/ext-link",
-        "src/index.ts",
-        "src/utils/tokenizer.ts"
+        "src/index.ts"
       ],
       "contractTests": [
         {
@@ -502,6 +504,11 @@
         {
           "file": "tests/v0131-p2-hardening.test.ts",
           "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-w7-longrun-perf-precision-polyglot.test.ts",
+          "baselineTestCount": 9,
           "counterVersion": 2
         },
         {
@@ -547,6 +554,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0131-w7-longrun-perf-precision-polyglot-fixes",
+          "summary": "V0131 W7 Longrun Perf Precision Polyglot Fixes",
+          "updatedAt": "2026-12-28T09:47:17.847Z"
+        },
+        {
           "changeId": "v0131-p2-symlink-and-scrub-fixes",
           "summary": "Evict symlinked living specs from index cache and tighten MCP error scrubbing",
           "updatedAt": "2026-12-28T01:25:27.999Z"
@@ -555,14 +567,9 @@
           "changeId": "v0130-c2-round2-crucible-fixes",
           "summary": "Fix Round-2 crucible guardrail radar and MCP diagnostics",
           "updatedAt": "2026-12-25T08:02:19.914Z"
-        },
-        {
-          "changeId": "v0130-c1-crucible-battle-fixes",
-          "summary": "Crucible Battlegrounds 1-3 fixes: MCP JSON error unwrapping, bytecode filter, Python body tags & Java inline assert",
-          "updatedAt": "2026-12-25T07:04:58.454Z"
         }
       ],
-      "updatedAt": "2026-12-28T01:25:27.999Z"
+      "updatedAt": "2026-12-28T09:47:17.847Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

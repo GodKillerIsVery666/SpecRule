@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "changeId": "v0131-w7-longrun-perf-precision-polyglot-fixes",
+  "recordedAt": "2026-12-28T09:26:42.552Z",
+  "command": "npx vitest run tests/v0131-w7-longrun-perf-precision-polyglot.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "12534f3ab6f53487",
+  "baseShaAtRed": "0e8779ccf39660d59eb50cb2fd9ac03552c187de",
+  "failedCount": 5,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0131-w7-longrun-perf-precision-polyglot.test.ts:\u001b[2m273:67\u001b[22m\u001b[39m\n    \u001b[90m271|\u001b[39m       baseTree\u001b[33m:\u001b[39m meta\u001b[33m.\u001b[39mbaseTree\n    \u001b[90m272|\u001b[39m     })\u001b[33m;\u001b[39m\n    \u001b[90m273|\u001b[39m     expect(diff.trackedChangedLines.get('src/catalog.ts') ?? 999).toBe…\n    \u001b[90m   |\u001b[39m                                                                   \u001b[31m^\u001b[39m\n    \u001b[90m274|\u001b[39m\n    \u001b[90m275|\u001b[39m     \u001b[35mconst\u001b[39m plan \u001b[33m=\u001b[39m \u001b[34mcomputeReviewPlan\u001b[39m(repo\u001b[33m,\u001b[39m \u001b[32m'chg-crlf'\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m5 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (6)\u001b[39m\n\u001b[2m   Start at \u001b[22m 17:26:36\n\u001b[2m   Duration \u001b[22m 6.25s\u001b[2m (tests 92%, transform 4%, import 4%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0131-w7-longrun-perf-precision-polyglot.test.ts",
+      "sha256": "1de88a3dcb017267d19f24fa2e002523101a2c372d23f42f324072093c86e185",
+      "assertionCount": 23,
+      "blocks": [
+        {
+          "id": "[S1] skips JS/TS regex literals with odd backticks/quotes without swallowing subsequent expect() assertions or counting regex fakes",
+          "normalizedBody": "it('[S1] skips JS/TS regex literals with odd backticks/quotes without swallowing subsequent expect() assertions or counting regex fakes', () => { const sample = [ 'import { it, expect } from \"vitest\";', 'it(\"[S1] regex with backticks and quotes\", () => {', ' const md = \"``a`b``\";', ' const decoy = /expect\\\\(999\\\\)/;', ' const div = 10 / 2;', ' expect(md).toMatch(/``[^`]*`[^`]*``/);', ' expect(md).toMatch(/[\\'\"`]/);', ' expect(div).toBe(5);', ' expect(decoy.test(\"hello\")).toBe(false);', '});', 'it(\"[S2] following test block stays fully visible\", () => {', ' expect(\"ok\").toBe(\"ok\");', ' expect(1 + 1).toBe(2);', '});' ].join('\\n'); expect(countAssertionsInTestContent(sample, { filePath: 'tests/regex.test.ts' })).toBe(6); const tokens = extractAssertionTokens(sample, 'c-family', { filePath: 'tests/regex.test.ts' }); expect(tokens.length).toBe(6); expect(tokens.some((t) => t.includes('expect(1 + 1).toBe(2)'))).toBe(true); expect(tokens.some((t) => t.includes('expect(999)'))).toBe(false); })",
+          "assertionTokens": [
+            "expect(countAssertionsInTestContent(sample, { filePath: 'tests/regex.test.ts' })).toBe(6)",
+            "expect(tokens.length).toBe(6)",
+            "expect(tokens.some((t) => t.includes('expect(1 + 1).toBe(2)'))).toBe(true)",
+            "expect(tokens.some((t) => t.includes('expect(999)'))).toBe(false)"
+          ],
+          "headerContext": "it('[S1] skips JS/TS regex literals with odd backticks/quotes without swallowing subsequent expect() assertions or counting regex fakes', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] ignores foreign compiled probeCommand (cargo test) for JS/TS and Python probes while still guarding same-stack untrusted probeCommand",
+          "normalizedBody": "it('[S2] ignores foreign compiled probeCommand (cargo test) for JS/TS and Python probes while still guarding same-stack untrusted probeCommand', () => { const repo = makeTempDir('sr-w7-s2-polyglot-'); fs.writeFileSync( path.join(repo, 'package.json'), JSON.stringify({ name: 'polyglot', scripts: { test: 'node --test' } }), 'utf8' ); fs.mkdirSync(path.join(repo, 'specrule', 'changes', 'chg-poly', '.probes'), { recursive: true }); const tsProbeRel = 'specrule/changes/chg-poly/.probes/__sr_probe_ts.test.ts'; const pyProbeRel = 'specrule/changes/chg-poly/.probes/__sr_probe_py.py'; fs.writeFileSync(path.join(repo, tsProbeRel), 'import test from \"node:test\";\\n', 'utf8'); fs.writeFileSync(path.join(repo, pyProbeRel), 'import unittest\\n', 'utf8'); const rustCfg = createDefaultConfig({ verification: { testCommand: 'node scripts/run-tests.mjs', probeTargetDir: 'crates/limiter-core/tests', probeCommand: 'cargo test -p limiter-core --no-fail-fast' } }); const tsPlan = detectProbeRunnerCommand(repo, 'chg-poly', [tsProbeRel], rustCfg); expect(tsPlan.runnerKind).toBe('native'); expect(tsPlan.command).toContain('--test'); const pyPlan = detectProbeRunnerCommand(repo, 'chg-poly', [pyProbeRel], rustCfg); expect(pyPlan.runnerKind).toBe('native'); const untrustedJsCfg = createDefaultConfig({ verification: { testCommand: 'node scripts/run-tests.mjs', probeCommand: 'npx vitest run specrule/changes/chg-poly/.probes' } }); expect(() => detectProbeRunnerCommand(repo, 'chg-poly', [tsProbeRel], untrustedJsCfg)).toThrow( /VERIFY_COMMANDS_UNTRUSTED/ ); })",
+          "assertionTokens": [
+            "expect(tsPlan.runnerKind).toBe('native')",
+            "expect(tsPlan.command).toContain('--test')",
+            "expect(pyPlan.runnerKind).toBe('native')",
+            "expect(() => detectProbeRunnerCommand(repo, 'chg-poly', [tsProbeRel], untrustedJsCfg)).toThrow( /VERIFY_COMMANDS_UNTRUSTED/ )"
+          ],
+          "headerContext": "it('[S2] ignores foreign compiled probeCommand (cargo test) for JS/TS and Python probes while still guarding same-stack untrusted probeCommand', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] batch-reads multi-byte Chinese living specs from Git without losing FORBID_RULE_TAMPER or GUARDRAIL_VIOLATION accuracy",
+          "normalizedBody": "it('[S3] batch-reads multi-byte Chinese living specs from Git without losing FORBID_RULE_TAMPER or GUARDRAIL_VIOLATION accuracy', () => { const repo = makeTempGitRepo('sr-w7-s3-batch-'); fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); fs.mkdirSync(path.join(repo, 'specrule'), { recursive: true }); fs.writeFileSync( path.join(repo, 'specrule', 'config.yaml'), 'version: 1\\nlanguage: zh-CN\\n', 'utf8' ); for (let i = 1; i <= 12; i++) { const cap = `cap-${String(i).padStart(2, '0')}`; const dir = path.join(repo, 'specrule', 'specs', cap); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync( path.join(dir, 'spec.md'), [ `# 活规范：能力域 ${cap}（中文多字节字节长度验证）`, `<!-- specrule-forbid: /\\\\beval\\\\s*\\\\(/ in src/${cap}/** | 严禁在 ${cap} 使用动态 eval -->`, '## Requirements', `### Requirement: ${cap} 核心规则`, '#### Scenario [S1]: 正常执行', '- **WHEN** 输入合法', '- **THEN** 返回成功', `### Invariant: ${cap} 严禁动态求值`, '' ].join('\\n'), 'utf8' ); fs.mkdirSync(path.join(repo, 'src', cap), { recursive: true }); fs.writeFileSync(path.join(repo, 'src', cap, 'mod.ts'), `export const v = ${i};\\n`, 'utf8'); } execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'seed 12 chinese specs'], { cwd: repo, stdio: 'ignore' }); const clean = checkForbidGuardrails(repo, ['src/cap-12/mod.ts']); expect(clean.ok).toBe(true); expect(clean.checkedRules).toBe(12); fs.appendFileSync(path.join(repo, 'src', 'cap-12', 'mod.ts'), 'export const bad = eval(\"1\");\\n', 'utf8'); const violated = checkForbidGuardrails(repo, ['src/cap-12/mod.ts']); expect(violated.ok).toBe(false); expect(violated.violations.some((v) => v.code === 'GUARDRAIL_VIOLATION' && v.file === 'src/cap-12/mod.ts')).toBe(true); const cap11Path = path.join(repo, 'specrule', 'specs', 'cap-11', 'spec.md'); fs.writeFileSync(cap11Path, '# Tampered without guardrail\\n', 'utf8'); const tampered = checkForbidGuardrails(repo, ['src/cap-11/mod.ts']); expect(tampered.ok).toBe(false); expect(tampered.violations.some((v) => v.code === 'FORBID_RULE_TAMPER' && v.file === 'specrule/specs/cap-11/spec.md')).toBe(true); })",
+          "assertionTokens": [
+            "expect(clean.ok).toBe(true)",
+            "expect(clean.checkedRules).toBe(12)",
+            "expect(violated.ok).toBe(false)",
+            "expect(violated.violations.some((v) => v.code === 'GUARDRAIL_VIOLATION' && v.file === 'src/cap-12/mod.ts')).toBe(true)",
+            "expect(tampered.ok).toBe(false)",
+            "expect(tampered.violations.some((v) => v.code === 'FORBID_RULE_TAMPER' && v.file === 'specrule/specs/cap-11/spec.md')).toBe(true)"
+          ],
+          "headerContext": "it('[S3] batch-reads multi-byte Chinese living specs from Git without losing FORBID_RULE_TAMPER or GUARDRAIL_VIOLATION accuracy', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] prioritizes active-change capability invariants in hooks/session-start.mjs across large multi-domain repos",
+          "normalizedBody": "it('[S4] prioritizes active-change capability invariants in hooks/session-start.mjs across large multi-domain repos', async () => { const repo = makeTempGitRepo('sr-w7-s4-hook-'); await runInitCommand({ cwd: repo, tools: 'claude', lang: 'zh-CN', yes: true }); for (let i = 1; i <= 12; i++) { const dom = `domain-${String(i).padStart(2, '0')}`; fs.mkdirSync(path.join(repo, 'src', dom), { recursive: true }); fs.writeFileSync(path.join(repo, 'src', dom, 'svc.ts'), `export const id = ${i};\\n`, 'utf8'); const specDir = path.join(repo, 'specrule', 'specs', dom); fs.mkdirSync(specDir, { recursive: true }); fs.writeFileSync( path.join(specDir, 'spec.md'), [ `# ${dom}`, `Touches \\`src/${dom}/svc.ts\\`.`, '## Requirements', `### Requirement: ${dom} rule`, '#### Scenario [S1]: ok', '- **WHEN** x', '- **THEN** y', `### Invariant: ${dom.toUpperCase()}_CRITICAL_INV`, '' ].join('\\n'), 'utf8' ); } repairSpecIndexSafely(repo, loadConfig(repo)); createChange(repo, { id: 'fix-dom-12', mode: 'full', capability: 'domain-12', lang: 'zh-CN' }); const hookScript = path.resolve(process.cwd(), 'hooks', 'session-start.mjs'); const hookRes = spawnSync(process.execPath, [hookScript, '--plain'], { cwd: repo, encoding: 'utf8' }); expect(hookRes.status).toBe(0); expect(hookRes.stdout).toContain('[domain-12]'); expect(hookRes.stdout).toContain('DOMAIN-12_CRITICAL_INV'); expect(hookRes.stdout).not.toContain('[domain-11]'); })",
+          "assertionTokens": [
+            "expect(hookRes.status).toBe(0)",
+            "expect(hookRes.stdout).toContain('[domain-12]')",
+            "expect(hookRes.stdout).toContain('DOMAIN-12_CRITICAL_INV')",
+            "expect(hookRes.stdout).not.toContain('[domain-11]')"
+          ],
+          "headerContext": "it('[S4] prioritizes active-change capability invariants in hooks/session-start.mjs across large multi-domain repos', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S5] suppresses sibling dirPrefix flood when querying an exact-owned file in a shared directory while preserving new-file fallback",
+          "normalizedBody": "it('[S5] suppresses sibling dirPrefix flood when querying an exact-owned file in a shared directory while preserving new-file fallback', async () => { const repo = makeTempGitRepo('sr-w7-s5-radar-'); await runInitCommand({ cwd: repo, tools: 'universal', lang: 'en', yes: true }); const srcDir = path.join(repo, 'packages', 'admin-api', 'src'); fs.mkdirSync(srcDir, { recursive: true }); fs.writeFileSync(path.join(srcDir, 'auth.ts'), 'export function verifyToken() { return true; }\\n', 'utf8'); fs.writeFileSync(path.join(srcDir, 'reporting.ts'), 'export function exportCsv() { return \"\"; }\\n', 'utf8'); fs.writeFileSync(path.join(srcDir, 'billing-service.ts'), 'export function chargeCents() { return 0; }\\n', 'utf8'); const specs: Array<[string, string, string]> = [ ['auth-security', 'packages/admin-api/src/auth.ts', 'HMAC auth token verification'], ['billing-reporting', 'packages/admin-api/src/reporting.ts', 'CSV formula-safe reporting'], ['quota-billing', 'packages/admin-api/src/billing-service.ts', 'Integer quota ledger billing'] ]; for (const [cap, rel, inv] of specs) { const spDir = path.join(repo, 'specrule', 'specs', cap); fs.mkdirSync(spDir, { recursive: true }); const md = `# ${cap}\\nTouches \\`${rel}\\`.\\n### Invariant: ${inv}\\n`; fs.writeFileSync(path.join(spDir, 'spec.md'), md, 'utf8'); } repairSpecIndexSafely(repo, loadConfig(repo)); const exactCtx = querySpecContext(repo, ['packages/admin-api/src/reporting.ts']); const exactCaps = exactCtx.matchedSpecs.map((m) => m.capability); expect(exactCaps).toEqual(['billing-reporting']); const newFileCtx = querySpecContext(repo, ['packages/admin-api/src/brand-new.ts']); const newFileCaps = newFileCtx.matchedSpecs.map((m) => m.capability).sort(); expect(newFileCaps).toEqual(['auth-security', 'billing-reporting', 'quota-billing']); })",
+          "assertionTokens": [
+            "expect(exactCaps).toEqual(['billing-reporting'])",
+            "expect(newFileCaps).toEqual(['auth-security', 'billing-reporting', 'quota-billing'])"
+          ],
+          "headerContext": "it('[S5] suppresses sibling dirPrefix flood when querying an exact-owned file in a shared directory while preserving new-file fallback', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S6] ignores pure CRLF/LF line-ending flips when counting workspace diff lines so 2-line edits do not falsely escalate to STRICT",
+          "normalizedBody": "it('[S6] ignores pure CRLF/LF line-ending flips when counting workspace diff lines so 2-line edits do not falsely escalate to STRICT', async () => { const repo = makeTempGitRepo('sr-w7-s6-crlf-'); await runInitCommand({ cwd: repo, tools: 'universal', lang: 'en', yes: true }); fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); const lfLines = Array.from({ length: 260 }, (_, i) => `export const item_${i} = ${i};`); const filePath = path.join(repo, 'src', 'catalog.ts'); fs.writeFileSync(filePath, `${lfLines.join('\\n')}\\n`, 'utf8'); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'add 260-line LF catalog'], { cwd: repo, stdio: 'ignore' }); createChange(repo, { id: 'chg-crlf', mode: 'full', capability: 'catalog', lang: 'en' }); const meta = readChangeMetadata(path.join(repo, 'specrule', 'changes', 'chg-crlf'), 'chg-crlf'); const crlfLines = [...lfLines]; crlfLines[0] = 'export const item_0 = 100;'; crlfLines[1] = 'export const item_1 = 200;'; fs.writeFileSync(filePath, `${crlfLines.join('\\r\\n')}\\r\\n`, 'utf8'); const diff = inspectWorkspaceChanges(repo, { changeId: 'chg-crlf', baseSha: meta.baseSha, baseTree: meta.baseTree }); expect(diff.trackedChangedLines.get('src/catalog.ts') ?? 999).toBeLessThan(20); const plan = computeReviewPlan(repo, 'chg-crlf'); expect(plan.changedProductionLines).toBeLessThan(20); expect(plan.computedTier).not.toBe('strict'); })",
+          "assertionTokens": [
+            "expect(diff.trackedChangedLines.get('src/catalog.ts') ?? 999).toBeLessThan(20)",
+            "expect(plan.changedProductionLines).toBeLessThan(20)",
+            "expect(plan.computedTier).not.toBe('strict')"
+          ],
+          "headerContext": "it('[S6] ignores pure CRLF/LF line-ending flips when counting workspace diff lines so 2-line edits do not falsely escalate to STRICT', async () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync, spawnSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { repairSpecIndexSafely } from '../src/commands/doctor-spec-index.js'",
+        "import { runInitCommand } from '../src/commands/init.js'",
+        "import { createChange } from '../src/core/change-manager.js'",
+        "import { createDefaultConfig, loadConfig } from '../src/core/config.js'",
+        "import { detectProbeRunnerCommand } from '../src/core/probe-runner/runner-detect.js'",
+        "import { countAssertionsInTestContent, extractAssertionTokens } from '../src/core/red-receipt/assertion-scan.js'",
+        "import { computeReviewPlan } from '../src/core/review-planner.js'",
+        "import { inspectWorkspaceChanges } from '../src/core/review-planner/workspace-diff.js'",
+        "import { checkForbidGuardrails } from '../src/core/spec-guardrails.js'",
+        "import { querySpecContext } from '../src/core/spec-index.js'",
+        "import { readChangeMetadata } from '../src/core/validator.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "checkForbidGuardrails",
+        "computeReviewPlan",
+        "countAssertionsInTestContent",
+        "createChange",
+        "createDefaultConfig",
+        "describe",
+        "detectProbeRunnerCommand",
+        "execFileSync",
+        "expect",
+        "extractAssertionTokens",
+        "fs",
+        "inspectWorkspaceChanges",
+        "it",
+        "loadConfig",
+        "os",
+        "path",
+        "querySpecContext",
+        "readChangeMetadata",
+        "repairSpecIndexSafely",
+        "runInitCommand",
+        "spawnSync"
+      ],
+      "outsideSkeleton": "import { execFileSync, spawnSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { repairSpecIndexSafely } from '../src/commands/doctor-spec-index.js' import { runInitCommand } from '../src/commands/init.js' import { createChange } from '../src/core/change-manager.js' import { createDefaultConfig, loadConfig } from '../src/core/config.js' import { detectProbeRunnerCommand } from '../src/core/probe-runner/runner-detect.js' import { countAssertionsInTestContent, extractAssertionTokens } from '../src/core/red-receipt/assertion-scan.js' import { computeReviewPlan } from '../src/core/review-planner.js' import { inspectWorkspaceChanges } from '../src/core/review-planner/workspace-diff.js' import { checkForbidGuardrails } from '../src/core/spec-guardrails.js' import { querySpecContext } from '../src/core/spec-index.js' import { readChangeMetadata } from '../src/core/validator.js' const tempDirs: string[] = [] function makeTempDir(prefix: string): string { const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix))) tempDirs.push(dir) return dir } function makeTempGitRepo(prefix: string): string { const dir = makeTempDir(prefix) execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir, stdio: 'ignore' }) fs.writeFileSync(path.join(dir, 'README.md'), '# Repo\\n', 'utf8') execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir, stdio: 'ignore' }) return dir } afterEach(() => { while (tempDirs.length > 0) { fs.rmSync(tempDirs.pop()!, { recursive: true, force: true }) } }) describe('v0.13.1 Wave 7: ultra-long-horizon real pain points (regex assertion scan, polyglot probe, batch guardrails, session-start, radar precision, CRLF diff)', () => { <<SR_BLOCK:[S1] skips JS/TS regex literals with odd backticks/quotes without swallowing subsequent expect() assertions or counting regex fakes>> <<SR_BLOCK:[S2] ignores foreign compiled probeCommand (cargo test) for JS/TS and Python probes while still guarding same-stack untrusted probeCommand>> <<SR_BLOCK:[S3] batch-reads multi-byte Chinese living specs from Git without losing FORBID_RULE_TAMPER or GUARDRAIL_VIOLATION accuracy>> <<SR_BLOCK:[S4] prioritizes active-change capability invariants in hooks/session-start.mjs across large multi-domain repos>> <<SR_BLOCK:[S5] suppresses sibling dirPrefix flood when querying an exact-owned file in a shared directory while preserving new-file fallback>> <<SR_BLOCK:[S6] ignores pure CRLF/LF line-ending flips when counting workspace diff lines so 2-line edits do not falsely escalate to STRICT>> })"
+    }
+  ]
+}

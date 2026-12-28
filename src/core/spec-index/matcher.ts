@@ -167,7 +167,8 @@ export function matchEntryAgainstTargets(
   queryPaths: string[],
   normalizedTargets: string[],
   targetTokens: Set<string>,
-  projectRoot: string
+  projectRoot: string,
+  exactOwnedTargets?: ReadonlySet<string>
 ): string | null {
   for (const target of normalizedTargets) {
     if (entry.paths.some((p) => p.toLowerCase() === target)) {
@@ -179,7 +180,8 @@ export function matchEntryAgainstTargets(
     const targetPrefix = target.endsWith('/') ? target : `${target}/`;
     if (
       entry.paths.some((p) => p.toLowerCase().startsWith(targetPrefix)) ||
-      entry.dirPrefixes.some((dp) => target.startsWith(dp.toLowerCase()))
+      (!exactOwnedTargets?.has(target) &&
+        entry.dirPrefixes.some((dp) => target.startsWith(dp.toLowerCase())))
     ) {
       return `directory prefix (${target})`;
     }
