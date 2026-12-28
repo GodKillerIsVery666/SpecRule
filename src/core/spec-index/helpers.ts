@@ -106,6 +106,39 @@ const KEYWORD_STOPWORDS = new Set([
   'mjs', 'cjs', 'jsx', 'tsx', 'mts', 'cts', 'json', 'yaml', 'yml', 'toml', 'txt', 'hpp'
 ]);
 
+const MIME_MEDIA_TYPE_RE =
+  /^(?:application\/(?:json|xml|octet-stream|pdf|zip|gzip|x-[a-z0-9.+-]+|vnd\.[a-z0-9.+-]+|[a-z0-9.+-]+\+(?:json|xml|yaml))|text\/(?:plain|html|css|csv|javascript|xml|markdown|event-stream)|multipart\/[a-z0-9.+-]+|image\/(?:png|jpeg|jpg|gif|webp|svg\+xml|x-icon|bmp|avif)|audio\/(?:mpeg|ogg|wav|webm|aac|flac)|video\/(?:mp4|webm|ogg|quicktime)|font\/(?:woff|woff2|ttf|otf))$/i;
+const PATH_ROOT_PREFIX_RE =
+  /^(?:src|lib|libs|app|apps|pkg|pkgs|package|packages|crate|crates|cmd|internal|services?|server|client|api|tests?|scripts|specrule|docs|config|models?|hooks|bin)\//i;
+const MENTIONED_PATH_PREFIX_RE =
+  /`((?:src|lib|libs|app|apps|packages?|crates?|services?|server|client|api|cmd|internal)\/[a-zA-Z0-9_./-]+)`/g;
+const MENTIONED_PROD_FILE_RE =
+  /`((?:src|lib|libs|app|apps|packages?|crates?|services?|server|client|api|cmd|internal)\/[a-zA-Z0-9_./-]+\.[a-z0-9]+)`/g;
+
+function looksLikeRepoFilePath(normRaw: string): boolean {
+  if (normRaw.endsWith('/')) return true;
+  if (/\.[a-z0-9]{1,8}$/i.test(normRaw)) return true;
+  if ((normRaw.match(/\//g)?.length ?? 0) >= 2) return true;
+  return PATH_ROOT_PREFIX_RE.test(normRaw);
+}
+
+function extractPathStemKeywordTokens(normPath: string): string[] {
+  const segs = normPath.replace(/\/+$/, '').split('/').filter(Boolean);
+  if (segs.length === 0) return [];
+  const collectSeg = (seg: string): string[] =>
+    seg
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 3 && !isNoisyKeywordToken(t));
+  const lastNoExt = segs[segs.length - 1]!.replace(/(?:\.(?:test|spec|d))?\.[a-z0-9]+$/i, '');
+  const leafTokens = collectSeg(lastNoExt);
+  if (leafTokens.length > 0) return leafTokens;
+  for (let i = segs.length - 2; i >= 0; i--) {
+    const parentTokens = collectSeg(segs[i]!);
+    if (parentTokens.length > 0) return parentTokens;
+  }
+  return [];
+}
+
 function isNoisyKeywordToken(token: string): boolean {
   if (!token) return true;
   if (KEYWORD_STOPWORDS.has(token)) return true;
@@ -161,9 +194,25 @@ export function extractInvariantsAndKeywords(
     for (const token of req.name.toLowerCase().split(/[^a-z0-9\u4e00-\u9fff]+/)) {
       addTo(headingKw, token);
     }
-    const backticks = maskMarkdownFencedCodeBlocks(req.body).matchAll(/`([a-zA-Z0-9_./-]{3,})`/g);
+    const backticks = maskMarkdownFencedCodeBlocks(req.body).matchAll(/`([a-zA-Z0-9_./\\@-]{3,})`/g);
     for (const m of backticks) {
       const raw = m[1]!.toLowerCase();
+      if (MIME_MEDIA_TYPE_RE.test(raw)) continue;
+      if (raw.startsWith('@') && raw.includes('/')) {
+        addTo(bodyKw, raw);
+        continue;
+      }
+      if (raw.includes('/') || raw.includes('\\')) {
+        const normPath = toPosixPath(raw).replace(/^\.\//, '');
+        if (normPath.includes('..') || normPath.startsWith('/')) continue;
+        if (looksLikeRepoFilePath(normPath)) {
+          addTo(bodyKw, normPath);
+          for (const segTok of extractPathStemKeywordTokens(normPath)) {
+            addTo(bodyKw, segTok);
+          }
+          continue;
+        }
+      }
       addTo(bodyKw, raw);
       for (const seg of raw.split(/[^a-z0-9]+/)) {
         addTo(bodyKw, seg);
@@ -171,7 +220,7 @@ export function extractInvariantsAndKeywords(
     }
   }
 
-  for (const m of maskMarkdownFencedCodeBlocks(markdown).matchAll(/`((?:src|lib|app|packages?|server|client|api)\/[a-zA-Z0-9_./-]+)`/g)) {
+  for (const m of maskMarkdownFencedCodeBlocks(markdown).matchAll(MENTIONED_PATH_PREFIX_RE)) {
     const rawPath = m[1]!;
     if (rawPath.includes('..') || rawPath.startsWith('/')) continue;
     addTo(primaryKw, rawPath);
@@ -197,9 +246,7 @@ export function extractInvariantsAndKeywords(
 
 export function extractMentionedPathsFromText(text: string): string[] {
   const found = new Set<string>();
-  for (const m of maskMarkdownFencedCodeBlocks(text).matchAll(
-    /`((?:src|lib|app|packages?|server|client|api)\/[a-zA-Z0-9_./-]+\.[a-z0-9]+)`/g
-  )) {
+  for (const m of maskMarkdownFencedCodeBlocks(text).matchAll(MENTIONED_PROD_FILE_RE)) {
     const p = toPosixPath(m[1]!);
     if (isProductionSourcePath(p)) found.add(p);
   }

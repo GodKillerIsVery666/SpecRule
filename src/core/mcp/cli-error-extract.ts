@@ -83,7 +83,7 @@ export function extractCliErrorCode(parsed: Record<string, unknown> | null, rawT
     const tok = m[1]!;
     if (
       tok.includes('_') &&
-      /(?:REQUIRED|INVALID|DENIED|TAMPER|CONFLICT|VIOLATION|UNTRUSTED|TIMEOUT|NOT_FOUND|BLOCKED|ESCALAT|SHRINK|BLOAT)/.test(
+      /(?:REQUIRED|INVALID|DENIED|TAMPER|CONFLICT|VIOLATION|UNTRUSTED|TIMEOUT|NOT_FOUND|BLOCKED|ESCALAT|SHRINK|BLOAT|INCOMPLETE)/.test(
         tok
       )
     ) {
@@ -258,6 +258,9 @@ export function extractCliNextStep(
   }
   if (errCode === 'SPEC_VALIDATION_FAILED') {
     return 'Fix the validation error(s) in proposal.md or delta spec.md and re-run specrule_verify or specrule_finish.';
+  }
+  if (errCode === 'TASKS_INCOMPLETE') {
+    return 'Check off remaining items in tasks.md (or remove the optional tasks.md file if unused) and re-run specrule_finish.';
   }
   return null;
 }

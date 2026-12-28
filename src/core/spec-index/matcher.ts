@@ -76,7 +76,19 @@ function readSafeTargetFileForSymbolScan(projectRoot: string, relTarget: string)
 export const GENERIC_PATH_STOPWORDS = new Set([
   'src',
   'lib',
+  'libs',
   'app',
+  'apps',
+  'package',
+  'packages',
+  'pkg',
+  'pkgs',
+  'crate',
+  'crates',
+  'cmd',
+  'internal',
+  'workspace',
+  'workspaces',
   'index',
   'types',
   'type',
@@ -85,6 +97,7 @@ export const GENERIC_PATH_STOPWORDS = new Set([
   'test',
   'tests',
   'spec',
+  'specs',
   'service',
   'services',
   'controller',
@@ -162,6 +175,38 @@ export function tokenizeTargetPath(relPath: string): string[] {
   return Array.from(new Set([...tokens, ...extra]));
 }
 
+export function tokenizeTargetPathLeafOnly(relPath: string): string[] {
+  const clean = toPosixPath(relPath).replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase();
+  if (!clean) return [];
+  const segs = clean.split('/').filter(Boolean);
+  if (segs.length === 0) return [];
+  const lastNoExt = segs[segs.length - 1]!.replace(/(?:\.(?:test|spec|d))?\.[a-z0-9]+$/i, '');
+  const addTokens = (raw: string, bucket: Set<string>): boolean => {
+    let added = false;
+    for (const t of raw.split(/[^a-z0-9]+/).filter((x) => x.length >= 3)) {
+      if (!GENERIC_PATH_STOPWORDS.has(t)) {
+        bucket.add(t);
+        added = true;
+      }
+      if (t.endsWith('s') && t.length >= 4) {
+        const sing = t.slice(0, -1);
+        if (!GENERIC_PATH_STOPWORDS.has(sing)) {
+          bucket.add(sing);
+          added = true;
+        }
+      }
+    }
+    return added;
+  };
+  const out = new Set<string>([clean]);
+  if (!addTokens(lastNoExt, out)) {
+    for (let i = segs.length - 2; i >= 0; i--) {
+      if (addTokens(segs[i]!, out)) break;
+    }
+  }
+  return Array.from(out);
+}
+
 export function matchEntryAgainstTargets(
   entry: SpecIndexEntry,
   queryPaths: string[],
@@ -201,18 +246,26 @@ export function matchEntryAgainstTargets(
     }
   }
 
+  const keywordTokens = new Set<string>();
+  for (const t of normalizedTargets) {
+    const toks = exactOwnedTargets?.has(t) ? tokenizeTargetPathLeafOnly(t) : tokenizeTargetPath(t);
+    for (const tok of toks) keywordTokens.add(tok);
+  }
+
   const capRawParts = capNorm.split(/[-./:]+/).filter(Boolean);
   const capParts = capRawParts.filter((p) => p.length >= 3 && !GENERIC_PATH_STOPWORDS.has(p));
   for (const cp of capParts) {
-    if (!targetTokens.has(cp)) continue;
+    if (!keywordTokens.has(cp)) continue;
     if (isBlockedByCompetingSibling(capNorm, capRawParts, cp, rawPathSegments)) continue;
     return `module match ("${cp}")`;
   }
 
   const kwSet = new Set(entry.keywords.map((k) => k.toLowerCase()));
-  for (const tok of targetTokens) {
+  for (const tok of keywordTokens) {
     if (!kwSet.has(tok) || GENERIC_PATH_STOPWORDS.has(tok)) continue;
-    if (isBlockedByCompetingSibling(capNorm, capRawParts, tok, rawPathSegments)) continue;
+    if (!tok.includes('/') && isBlockedByCompetingSibling(capNorm, capRawParts, tok, rawPathSegments)) {
+      continue;
+    }
     return `spec keyword ("${tok}")`;
   }
 

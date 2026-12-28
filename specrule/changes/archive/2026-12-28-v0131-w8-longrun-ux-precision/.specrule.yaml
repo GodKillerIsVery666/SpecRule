@@ -1,0 +1,33 @@
+id: v0131-w8-longrun-ux-precision
+title: V0131 W8 Longrun Ux Precision
+mode: full
+phase: archive
+createdAt: 2026-12-28T10:42:18.076Z
+updatedAt: 2026-12-28T10:59:46.201Z
+baseSha: ba628999ec98d894d1f8b2d9cd6d178ae46cea12
+baseTree: 432f8e7e8ad6510e6377910c810d1b90dd71c106
+verifiedAt: 2026-12-28T10:59:22.191Z
+verifiedFingerprint: 9a03a70e5ae37772
+verifiedArtifactsFingerprint: fe631368941ed8ce
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T10:49:52.401Z
+  prodFingerprintAtRed: 01a23cce1a40b764
+  testFiles:
+    - tests/v0131-w8-longrun-ux-precision.test.ts
+  failedCount: 4
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 9a03a70e5ae37772
+  artifactsFingerprint: fe631368941ed8ce
+  updatedAt: 2026-12-28T10:59:44.272Z
+  notes: "Wave 8 (v118 4-model consensus + Helium R1/R2 GO): W8-01 monorepo
+    path/MIME radar precision, W8-02 multiset+bounded-skeleton baseline shim
+    conservation & compound-import block, W8-03 MCP
+    specrule_new/TASKS_INCOMPLETE guidance, W8-04 RENAMED syntax error guidance.
+    106/106 suites green, max 694L (0 soft warnings), 0 cycles."

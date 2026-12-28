@@ -29,6 +29,11 @@ export interface TestBlockSnapshot {
   normalizedLines?: string[];
 }
 
+export interface TopLevelShadowEntry {
+  reason: string;
+  statement: string;
+}
+
 export interface RedTestFileSnapshot {
   relPath: string;
   sha256: string;
@@ -37,6 +42,7 @@ export interface RedTestFileSnapshot {
   importStatements?: string[];
   importedIdentifiers?: string[];
   outsideSkeleton?: string;
+  baselineTopLevelShadowEntries?: TopLevelShadowEntry[];
 }
 
 export interface RedReceipt {

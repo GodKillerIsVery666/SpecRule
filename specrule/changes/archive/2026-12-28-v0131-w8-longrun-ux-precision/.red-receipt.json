@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "changeId": "v0131-w8-longrun-ux-precision",
+  "recordedAt": "2026-12-28T10:49:52.401Z",
+  "command": "npx vitest run tests/v0131-w8-longrun-ux-precision.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "01a23cce1a40b764",
+  "baseShaAtRed": "ba628999ec98d894d1f8b2d9cd6d178ae46cea12",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0131-w8-longrun-ux-precision.test.ts:\u001b[2m310:48\u001b[22m\u001b[39m\n    \u001b[90m308|\u001b[39m       'RENAMED Requirements section contains unparseable content at li…\n    \u001b[90m309|\u001b[39m     )\u001b[33m;\u001b[39m\n    \u001b[90m310|\u001b[39m     expect(badParsed.renameErrors[0]?.message).toContain('## MODIFIED …\n    \u001b[90m   |\u001b[39m                                                \u001b[31m^\u001b[39m\n    \u001b[90m311|\u001b[39m     \u001b[34mexpect\u001b[39m(badParsed\u001b[33m.\u001b[39mrenameErrors[\u001b[34m0\u001b[39m]\u001b[33m?.\u001b[39mmessage)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'- FROM:'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m312|\u001b[39m     \u001b[34mexpect\u001b[39m(badParsed\u001b[33m.\u001b[39mrenameErrors[\u001b[34m0\u001b[39m]\u001b[33m?.\u001b[39mmessage)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'- TO:'\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 18:49:49\n\u001b[2m   Duration \u001b[22m 2.53s\u001b[2m (tests 63%, transform 20%, import 16%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0131-w8-longrun-ux-precision.test.ts",
+      "sha256": "23c9ea73e098ad28e696b8b9ae353a4f10b08fea7fe683fa7ccd292b2bcf8091",
+      "assertionCount": 44,
+      "blocks": [
+        {
+          "id": "[S1] filters monorepo container path noise, ignores MIME tokens, preserves index-parent & cross-domain recall",
+          "normalizedBody": "it('[S1] filters monorepo container path noise, ignores MIME tokens, preserves index-parent & cross-domain recall', () => { const authSpec = [ '# Specification: auth-security', '## Requirements', '### Requirement: Token signing', 'Signs tokens in `packages/admin-api/src/auth.ts` and `crates/limiter-core/src/auth.rs`, returning `application/json` and `text/csv`.', '#### Scenario [S1]: valid', '- **WHEN** valid', '- **THEN** signed', '### Invariant: Constant-time digest comparison' ].join('\\n'); const extracted = extractInvariantsAndKeywords('auth-security', authSpec); expect(extracted.keywords).not.toContain('packages'); expect(extracted.keywords).not.toContain('crates'); expect(extracted.keywords).not.toContain('admin'); expect(extracted.keywords).not.toContain('api'); expect(extracted.keywords).not.toContain('limiter'); expect(extracted.keywords).not.toContain('application'); expect(extracted.keywords).not.toContain('application/json'); expect(extracted.keywords).toContain('auth'); const indexParentSpec = [ '# Specification: identity-hub', '## Requirements', '### Requirement: Entry export', 'Entrypoint lives at `packages/oauth/src/index.ts`.', '#### Scenario [S1]: exports', '- **WHEN** imported', '- **THEN** ready' ].join('\\n'); const idxExtracted = extractInvariantsAndKeywords('identity-hub', indexParentSpec); expect(idxExtracted.keywords).toContain('oauth'); expect(idxExtracted.keywords).not.toContain('packages'); const repo = makeTempRepo('sr-w8-s1-'); fs.mkdirSync(path.join(repo, 'packages', 'admin-api', 'src'), { recursive: true }); fs.mkdirSync(path.join(repo, 'crates', 'limiter-core', 'src', 'policies'), { recursive: true }); fs.writeFileSync(path.join(repo, 'packages', 'admin-api', 'src', 'auth.ts'), 'export const sign = () => 1;\\n'); fs.writeFileSync(path.join(repo, 'packages', 'admin-api', 'src', 'reporting.ts'), 'export const renderCsv = () => \"\";\\n'); fs.writeFileSync(path.join(repo, 'packages', 'admin-api', 'src', 'unowned.ts'), 'export const helper = () => 2;\\n'); fs.writeFileSync(path.join(repo, 'crates', 'limiter-core', 'src', 'policies', 'fixed_window.rs'), 'pub fn rem() -> u64 { 0 }\\n'); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'seed'], { cwd: repo, stdio: 'ignore' }); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'auth-security'), { recursive: true }); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'billing-reporting'), { recursive: true }); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'audit-consumer'), { recursive: true }); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'rate-windows'), { recursive: true }); fs.writeFileSync(path.join(repo, 'specrule', 'specs', 'auth-security', 'spec.md'), authSpec, 'utf8'); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'billing-reporting', 'spec.md'), '# Specification: billing-reporting\\n## Requirements\\n### Requirement: CSV export\\nTouches `packages/admin-api/src/reporting.ts`.\\n#### Scenario [S1]: csv\\n- **WHEN** export\\n- **THEN** safe\\n### Invariant: Integer-only billing\\n', 'utf8' ); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'audit-consumer', 'spec.md'), '# Specification: audit-consumer\\n## Requirements\\n### Requirement: Downstream audit\\nConsumes `packages/admin-api/src/reporting.ts` CSV output.\\n#### Scenario [S1]: audit\\n- **WHEN** exported\\n- **THEN** logged\\n### Invariant: Audit trail intact\\n', 'utf8' ); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'rate-windows', 'spec.md'), '# Specification: rate-windows\\n## Requirements\\n### Requirement: Fixed window\\nImplemented in `crates/limiter-core/src/policies/fixed_window.rs`.\\n#### Scenario [S1]: window\\n- **WHEN** check\\n- **THEN** u64\\n### Invariant: No floats\\n', 'utf8' ); updateSpecIndex(repo, { changeId: 'seed-w8', summary: 'seed', capabilities: ['auth-security', 'billing-reporting', 'audit-consumer', 'rate-windows'] }); const idxPath = path.join(repo, 'specrule', 'spec-index.json'); const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8')); idx.capabilities['auth-security'].paths = ['packages/admin-api/src/auth.ts']; idx.capabilities['auth-security'].dirPrefixes = ['packages/admin-api/src/']; idx.capabilities['auth-security'].keywords = Array.from( new Set([...idx.capabilities['auth-security'].keywords, 'packages', 'admin', 'api', 'crates']) ); idx.capabilities['billing-reporting'].paths = ['packages/admin-api/src/reporting.ts']; idx.capabilities['billing-reporting'].dirPrefixes = ['packages/admin-api/src/']; idx.capabilities['rate-windows'].paths = ['crates/limiter-core/src/policies/fixed_window.rs']; fs.writeFileSync(idxPath, JSON.stringify(idx, null, 2), 'utf8'); const repCtx = querySpecContext(repo, ['packages/admin-api/src/reporting.ts']); const repCaps = repCtx.matchedSpecs.map((m) => m.capability).sort(); expect(repCaps).toContain('billing-reporting'); expect(repCaps).toContain('audit-consumer'); expect(repCaps).not.toContain('auth-security'); const rsCtx = querySpecContext(repo, ['crates/limiter-core/src/policies/fixed_window.rs']); expect(rsCtx.matchedSpecs.map((m) => m.capability)).toEqual(['rate-windows']); createChange(repo, { id: 'rep-tweak', mode: 'full', capability: 'billing-reporting', noTasks: true }); const warnings = findUncoveredSpecWarnings(repo, 'rep-tweak', ['packages/admin-api/src/reporting.ts']); expect(warnings.some((w) => w.includes('auth-security'))).toBe(false); expect(warnings.some((w) => w.includes('audit-consumer'))).toBe(true); const mixedCtx = querySpecContext(repo, [ 'packages/admin-api/src/reporting.ts', 'packages/admin-api/src/unowned.ts' ]); expect(mixedCtx.matchedSpecs.map((m) => m.capability)).toContain('auth-security'); })",
+          "assertionTokens": [
+            "expect(extracted.keywords).not.toContain('packages')",
+            "expect(extracted.keywords).not.toContain('crates')",
+            "expect(extracted.keywords).not.toContain('admin')",
+            "expect(extracted.keywords).not.toContain('api')",
+            "expect(extracted.keywords).not.toContain('limiter')",
+            "expect(extracted.keywords).not.toContain('application')",
+            "expect(extracted.keywords).not.toContain('application/json')",
+            "expect(extracted.keywords).toContain('auth')",
+            "expect(idxExtracted.keywords).toContain('oauth')",
+            "expect(idxExtracted.keywords).not.toContain('packages')",
+            "expect(repCaps).toContain('billing-reporting')",
+            "expect(repCaps).toContain('audit-consumer')",
+            "expect(repCaps).not.toContain('auth-security')",
+            "expect(rsCtx.matchedSpecs.map((m) => m.capability)).toEqual(['rate-windows'])",
+            "expect(warnings.some((w) => w.includes('auth-security'))).toBe(false)",
+            "expect(warnings.some((w) => w.includes('audit-consumer'))).toBe(true)",
+            "expect(mixedCtx.matchedSpecs.map((m) => m.capability)).toContain('auth-security')"
+          ],
+          "headerContext": "it('[S1] filters monorepo container path noise, ignores MIME tokens, preserves index-parent & cross-domain recall', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] allows pre-existing node:test test.each shim on additive GREEN edits while blocking duplicate/new/tampered shadowing",
+          "normalizedBody": "it('[S2] allows pre-existing node:test test.each shim on additive GREEN edits while blocking duplicate/new/tampered shadowing', async () => { const repo = makeTempRepo('sr-w8-s2-'); fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); fs.mkdirSync(path.join(repo, 'tests'), { recursive: true }); fs.writeFileSync(path.join(repo, 'src', 'csv.mjs'), 'export function clean(s) { return s; }\\n', 'utf8'); const shimTestRed = [ \"import { test as nodeTest } from 'node:test';\", \"import assert from 'node:assert/strict';\", \"import { clean } from '../src/csv.mjs';\", '', 'const test = nodeTest;', 'test.each = (rows) => (name, fn) => {', ' for (const row of rows) nodeTest(`${name} :: ${row.name}`, () => fn(row));', '};', '', \"test('[S1] strips backticks', () => {\", \" assert.equal(clean('a`b'), 'ab');\", '});', '' ].join('\\n'); const testPath = path.join(repo, 'tests', 'shim.test.mjs'); fs.writeFileSync(testPath, shimTestRed, 'utf8'); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repo, stdio: 'ignore' }); createChange(repo, { id: 'shim-fix', mode: 'full', capability: 'csv', noTasks: true }); await recordRedReceipt(repo, 'shim-fix', { testCommand: 'node --test tests/shim.test.mjs' }); fs.writeFileSync( path.join(repo, 'src', 'csv.mjs'), \"export function clean(s) { return s.replace(/`/g, ''); }\\n\", 'utf8' ); const greenAdditive = [ shimTestRed, \"test('[S2] keeps normal text', () => {\", \" assert.equal(clean('hello'), 'hello');\", '});', '' ].join('\\n'); fs.writeFileSync(testPath, greenAdditive, 'utf8'); const okCheck = verifyRedReceiptAtGreen(repo, 'shim-fix'); expect(okCheck.valid, okCheck.reason).toBe(true); const duplicatedShadow = greenAdditive.replace( 'const test = nodeTest;', 'const test = nodeTest;\\nconst test2 = nodeTest;\\nassert.equal = () => {};' ); fs.writeFileSync(testPath, duplicatedShadow, 'utf8'); const dupCheck = verifyRedReceiptAtGreen(repo, 'shim-fix'); expect(dupCheck.valid).toBe(false); const modifiedShim = greenAdditive.replace('const test = nodeTest;', 'const test = () => {};'); fs.writeFileSync(testPath, modifiedShim, 'utf8'); const modCheck = verifyRedReceiptAtGreen(repo, 'shim-fix'); expect(modCheck.valid).toBe(false); fs.writeFileSync(testPath, greenAdditive, 'utf8'); const receiptPath = path.join(repo, 'specrule', 'changes', 'shim-fix', '.red-receipt.json'); const origReceipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8')); const legacyReceipt = structuredClone(origReceipt); delete legacyReceipt.testFiles[0].baselineTopLevelShadowEntries; fs.writeFileSync(receiptPath, JSON.stringify(legacyReceipt, null, 2), 'utf8'); expect(verifyRedReceiptAtGreen(repo, 'shim-fix').valid).toBe(false); const forgedReceipt = structuredClone(origReceipt); forgedReceipt.testFiles[0].baselineTopLevelShadowEntries = [ { reason: 'top-level monkey-patching of assertion helper', statement: 'assert.equal = () => {}' } ]; fs.writeFileSync(receiptPath, JSON.stringify(forgedReceipt, null, 2), 'utf8'); expect(verifyRedReceiptAtGreen(repo, 'shim-fix').valid).toBe(false); })",
+          "assertionTokens": [
+            "expect(okCheck.valid, okCheck.reason).toBe(true)",
+            "expect(dupCheck.valid).toBe(false)",
+            "expect(modCheck.valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(repo, 'shim-fix').valid).toBe(false)",
+            "expect(verifyRedReceiptAtGreen(repo, 'shim-fix').valid).toBe(false)"
+          ],
+          "headerContext": "it('[S2] allows pre-existing node:test test.each shim on additive GREEN edits while blocking duplicate/new/tampered shadowing', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] preserves specrule_new noTasks contract while guiding tasks.md checklist and TASKS_INCOMPLETE next step",
+          "normalizedBody": "it('[S3] preserves specrule_new noTasks contract while guiding tasks.md checklist and TASKS_INCOMPLETE next step', async () => { const newTool = MCP_TOOL_DEFINITIONS.find((t) => t.name === 'specrule_new'); expect(newTool).toBeDefined(); const noTasksDesc = String(newTool?.inputSchema.properties.noTasks?.description ?? ''); expect(noTasksDesc).toMatch(/noTasks:\\s*true|recommended:\\s*true/i); const repo = makeTempRepo('sr-w8-s3-'); const realRepo = fs.realpathSync.native(repo); const executor = new McpToolExecutor(realRepo); const cwdRes = { effectiveCwd: realRepo, anchorBaseReal: realRepo }; const fullDefault = await executor.executeGovernedWrite( 'specrule_new', { id: 'mcp-full-tasks', mode: 'full', capability: 'core' }, cwdRes, 'req-1' ); expect(fullDefault.isError).toBe(false); expect(fs.existsSync(path.join(repo, 'specrule', 'changes', 'mcp-full-tasks', 'tasks.md'))).toBe(true); expect(String(fullDefault.structuredContent.next ?? '')).toMatch(/tasks\\.md/i); expect(String(fullDefault.structuredContent.next ?? '')).toMatch(/noTasks:\\s*true/i); const fullLean = await executor.executeGovernedWrite( 'specrule_new', { id: 'mcp-full-lean', mode: 'full', capability: 'core', noTasks: true }, cwdRes, 'req-2' ); expect(fullLean.isError).toBe(false); expect(fs.existsSync(path.join(repo, 'specrule', 'changes', 'mcp-full-lean', 'tasks.md'))).toBe(false); expect(String(fullLean.structuredContent.next ?? '')).not.toMatch(/tasks\\.md/i); const quickRes = await executor.executeGovernedWrite( 'specrule_new', { id: 'mcp-quick', mode: 'quick' }, cwdRes, 'req-3' ); expect(quickRes.isError).toBe(false); expect(String(quickRes.structuredContent.next ?? '')).not.toMatch(/tasks\\.md/i); const incompleteNext = extractCliNextStep( { changeId: 'mcp-full-tasks' }, 'TASKS_INCOMPLETE', 'TASKS_INCOMPLETE:0/1 — Check off remaining items in tasks.md' ); expect(incompleteNext).toBeTruthy(); expect(incompleteNext).toMatch(/tasks\\.md/i); expect(incompleteNext).toMatch(/specrule_finish/i); })",
+          "assertionTokens": [
+            "expect(newTool).toBeDefined()",
+            "expect(noTasksDesc).toMatch(/noTasks:\\s*true|recommended:\\s*true/i)",
+            "expect(fullDefault.isError).toBe(false)",
+            "expect(fs.existsSync(path.join(repo, 'specrule', 'changes', 'mcp-full-tasks', 'tasks.md'))).toBe(true)",
+            "expect(String(fullDefault.structuredContent.next ?? '')).toMatch(/tasks\\.md/i)",
+            "expect(String(fullDefault.structuredContent.next ?? '')).toMatch(/noTasks:\\s*true/i)",
+            "expect(fullLean.isError).toBe(false)",
+            "expect(fs.existsSync(path.join(repo, 'specrule', 'changes', 'mcp-full-lean', 'tasks.md'))).toBe(false)",
+            "expect(String(fullLean.structuredContent.next ?? '')).not.toMatch(/tasks\\.md/i)",
+            "expect(quickRes.isError).toBe(false)",
+            "expect(String(quickRes.structuredContent.next ?? '')).not.toMatch(/tasks\\.md/i)",
+            "expect(incompleteNext).toBeTruthy()",
+            "expect(incompleteNext).toMatch(/tasks\\.md/i)",
+            "expect(incompleteNext).toMatch(/specrule_finish/i)"
+          ],
+          "headerContext": "it('[S3] preserves specrule_new noTasks contract while guiding tasks.md checklist and TASKS_INCOMPLETE next step', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] emits clear RENAMED syntax & MODIFIED boundary guidance while preserving valid RENAMED parsing",
+          "normalizedBody": "it('[S4] emits clear RENAMED syntax & MODIFIED boundary guidance while preserving valid RENAMED parsing', () => { const badDelta = [ '# Delta', '## RENAMED Requirements', '### Requirement: Old Name', 'Body text not allowed here.', '#### Scenario [S1]: bad', '- **WHEN** x', '- **THEN** y' ].join('\\n'); const badParsed = parseDeltaSpec(badDelta); expect(badParsed.renameErrors.length).toBeGreaterThan(0); expect(badParsed.renameErrors[0]?.message).toContain( 'RENAMED Requirements section contains unparseable content at line' ); expect(badParsed.renameErrors[0]?.message).toContain('## MODIFIED Requirements'); expect(badParsed.renameErrors[0]?.message).toContain('- FROM:'); expect(badParsed.renameErrors[0]?.message).toContain('- TO:'); const goodDelta = [ '# Delta', '## RENAMED Requirements', '<!-- rename only -->', '- FROM: ### Requirement: Old Name', '- TO: ### Requirement: New Name', '### Invariant: Preserve naming stability' ].join('\\n'); const goodParsed = parseDeltaSpec(goodDelta); expect(goodParsed.renameErrors ?? []).toEqual([]); expect(goodParsed.renamed).toEqual([{ from: 'Old Name', to: 'New Name', line: 4 }]); expect(goodParsed.invariants.length).toBe(1); })",
+          "assertionTokens": [
+            "expect(badParsed.renameErrors.length).toBeGreaterThan(0)",
+            "expect(badParsed.renameErrors[0]?.message).toContain( 'RENAMED Requirements section contains unparseable content at line' )",
+            "expect(badParsed.renameErrors[0]?.message).toContain('## MODIFIED Requirements')",
+            "expect(badParsed.renameErrors[0]?.message).toContain('- FROM:')",
+            "expect(badParsed.renameErrors[0]?.message).toContain('- TO:')",
+            "expect(goodParsed.renameErrors ?? []).toEqual([])",
+            "expect(goodParsed.renamed).toEqual([{ from: 'Old Name', to: 'New Name', line: 4 }])",
+            "expect(goodParsed.invariants.length).toBe(1)"
+          ],
+          "headerContext": "it('[S4] emits clear RENAMED syntax & MODIFIED boundary guidance while preserving valid RENAMED parsing', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { createChange } from '../src/core/change-manager.js'",
+        "import { saveConfig, DEFAULT_CONFIG } from '../src/core/config.js'",
+        "import { extractCliNextStep } from '../src/core/mcp/cli-error-extract.js'",
+        "import { McpToolExecutor } from '../src/core/mcp/executor.js'",
+        "import { MCP_TOOL_DEFINITIONS } from '../src/core/mcp/tools.js'",
+        "import { recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js'",
+        "import { extractInvariantsAndKeywords } from '../src/core/spec-index/helpers.js'",
+        "import { findUncoveredSpecWarnings, querySpecContext, updateSpecIndex } from '../src/core/spec-index.js'",
+        "import { parseDeltaSpec } from '../src/core/spec-parser.js'"
+      ],
+      "importedIdentifiers": [
+        "DEFAULT_CONFIG",
+        "MCP_TOOL_DEFINITIONS",
+        "McpToolExecutor",
+        "afterEach",
+        "createChange",
+        "describe",
+        "execFileSync",
+        "expect",
+        "extractCliNextStep",
+        "extractInvariantsAndKeywords",
+        "findUncoveredSpecWarnings",
+        "fs",
+        "it",
+        "os",
+        "parseDeltaSpec",
+        "path",
+        "querySpecContext",
+        "recordRedReceipt",
+        "saveConfig",
+        "updateSpecIndex",
+        "verifyRedReceiptAtGreen"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { createChange } from '../src/core/change-manager.js' import { saveConfig, DEFAULT_CONFIG } from '../src/core/config.js' import { extractCliNextStep } from '../src/core/mcp/cli-error-extract.js' import { McpToolExecutor } from '../src/core/mcp/executor.js' import { MCP_TOOL_DEFINITIONS } from '../src/core/mcp/tools.js' import { recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js' import { extractInvariantsAndKeywords } from '../src/core/spec-index/helpers.js' import { findUncoveredSpecWarnings, querySpecContext, updateSpecIndex } from '../src/core/spec-index.js' import { parseDeltaSpec } from '../src/core/spec-parser.js' const tmpDirs: string[] = [] function makeTempRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)) tmpDirs.push(dir) execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' }) fs.mkdirSync(path.join(dir, 'specrule', 'specs'), { recursive: true }) fs.mkdirSync(path.join(dir, 'specrule', 'changes'), { recursive: true }) saveConfig(dir, { ...DEFAULT_CONFIG, language: 'en', verification: { ...DEFAULT_CONFIG.verification, testCommand: 'node --test tests/shim.test.mjs' } }) return dir } afterEach(() => { for (const dir of tmpDirs.splice(0)) { fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.13.1 Wave 8 — Ultra-Long-Horizon UX & Precision Fixes', () => { <<SR_BLOCK:[S1] filters monorepo container path noise, ignores MIME tokens, preserves index-parent & cross-domain recall>> <<SR_BLOCK:[S2] allows pre-existing node:test test.each shim on additive GREEN edits while blocking duplicate/new/tampered shadowing>> <<SR_BLOCK:[S3] preserves specrule_new noTasks contract while guiding tasks.md checklist and TASKS_INCOMPLETE next step>> <<SR_BLOCK:[S4] emits clear RENAMED syntax & MODIFIED boundary guidance while preserving valid RENAMED parsing>> })"
+    }
+  ]
+}

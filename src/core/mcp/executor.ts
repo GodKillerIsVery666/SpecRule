@@ -423,7 +423,7 @@ export class McpToolExecutor {
     return new Promise<McpToolExecutionResult>((resolve) => {
       const job: PendingWriteJob = {
         reqKey,
-        run: () => this.runIsolatedCli(cliArgs, projectRoot, reqKey),
+        run: () => this.runIsolatedCli(toolName, cliArgs, projectRoot, reqKey),
         resolve,
         settled: false,
         timer: setTimeout(() => {
@@ -443,6 +443,7 @@ export class McpToolExecutor {
   }
 
   private runIsolatedCli(
+    toolName: string,
     cliArgs: string[],
     projectRoot: string,
     reqKey: string | null
@@ -513,7 +514,18 @@ export class McpToolExecutor {
             );
             return;
           }
-          resolve(makeToolOk({ ok: true, ...parsed }));
+          const createdTasks =
+            toolName === 'specrule_new' &&
+            Array.isArray(parsed.createdFiles) &&
+            parsed.createdFiles.some(
+              (f) => typeof f === 'string' && f.replace(/\\/g, '/').endsWith('/tasks.md')
+            );
+          const payload: Record<string, unknown> = { ok: true, ...parsed };
+          if (createdTasks && !payload.next) {
+            payload.next =
+              'Check off items in tasks.md before running specrule_finish (or pass noTasks: true on future lean full changes to omit tasks.md).';
+          }
+          resolve(makeToolOk(payload));
           return;
         }
 

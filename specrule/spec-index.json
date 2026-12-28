@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T09:47:17.847Z",
+  "updatedAt": "2026-12-28T10:59:46.203Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -323,7 +323,10 @@
         "src/core/probe-runner/runner-detect.ts",
         "src/core/protocol.ts",
         "src/core/red-receipt/assertion-scan.ts",
+        "src/core/red-receipt/conservation.ts",
         "src/core/red-receipt/output-classifier.ts",
+        "src/core/red-receipt/skeleton-guard.ts",
+        "src/core/red-receipt/types.ts",
         "src/core/review-planner/risk-rules.ts",
         "src/core/review-planner/workspace-diff.ts",
         "src/core/safe-path.ts",
@@ -376,7 +379,11 @@
         "src/i18n/"
       ],
       "aliases": [
+        "apps/web/main.ts",
+        "packages/admin-api/src/auth.ts",
+        "packages/admin-api/src/reporting.ts",
         "packages/alpha/src/index.mjs",
+        "packages/auth/src/index.ts",
         "src/cache/tokenCache.ts",
         "src/calc.py",
         "src/utils/tokenizer.ts",
@@ -403,11 +410,7 @@
         "src/billing/calc.ts",
         "src/dist/helper.ts",
         "src/mod-a/a.ts",
-        "src/mod-b/b.ts",
-        "src/ok.ts",
-        "src/orders.mjs",
-        "src/other/foo.mjs",
-        "src/payments/calc.ts"
+        "src/mod-b/b.ts"
       ],
       "invariants": [
         "确定性安全门禁与用户正文不可逆保护",
@@ -420,7 +423,8 @@
         "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。",
         "活规范雷达按护栏作用域命中只读共享库或全局 `specrule-forbid` 时，绝不得向未命中且非生产文件泄漏无关护栏，且只读外部共享库绝不得触发误报 `UNCOVERED_SPEC_REQUIREMENT`；MCP 诊断展开绝不得越过脱敏边界或误把用户测试输出中的大写标识符当作 SpecRule 错误码。",
         "`buildEffectiveEntries` 绝不得仅凭 `fs.existsSync` 放行软链、目录联接（junction）、隐藏目录或穿越键对应的陈旧 `spec-index.json` 缓存条目；MCP 脱敏器绝不得在 `Bearer` Base64 token 后残留 `=` 填充或在 `failedCmd.label` 中泄漏 ANSI/路径/凭据。",
-        "零误杀、零安全降级与长程大仓稳定性不变量: 正则字面量跳过、多语言探针按栈分流、批量 `git cat-file`、活跃域优先注入、共享目录 `dirPrefixes` 精确消歧与 `--ignore-cr-at-eol` 均 MUST NOT 放行任何真实高危代码、违例护栏、未授权同栈命令或缺失的红灯断言。"
+        "零误杀、零安全降级与长程大仓稳定性不变量: 正则字面量跳过、多语言探针按栈分流、批量 `git cat-file`、活跃域优先注入、共享目录 `dirPrefixes` 精确消歧与 `--ignore-cr-at-eol` 均 MUST NOT 放行任何真实高危代码、违例护栏、未授权同栈命令或缺失的红灯断言。",
+        "Wave 8 精准度与交互修补不得削弱既有安全门禁与公开契约: 绝不得因 Monorepo 去噪漏检真实跨域契约引用、符号引用或护栏作用域；绝不得因基线测试垫片放行引入多重集重复声明或篡改收据白名单绕过；绝不得擅自翻转 `specrule_new` 的 `noTasks` 默认契约。"
       ],
       "keywords": [
         "actionable",
@@ -451,10 +455,6 @@
         "continuity",
         "counting",
         "crlf",
-        "cwd",
-        "deep",
-        "deferrals",
-        "delta",
         "engine",
         "src/core/delta-merger.ts",
         "src/core/managed-block.ts",
@@ -512,6 +512,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0131-w8-longrun-ux-precision.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v040-features.test.ts",
           "baselineTestCount": 5,
           "counterVersion": 2
@@ -554,6 +559,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0131-w8-longrun-ux-precision",
+          "summary": "V0131 W8 Longrun Ux Precision",
+          "updatedAt": "2026-12-28T10:59:46.203Z"
+        },
+        {
           "changeId": "v0131-w7-longrun-perf-precision-polyglot-fixes",
           "summary": "V0131 W7 Longrun Perf Precision Polyglot Fixes",
           "updatedAt": "2026-12-28T09:47:17.847Z"
@@ -562,14 +572,9 @@
           "changeId": "v0131-p2-symlink-and-scrub-fixes",
           "summary": "Evict symlinked living specs from index cache and tighten MCP error scrubbing",
           "updatedAt": "2026-12-28T01:25:27.999Z"
-        },
-        {
-          "changeId": "v0130-c2-round2-crucible-fixes",
-          "summary": "Fix Round-2 crucible guardrail radar and MCP diagnostics",
-          "updatedAt": "2026-12-25T08:02:19.914Z"
         }
       ],
-      "updatedAt": "2026-12-28T09:47:17.847Z"
+      "updatedAt": "2026-12-28T10:59:46.203Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

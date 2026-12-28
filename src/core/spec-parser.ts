@@ -536,7 +536,7 @@ function parseRenamePairsDetailed(
   for (const bad of unparsedLines) {
     errors.push({
       line: bad.line,
-      message: `RENAMED Requirements section contains unparseable content at line ${bad.line}: "${bad.text.slice(0, 80)}". Expected "- FROM: <old name>" followed by "- TO: <new name>".`
+      message: `RENAMED Requirements section contains unparseable content at line ${bad.line}: "${bad.text.slice(0, 80)}". Expected "- FROM: <old name>" followed by "- TO: <new name>" (e.g. "- FROM: ### Requirement: Old Name" / "- TO: ### Requirement: New Name"; do not put requirement headings, body text, or "#### Scenario:" inside RENAMED — place body updates under "## MODIFIED Requirements").`
     });
   }
 

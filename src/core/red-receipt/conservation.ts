@@ -19,6 +19,7 @@ import { extractImportMetadata } from './import-lexer.js';
 import { isBareSourceOrTestFileToken } from './js-python-specializers.js';
 import { classifyRedOutput } from './output-classifier.js';
 import {
+  collectTopLevelShadowingViolations,
   computeOutsideSkeleton,
   DISALLOWED_JAVA_NEW_TEST_RE,
   DISALLOWED_NEW_TEST_BLOCK_RE,
@@ -108,6 +109,11 @@ export async function recordRedReceipt(
     const scanOpts = { extraAssertionPatterns, filePath: rel };
     const blocks = extractTestBlocks(content, scanOpts);
     const redBlockIds = new Set(blocks.map((b) => b.id));
+    const baselineShadow = collectTopLevelShadowingViolations(
+      content,
+      importMeta.importedIdentifiers,
+      importMeta.importStatements
+    );
     testFiles.push({
       relPath: rel,
       sha256: sha256(content),
@@ -115,7 +121,8 @@ export async function recordRedReceipt(
       blocks,
       importStatements: importMeta.importStatements,
       importedIdentifiers: importMeta.importedIdentifiers,
-      outsideSkeleton: computeOutsideSkeleton(content, redBlockIds)
+      outsideSkeleton: computeOutsideSkeleton(content, redBlockIds),
+      ...(baselineShadow.length > 0 ? { baselineTopLevelShadowEntries: baselineShadow } : {})
     });
   }
 
@@ -326,6 +333,7 @@ export function verifyRedReceiptAtGreen(
       'context',
       'suite'
     ]);
+    let outsideSkeletonConserved = false;
     if (snap.outsideSkeleton !== undefined) {
       const nowOutsideSkeleton = computeOutsideSkeleton(currentContent, redBlockIds, {
         ignoreNewSafeImports: {
@@ -339,6 +347,8 @@ export function verifyRedReceiptAtGreen(
         droppedBlocks.push(
           `${snap.relPath} (outside-block structure, wrapper, decorator, or import altered)`
         );
+      } else {
+        outsideSkeletonConserved = true;
       }
     }
 
@@ -451,33 +461,23 @@ export function verifyRedReceiptAtGreen(
               break;
             }
           }
-          // Helper: extract bare target identifiers from a Python assignment/unpacking target expression
-          // (handles `(SECRET, y)`, `[SECRET, y]`, `*SECRET, y`, ignoring dotted `.attr` and subscript `[idx]`).
           const findDeclaredTargetInLhs = (lhsExpr: string): string | null => {
-            const cleaned = lhsExpr.replace(/\.[A-Za-z_][\w]*/g, ' ').replace(/\[[^\]]*\]/g, (m) => {
-              // Keep list-unpacking `[a, b]` while dropping subscript `arr[i]`
-              return /^\[/.test(m) ? m : ' ';
-            });
             // Strip subscript `ident[...]` ONLY when preceded by an identifier (preserves `[SECRET, y]`)
             let noSubscripts = '';
-            let i = 0;
-            while (i < lhsExpr.length) {
+            for (let i = 0; i < lhsExpr.length; i++) {
               const ch = lhsExpr[i]!;
               if (ch === '[' && i > 0 && /[\w)\]]/.test(lhsExpr[i - 1]!)) {
                 let d = 1;
-                i++;
-                while (i < lhsExpr.length && d > 0) {
+                while (++i < lhsExpr.length && d > 0) {
                   if (lhsExpr[i] === '[') d++;
                   else if (lhsExpr[i] === ']') d--;
-                  i++;
                 }
+                i--;
                 continue;
               }
               noSubscripts += ch;
-              i++;
             }
             const bareOnly = noSubscripts.replace(/\.[A-Za-z_][\w]*/g, ' ');
-            void cleaned;
             for (const tm of bareOnly.matchAll(/\b([A-Za-z_][\w]*)\b/g)) {
               if (declaredOuter.has(tm[1]!)) return tm[1]!;
             }
@@ -594,7 +594,9 @@ export function verifyRedReceiptAtGreen(
       const shadowViolation = hasTopLevelShadowingOrRebinding(
         currentContent,
         snap.importedIdentifiers ?? [],
-        snap.importStatements
+        snap.importStatements,
+        outsideSkeletonConserved ? snap.baselineTopLevelShadowEntries : undefined,
+        outsideSkeletonConserved ? snap.outsideSkeleton : undefined
       );
       if (shadowViolation) {
         fileTampered = true;

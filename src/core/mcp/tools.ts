@@ -103,7 +103,11 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         mode: { type: 'string', enum: ['quick', 'full'], description: 'Workflow mode (quick or full).' },
         capability: { type: 'string', description: 'Target living spec capability name (full mode).' },
         title: { type: 'string', description: 'Optional human-readable title.' },
-        noTasks: { type: 'boolean', description: 'Omit optional tasks.md scaffold in full mode.' },
+        noTasks: {
+          type: 'boolean',
+          description:
+            'Omit optional tasks.md scaffold in full mode (recommended: true for lean full changes; when omitted/false, check off tasks.md before specrule_finish).'
+        },
         touch: { type: 'array', items: { type: 'string' }, description: 'Optional write-set globs for worktree conflict checks.' },
         cwd: CWD_PROP
       },

@@ -1,7 +1,6 @@
 import {
   findMatchingBraceEnd,
-  findMatchingParenEnd,
-  stripCommentsPreservingLiterals
+  findMatchingParenEnd
 } from '../lexer.js';
 import { stripStringsForAssertionScan } from './assertion-scan.js';
 import { locateLiveTestBlockSpans } from './block-extract.js';
@@ -16,7 +15,7 @@ import {
   IMPORT_LINE_RE,
   maskCommentsPreservingOffsets
 } from './import-lexer.js';
-import type { TestBlockSnapshot } from './types.js';
+import type { TestBlockSnapshot, TopLevelShadowEntry } from './types.js';
 
 export { DISALLOWED_HELPER_BODY_RE };
 
@@ -218,7 +217,11 @@ export function computeOutsideSkeleton(
     if (!line || line === ';') continue;
     if (options.ignoreNewSafeImports && IMPORT_LINE_RE.test(line)) {
       const noSemi = line.replace(/;$/, '');
-      if (!options.ignoreNewSafeImports.origImports.has(noSemi)) {
+      const isSingleStatement =
+        style === 'python'
+          ? !stripStringsForAssertionScan(noSemi, 'python', true).includes(';')
+          : splitTopLevelStatements(noSemi).length === 1;
+      if (isSingleStatement && !options.ignoreNewSafeImports.origImports.has(noSemi)) {
         const isDangerousJvmImport = /\bjava\.lang\.(?:System|Runtime|ProcessBuilder)\b/.test(noSemi);
         const meta = extractImportMetadata(line);
         const collides = meta.importedIdentifiers.some((id) =>
@@ -344,18 +347,50 @@ function extractJsBoundNamesFromDecl(stmt: string): string[] {
   return names;
 }
 
-export function hasTopLevelShadowingOrRebinding(
-  currentContent: string,
+function normalizeForSkeletonCrossCheck(text: string, style: 'c-family' | 'python'): string {
+  // Mask string literals BEFORE stripping semicolons & collapsing whitespace so string content
+  // like `"assert.equal = () => {}"` can never match a forged baseline statement AND `; ` inside
+  // strings is never altered.
+  const noStrings = stripStringsForAssertionScan(text, style, true);
+  return noStrings.replace(/;(?=\s|$)/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function countBoundedSkeletonOccurrences(haystack: string, needle: string): number {
+  if (!needle) return 0;
+  const startsWithIdent = /^[\w$]/.test(needle);
+  const endsWithIdent = /[\w$]$/.test(needle);
+  let count = 0;
+  let pos = 0;
+  while (pos <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, pos);
+    if (idx === -1) break;
+    const prev = idx > 0 ? haystack[idx - 1]! : '';
+    const next = idx + needle.length < haystack.length ? haystack[idx + needle.length]! : '';
+    const leftOk = !startsWithIdent || !/[\w$.]/.test(prev);
+    const rightOk = !endsWithIdent || !/[\w$]/.test(next);
+    if (leftOk && rightOk) {
+      count++;
+      pos = idx + needle.length;
+    } else {
+      pos = idx + 1;
+    }
+  }
+  return count;
+}
+
+export function collectTopLevelShadowingViolations(
+  content: string,
   protectedIds: string[],
   origImports: string[]
-): string | null {
+): TopLevelShadowEntry[] {
   const style: 'c-family' | 'python' = /^\s*(?:def\s+test_|import\s+pytest|import\s+unittest|from\s+[\w.]+\s+import\b)/m.test(
-    currentContent
+    content
   )
     ? 'python'
     : 'c-family';
-  const outsideBlocks = stripCommentsPreservingLiterals(
-    stripTestBlockSpans(currentContent),
+  // Use maskCommentsPreservingOffsets to match computeOutsideSkeleton comment normalization identically.
+  const outsideBlocks = maskCommentsPreservingOffsets(
+    stripTestBlockSpans(content),
     style
   );
   const origImportSet = new Set(origImports);
@@ -370,45 +405,124 @@ export function hasTopLevelShadowingOrRebinding(
     'suite'
   ]);
 
-  const statements = style === 'python' ? outsideBlocks.split('\n') : splitTopLevelStatements(outsideBlocks);
+  const violations: TopLevelShadowEntry[] = [];
+  const statements =
+    style === 'python'
+      ? outsideBlocks.split('\n').filter((l) => !/^[ \t]/.test(l))
+      : splitTopLevelStatements(outsideBlocks);
   for (const rawStmt of statements) {
     const line = rawStmt.trim().replace(/\s+/g, ' ');
     if (!line) continue;
     const noSemi = line.replace(/;$/, '');
     if (origImportSet.has(noSemi)) continue;
+    let matchedReason: string | null = null;
     // Check all JS var/let/const declarators (including destructuring `{ describe }`, `[describe]`, multi-decl `a=1, describe=...`)
     for (const bound of extractJsBoundNamesFromDecl(line)) {
       if (guarded.has(bound)) {
-        return `top-level redeclaration/shadowing of "${bound}"`;
+        matchedReason = `top-level redeclaration/shadowing of "${bound}"`;
+        break;
       }
     }
-    const jsDecl = line.match(
-      /^(?:export\s+)?(?:(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|class\s+([A-Za-z_$][\w$]*)\b)/
-    );
-    const declName = jsDecl?.[1] ?? jsDecl?.[2];
-    if (declName && guarded.has(declName)) {
-      return `top-level redeclaration/shadowing of "${declName}"`;
+    if (!matchedReason) {
+      const jsDecl = line.match(
+        /^(?:export\s+)?(?:(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|class\s+([A-Za-z_$][\w$]*)\b)/
+      );
+      const declName = jsDecl?.[1] ?? jsDecl?.[2];
+      if (declName && guarded.has(declName)) {
+        matchedReason = `top-level redeclaration/shadowing of "${declName}"`;
+      }
     }
-    const pyDecl = line.match(/^(?:(?:async\s+)?def|class)\s+([A-Za-z_]\w*)\b/);
-    if (pyDecl?.[1] && guarded.has(pyDecl[1])) {
-      return `top-level redefinition of "${pyDecl[1]}"`;
+    if (!matchedReason) {
+      const pyDecl = line.match(/^(?:(?:async\s+)?def|class)\s+([A-Za-z_]\w*)\b/);
+      if (pyDecl?.[1] && guarded.has(pyDecl[1])) {
+        matchedReason = `top-level redefinition of "${pyDecl[1]}"`;
+      }
     }
-    const bareAssign = line.match(
-      /^\(*\s*([A-Za-z_$][\w$]*)\s*\)*\s*(?:(?:\*\*|\/\/|<<|>>|>>>|\|\||&&|\?\?|[+\-*/%&|^@:])?=(?![=>])|\+\+|--)/
-    );
-    if (bareAssign?.[1] && guarded.has(bareAssign[1])) {
-      return `top-level reassignment of "${bareAssign[1]}"`;
+    if (!matchedReason) {
+      const bareAssign = line.match(
+        /^\(*\s*([A-Za-z_$][\w$]*)\s*\)*\s*(?:(?:\*\*|\/\/|<<|>>|>>>|\|\||&&|\?\?|[+\-*/%&|^@:])?=(?![=>])|\+\+|--)/
+      );
+      if (bareAssign?.[1] && guarded.has(bareAssign[1])) {
+        matchedReason = `top-level reassignment of "${bareAssign[1]}"`;
+      }
     }
-    const walrusMatch = line.match(/(?:^|[^\w.$])([A-Za-z_$][\w$]*)\s*:=/);
-    if (walrusMatch?.[1] && guarded.has(walrusMatch[1])) {
-      return `top-level walrus rebinding of "${walrusMatch[1]}"`;
+    if (!matchedReason) {
+      const walrusMatch = line.match(/(?:^|[^\w.$])([A-Za-z_$][\w$]*)\s*:=/);
+      if (walrusMatch?.[1] && guarded.has(walrusMatch[1])) {
+        matchedReason = `top-level walrus rebinding of "${walrusMatch[1]}"`;
+      }
     }
-    const propMock = line.match(
-      /^(?:assert|expect|test|it|describe|context|suite)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/
-    );
-    if (propMock) {
-      return `top-level monkey-patching of assertion helper`;
+    if (!matchedReason) {
+      const propMock = line.match(
+        /^(?:assert|expect|test|it|describe|context|suite)\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=(?!=)/
+      );
+      if (propMock) {
+        matchedReason = `top-level monkey-patching of assertion helper`;
+      }
     }
+    if (matchedReason) {
+      violations.push({ reason: matchedReason, statement: noSemi });
+    }
+  }
+  return violations;
+}
+
+export function hasTopLevelShadowingOrRebinding(
+  currentContent: string,
+  protectedIds: string[],
+  origImports: string[],
+  baselineEntries?: readonly TopLevelShadowEntry[],
+  outsideSkeleton?: string
+): string | null {
+  const violations = collectTopLevelShadowingViolations(currentContent, protectedIds, origImports);
+  if (violations.length === 0) return null;
+
+  const style: 'c-family' | 'python' = /^\s*(?:def\s+test_|import\s+pytest|import\s+unittest|from\s+[\w.]+\s+import\b)/m.test(
+    currentContent
+  )
+    ? 'python'
+    : 'c-family';
+
+  // Multiset consumption of pre-existing RED-time baseline statements (e.g. `const test = nodeTest; test.each = ...`),
+  // strictly cross-verified against string-masked bounded occurrences in the conserved `outsideSkeleton`
+  // AND capped by actual skeleton occurrence count so forged substring entries or duplicated receipt
+  // counts can NEVER amplify allowances.
+  const remaining = new Map<string, number>();
+  if (baselineEntries && baselineEntries.length > 0 && outsideSkeleton) {
+    const skelNorm = normalizeForSkeletonCrossCheck(outsideSkeleton, style);
+    const requestedByKey = new Map<string, { stmtNorm: string; count: number }>();
+    for (const entry of baselineEntries) {
+      if (!entry?.reason || !entry?.statement) continue;
+      const stmtNorm = normalizeForSkeletonCrossCheck(entry.statement, style);
+      if (!stmtNorm) continue;
+      const key = `${entry.reason}\0${entry.statement}`;
+      const prev = requestedByKey.get(key);
+      if (prev) prev.count++;
+      else requestedByKey.set(key, { stmtNorm, count: 1 });
+    }
+    const stmtBudgetCache = new Map<string, number>();
+    for (const [key, { stmtNorm, count }] of requestedByKey.entries()) {
+      let maxInSkel = stmtBudgetCache.get(stmtNorm);
+      if (maxInSkel === undefined) {
+        maxInSkel = countBoundedSkeletonOccurrences(skelNorm, stmtNorm);
+        stmtBudgetCache.set(stmtNorm, maxInSkel);
+      }
+      const allowed = Math.min(count, maxInSkel);
+      if (allowed > 0) {
+        remaining.set(key, allowed);
+        stmtBudgetCache.set(stmtNorm, maxInSkel - allowed);
+      }
+    }
+  }
+
+  for (const v of violations) {
+    const key = `${v.reason}\0${v.statement}`;
+    const left = remaining.get(key) ?? 0;
+    if (left > 0) {
+      remaining.set(key, left - 1);
+      continue;
+    }
+    return v.reason;
   }
   return null;
 }
