@@ -348,8 +348,38 @@ export function syncSpecStores(
   config: SpecRuleConfig
 ): SyncStoresResult {
   const configured = config.stores ?? [];
+  const srRoot = getSpecRuleRoot(projectRoot);
   const cacheRoot = getStoresCacheRoot(projectRoot);
   const lockPath = getStoresLockPath(projectRoot);
+
+  // Hard fail-closed symlink/junction defense BEFORE any readdirSync/rmSync/writeFileAtomically
+  for (const guarded of [srRoot, cacheRoot, lockPath]) {
+    try {
+      if (fs.lstatSync(guarded).isSymbolicLink()) {
+        return {
+          ok: false,
+          items: [],
+          warnings: [],
+          errors: [
+            `STORE_SYMLINK_ESCAPE: Refusing to sync/prune stores because "${toPosixPath(path.relative(projectRoot, guarded))}" is a symbolic link or junction.`
+          ],
+          lockPath: null
+        };
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        return {
+          ok: false,
+          items: [],
+          warnings: [],
+          errors: [
+            `STORE_SYMLINK_ESCAPE: Unable to verify store path safety for "${toPosixPath(path.relative(projectRoot, guarded))}".`
+          ],
+          lockPath: null
+        };
+      }
+    }
+  }
 
   if (configured.length === 0) {
     if (fs.existsSync(cacheRoot)) {

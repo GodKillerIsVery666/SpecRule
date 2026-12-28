@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomically } from '../atomic-fs.js';
 import { loadConfig } from '../config.js';
+import { SpecRuleError } from '../errors.js';
 import { computeArtifactsFingerprint } from '../fingerprint.js';
 import { stripCommentsAndStrings } from '../lexer.js';
 import { CHANGE_META_FILE, getChangeDir, getLivingSpecsDir, getSpecRuleRoot, toPosixPath } from '../paths.js';
@@ -81,9 +82,30 @@ export function countTestSkipMarkers(content: string, relPath: string): number {
   return matches ? matches.length : 0;
 }
 
+function describeSymlinkTarget(absPath: string): string {
+  try {
+    return fs.readlinkSync(absPath);
+  } catch {
+    return '<unreadable-symlink>';
+  }
+}
+
 function hashFileOrMissing(absPath: string, missingTag: string): string {
-  if (!fs.existsSync(absPath)) {
+  let lst: fs.Stats;
+  try {
+    lst = fs.lstatSync(absPath);
+  } catch {
     return crypto.createHash('sha256').update(missingTag).digest('hex').slice(0, 16);
+  }
+  if (lst.isSymbolicLink()) {
+    return crypto
+      .createHash('sha256')
+      .update(`SYMLINK:${missingTag}:${describeSymlinkTarget(absPath)}`)
+      .digest('hex')
+      .slice(0, 16);
+  }
+  if (!lst.isFile()) {
+    return crypto.createHash('sha256').update(`NONFILE:${missingTag}`).digest('hex').slice(0, 16);
   }
   try {
     const raw = fs.readFileSync(absPath);
@@ -96,31 +118,70 @@ function hashFileOrMissing(absPath: string, missingTag: string): string {
 function hashDirectoryTree(rootDir: string, emptyTag: string, extraFiles: string[] = []): string {
   const hash = crypto.createHash('sha256');
   const files: string[] = [];
-  if (fs.existsSync(rootDir)) {
-    const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const abs = path.join(dir, entry.name);
-        if (entry.isDirectory()) walk(abs);
-        else if (entry.isFile()) files.push(abs);
-      }
-    };
-    walk(rootDir);
+  const symlinks: Array<{ rel: string; target: string }> = [];
+  const baseParent = path.dirname(rootDir);
+
+  let rootLst: fs.Stats | null = null;
+  try {
+    rootLst = fs.lstatSync(rootDir);
+  } catch {
+    rootLst = null;
   }
-  for (const extra of extraFiles) {
-    if (fs.existsSync(extra) && fs.statSync(extra).isFile()) {
-      files.push(extra);
+
+  if (rootLst) {
+    if (rootLst.isSymbolicLink()) {
+      symlinks.push({
+        rel: toPosixPath(path.relative(baseParent, rootDir)),
+        target: describeSymlinkTarget(rootDir)
+      });
+    } else if (rootLst.isDirectory()) {
+      const walk = (dir: string) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const abs = path.join(dir, entry.name);
+          if (entry.isSymbolicLink()) {
+            symlinks.push({
+              rel: toPosixPath(path.relative(baseParent, abs)),
+              target: describeSymlinkTarget(abs)
+            });
+          } else if (entry.isDirectory()) {
+            walk(abs);
+          } else if (entry.isFile()) {
+            files.push(abs);
+          }
+        }
+      };
+      walk(rootDir);
     }
   }
-  if (files.length === 0) {
+  for (const extra of extraFiles) {
+    try {
+      const lst = fs.lstatSync(extra);
+      if (lst.isSymbolicLink()) {
+        symlinks.push({
+          rel: toPosixPath(path.relative(baseParent, extra)),
+          target: describeSymlinkTarget(extra)
+        });
+      } else if (lst.isFile()) {
+        files.push(extra);
+      }
+    } catch {
+      // Missing extra file
+    }
+  }
+  if (files.length === 0 && symlinks.length === 0) {
     return hash.update(emptyTag).digest('hex').slice(0, 16);
   }
   files.sort((a, b) => toPosixPath(a).localeCompare(toPosixPath(b)));
   for (const abs of files) {
-    const rel = toPosixPath(path.relative(path.dirname(rootDir), abs));
+    const rel = toPosixPath(path.relative(baseParent, abs));
     const buf = fs.readFileSync(abs);
     hash.update(`${rel}\0`);
     hash.update(buf);
     hash.update('\0');
+  }
+  symlinks.sort((a, b) => a.rel.localeCompare(b.rel));
+  for (const sym of symlinks) {
+    hash.update(`SYMLINK\0${sym.rel}\0${sym.target}\0`);
   }
   return hash.digest('hex').slice(0, 16);
 }
@@ -140,8 +201,17 @@ export function computeStoresHash(projectRoot: string): string {
 
 export function readRedReceiptIntegrity(changeDir: string): { present: boolean; sha256: string | null } {
   const redPath = path.join(changeDir, '.red-receipt.json');
-  if (!fs.existsSync(redPath)) {
+  let lst: fs.Stats;
+  try {
+    lst = fs.lstatSync(redPath);
+  } catch {
     return { present: false, sha256: null };
+  }
+  if (lst.isSymbolicLink()) {
+    return { present: true, sha256: `SYMLINK:${describeSymlinkTarget(redPath)}` };
+  }
+  if (!lst.isFile()) {
+    return { present: true, sha256: 'NONFILE' };
   }
   try {
     const sha = crypto.createHash('sha256').update(fs.readFileSync(redPath)).digest('hex');
@@ -150,6 +220,14 @@ export function readRedReceiptIntegrity(changeDir: string): { present: boolean; 
     return { present: true, sha256: null };
   }
 }
+
+const GOVERNANCE_SYMLINK_WATCH_NAMES = new Set([
+  'specrule',
+  '.claude',
+  '.agents',
+  '.husky',
+  '.github'
+]);
 
 export function collectWorkspaceSnapshot(
   projectRoot: string,
@@ -169,6 +247,7 @@ export function collectWorkspaceSnapshot(
   > = {};
   const sensitiveFiles: Record<string, string> = {};
   const oversizedFiles: Record<string, { sha256: string; size: number; kind: 'prod' | 'test' | 'sensitive' }> = {};
+  const symlinks: Record<string, string> = {};
 
   const walk = (currentDir: string) => {
     let entries: fs.Dirent[];
@@ -178,6 +257,15 @@ export function collectWorkspaceSnapshot(
       return;
     }
     for (const entry of entries) {
+      if (entry.isSymbolicLink()) {
+        if (SNAPSHOT_SKIP_DIRS.has(entry.name) && !GOVERNANCE_SYMLINK_WATCH_NAMES.has(entry.name)) {
+          continue;
+        }
+        const abs = path.join(currentDir, entry.name);
+        const rel = toPosixPath(path.relative(projectRoot, abs));
+        symlinks[rel] = describeSymlinkTarget(abs);
+        continue;
+      }
       if (entry.isDirectory()) {
         if (SNAPSHOT_SKIP_DIRS.has(entry.name)) continue;
         walk(path.join(currentDir, entry.name));
@@ -255,19 +343,36 @@ export function collectWorkspaceSnapshot(
     prodFiles,
     testFiles,
     sensitiveFiles,
-    oversizedFiles
+    oversizedFiles,
+    symlinks
   };
 }
 
 export function saveReviewedWorkspaceSnapshot(projectRoot: string, changeDir: string): void {
+  const snapPath = path.join(changeDir, REVIEWED_SNAPSHOT_FILE);
+  try {
+    if (fs.lstatSync(snapPath).isSymbolicLink()) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Refusing to write review snapshot through symbolic link "${REVIEWED_SNAPSHOT_FILE}".`
+      );
+    }
+  } catch (err) {
+    if (err instanceof SpecRuleError) throw err;
+    // Snapshot does not exist yet
+  }
   try {
     const changeId = path.basename(changeDir);
     const snap = collectWorkspaceSnapshot(projectRoot, changeId);
-    writeFileAtomically(
-      path.join(changeDir, REVIEWED_SNAPSHOT_FILE),
-      JSON.stringify(snap)
-    );
+    writeFileAtomically(snapPath, JSON.stringify(snap));
   } catch {
-    // Best-effort snapshot
+    // Fail-closed: never leave a stale prior snapshot behind if persisting the fresh snapshot fails
+    try {
+      if (!fs.lstatSync(snapPath).isSymbolicLink()) {
+        fs.rmSync(snapPath, { force: true });
+      }
+    } catch {
+      // Ignore cleanup error
+    }
   }
 }

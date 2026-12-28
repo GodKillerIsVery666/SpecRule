@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T05:59:33.612Z",
+  "updatedAt": "2026-12-28T08:26:54.201Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -602,14 +602,19 @@
         "src/commands/verify/red-phase.ts",
         "src/core/change-manager.ts",
         "src/core/change-manager/lifecycle.ts",
+        "src/core/change-manager/review-refresh.ts",
+        "src/core/change-manager/review-snapshot.ts",
+        "src/core/change-manager/types.ts",
         "src/core/config.ts",
         "src/core/delta-merger.ts",
         "src/core/errors.ts",
         "src/core/fingerprint.ts",
+        "src/core/git-commits-anchor.ts",
         "src/core/git-guard.ts",
         "src/core/handoff.ts",
         "src/core/lexer-helpers.ts",
         "src/core/lexer.ts",
+        "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
         "src/core/mcp/cli-error-extract.ts",
         "src/core/mcp/executor.ts",
@@ -633,6 +638,7 @@
         "src/core/review-planner/plan-engine.ts",
         "src/core/review-planner/risk-rules.ts",
         "src/core/review-planner/workspace-diff.ts",
+        "src/core/safe-path.ts",
         "src/core/spec-guardrails-migration.ts",
         "src/core/spec-guardrails-parser.ts",
         "src/core/spec-guardrails.ts",
@@ -654,7 +660,9 @@
         "src/core/traceability/spec-tags.ts",
         "src/core/validator.ts",
         "src/core/validator/change-validator.ts",
-        "src/core/worktree-manager/globs-slices.ts"
+        "src/core/verifier.ts",
+        "src/core/worktree-manager/globs-slices.ts",
+        "src/core/worktree-manager/lifecycle.ts"
       ],
       "dirPrefixes": [
         ".claude-plugin/",
@@ -705,7 +713,8 @@
         "Unwrapping `npm test` or memoizing fingerprint directory prefixes MUST NEVER relax symlink/boundary containment or allow shell execution, and bare source files MUST NEVER be recorded as `weak` RED receipts even when `--trust` is passed.",
         "`specrule mcp` 绝不暴露 `specrule_probe` 工具或绕过参数；关键词去噪不得误杀有效领域词或改变 `aliases` 既有重命名追溯语义。",
         "只读 Store 缓存严禁跟进软链/Junction 或静默接受篡改内容；无损拆分严禁静默丢弃任何不变量、契约注释或围栏代码块正文。",
-        "去注释风险分级遇截断块注释/未闭合字符串必须 fail-closed 保留原文；雷达、合并器、工作树与探针审计严禁跟进仓外软链或静默放行空断言/语义非法配置。"
+        "去注释风险分级遇截断块注释/未闭合字符串必须 fail-closed 保留原文；雷达、合并器、工作树与探针审计严禁跟进仓外软链或静默放行空断言/语义非法配置。",
+        "治理证据保护、复审防绕过与工作树安全不变量: 任何 `handoff --out` / `--temp` 写入严禁覆盖 `specrule/specs/`、`specrule/changes/`、`specrule/spec-index.json` 或钩子目录，且不得将未清洗的 ANSI 控制序列注入交接上下文。"
       ],
       "keywords": [
         "acquisition",
@@ -856,6 +865,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0131-w6-handoff-snapshot-worktree-update.test.ts",
+          "baselineTestCount": 11,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v064-hardening.test.ts",
           "baselineTestCount": 6,
           "counterVersion": 2
@@ -888,6 +902,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0131-w6-handoff-snapshot-worktree-update-hardening",
+          "summary": "V0131 W6 Handoff Snapshot Worktree Update Hardening",
+          "updatedAt": "2026-12-28T08:26:54.201Z"
+        },
+        {
           "changeId": "v0131-w5-risk-radar-merger-worktree-audit",
           "summary": "V0131 W5 Risk Radar Merger Worktree Audit",
           "updatedAt": "2026-12-28T05:59:33.612Z"
@@ -896,14 +915,9 @@
           "changeId": "v0131-w4-security-split-stores-hardening",
           "summary": "波次四纵深安全加固（风险分级、无损拆分、只读Store防篡改、全局护栏与L1钩子）",
           "updatedAt": "2026-12-28T04:27:05.148Z"
-        },
-        {
-          "changeId": "v0131-w2-mcp-handoff-and-hygiene",
-          "summary": "波次二 MCP 终态交接协议、活规范关键词清理与 W1 遗留加固",
-          "updatedAt": "2026-12-28T02:11:50.915Z"
         }
       ],
-      "updatedAt": "2026-12-28T05:59:33.612Z"
+      "updatedAt": "2026-12-28T08:26:54.201Z"
     },
     "tdd-verification": {
       "capability": "tdd-verification",

@@ -7,6 +7,7 @@ import { writeFileAtomically } from './atomic-fs.js';
 import { loadConfig } from './config.js';
 import { SpecRuleError } from './errors.js';
 import { computeArtifactsFingerprint, computeTasksSnapshot, computeWorkspaceFingerprint } from './fingerprint.js';
+import { computeBlockCodeLineMask } from './markdown-fence.js';
 import { CHANGE_META_FILE, getChangeDir } from './paths.js';
 import { isProcessTreeCpuActive, terminateProcessTree } from './process-monitor.js';
 import { computeCommandsDigest } from './trust.js';
@@ -103,9 +104,15 @@ function tryParseDirectCommand(command: string): [string, string[]] | null {
   if (current) tokens.push(current);
   if (tokens.length === 0) return null;
   const exe = tokens[0]!;
-  // Only bypass shell when executable resolves to a concrete file on disk
-  if (path.isAbsolute(exe) && fs.existsSync(exe)) {
-    return [exe, tokens.slice(1)];
+  // Only bypass shell when executable resolves to a concrete regular file (never directories or Win .cmd/.bat)
+  if (path.isAbsolute(exe) && !(process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(exe))) {
+    try {
+      if (fs.statSync(exe).isFile()) {
+        return [exe, tokens.slice(1)];
+      }
+    } catch {
+      // Missing or inaccessible -> fall back to shell
+    }
   }
   return null;
 }
@@ -133,9 +140,23 @@ async function runVerificationCommand(
     windowsHide: true
   };
 
-  const child = direct
-    ? spawn(direct[0], direct[1], { ...spawnOptions, shell: false })
-    : spawn(command, { ...spawnOptions, shell: true });
+  let child: ReturnType<typeof spawn>;
+  try {
+    child = direct
+      ? spawn(direct[0], direct[1], { ...spawnOptions, shell: false })
+      : spawn(command, { ...spawnOptions, shell: true });
+  } catch (err) {
+    return {
+      label,
+      command,
+      exitCode: 1,
+      passed: false,
+      timedOut: false,
+      hangReason: null,
+      durationMs: Date.now() - started,
+      outputTail: err instanceof Error ? err.message : String(err)
+    };
+  }
 
   return new Promise<CommandVerificationEntry>((resolve) => {
     let buffer = '';
@@ -377,7 +398,12 @@ function hasMatchingPassingEvidenceRun(
   plannedCommands: Array<{ label: string; command: string }>
 ): boolean {
   const evidencePath = path.join(changeDir, 'evidence.md');
-  if (!fs.existsSync(evidencePath)) return false;
+  try {
+    const lst = fs.lstatSync(evidencePath);
+    if (lst.isSymbolicLink() || !lst.isFile()) return false;
+  } catch {
+    return false;
+  }
   let raw: string;
   try {
     raw = fs.readFileSync(evidencePath, 'utf8');
@@ -385,39 +411,34 @@ function hasMatchingPassingEvidenceRun(
     return false;
   }
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
-  let inFence = false;
-  let fenceChar = '';
-  let fenceLen = 0;
+  const codeMask = computeBlockCodeLineMask(lines);
   let lastRunStart = -1;
-  const nonFenceLines: Array<{ idx: number; line: string }> = [];
+  const nonCodeLines: Array<{ idx: number; line: string }> = [];
   for (let i = 0; i < lines.length; i++) {
+    if (codeMask[i]) continue;
     const line = lines[i]!;
-    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1]!;
-      if (!inFence) {
-        inFence = true;
-        fenceChar = marker[0]!;
-        fenceLen = marker.length;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLen && /^\s*(`{3,}|~{3,})\s*$/.test(line)) {
-        inFence = false;
-      }
-      continue;
-    }
-    if (inFence) continue;
-    nonFenceLines.push({ idx: i, line });
+    nonCodeLines.push({ idx: i, line });
     if (/^###\s+Verification Run\s+[—-]\s+/.test(line)) {
       lastRunStart = i;
     }
   }
   if (lastRunStart === -1) return false;
-  const runLines = nonFenceLines.filter((e) => e.idx >= lastRunStart).map((e) => e.line);
+  const runLines: string[] = [];
+  for (const e of nonCodeLines) {
+    if (e.idx < lastRunStart) continue;
+    if (e.idx > lastRunStart && /^###\s+/.test(e.line)) break;
+    runLines.push(e.line);
+  }
   if (!runLines.some((l) => /^- Spec Validation: PASS\b/.test(l))) return false;
   if (!runLines.includes(`- Workspace Fingerprint: \`${fingerprint}\``)) return false;
   if (runLines.some((l) => /^- \*\*.+\*\*: \*\*FAIL\*\*/.test(l))) return false;
   for (const planned of plannedCommands) {
-    const expectedPrefix = `- **${planned.label}** (\`${planned.command}\`): **PASS** (exit 0`;
-    if (!runLines.some((l) => l.startsWith(expectedPrefix))) {
+    const expectedPrefix = `- **${planned.label}** (\`${planned.command}\`): **PASS** (exit 0, `;
+    if (
+      !runLines.some(
+        (l) => l.startsWith(expectedPrefix) && /^\d+ms\)$/.test(l.slice(expectedPrefix.length))
+      )
+    ) {
       return false;
     }
   }
@@ -583,7 +604,11 @@ export async function verifyChange(
     const existingEvidence = fs.existsSync(candidateEvidencePath)
       ? fs.readFileSync(candidateEvidencePath, 'utf8')
       : '';
-    const hasPriorRun = /^###\s+Verification Run\b/m.test(existingEvidence);
+    const existingLines = existingEvidence.replace(/\r\n/g, '\n').split('\n');
+    const existingCodeMask = computeBlockCodeLineMask(existingLines);
+    const hasPriorRun = existingLines.some(
+      (line, idx) => !existingCodeMask[idx] && /^###\s+Verification Run\b/.test(line)
+    );
 
     if (commands.length > 0) {
       evidencePath = candidateEvidencePath;

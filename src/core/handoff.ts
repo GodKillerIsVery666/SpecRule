@@ -42,7 +42,34 @@ export interface HandoffSummary {
 }
 
 const FORBIDDEN_HANDOFF_OUT_RE =
-  /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|changes\/[^/]+\/(?:\.probes(?:\/|$)|\.specrule\.yaml$))|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
+  /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|spec-index\.json$|specs(?:\/|$)|changes(?:\/|$))|\.claude\/(?:hooks(?:\/|$)|commands(?:\/|$)|settings(?:\.local)?\.json$)|\.agents\/plugins\/specrule\/(?:hooks|rules)(?:\/|$)|\.husky(?:\/|$)|\.github\/workflows(?:\/|$)|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
+
+const ANSI_AND_CTRL_RE =
+  /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
+
+function sanitizeHandoffText(raw: string, preserveSpaces = false): string {
+  if (preserveSpaces) {
+    return raw
+      .replace(/\t/g, '\\t')
+      .replace(/\r?\n/g, ' ')
+      .replace(ANSI_AND_CTRL_RE, ' ');
+  }
+  return raw
+    .replace(ANSI_AND_CTRL_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatMarkdownCodeSpan(raw: string): string {
+  const safe = sanitizeHandoffText(raw);
+  let maxRun = 0;
+  for (const m of safe.matchAll(/`+/g)) {
+    if (m[0].length > maxRun) maxRun = m[0].length;
+  }
+  const fence = '`'.repeat(maxRun + 1);
+  const needsPad = safe.startsWith('`') || safe.endsWith('`');
+  return needsPad ? `${fence} ${safe} ${fence}` : `${fence}${safe}${fence}`;
+}
 
 function unescapeGitQuotedPath(quoted: string): string {
   const inner = quoted.slice(1, -1);
@@ -200,7 +227,11 @@ export function buildHandoffSummary(
     ctx = querySpecContext(projectRoot, [], { lang, maxLines: 40 });
   }
   const invariants = ctx.matchedSpecs
-    .flatMap((m) => m.invariants.slice(0, 3).map((inv) => `[${m.capability}] ${inv}`))
+    .flatMap((m) =>
+      m.invariants
+        .slice(0, 3)
+        .map((inv) => `[${sanitizeHandoffText(m.capability)}] ${sanitizeHandoffText(inv)}`)
+    )
     .slice(0, 12);
   const matchedCaps = new Set(ctx.matchedSpecs.map((m) => m.capability));
   // Surface BOTH matched-capability guardrails AND global scope-free guardrails across all living specs
@@ -210,27 +241,45 @@ export function buildHandoffSummary(
   );
   const activeGuardrails = relevantGuardrails
     .map((g) => {
-      const scope = g.scopes.length > 0 ? ` in ${g.scopes.join(',')}` : '';
-      return `[${g.kind}:${g.capability}] /${g.pattern}/${g.flags}${scope} — ${g.reason}`;
+      const cap = sanitizeHandoffText(g.capability);
+      const pat = sanitizeHandoffText(g.pattern, true);
+      const flags = sanitizeHandoffText(g.flags);
+      const scope =
+        g.scopes.length > 0
+          ? ` in ${g.scopes.map((s) => sanitizeHandoffText(s)).join(',')}`
+          : '';
+      const reason = sanitizeHandoffText(g.reason);
+      return `[${g.kind}:${cap}] /${pat}/${flags}${scope} — ${reason}`;
     })
     .slice(0, 8);
-  const formatHintArg = (p: string) => (/[\s"'`]/.test(p) ? JSON.stringify(p) : p);
+  const formatHintArg = (p: string) => {
+    const clean = sanitizeHandoffText(p);
+    return /[\s"'`]/.test(clean) ? JSON.stringify(clean) : clean;
+  };
+  const safeFocusArgs = focusPaths
+    .slice(0, 5)
+    .map(formatHintArg)
+    .filter(Boolean);
   const contextHint =
-    focusPaths.length > 0
-      ? `specrule context ${focusPaths.slice(0, 5).map(formatHintArg).join(' ')}`
+    safeFocusArgs.length > 0
+      ? `specrule context ${safeFocusArgs.join(' ')}`
       : 'specrule context';
+
+  const safeDirtyFiles = gitSnap.dirtyFiles.map((df) => sanitizeHandoffText(df));
+  const safeBranch = gitSnap.branch ? sanitizeHandoffText(gitSnap.branch) : null;
+  const safeActiveChanges = activeChanges.map((id) => sanitizeHandoffText(id));
 
   if (!targetId) {
     const nextStep =
-      activeChanges.length === 0
+      safeActiveChanges.length === 0
         ? 'No active changes; start one with `specrule new <id>` or review living specs via `specrule context`.'
-        : `Multiple active changes (${activeChanges.join(', ')}); pass an explicit change ID to \`specrule handoff <id>\`.`;
+        : `Multiple active changes (${safeActiveChanges.join(', ')}); pass an explicit change ID to \`specrule handoff <id>\`.`;
     return {
       generatedAt: new Date().toISOString(),
       projectRoot,
-      branch: gitSnap.branch,
-      dirtyFiles: gitSnap.dirtyFiles,
-      activeChanges,
+      branch: safeBranch,
+      dirtyFiles: safeDirtyFiles,
+      activeChanges: safeActiveChanges,
       changeId: null,
       verificationFreshness: 'unverified',
       specHash: null,
@@ -276,11 +325,11 @@ export function buildHandoffSummary(
   return {
     generatedAt: new Date().toISOString(),
     projectRoot,
-    branch: gitSnap.branch,
-    dirtyFiles: gitSnap.dirtyFiles,
-    activeChanges,
+    branch: safeBranch,
+    dirtyFiles: safeDirtyFiles,
+    activeChanges: safeActiveChanges,
     changeId: targetId,
-    title: summary.title,
+    title: sanitizeHandoffText(summary.title),
     mode: summary.mode,
     phase: summary.phase,
     tasks: { completed: summary.tasks.completed, total: summary.tasks.total },
@@ -293,7 +342,7 @@ export function buildHandoffSummary(
     invariants,
     activeGuardrails,
     contextHint,
-    nextStep: summary.recommendedNext
+    nextStep: sanitizeHandoffText(summary.recommendedNext)
   };
 }
 
@@ -324,7 +373,7 @@ export function renderHandoffMarkdown(
 
   lines.push(
     `- **${isZh ? '建议下一步' : 'Next Step'}**: ${summary.nextStep}`,
-    `- **${isZh ? '上下文雷达命令' : 'Context Radar'}**: \`${summary.contextHint}\``
+    `- **${isZh ? '上下文雷达命令' : 'Context Radar'}**: ${formatMarkdownCodeSpan(summary.contextHint)}`
   );
 
   if (summary.activeGuardrails.length > 0) {
@@ -344,7 +393,7 @@ export function renderHandoffMarkdown(
   if (summary.dirtyFiles.length > 0) {
     lines.push('', isZh ? '## 当前工作区未提交文件' : '## Working Tree Status');
     for (const df of summary.dirtyFiles.slice(0, 20)) {
-      lines.push(`- \`${df}\``);
+      lines.push(`- ${formatMarkdownCodeSpan(df)}`);
     }
   }
 
@@ -386,11 +435,37 @@ export function writeHandoffFileSafely(
         : realProjectRoot;
     const repoKey = crypto.createHash('sha256').update(normRoot).digest('hex').slice(0, 12);
     const label = (options.changeId ?? 'workspace').replace(/[^A-Za-z0-9_-]/g, '_');
-    targetAbs = path.join(os.tmpdir(), 'specrule-handoff', `${repoKey}-${label}.md`);
+    const realTmp = resolveRealThroughExistingAncestor(os.tmpdir());
+    const handoffDir = path.join(realTmp, 'specrule-handoff');
+    targetAbs = path.join(handoffDir, `${repoKey}-${label}.md`);
+    for (const checkPath of [handoffDir, targetAbs]) {
+      try {
+        if (fs.lstatSync(checkPath).isSymbolicLink()) {
+          throw new SpecRuleError(
+            'INVALID_ARGUMENT',
+            `Refusing to write temp handoff through symlink/junction "${checkPath}".`
+          );
+        }
+      } catch (err) {
+        if (err instanceof SpecRuleError) throw err;
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+      }
+    }
   } else if (options.out) {
     targetAbs = path.isAbsolute(options.out)
       ? path.resolve(options.out)
       : path.resolve(projectRoot, options.out);
+    try {
+      if (fs.lstatSync(targetAbs).isSymbolicLink()) {
+        throw new SpecRuleError(
+          'INVALID_ARGUMENT',
+          `Refusing to write handoff into symbolic link "${options.out}".`
+        );
+      }
+    } catch (err) {
+      if (err instanceof SpecRuleError) throw err;
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+    }
     const realRoot = resolveRealThroughExistingAncestor(projectRoot);
     const realTarget = resolveRealThroughExistingAncestor(targetAbs);
     const cmp = (p: string) =>

@@ -10,8 +10,9 @@ function stripWinLongPrefix(p: string): string {
 export function isRealPathStrictlyInsideRoot(rootReal: string, targetReal: string): boolean {
   const normRoot = stripWinLongPrefix(path.resolve(rootReal));
   const normTarget = stripWinLongPrefix(path.resolve(targetReal));
-  const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
-  const cmpTarget = process.platform === 'win32' ? normTarget.toLowerCase() : normTarget;
+  const fold = process.platform === 'win32' || process.platform === 'darwin';
+  const cmpRoot = fold ? normRoot.toLowerCase() : normRoot;
+  const cmpTarget = fold ? normTarget.toLowerCase() : normTarget;
   return cmpTarget === cmpRoot || cmpTarget.startsWith(cmpRoot + path.sep);
 }
 

@@ -24,6 +24,7 @@ import {
   getHeadSha,
   gitArgsWithLongPaths,
   isSamePathOs,
+  isSymlinkPathSync,
   listChangeWorktrees,
   localBranchExists,
   mergeMergedCommitLists,
@@ -127,10 +128,29 @@ export function createChangeWorktree(
     throw new SpecRuleError('WORKTREE_ERROR', `Refusing unsafe worktree path "${worktreePath}".`);
   }
 
-  if (fs.existsSync(worktreePath)) {
+  if (isSymlinkPathSync(siblingBase)) {
     throw new SpecRuleError(
       'WORKTREE_ERROR',
-      `Worktree directory already exists at "${worktreePath}". Remove it first or choose a different --slice.`
+      `Refusing to create worktree inside symlinked or junctioned worktree root "${siblingBase}".`
+    );
+  }
+  try {
+    const baseLst = fs.lstatSync(siblingBase);
+    if (!baseLst.isDirectory()) {
+      throw new SpecRuleError(
+        'WORKTREE_ERROR',
+        `Worktree root "${siblingBase}" exists and is not a directory.`
+      );
+    }
+  } catch (err) {
+    if (err instanceof SpecRuleError) throw err;
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+  }
+
+  if (isSymlinkPathSync(worktreePath) || fs.existsSync(worktreePath)) {
+    throw new SpecRuleError(
+      'WORKTREE_ERROR',
+      `Worktree directory already exists (or is a symlink) at "${worktreePath}". Remove it first or choose a different --slice.`
     );
   }
 
@@ -427,6 +447,17 @@ export function mergeChangeWorktree(
       `Worktree for "${changeId}" (${status.worktreePath}) has uncommitted changes. Commit or stash them before merging.`
     );
   }
+  if (status.exists && status.worktreePath) {
+    const wtBranch = getCurrentBranch(status.worktreePath);
+    if (wtBranch === 'HEAD' || wtBranch !== status.branch) {
+      throw new SpecRuleError(
+        'WORKTREE_ERROR',
+        wtBranch === 'HEAD'
+          ? `Linked worktree "${status.worktreePath}" is in detached HEAD state. Check out "${status.branch}" (or attach detached commits) before merging/cleaning to prevent losing unmerged commits.`
+          : `Linked worktree "${status.worktreePath}" is checked out on branch "${wtBranch}" instead of recorded "${status.branch}". Switch back before merging/cleaning.`
+      );
+    }
+  }
   if (status.outOfBoundsFiles.length > 0) {
     throw new SpecRuleError(
       'WORKTREE_WRITE_SET_CONFLICT',
@@ -522,6 +553,66 @@ export function mergeChangeWorktree(
         }
       : undefined;
 
+  // Reconcile metadata using authoritative primary-branch `preMergeMeta` as base while preserving
+  // newer `redEvidence`, `touchGlobs`, and `mergedCommits` from the merged worktree's `.specrule.yaml`.
+  const persistReconciledMergeMeta = (clearRefs: boolean): void => {
+    let postMergeMeta: ChangeMetadata | null = null;
+    try {
+      if (fs.existsSync(path.join(changeDir, CHANGE_META_FILE))) {
+        postMergeMeta = readChangeMetadata(changeDir, changeId);
+      }
+    } catch {
+      postMergeMeta = null;
+    }
+
+    const reconciledMeta: ChangeMetadata = {
+      ...preMergeMeta,
+      mergedCommits: mergeMergedCommitLists(
+        preMergeMeta.mergedCommits,
+        postMergeMeta?.mergedCommits,
+        newMergedCommit
+      )
+    };
+    if (postMergeMeta?.redEvidence) {
+      if (
+        !reconciledMeta.redEvidence ||
+        postMergeMeta.redEvidence.recordedAt > reconciledMeta.redEvidence.recordedAt
+      ) {
+        reconciledMeta.redEvidence = postMergeMeta.redEvidence;
+      }
+    }
+    const mergedTouchGlobs = Array.from(
+      new Set([...(preMergeMeta.touchGlobs ?? []), ...(postMergeMeta?.touchGlobs ?? [])])
+    );
+    if (mergedTouchGlobs.length > 0) {
+      reconciledMeta.touchGlobs = mergedTouchGlobs;
+    }
+
+    const combinedSlices: Record<string, WorktreeSliceRecord> = {
+      ...(postMergeMeta?.worktreeSlices ?? {}),
+      ...(preMergeMeta.worktreeSlices ?? {})
+    };
+    if (clearRefs && slice) {
+      delete combinedSlices[slice];
+    }
+    const prunedSlices = pruneDeadWorktreeSlices(repoRoot, combinedSlices);
+    if (prunedSlices) {
+      reconciledMeta.worktreeSlices = prunedSlices;
+    } else {
+      delete reconciledMeta.worktreeSlices;
+    }
+
+    if (clearRefs && !slice) {
+      delete reconciledMeta.worktree;
+      delete reconciledMeta.branch;
+    }
+    reconciledMeta.updatedAt = now;
+    writeFileAtomically(
+      path.join(changeDir, CHANGE_META_FILE),
+      YAML.stringify(reconciledMeta, { indent: 2 })
+    );
+  };
+
   let cleaned = false;
   if (options.clean) {
     if (status.worktreePath && fs.existsSync(status.worktreePath)) {
@@ -529,16 +620,7 @@ export function mergeChangeWorktree(
         force: false
       });
       if (!rmOutcome.ok) {
-        // Persist completed merge commit on top of authoritative preMergeMeta before throwing
-        const errMeta: ChangeMetadata = {
-          ...preMergeMeta,
-          mergedCommits: mergeMergedCommitLists(preMergeMeta.mergedCommits, undefined, newMergedCommit),
-          updatedAt: now
-        };
-        writeFileAtomically(
-          path.join(changeDir, CHANGE_META_FILE),
-          YAML.stringify(errMeta, { indent: 2 })
-        );
+        persistReconciledMergeMeta(false);
         const retryCmd = `specrule worktree merge ${changeId}${slice ? ` --slice ${slice}` : ''} --clean`;
         throw new SpecRuleError(
           'WORKTREE_ERROR',
@@ -554,67 +636,21 @@ export function mergeChangeWorktree(
       cleaned = true;
     }
     if (localBranchExists(repoRoot, status.branch)) {
-      spawnSync('git', ['branch', '-d', '--', status.branch], { cwd: repoRoot, stdio: 'ignore' });
+      const delRes = spawnSync('git', ['branch', '-d', '--', status.branch], {
+        cwd: repoRoot,
+        encoding: 'utf8'
+      });
+      if (delRes.status !== 0 && localBranchExists(repoRoot, status.branch)) {
+        persistReconciledMergeMeta(false);
+        throw new SpecRuleError(
+          'WORKTREE_ERROR',
+          `Merged "${status.branch}", but failed to delete local branch: ${(delRes.stderr || delRes.stdout || `exit ${delRes.status}`).trim()}`
+        );
+      }
     }
   }
 
-  // Reconcile metadata using authoritative primary-branch `preMergeMeta` as base so an outdated or
-  // missing `.specrule.yaml` inside the merged worktree branch can never clobber review/probe/verified state.
-  let postMergeMeta: ChangeMetadata | null = null;
-  try {
-    if (fs.existsSync(path.join(changeDir, CHANGE_META_FILE))) {
-      postMergeMeta = readChangeMetadata(changeDir, changeId);
-    }
-  } catch {
-    postMergeMeta = null;
-  }
-
-  const reconciledMeta: ChangeMetadata = {
-    ...preMergeMeta,
-    mergedCommits: mergeMergedCommitLists(
-      preMergeMeta.mergedCommits,
-      postMergeMeta?.mergedCommits,
-      newMergedCommit
-    )
-  };
-  if (postMergeMeta?.redEvidence) {
-    if (
-      !reconciledMeta.redEvidence ||
-      postMergeMeta.redEvidence.recordedAt > reconciledMeta.redEvidence.recordedAt
-    ) {
-      reconciledMeta.redEvidence = postMergeMeta.redEvidence;
-    }
-  }
-  const mergedTouchGlobs = Array.from(
-    new Set([...(preMergeMeta.touchGlobs ?? []), ...(postMergeMeta?.touchGlobs ?? [])])
-  );
-  if (mergedTouchGlobs.length > 0) {
-    reconciledMeta.touchGlobs = mergedTouchGlobs;
-  }
-
-  const combinedSlices: Record<string, WorktreeSliceRecord> = {
-    ...(postMergeMeta?.worktreeSlices ?? {}),
-    ...(preMergeMeta.worktreeSlices ?? {})
-  };
-  if (options.clean && slice) {
-    delete combinedSlices[slice];
-  }
-  const prunedSlices = pruneDeadWorktreeSlices(repoRoot, combinedSlices);
-  if (prunedSlices) {
-    reconciledMeta.worktreeSlices = prunedSlices;
-  } else {
-    delete reconciledMeta.worktreeSlices;
-  }
-
-  if (options.clean && !slice) {
-    delete reconciledMeta.worktree;
-    delete reconciledMeta.branch;
-  }
-  reconciledMeta.updatedAt = now;
-  writeFileAtomically(
-    path.join(changeDir, CHANGE_META_FILE),
-    YAML.stringify(reconciledMeta, { indent: 2 })
-  );
+  persistReconciledMergeMeta(Boolean(options.clean));
 
   return {
     changeId,

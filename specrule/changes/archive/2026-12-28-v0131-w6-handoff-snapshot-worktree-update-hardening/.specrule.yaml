@@ -1,0 +1,44 @@
+id: v0131-w6-handoff-snapshot-worktree-update-hardening
+title: V0131 W6 Handoff Snapshot Worktree Update Hardening
+mode: full
+phase: archive
+createdAt: 2026-12-28T08:03:47.825Z
+updatedAt: 2026-12-28T08:26:54.198Z
+baseSha: 22cd30b27ebd6ab8c7dc992425083004c52610d0
+baseTree: 97af8c6b520220b76dd64b8e2dc65f36ad3898b5
+verifiedAt: 2026-12-28T08:24:02.383Z
+verifiedFingerprint: 5e0cc2e534331138
+verifiedArtifactsFingerprint: 61b3677687634f70
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T08:05:56.968Z
+  prodFingerprintAtRed: 72b6b5de2bc54ec9
+  testFiles:
+    - tests/v0131-w6-handoff-snapshot-worktree-update.test.ts
+  failedCount: 6
+probe:
+  probeHash: a3fd270efe19c5b0
+  codeFingerprint: 5e0cc2e534331138
+  specHash: c9db2ead2b1e78ec
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 5
+  durationMs: 9209
+  attempts: 1
+  updatedAt: 2026-12-28T08:26:10.775Z
+  probeFiles:
+    - specrule/changes/v0131-w6-handoff-snapshot-worktree-update-hardening/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0131-w6-handoff-snapshot-worktree-update-hardening/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 5e0cc2e534331138
+  artifactsFingerprint: 61b3677687634f70
+  updatedAt: 2026-12-28T08:26:51.853Z
+  notes: Wave 6 hardening verified by Helium R1+R2 GO and STRICT blind probe PASS

@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "changeId": "v0131-w6-handoff-snapshot-worktree-update-hardening",
+  "recordedAt": "2026-12-28T08:05:56.968Z",
+  "command": "npx vitest run tests/v0131-w6-handoff-snapshot-worktree-update.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "72b6b5de2bc54ec9",
+  "baseShaAtRed": "22cd30b27ebd6ab8c7dc992425083004c52610d0",
+  "failedCount": 6,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0131-w6-handoff-snapshot-worktree-update.test.ts:\u001b[2m460:43\u001b[22m\u001b[39m\n    \u001b[90m458|\u001b[39m     \u001b[35mconst\u001b[39m afterMeta \u001b[33m=\u001b[39m \u001b[34mreadChangeMetadata\u001b[39m(chgDir\u001b[33m,\u001b[39m \u001b[32m'chg-s6'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m459|\u001b[39m     \u001b[34mexpect\u001b[39m(afterMeta\u001b[33m.\u001b[39mbaseSha)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(headSha)\u001b[33m;\u001b[39m\n    \u001b[90m460|\u001b[39m     \u001b[34mexpect\u001b[39m(afterMeta\u001b[33m.\u001b[39mverifiedFingerprint)\u001b[33m.\u001b[39m\u001b[34mtoBeUndefined\u001b[39m()\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                           \u001b[31m^\u001b[39m\n    \u001b[90m461|\u001b[39m     \u001b[34mexpect\u001b[39m(afterMeta\u001b[33m.\u001b[39mverifiedAt)\u001b[33m.\u001b[39m\u001b[34mtoBeUndefined\u001b[39m()\u001b[33m;\u001b[39m\n    \u001b[90m462|\u001b[39m     \u001b[34mexpect\u001b[39m(afterMeta\u001b[33m.\u001b[39mverifiedArtifactsFingerprint)\u001b[33m.\u001b[39m\u001b[34mtoBeUndefined\u001b[39m()\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m6 failed\u001b[39m\u001b[22m\u001b[90m (6)\u001b[39m\n\u001b[2m   Start at \u001b[22m 16:05:48\n\u001b[2m   Duration \u001b[22m 8.79s\u001b[2m (tests 93%, transform 4%, import 3%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0131-w6-handoff-snapshot-worktree-update.test.ts",
+      "sha256": "9ccd32389685c298847bd7f3ca12759070c754dc61abefbb66cfd9fa1ef838d3",
+      "assertionCount": 38,
+      "blocks": [
+        {
+          "id": "[S1] blocks handoff --out overwrites of protected governance/evidence/hook paths and strips ANSI/control sequences",
+          "normalizedBody": "it('[S1] blocks handoff --out overwrites of protected governance/evidence/hook paths and strips ANSI/control sequences', async () => { const repo = makeTempGitRepo('sr-w6-s1-'); await runInitCommand({ cwd: repo, tools: 'claude', lang: 'en', yes: true }); createChange(repo, { id: 'chg-s1', mode: 'full', capability: 'auth', lang: 'en' }); const protectedPaths = [ 'specrule/specs/auth/spec.md', 'specrule/spec-index.json', 'specrule/changes/chg-s1/evidence.md', 'specrule/changes/chg-s1/.red-receipt.json', 'specrule/changes/chg-s1/.reviewed-snapshot.json', '.claude/hooks/pre-tool-guard.mjs', '.husky/pre-commit' ]; for (const rel of protectedPaths) { expect( () => writeHandoffFileSafely(repo, '# Overwritten\\n', { out: rel, changeId: 'chg-s1' }), `expected protected path rejection for ${rel}` ).toThrow(/protected repository path/i); } const safeOut = writeHandoffFileSafely(repo, '# Safe Handoff\\n', { out: 'notes/handoff-summary.md', changeId: 'chg-s1' }); expect(fs.existsSync(safeOut)).toBe(true); const authSpecDir = path.join(repo, 'specrule', 'specs', 'auth'); fs.mkdirSync(authSpecDir, { recursive: true }); fs.writeFileSync( path.join(authSpecDir, 'spec.md'), [ '# Living Spec: auth', '', '## Invariants', '- MUST block dynamic eval \\u001b[31mINV_ANSI\\u001b[0m', '<!-- specrule-forbid: /eval\\\\(/ in src/auth/** | Forbid eval \\u001b[31mGUARD_ANSI\\u001b[0m -->', '', '### Requirement: Auth Check', '#### Scenario: [S1] Valid login', '- GIVEN valid credentials', '- WHEN authenticating', '- THEN succeeds' ].join('\\n'), 'utf8' ); const summary = buildHandoffSummary(repo, 'chg-s1', 'en'); const md = renderHandoffMarkdown(summary, 'en'); expect(summary.activeGuardrails.length).toBeGreaterThan(0); expect(summary.invariants.length).toBeGreaterThan(0); expect(summary.activeGuardrails.join('\\n')).not.toMatch(/\\x1b\\[/); expect(summary.invariants.join('\\n')).not.toMatch(/\\x1b\\[/); expect(md).not.toMatch(/\\x1b\\[/); })",
+          "assertionTokens": [
+            "expect( () => writeHandoffFileSafely(repo, '# Overwritten\\n', { out: rel, changeId: 'chg-s1' }), `expected protected path rejection for ${rel}` ).toThrow(/protected repository path/i)",
+            "expect(fs.existsSync(safeOut)).toBe(true)",
+            "expect(summary.activeGuardrails.length).toBeGreaterThan(0)",
+            "expect(summary.invariants.length).toBeGreaterThan(0)",
+            "expect(summary.activeGuardrails.join('\\n')).not.toMatch(/\\x1b\\[/)",
+            "expect(summary.invariants.join('\\n')).not.toMatch(/\\x1b\\[/)",
+            "expect(md).not.toMatch(/\\x1b\\[/)"
+          ],
+          "headerContext": "it('[S1] blocks handoff --out overwrites of protected governance/evidence/hook paths and strips ANSI/control sequences', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] preserves CommonMark space+tab 4-column indented code blocks in managed-block and fails honestly on update store errors",
+          "normalizedBody": "it('[S2] preserves CommonMark space+tab 4-column indented code blocks in managed-block and fails honestly on update store errors', async () => { const doc = [ '# Docs', '', ' \\t<!-- SPECRULE:START -->', ' \\tkeep indented example verbatim', ' \\t<!-- SPECRULE:END -->', '', 'Tail text' ].join('\\n'); const updated = applyCustomManagedBlock(doc, 'REAL_MANAGED_BODY', BLOCK_START, BLOCK_END); expect(updated).toContain(' \\tkeep indented example verbatim'); expect(updated).toContain('REAL_MANAGED_BODY'); const repo = makeTempGitRepo('sr-w6-s2-'); await runInitCommand({ cwd: repo, tools: 'universal', lang: 'en', yes: true }); fs.appendFileSync( path.join(repo, 'specrule', 'config.yaml'), '\\nstores:\\n - name: broken-store\\n path: ./missing-store-dir\\n', 'utf8' ); const logs: string[] = []; const origLog = console.log; const origErr = console.error; const origWarn = console.warn; const origExit = process.exitCode; console.log = (...a: unknown[]) => logs.push(a.map(String).join(' ')); console.error = (...a: unknown[]) => logs.push(`ERR:${a.map(String).join(' ')}`); console.warn = (...a: unknown[]) => logs.push(`WARN:${a.map(String).join(' ')}`); process.exitCode = 0; let exitAfter = 0; try { runUpdateCommand({ cwd: repo }); exitAfter = Number(process.exitCode ?? 0); } finally { console.log = origLog; console.error = origErr; console.warn = origWarn; process.exitCode = origExit; } expect(exitAfter).toBe(1); expect(logs.some((l) => l.includes('✔'))).toBe(false); expect(logs.some((l) => l.includes('STORE_SYNC_FAILED'))).toBe(true); })",
+          "assertionTokens": [
+            "expect(updated).toContain(' \\tkeep indented example verbatim')",
+            "expect(updated).toContain('REAL_MANAGED_BODY')",
+            "expect(exitAfter).toBe(1)",
+            "expect(logs.some((l) => l.includes('✔'))).toBe(false)",
+            "expect(logs.some((l) => l.includes('STORE_SYNC_FAILED'))).toBe(true)"
+          ],
+          "headerContext": "it('[S2] preserves CommonMark space+tab 4-column indented code blocks in managed-block and fails honestly on update store errors', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] blocks post-review symlink/junction injection and multiline split SQL injection in --refresh-review while allowing safe bounded fixes",
+          "normalizedBody": "it('[S3] blocks post-review symlink/junction injection and multiline split SQL injection in --refresh-review while allowing safe bounded fixes', async () => { const repo = makeTempGitRepo('sr-w6-s3-'); await runInitCommand({ cwd: repo, tools: 'universal', lang: 'en', yes: true }); fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); fs.mkdirSync(path.join(repo, 'tests'), { recursive: true }); fs.writeFileSync( path.join(repo, 'src', 'query.ts'), [ 'export function buildQuery(id: string) {', ' const base = \"SELECT * FROM users\"', ' + \" ORDER BY id\";', ' return base;', '}' ].join('\\n') + '\\n', 'utf8' ); fs.writeFileSync( path.join(repo, 'tests', 'query.test.ts'), 'import { describe, it, expect } from \"vitest\";\\ndescribe(\"q\", () => {\\n it(\"[S1] builds\", () => { expect(1).toBe(1); });\\n});\\n', 'utf8' ); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'base'], { cwd: repo, stdio: 'ignore' }); createChange(repo, { id: 'chg-s3', mode: 'quick', lang: 'en' }); fs.writeFileSync( path.join(repo, 'specrule', 'changes', 'chg-s3', 'spec.md'), '# Quick Spec\\n\\n### Requirement: Query\\n#### Scenario: [S1] Builds\\n- GIVEN input\\n- WHEN called\\n- THEN returns query\\n', 'utf8' ); fs.writeFileSync( path.join(repo, 'src', 'query.ts'), [ 'export function buildQuery(id: string) {', ' const base = \"SELECT * FROM users\"', ' + \" LIMIT 10\";', ' return base;', '}' ].join('\\n') + '\\n', 'utf8' ); recordChangeReview(repo, 'chg-s3', { stage1: 'skipped', stage2: 'pass', tier: 'standard', notes: 'reviewed clean standard change' }); const extSpec = makeTempDir('sr-w6-s3-ext-spec-'); fs.writeFileSync(path.join(extSpec, 'spec.md'), '# Injected\\n', 'utf8'); const injectedLink = path.join(repo, 'specrule', 'specs', 'injected'); makeDirLink(extSpec, injectedLink); expect(() => refreshReviewAfterImportantFix(repo, 'chg-s3', computeWorkspaceFingerprint(repo), { dryRun: true }) ).toThrow(/REVIEW_REFRESH_DENIED/); fs.rmSync(injectedLink, { recursive: true, force: true }); const extProd = makeTempDir('sr-w6-s3-ext-prod-'); fs.writeFileSync(path.join(extProd, 'evil.ts'), 'export const run = (x: string) => eval(x);\\n', 'utf8'); const prodLink = path.join(repo, 'src', 'linked-mod'); makeDirLink(extProd, prodLink); expect(() => refreshReviewAfterImportantFix(repo, 'chg-s3', computeWorkspaceFingerprint(repo), { dryRun: true }) ).toThrow(/REVIEW_REFRESH_DENIED/); fs.rmSync(prodLink, { recursive: true, force: true }); fs.writeFileSync( path.join(repo, 'src', 'query.ts'), [ 'export function buildQuery(id: string) {', ' const base = \"SELECT * FROM users\"', ' + \" WHERE id=\" + id;', ' return base;', '}' ].join('\\n') + '\\n', 'utf8' ); expect(() => refreshReviewAfterImportantFix(repo, 'chg-s3', computeWorkspaceFingerprint(repo), { dryRun: true }) ).toThrow(/REVIEW_REFRESH_DENIED/); fs.writeFileSync( path.join(repo, 'src', 'query.ts'), [ 'export function buildQuery(id: string) {', ' const base = \"SELECT * FROM users\"', ' + \" LIMIT 20\";', ' return base;', '}' ].join('\\n') + '\\n', 'utf8' ); const ok = refreshReviewAfterImportantFix(repo, 'chg-s3', computeWorkspaceFingerprint(repo), { dryRun: true }); expect(ok.changedProdFiles).toEqual(['src/query.ts']); })",
+          "assertionTokens": [
+            "expect(() => refreshReviewAfterImportantFix(repo, 'chg-s3', computeWorkspaceFingerprint(repo), { dryRun: true }) ).toThrow(/REVIEW_REFRESH_DENIED/)",
+            "expect(() => refreshReviewAfterImportantFix(repo, 'chg-s3', computeWorkspaceFingerprint(repo), { dryRun: true }) ).toThrow(/REVIEW_REFRESH_DENIED/)",
+            "expect(() => refreshReviewAfterImportantFix(repo, 'chg-s3', computeWorkspaceFingerprint(repo), { dryRun: true }) ).toThrow(/REVIEW_REFRESH_DENIED/)",
+            "expect(ok.changedProdFiles).toEqual(['src/query.ts'])"
+          ],
+          "headerContext": "it('[S3] blocks post-review symlink/junction injection and multiline split SQL injection in --refresh-review while allowing safe bounded fixes', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] blocks symlinked sibling worktree root and refuses merging/cleaning a detached-HEAD linked worktree",
+          "normalizedBody": "it('[S4] blocks symlinked sibling worktree root and refuses merging/cleaning a detached-HEAD linked worktree', async () => { const repoSym = makeTempGitRepo('sr-w6-s4-sym-'); await runInitCommand({ cwd: repoSym, tools: 'universal', lang: 'en', yes: true }); createChange(repoSym, { id: 'chg-s4-sym', mode: 'quick', lang: 'en' }); const escapeTarget = makeTempDir('sr-w6-s4-escape-'); const siblingBase = path.join(path.dirname(repoSym), `${path.basename(repoSym)}-worktrees`); makeDirLink(escapeTarget, siblingBase); expect(() => createChangeWorktree(repoSym, 'chg-s4-sym')).toThrow(/WORKTREE_ERROR|symlink|junction/i); expect(fs.readdirSync(escapeTarget)).toEqual([]); const repoDet = makeTempGitRepo('sr-w6-s4-det-'); await runInitCommand({ cwd: repoDet, tools: 'universal', lang: 'en', yes: true }); execFileSync('git', ['add', '-A'], { cwd: repoDet, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'init sr'], { cwd: repoDet, stdio: 'ignore' }); createChange(repoDet, { id: 'chg-s4-det', mode: 'quick', lang: 'en' }); const wt = createChangeWorktree(repoDet, 'chg-s4-det'); execFileSync('git', ['checkout', '-q', '--detach', 'HEAD'], { cwd: wt.worktreePath, stdio: 'ignore' }); fs.writeFileSync(path.join(wt.worktreePath, 'detached.txt'), 'keep me\\n', 'utf8'); execFileSync('git', ['add', 'detached.txt'], { cwd: wt.worktreePath, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'detached work'], { cwd: wt.worktreePath, stdio: 'ignore' }); expect(() => mergeChangeWorktree(repoDet, 'chg-s4-det', { clean: true })).toThrow(/detached|branch/i); expect(fs.existsSync(path.join(wt.worktreePath, 'detached.txt'))).toBe(true); const detachedSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wt.worktreePath, encoding: 'utf8' }).trim(); execFileSync('git', ['checkout', '-q', '-B', wt.branch, detachedSha], { cwd: wt.worktreePath, stdio: 'ignore' }); const merged = mergeChangeWorktree(repoDet, 'chg-s4-det', { clean: true }); expect(merged.merged).toBe(true); expect(merged.cleaned).toBe(true); expect(fs.existsSync(path.join(repoDet, 'detached.txt'))).toBe(true); })",
+          "assertionTokens": [
+            "expect(() => createChangeWorktree(repoSym, 'chg-s4-sym')).toThrow(/WORKTREE_ERROR|symlink|junction/i)",
+            "expect(fs.readdirSync(escapeTarget)).toEqual([])",
+            "expect(() => mergeChangeWorktree(repoDet, 'chg-s4-det', { clean: true })).toThrow(/detached|branch/i)",
+            "expect(fs.existsSync(path.join(wt.worktreePath, 'detached.txt'))).toBe(true)",
+            "expect(merged.merged).toBe(true)",
+            "expect(merged.cleaned).toBe(true)",
+            "expect(fs.existsSync(path.join(repoDet, 'detached.txt'))).toBe(true)"
+          ],
+          "headerContext": "it('[S4] blocks symlinked sibling worktree root and refuses merging/cleaning a detached-HEAD linked worktree', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S5] rejects forged exit-0999 evidence reuse, ignores non-file directory direct spawn, and reuses exact passing evidence",
+          "normalizedBody": "it('[S5] rejects forged exit-0999 evidence reuse, ignores non-file directory direct spawn, and reuses exact passing evidence', async () => { const repo = makeTempGitRepo('sr-w6-s5-'); await runInitCommand({ cwd: repo, tools: 'universal', lang: 'en', yes: true }); const failCmd = 'node -e \"process.exit(1)\"'; fs.writeFileSync( path.join(repo, 'specrule', 'config.yaml'), `version: 1\\nlanguage: en\\ndefaultMode: quick\\ntools: [universal]\\nverification:\\n testCommand: '${failCmd}'\\n`, 'utf8' ); createChange(repo, { id: 'chg-s5', mode: 'quick', lang: 'en' }); const chgDir = path.join(repo, 'specrule', 'changes', 'chg-s5'); fs.writeFileSync( path.join(chgDir, 'spec.md'), '# Quick Spec\\n\\n### Requirement: Verifier\\n#### Scenario: [S1] Works\\n- GIVEN input\\n- WHEN run\\n- THEN passes\\n', 'utf8' ); const fp = computeWorkspaceFingerprint(repo); const artFp = computeArtifactsFingerprint(repo, 'chg-s5'); const digest = computeCommandsDigest([failCmd], repo); const metaPath = path.join(chgDir, '.specrule.yaml'); fs.appendFileSync( metaPath, `\\nverifiedAt: \"2026-12-28T00:00:00.000Z\"\\nverifiedFingerprint: \"${fp}\"\\nverifiedArtifactsFingerprint: \"${artFp}\"\\nverifiedCommandsDigest: \"${digest}\"\\n`, 'utf8' ); fs.writeFileSync( path.join(chgDir, 'evidence.md'), [ '# Verification Evidence: chg-s5', '', '### Verification Run — 2026-12-28T00:00:00.000Z', '- Spec Validation: PASS (0 issue(s))', `- Workspace Fingerprint: \\`${fp}\\``, `- **Test** (\\`${failCmd}\\`): **PASS** (exit 0999, 10ms)`, '```text', 'forged', '```', '' ].join('\\n'), 'utf8' ); const spoofRes = await verifyChange(repo, 'chg-s5', { reuseFreshVerification: true, writeEvidence: false, writeMeta: false }); expect(spoofRes.reusedFreshVerification).toBeFalsy(); expect(spoofRes.allPassed).toBe(false); const dirRes = await verifyChange(repo, 'chg-s5', { testCommand: repo, writeEvidence: false, writeMeta: false }); expect(dirRes.commands[0]?.passed).toBe(false); expect(dirRes.commands[0]?.outputTail ?? '').not.toMatch(/spawn .* (?:ENOENT|EACCES|EISDIR)/i); fs.writeFileSync( path.join(chgDir, 'evidence.md'), [ '# Verification Evidence: chg-s5', '', '### Verification Run — 2026-12-28T00:00:00.000Z', '- Spec Validation: PASS (0 issue(s))', `- Workspace Fingerprint: \\`${fp}\\``, `- **Test** (\\`${failCmd}\\`): **PASS** (exit 0, 12ms)`, '```text', 'ok', '```', '' ].join('\\n'), 'utf8' ); const validReuse = await verifyChange(repo, 'chg-s5', { reuseFreshVerification: true, writeEvidence: false, writeMeta: false }); expect(validReuse.reusedFreshVerification).toBe(true); expect(validReuse.allPassed).toBe(true); })",
+          "assertionTokens": [
+            "expect(spoofRes.reusedFreshVerification).toBeFalsy()",
+            "expect(spoofRes.allPassed).toBe(false)",
+            "expect(dirRes.commands[0]?.passed).toBe(false)",
+            "expect(dirRes.commands[0]?.outputTail ?? '').not.toMatch(/spawn .* (?:ENOENT|EACCES|EISDIR)/i)",
+            "expect(validReuse.reusedFreshVerification).toBe(true)",
+            "expect(validReuse.allPassed).toBe(true)"
+          ],
+          "headerContext": "it('[S5] rejects forged exit-0999 evidence reuse, ignores non-file directory direct spawn, and reuses exact passing evidence', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S6] invalidates stale verifiedFingerprint, review approvals, and .reviewed-snapshot.json when reanchorChangeBaseline shifts baseline",
+          "normalizedBody": "it('[S6] invalidates stale verifiedFingerprint, review approvals, and .reviewed-snapshot.json when reanchorChangeBaseline shifts baseline', async () => { const repo = makeTempGitRepo('sr-w6-s6-'); await runInitCommand({ cwd: repo, tools: 'universal', lang: 'en', yes: true }); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'init sr'], { cwd: repo, stdio: 'ignore' }); createChange(repo, { id: 'chg-s6', mode: 'quick', lang: 'en' }); const chgDir = path.join(repo, 'specrule', 'changes', 'chg-s6'); fs.writeFileSync( path.join(chgDir, 'spec.md'), '# Quick Spec\\n\\n### Requirement: Anchor\\n#### Scenario: [S1] Reanchors safely\\n- GIVEN commits\\n- WHEN reanchoring\\n- THEN clears stale approvals\\n', 'utf8' ); fs.writeFileSync(path.join(repo, 'src-feat.ts'), 'export const v = 1;\\n', 'utf8'); execFileSync('git', ['add', 'src-feat.ts'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'feat commit'], { cwd: repo, stdio: 'ignore' }); const metaPath = path.join(chgDir, '.specrule.yaml'); fs.appendFileSync( metaPath, '\\nverifiedAt: \"2026-12-28T00:00:00.000Z\"\\nverifiedFingerprint: \"deadbeef\"\\nverifiedArtifactsFingerprint: \"cafebabe\"\\nverifiedCommandsDigest: \"12345678\"\\n', 'utf8' ); recordChangeReview(repo, 'chg-s6', { stage1: 'skipped', stage2: 'pass', tier: 'standard', notes: 'reviewed prior baseline' }); const snapPath = path.join(chgDir, REVIEWED_SNAPSHOT_FILE); expect(fs.existsSync(snapPath)).toBe(true); const res = reanchorChangeBaseline(repo, 'chg-s6', 'HEAD'); const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(); expect(res.baseSha).toBe(headSha); const afterMeta = readChangeMetadata(chgDir, 'chg-s6'); expect(afterMeta.baseSha).toBe(headSha); expect(afterMeta.verifiedFingerprint).toBeUndefined(); expect(afterMeta.verifiedAt).toBeUndefined(); expect(afterMeta.verifiedArtifactsFingerprint).toBeUndefined(); expect(afterMeta.verifiedCommandsDigest).toBeUndefined(); expect(afterMeta.review).toBeUndefined(); expect(fs.existsSync(snapPath)).toBe(false); })",
+          "assertionTokens": [
+            "expect(fs.existsSync(snapPath)).toBe(true)",
+            "expect(res.baseSha).toBe(headSha)",
+            "expect(afterMeta.baseSha).toBe(headSha)",
+            "expect(afterMeta.verifiedFingerprint).toBeUndefined()",
+            "expect(afterMeta.verifiedAt).toBeUndefined()",
+            "expect(afterMeta.verifiedArtifactsFingerprint).toBeUndefined()",
+            "expect(afterMeta.verifiedCommandsDigest).toBeUndefined()",
+            "expect(afterMeta.review).toBeUndefined()",
+            "expect(fs.existsSync(snapPath)).toBe(false)"
+          ],
+          "headerContext": "it('[S6] invalidates stale verifiedFingerprint, review approvals, and .reviewed-snapshot.json when reanchorChangeBaseline shifts baseline', async () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { runInitCommand } from '../src/commands/init.js'",
+        "import { runUpdateCommand } from '../src/commands/update.js'",
+        "import { createChange, recordChangeReview, refreshReviewAfterImportantFix } from '../src/core/change-manager.js'",
+        "import { REVIEWED_SNAPSHOT_FILE } from '../src/core/change-manager/review-snapshot.js'",
+        "import { computeArtifactsFingerprint, computeWorkspaceFingerprint } from '../src/core/fingerprint.js'",
+        "import { reanchorChangeBaseline } from '../src/core/git-commits-anchor.js'",
+        "import { buildHandoffSummary, renderHandoffMarkdown, writeHandoffFileSafely } from '../src/core/handoff.js'",
+        "import { applyCustomManagedBlock, BLOCK_END, BLOCK_START } from '../src/core/managed-block.js'",
+        "import { computeCommandsDigest } from '../src/core/trust.js'",
+        "import { readChangeMetadata } from '../src/core/validator.js'",
+        "import { verifyChange } from '../src/core/verifier.js'",
+        "import { createChangeWorktree, mergeChangeWorktree } from '../src/core/worktree-manager/lifecycle.js'"
+      ],
+      "importedIdentifiers": [
+        "BLOCK_END",
+        "BLOCK_START",
+        "REVIEWED_SNAPSHOT_FILE",
+        "afterEach",
+        "applyCustomManagedBlock",
+        "buildHandoffSummary",
+        "computeArtifactsFingerprint",
+        "computeCommandsDigest",
+        "computeWorkspaceFingerprint",
+        "createChange",
+        "createChangeWorktree",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "it",
+        "mergeChangeWorktree",
+        "os",
+        "path",
+        "readChangeMetadata",
+        "reanchorChangeBaseline",
+        "recordChangeReview",
+        "refreshReviewAfterImportantFix",
+        "renderHandoffMarkdown",
+        "runInitCommand",
+        "runUpdateCommand",
+        "verifyChange",
+        "writeHandoffFileSafely"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { runInitCommand } from '../src/commands/init.js' import { runUpdateCommand } from '../src/commands/update.js' import { createChange, recordChangeReview, refreshReviewAfterImportantFix } from '../src/core/change-manager.js' import { REVIEWED_SNAPSHOT_FILE } from '../src/core/change-manager/review-snapshot.js' import { computeArtifactsFingerprint, computeWorkspaceFingerprint } from '../src/core/fingerprint.js' import { reanchorChangeBaseline } from '../src/core/git-commits-anchor.js' import { buildHandoffSummary, renderHandoffMarkdown, writeHandoffFileSafely } from '../src/core/handoff.js' import { applyCustomManagedBlock, BLOCK_END, BLOCK_START } from '../src/core/managed-block.js' import { computeCommandsDigest } from '../src/core/trust.js' import { readChangeMetadata } from '../src/core/validator.js' import { verifyChange } from '../src/core/verifier.js' import { createChangeWorktree, mergeChangeWorktree } from '../src/core/worktree-manager/lifecycle.js' const tempDirs: string[] = [] function makeTempDir(prefix: string): string { const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix))) tempDirs.push(dir) return dir } function makeTempGitRepo(prefix: string): string { const dir = makeTempDir(prefix) execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: dir, stdio: 'ignore' }) fs.writeFileSync(path.join(dir, 'README.md'), '# Repo\\n', 'utf8') execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir, stdio: 'ignore' }) return dir } function makeDirLink(target: string, linkPath: string): void { fs.symlinkSync(target, linkPath, process.platform === 'win32' ? 'junction' : 'dir') } afterEach(() => { while (tempDirs.length > 0) { const dir = tempDirs.pop()! try { const parent = path.dirname(dir) const base = path.basename(dir) if (fs.existsSync(parent)) { for (const e of fs.readdirSync(parent)) { if (e === base || e.startsWith(`${base}-worktrees`)) { fs.rmSync(path.join(parent, e), { recursive: true, force: true }) } } } } catch { } } }) describe('v0.13.1 Wave 6: handoff, managed-block/update, review-snapshot/refresh, worktree, verifier & reanchor hardening', () => { <<SR_BLOCK:[S1] blocks handoff --out overwrites of protected governance/evidence/hook paths and strips ANSI/control sequences>> <<SR_BLOCK:[S2] preserves CommonMark space+tab 4-column indented code blocks in managed-block and fails honestly on update store errors>> <<SR_BLOCK:[S3] blocks post-review symlink/junction injection and multiline split SQL injection in --refresh-review while allowing safe bounded fixes>> <<SR_BLOCK:[S4] blocks symlinked sibling worktree root and refuses merging/cleaning a detached-HEAD linked worktree>> <<SR_BLOCK:[S5] rejects forged exit-0999 evidence reuse, ignores non-file directory direct spawn, and reuses exact passing evidence>> <<SR_BLOCK:[S6] invalidates stale verifiedFingerprint, review approvals, and .reviewed-snapshot.json when reanchorChangeBaseline shifts baseline>> })"
+    }
+  ]
+}

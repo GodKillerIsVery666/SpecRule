@@ -99,6 +99,7 @@ export interface ReviewedWorkspaceSnapshot {
   >;
   sensitiveFiles: Record<string, string>;
   oversizedFiles: Record<string, { sha256: string; size: number; kind: 'prod' | 'test' | 'sensitive' }>;
+  symlinks?: Record<string, string>;
 }
 
 export interface RefreshReviewResult {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { computeFencedLineMask } from './markdown-fence.js';
+import { computeBlockCodeLineMask, computeFencedLineMask } from './markdown-fence.js';
 
 export const BLOCK_START = '<!-- SPECRULE:START -->';
 export const BLOCK_END = '<!-- SPECRULE:END -->';
@@ -50,15 +50,7 @@ function splitBomAndLines(content: string): {
  * - Uses a nearest-start stackless candidate (`pendingStart`): an unclosed `START` followed by
  *   user text and a later paired `START..END` block leaves the stray `START` + user text untouched!
  */
-function isStandaloneMarkerLine(
-  line: string,
-  marker: string,
-  disallowIndentedCode: boolean
-): boolean {
-  if (disallowIndentedCode) {
-    // Reject 4-space / tab indented Markdown code lines (`    <!-- SPECRULE:START -->`)
-    if (/^(?: {4,}|\t)/.test(line)) return false;
-  }
+function isStandaloneMarkerLine(line: string, marker: string): boolean {
   return line.trim() === marker;
 }
 
@@ -68,19 +60,19 @@ function findPairedManagedBlocks(
   endMarker: string
 ): PairedBlockRange[] {
   const ignoreFences = startMarker.trim().startsWith('<!--');
-  const fenceMask = ignoreFences ? computeFencedLineMask(lines).mask : null;
+  const codeMask = ignoreFences ? computeBlockCodeLineMask(lines) : null;
 
   const pairs: PairedBlockRange[] = [];
   let pendingStart = -1;
 
   for (let i = 0; i < lines.length; i++) {
-    if (fenceMask && fenceMask[i]) continue;
+    if (codeMask && codeMask[i]) continue;
     const rawLine = lines[i] ?? '';
-    if (isStandaloneMarkerLine(rawLine, startMarker, ignoreFences)) {
+    if (isStandaloneMarkerLine(rawLine, startMarker)) {
       pendingStart = i;
       continue;
     }
-    if (isStandaloneMarkerLine(rawLine, endMarker, ignoreFences)) {
+    if (isStandaloneMarkerLine(rawLine, endMarker)) {
       if (pendingStart !== -1) {
         pairs.push({ startLine: pendingStart, endLine: i });
         pendingStart = -1;
@@ -116,14 +108,17 @@ function stripWinLongPrefix(p: string): string {
 
 function normalizePathKey(p: string): string {
   const cleaned = stripWinLongPrefix(path.resolve(p));
-  return process.platform === 'win32' ? cleaned.toLowerCase() : cleaned;
+  return process.platform === 'win32' || process.platform === 'darwin'
+    ? cleaned.toLowerCase()
+    : cleaned;
 }
 
 function isRealPathInside(rootReal: string, targetReal: string): boolean {
   const normRoot = stripWinLongPrefix(path.resolve(rootReal));
   const normTarget = stripWinLongPrefix(path.resolve(targetReal));
-  const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
-  const cmpTarget = process.platform === 'win32' ? normTarget.toLowerCase() : normTarget;
+  const fold = process.platform === 'win32' || process.platform === 'darwin';
+  const cmpRoot = fold ? normRoot.toLowerCase() : normRoot;
+  const cmpTarget = fold ? normTarget.toLowerCase() : normTarget;
   return cmpTarget === cmpRoot || cmpTarget.startsWith(cmpRoot + path.sep);
 }
 

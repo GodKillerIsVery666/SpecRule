@@ -14,6 +14,7 @@ import {
   resolveGitRevSha
 } from './git-commits-core.js';
 import { CHANGE_META_FILE, getChangeDir, isValidChangeId } from './paths.js';
+import { assertSafeProjectPath } from './safe-path.js';
 
 export function getAnchorRefName(changeId: string): string {
   if (!isValidChangeId(changeId)) {
@@ -51,10 +52,16 @@ export function captureChangeBaselineAnchor(
         stdio: ['pipe', 'ignore', 'ignore']
       });
       const refName = getAnchorRefName(changeId);
-      spawnSync('git', ['update-ref', refName, GIT_EMPTY_TREE_SHA], {
+      const upd = spawnSync('git', ['update-ref', refName, GIT_EMPTY_TREE_SHA], {
         cwd: projectRoot,
         stdio: 'ignore'
       });
+      if (upd.status !== 0) {
+        throw new SpecRuleError(
+          'BASELINE_TAMPERED',
+          `Failed to record local Git anchor ref "${refName}".`
+        );
+      }
     }
     return { baseSha: GIT_EMPTY_TREE_SHA, baseTree: GIT_EMPTY_TREE_SHA };
   }
@@ -63,10 +70,16 @@ export function captureChangeBaselineAnchor(
   if (!headSha || !treeSha) return {};
   if (isValidChangeId(changeId)) {
     const refName = getAnchorRefName(changeId);
-    spawnSync('git', ['update-ref', refName, headSha], {
+    const upd = spawnSync('git', ['update-ref', refName, headSha], {
       cwd: projectRoot,
       stdio: 'ignore'
     });
+    if (upd.status !== 0) {
+      throw new SpecRuleError(
+        'BASELINE_TAMPERED',
+        `Failed to record local Git anchor ref "${refName}".`
+      );
+    }
   }
   return { baseSha: headSha, baseTree: treeSha };
 }
@@ -418,6 +431,15 @@ export function reanchorChangeBaseline(
   }
   const changeDir = getChangeDir(projectRoot, changeId);
   const metaPath = path.join(changeDir, CHANGE_META_FILE);
+  try {
+    assertSafeProjectPath(projectRoot, metaPath);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new SpecRuleError(
+      'BASELINE_TAMPERED',
+      `BASELINE_TAMPERED: Refusing to reanchor through unsafe/symlinked path: ${detail}`
+    );
+  }
   if (!fs.existsSync(metaPath)) {
     throw new SpecRuleError('CHANGE_NOT_FOUND', `Change "${changeId}" not found.`);
   }
@@ -448,6 +470,15 @@ export function reanchorChangeBaseline(
 
   parsed.baseSha = resolvedSha;
   if (resolvedTree) parsed.baseTree = resolvedTree;
+  // Shifting baseline MUST invalidate stale verification, review, probe, and RED receipts from the prior baseline
+  delete parsed.verifiedAt;
+  delete parsed.verifiedFingerprint;
+  delete parsed.verifiedArtifactsFingerprint;
+  delete parsed.verifiedCommandsDigest;
+  delete parsed.verifiedTasksSnapshot;
+  delete parsed.review;
+  delete parsed.probe;
+  delete parsed.redEvidence;
   parsed.updatedAt = new Date().toISOString();
   const nextYaml = YAML.stringify(parsed, { indent: 2 });
 
@@ -471,6 +502,20 @@ export function reanchorChangeBaseline(
       spawnSync('git', ['update-ref', '-d', refName, resolvedSha], { cwd: projectRoot, stdio: 'ignore' });
     }
     throw err;
+  }
+
+  // Remove stale post-review snapshot & RED receipt bound to the previous baseline (preventing BASELINE_TAMPERED deadlock)
+  for (const staleFile of ['.reviewed-snapshot.json', '.red-receipt.json']) {
+    const staleAbs = path.join(changeDir, staleFile);
+    try {
+      assertSafeProjectPath(projectRoot, staleAbs);
+      const st = fs.lstatSync(staleAbs);
+      if (!st.isSymbolicLink() && st.isFile()) {
+        fs.rmSync(staleAbs, { force: true });
+      }
+    } catch {
+      // Absent or unsafe symlink -> leave untouched
+    }
   }
 
   return {

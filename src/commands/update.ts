@@ -1,11 +1,18 @@
-import { resolveCommandProjectRoot } from '../core/paths.js';
+import { getConfigPath, getSpecRuleRoot, resolveCommandProjectRoot } from '../core/paths.js';
 import { installToolAdapters, isGitTrackedFile } from '../adapters/installer.js';
 import { resolveToolSelection } from '../adapters/registry.js';
 import { ansi } from '../core/ansi.js';
 import { configExists, loadConfigSafe, saveConfig } from '../core/config.js';
+import { getSpecIndexPath } from '../core/spec-index/helpers.js';
 import { syncExternalStoresIntoSpecIndex } from '../core/spec-index.js';
-import { isValidStoreName, syncSpecStores } from '../core/stores.js';
+import {
+  getStoresCacheRoot,
+  getStoresLockPath,
+  isValidStoreName,
+  syncSpecStores
+} from '../core/stores.js';
 import { normalizeLanguageCode, resolveLanguage, t } from '../i18n/index.js';
+import { hasUnsafeSymlinkPath } from './doctor-spec-index.js';
 
 export interface UpdateCommandOptions {
   tools?: string;
@@ -29,6 +36,21 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     }
     process.exitCode = 1;
   };
+
+  const protectedPaths = [
+    getSpecRuleRoot(projectRoot),
+    getConfigPath(projectRoot),
+    getStoresCacheRoot(projectRoot),
+    getStoresLockPath(projectRoot),
+    getSpecIndexPath(projectRoot)
+  ];
+  if (protectedPaths.some((p) => hasUnsafeSymlinkPath(projectRoot, p))) {
+    emitError(
+      'UPDATE_SYMLINK_ESCAPE',
+      '✖ [UPDATE_SYMLINK_ESCAPE] Refusing to run `specrule update` when specrule/, config.yaml, .stores/, stores.lock, or spec-index.json traverses a symbolic link or junction.'
+    );
+    return;
+  }
 
   if (!configExists(projectRoot)) {
     const lang = resolveLanguage(undefined, options.lang);
@@ -163,7 +185,9 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
   saveConfig(projectRoot, config);
 
   const storeRes = syncSpecStores(projectRoot, config);
-  syncExternalStoresIntoSpecIndex(projectRoot, config);
+  if (storeRes.ok) {
+    syncExternalStoresIntoSpecIndex(projectRoot, config);
+  }
 
   if (options.json) {
     console.log(
@@ -182,7 +206,8 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
           skippedModified: installResult.skippedModifiedFiles ?? [],
           pruned: installResult.prunedPaths,
           warnings: [...configWarnings, ...installResult.warnings, ...storeRes.warnings],
-          storesOk: storeRes.ok
+          storesOk: storeRes.ok,
+          ...(storeRes.errors.length > 0 ? { storeErrors: storeRes.errors } : {})
         },
         null,
         2
@@ -193,7 +218,18 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
   }
 
   const lang = resolveLanguage(config.language, options.lang);
-  console.log(ansi.green(`✔ ${t(lang, 'updateSuccess')}`));
+  if (storeRes.ok) {
+    console.log(ansi.green(`✔ ${t(lang, 'updateSuccess')}`));
+  } else {
+    const isZh = lang === 'zh-CN';
+    console.error(
+      ansi.red(
+        isZh
+          ? '✖ [STORE_SYNC_FAILED] 适配器文件已刷新，但共享规范存储同步失败（未同步外部存储至索引）。'
+          : '✖ [STORE_SYNC_FAILED] Adapter files refreshed, but shared store sync failed (external stores not synced to index).'
+      )
+    );
+  }
   console.log(
     `  ${ansi.bold(t(lang, 'installedTools'))}: ${finalTools.map((tool) => tool.id).join(', ')}`
   );

@@ -14,6 +14,7 @@ import {
   verifyRedReceiptAtGreen
 } from '../red-receipt.js';
 import { computeReviewPlan, hasStrictRiskSignal } from '../review-planner.js';
+import { hasLinearSqlRisk, stripCommentsForRiskScan } from '../review-planner/risk-rules.js';
 import { checkForbidGuardrails, checkLivingContractIntegrity } from '../spec-index.js';
 import { scanScenarioTraceability } from '../traceability.js';
 import { readChangeMetadata } from '../validator.js';
@@ -27,6 +28,94 @@ import type { RefreshReviewResult, ReviewedWorkspaceSnapshot } from './types.js'
 const MAX_POST_REVIEW_REFRESH_FILES = 2;
 const MAX_POST_REVIEW_REFRESH_LINES = 40;
 const MAX_POST_REVIEW_REFRESH_COUNT = 1;
+const HUNK_CONTEXT_WINDOW_LINES = 10;
+
+/**
+ * Checks whether a post-review edit introduces ANY strict security signal:
+ * 1) Direct strict hit on added lines (or strict path / custom riskGlob);
+ * 2) Comment-unmasking hit (e.g., removing block-comment delimiters around existing `eval(...)`);
+ * 3) Per-hunk +-10-line context window escalation (catches multiline split SQL injection / auth
+ *    declarations even in legacy files that already contain an unrelated strict call elsewhere);
+ * 4) Whole-file fallback escalation.
+ */
+function introducesPostReviewStrictRisk(
+  rel: string,
+  before: string,
+  after: string,
+  ops: ReturnType<typeof computeLineDiff>,
+  addedText: string,
+  riskGlobs: string[]
+): boolean {
+  if (hasStrictRiskSignal(rel, addedText, riskGlobs)) return true;
+
+  // Comment-stripped diff catches deleting `/*` / `*/` to uncomment pre-existing strict code
+  const beforeStripped = stripCommentsForRiskScan(before, rel);
+  const afterStripped = stripCommentsForRiskScan(after, rel);
+  if (beforeStripped !== afterStripped) {
+    const strippedAdded = computeLineDiff(beforeStripped, afterStripped)
+      .filter((op) => op.type === 'add')
+      .map((op) => op.text);
+    if (strippedAdded.length > 0 && hasStrictRiskSignal(rel, strippedAdded.join('\n'), riskGlobs)) {
+      return true;
+    }
+  }
+
+  // Per-hunk local context comparison defeats whole-file boolean short-circuiting by unrelated legacy code
+  const beforeLines = before.replace(/\r\n/g, '\n').split('\n');
+  const afterLines = after.replace(/\r\n/g, '\n').split('\n');
+  let bIdx = 0;
+  let aIdx = 0;
+  let hunkBStart = -1;
+  let hunkBEnd = -1;
+  let hunkAStart = -1;
+  let hunkAEnd = -1;
+
+  const checkHunk = (): boolean => {
+    if (hunkBStart === -1) return false;
+    const bSlice = beforeLines
+      .slice(Math.max(0, hunkBStart - HUNK_CONTEXT_WINDOW_LINES), Math.min(beforeLines.length, hunkBEnd + HUNK_CONTEXT_WINDOW_LINES))
+      .join('\n');
+    const aSlice = afterLines
+      .slice(Math.max(0, hunkAStart - HUNK_CONTEXT_WINDOW_LINES), Math.min(afterLines.length, hunkAEnd + HUNK_CONTEXT_WINDOW_LINES))
+      .join('\n');
+    hunkBStart = -1;
+    hunkBEnd = -1;
+    hunkAStart = -1;
+    hunkAEnd = -1;
+    return (
+      (!hasStrictRiskSignal(rel, bSlice, riskGlobs) && hasStrictRiskSignal(rel, aSlice, riskGlobs)) ||
+      (!hasLinearSqlRisk(bSlice, rel).hasInterpolatedDml &&
+        hasLinearSqlRisk(aSlice, rel).hasInterpolatedDml)
+    );
+  };
+
+  for (const op of ops) {
+    if (op.type === 'context') {
+      if (checkHunk()) return true;
+      bIdx++;
+      aIdx++;
+    } else if (op.type === 'remove') {
+      if (hunkBStart === -1) {
+        hunkBStart = bIdx;
+        hunkAStart = aIdx;
+      }
+      bIdx++;
+      hunkBEnd = bIdx;
+      hunkAEnd = aIdx;
+    } else {
+      if (hunkBStart === -1) {
+        hunkBStart = bIdx;
+        hunkAStart = aIdx;
+      }
+      aIdx++;
+      hunkBEnd = bIdx;
+      hunkAEnd = aIdx;
+    }
+  }
+  if (checkHunk()) return true;
+
+  return !hasStrictRiskSignal(rel, before, riskGlobs) && hasStrictRiskSignal(rel, after, riskGlobs);
+}
 
 /**
  * CLI-enforced post-review IMPORTANT fix re-bind (`specrule verify <id> --refresh-review`).
@@ -97,12 +186,21 @@ export function refreshReviewAfterImportantFix(
     );
   }
 
-  // Gate 4: Exact v2 post-review snapshot comparison (reject legacy v1 snapshots without counterVersion 2)
+  // Gate 4: Exact v2 post-review snapshot comparison (reject legacy v1 snapshots and symlinks)
   const snapPath = path.join(changeDir, REVIEWED_SNAPSHOT_FILE);
-  if (!fs.existsSync(snapPath)) {
+  let snapStat: fs.Stats;
+  try {
+    snapStat = fs.lstatSync(snapPath);
+  } catch {
     throw new SpecRuleError(
       'REVIEW_REFRESH_DENIED',
       `REVIEW_REFRESH_DENIED: No post-review snapshot found for "${changeId}". Record a fresh review before using --refresh-review.`
+    );
+  }
+  if (snapStat.isSymbolicLink() || !snapStat.isFile()) {
+    throw new SpecRuleError(
+      'REVIEW_REFRESH_DENIED',
+      `REVIEW_REFRESH_DENIED: Post-review snapshot for "${changeId}" is a symbolic link or non-file. Re-run full review.`
     );
   }
 
@@ -180,6 +278,22 @@ export function refreshReviewAfterImportantFix(
       throw new SpecRuleError(
         'REVIEW_REFRESH_DENIED',
         `REVIEW_REFRESH_DENIED: Sensitive workflow/hook/build config "${rel}" was added, deleted, or modified after review. Full review is required.`
+      );
+    }
+  }
+
+  // Block ANY add/delete/retarget of workspace symlinks/junctions after review
+  const priorSymlinks = priorSnap.symlinks ?? {};
+  const currentSymlinks = currentSnap.symlinks ?? {};
+  const allSymlinkKeys = new Set([
+    ...Object.keys(priorSymlinks),
+    ...Object.keys(currentSymlinks)
+  ]);
+  for (const rel of Array.from(allSymlinkKeys).sort()) {
+    if (priorSymlinks[rel] !== currentSymlinks[rel]) {
+      throw new SpecRuleError(
+        'REVIEW_REFRESH_DENIED',
+        `REVIEW_REFRESH_DENIED: Symbolic link or junction "${rel}" was added, deleted, or retargeted after review. Full review is required.`
       );
     }
   }
@@ -400,9 +514,8 @@ export function refreshReviewAfterImportantFix(
       }
     }
 
-    if (
-      hasStrictRiskSignal(rel, addedLines.join('\n'), config.workflow.riskGlobs ?? [])
-    ) {
+    const riskGlobs = config.workflow.riskGlobs ?? [];
+    if (introducesPostReviewStrictRisk(rel, before, after, ops, addedLines.join('\n'), riskGlobs)) {
       throw new SpecRuleError(
         'REVIEW_REFRESH_DENIED',
         `REVIEW_REFRESH_DENIED: Post-review edit in "${rel}" introduces high-risk / strict security signal. Full blind re-review is required.`
