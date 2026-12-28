@@ -125,7 +125,7 @@ function stripCommentsPreservingLiteralsInternal(
       continue;
     }
 
-    if (ch === 'r' || (ch === 'b' && next === 'r')) {
+    if (ch === 'r' || ((ch === 'b' || ch === 'c') && next === 'r')) {
       const rawEnd = tryMatchRustRawStringEnd(code, i);
       if (rawEnd !== -1) {
         out += code.slice(i, rawEnd);
@@ -279,7 +279,7 @@ function findMatchingDelimiterEndInternal(
       i = skipBlockCommentEnd(code, i, nested) - 1;
       continue;
     }
-    if (ch === 'r' || (ch === 'b' && next === 'r')) {
+    if (ch === 'r' || ((ch === 'b' || ch === 'c') && next === 'r')) {
       const rawEnd = tryMatchRustRawStringEnd(code, i);
       if (rawEnd !== -1) {
         i = rawEnd - 1;

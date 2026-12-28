@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T01:25:27.999Z",
+  "updatedAt": "2026-12-28T01:40:01.708Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -16,6 +16,7 @@
         "src/core/change-manager/review-record.ts",
         "src/core/delta-merger.ts",
         "src/core/git-guard.ts",
+        "src/core/lexer-helpers.ts",
         "src/core/lexer.ts",
         "src/core/phase-brief.ts",
         "src/core/probe-runner.ts",
@@ -35,11 +36,17 @@
         "src/core/probe-runner/probe-hint.ts",
         "src/core/probe-runner/receipt-store.ts",
         "src/core/probe-runner/runner-detect.ts",
+        "src/core/probe-runner/rust-probe.ts",
         "src/core/probe-runner/static-audit.ts",
         "src/core/probe-runner/types.ts",
+        "src/core/red-receipt/base-unwrap.ts",
+        "src/core/red-receipt/cargo-workspace.ts",
+        "src/core/red-receipt/js-python-specializers.ts",
         "src/core/red-receipt/output-classifier.ts",
         "src/core/spec-guardrails-parser.ts",
-        "src/core/spec-index/helpers.ts"
+        "src/core/spec-index/context-and-integrity.ts",
+        "src/core/spec-index/helpers.ts",
+        "src/core/spec-index/matcher.ts"
       ],
       "dirPrefixes": [
         "src/adapters/",
@@ -53,14 +60,20 @@
         "src/core/spec-index/"
       ],
       "aliases": [
-        "src/auth/file-guard.mjs"
+        "packages/billing/calc.ts",
+        "src/auth-oauth/handler.ts",
+        "src/auth/file-guard.mjs",
+        "src/auth/login.ts",
+        "src/domain-07/service.mjs",
+        "src/domain-XX/service.mjs"
       ],
       "invariants": [
         "Python `unittest` 点号白名单绝不得放行任意标准库/内置/非测试模块执行、软链或仓外路径逃逸及危险 CLI 参数注入，且纯 Java 计数与负向覆盖补齐绝不得破坏既有 8 语言单测与 `CONTRACT_TEST_SHRINK` 基线。",
         "任何编译型自动盲探针严禁修改用户构建文件（`.csproj`/`CMakeLists.txt`）或放宽 `shell: false`，遇到多测试项目歧义、类名冲突或 0 测试通过必须 fail-closed；未获真实 GUI 客户端加载证据绝不将实验性 IDE 适配器标为 `verified`。",
         "JVM 启动器与 Maven 自动探针严禁使用 `shell: true`、严禁无授信执行仓内 `./mvnw`/`./gradlew` 或读取仓内 `.mvn/jvm.config`，所有外部二进制与 JAR 路径必须经 `fs.realpathSync.native` 校验位于系统安装根内且严格在仓库外部；多模块 POM、类名碰撞与 Surefire 0-测试通过必须 fail-closed。",
         "L1 Git 守卫零覆盖且 handoff 绝对只读",
-        "STRICT 盲探针 MUST 严格绑定全树 `codeFingerprint` 与 `specHash` 且全仓仅此一套校验函数；`cargo-virtual-workspace` 建议器 MUST 严格只读且拒绝任何软链、Junction 或路径穿越。"
+        "STRICT 盲探针 MUST 严格绑定全树 `codeFingerprint` 与 `specHash` 且全仓仅此一套校验函数；`cargo-virtual-workspace` 建议器 MUST 严格只读且拒绝任何软链、Junction 或路径穿越。",
+        "Rust 工作区成员解析绝不得跟随软链、越出仓库边界、放行 `exclude` 排除目录或未声明假 crate，也不得被 TOML 注释与多行 `\"\"\"`/`'''` 字符串内的伪造 `[package]`/`members` 欺骗；活规范雷达精度收敛绝不得丢失精确路径、别名、目录前缀或合法语义能力域命中。"
       ],
       "keywords": [
         "actionable",
@@ -88,27 +101,27 @@
         "fallback",
         "false",
         "file",
+        "filtering",
+        "for",
+        "glob",
         "gradle",
         "guards",
         "gui",
         "guidance",
-        "honest",
-        "ide",
-        "java",
-        "jdk",
-        "junit",
-        "jvm",
-        "kotlin",
-        "language",
+        "packages/billing/calc.ts",
         "probe",
         "runners",
         "src/adapters/registry.ts",
+        "src/auth-oauth/handler.ts",
         "src/auth/file-guard.mjs",
+        "src/auth/login.ts",
         "src/commands/probe.ts",
         "src/core/lexer.ts",
         "src/core/probe-runner.ts",
         "src/core/probe-runner/orchestrator.ts",
         "src/core/probe-runner/probe-hint.ts",
+        "src/domain-07/service.mjs",
+        "src/domain-xx/service.mjs",
         "src/parser_test.cpp",
         "src/test/java/authtest.java"
       ],
@@ -189,6 +202,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0131-w1-crucible-fixes.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v061-live-fixes.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
@@ -211,6 +229,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0131-w1-rust-ws-and-radar-precision",
+          "summary": "Fix Rust workspace glob RED/probe and living-spec radar precision",
+          "updatedAt": "2026-12-28T01:40:01.708Z"
+        },
+        {
           "changeId": "v0125-crucible-hardening",
           "summary": "V0125 Crucible Hardening",
           "updatedAt": "2026-12-25T01:23:14.188Z"
@@ -221,7 +244,7 @@
           "updatedAt": "2026-12-24T03:43:15.598Z"
         }
       ],
-      "updatedAt": "2026-12-25T01:23:14.188Z"
+      "updatedAt": "2026-12-28T01:40:01.708Z"
     },
     "spec-engine": {
       "capability": "spec-engine",

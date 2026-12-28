@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "changeId": "v0131-w1-rust-ws-and-radar-precision",
+  "recordedAt": "2026-12-28T01:36:13.286Z",
+  "command": "npx vitest run tests/v0131-w1-crucible-fixes.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "0beff33f0eaeeddb",
+  "baseShaAtRed": "7508fa85a815823acad4477e7b3bdfeba820f309",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0131-w1-crucible-fixes.test.ts:\u001b[2m217:40\u001b[22m\u001b[39m\n    \u001b[90m215|\u001b[39m\n    \u001b[90m216|\u001b[39m     // Multiline `\"\"\"[package]\"\"\"` inside virtual workspace MUST NOT f…\n    \u001b[90m217|\u001b[39m     \u001b[34mexpect\u001b[39m(\u001b[34mhasRustPackageManifest\u001b[39m(ws))\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[35mfalse\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                        \u001b[31m^\u001b[39m\n    \u001b[90m218|\u001b[39m\n    \u001b[90m219|\u001b[39m     // Rust nested path suffixes, nested block comments, and Rust 2021…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 09:36:09\n\u001b[2m   Duration \u001b[22m 3.81s\u001b[2m (tests 86%, transform 7%, import 6%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0131-w1-crucible-fixes.test.ts",
+      "sha256": "f5edd28d4e466686afc1b6a28feb5a6a9dc3c530b13452b0051e6cbf83b75c31",
+      "assertionCount": 28,
+      "blocks": [
+        {
+          "id": "[S1] resolves glob Cargo workspace members where dir != package name, synthesizes bare test paths, and rejects excluded/symlinked/fake members",
+          "normalizedBody": "it('[S1] resolves glob Cargo workspace members where dir != package name, synthesizes bare test paths, and rejects excluded/symlinked/fake members', () => { const { ws } = initRustWorkspace('w1-s1'); const coreDir = resolveCargoWorkspacePackageDir(ws, ws, 'w1-core'); expect(coreDir).toBe(fs.realpathSync.native(path.join(ws, 'crates', 'core'))); expect(resolveCargoWorkspacePackageDir(ws, ws, 'w1-bench-skip')).toBeNull(); expect(resolveCargoWorkspacePackageDir(ws, ws, 'evil-ext')).toBeNull(); expect(resolveCargoWorkspacePackageDir(ws, ws, 'fake-multiline')).toBeNull(); const synth = synthesizeBareTestFileRedTokens( ws, ws, 'crates/core/tests/core_tests.rs', ['cargo', 'test'], ['cargo', 'test'] ); expect(synth).toEqual(['cargo', 'test', '-p', 'w1-core', '--test', 'core_tests']); })",
+          "assertionTokens": [
+            "expect(coreDir).toBe(fs.realpathSync.native(path.join(ws, 'crates', 'core')))",
+            "expect(resolveCargoWorkspacePackageDir(ws, ws, 'w1-bench-skip')).toBeNull()",
+            "expect(resolveCargoWorkspacePackageDir(ws, ws, 'evil-ext')).toBeNull()",
+            "expect(resolveCargoWorkspacePackageDir(ws, ws, 'fake-multiline')).toBeNull()",
+            "expect(synth).toEqual(['cargo', 'test', '-p', 'w1-core', '--test', 'core_tests'])"
+          ],
+          "headerContext": "it('[S1] resolves glob Cargo workspace members where dir != package name, synthesizes bare test paths, and rejects excluded/symlinked/fake members', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] recognizes declared Rust crate qualified paths (rejecting undeclared fake crates) and plans native cargo -p workspace probes",
+          "normalizedBody": "it('[S2] recognizes declared Rust crate qualified paths (rejecting undeclared fake crates) and plans native cargo -p workspace probes', () => { const { ws } = initRustWorkspace('w1-s2'); execFileSync('git', ['add', '.'], { cwd: ws, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init'], { cwd: ws, stdio: 'ignore' }); execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal'], { cwd: ws, stdio: 'ignore' }); const qualifiedProbe = '// specrule-probe-dir: crates/core/tests\\n#[test] fn p1() { assert!(w1_core_lib::check(\"ok\").is_ok()); }\\n#[test] fn p2() { assert!(w1_core_lib::check(\"\").is_err()); }\\n'; expect(probeReferencesProdCode(qualifiedProbe, ws, '.probes/__sr_probe.rs')).toBe(true); const fakeProbe = '#[test] fn p1() { assert_eq!(fake_crate::calc(1), 1); }\\n#[test] fn p2() { assert!(std::env::var(\"X\").is_err()); }\\n'; expect(probeReferencesProdCode(fakeProbe, ws, '.probes/__sr_probe.rs')).toBe(false); const probeRel = 'specrule/changes/ws-auth/.probes/__sr_probe_ws.rs'; const probeAbs = path.join(ws, ...probeRel.split('/')); fs.mkdirSync(path.dirname(probeAbs), { recursive: true }); fs.writeFileSync(probeAbs, qualifiedProbe, 'utf8'); const cfg = loadConfig(ws); const plan = detectProbeRunnerCommand(ws, 'ws-auth', [probeRel], cfg); try { expect(plan.runnerKind).toBe('native'); expect(path.basename(plan.argv?.bin ?? '').toLowerCase()).toMatch(/^cargo(?:\\.exe)?$/); expect(plan.argv?.args.slice(0, 4)).toEqual(['test', '-p', 'w1-core', '--test']); expect(plan.tempFiles).toHaveLength(1); expect(plan.tempFiles[0]!.replace(/\\\\/g, '/')).toContain('/crates/core/tests/'); } finally { for (const f of plan.tempFiles) fs.rmSync(f, { force: true }); } })",
+          "assertionTokens": [
+            "expect(probeReferencesProdCode(qualifiedProbe, ws, '.probes/__sr_probe.rs')).toBe(true)",
+            "expect(probeReferencesProdCode(fakeProbe, ws, '.probes/__sr_probe.rs')).toBe(false)",
+            "expect(plan.runnerKind).toBe('native')",
+            "expect(path.basename(plan.argv?.bin ?? '').toLowerCase()).toMatch(/^cargo(?:\\.exe)?$/)",
+            "expect(plan.argv?.args.slice(0, 4)).toEqual(['test', '-p', 'w1-core', '--test'])",
+            "expect(plan.tempFiles).toHaveLength(1)",
+            "expect(plan.tempFiles[0]!.replace(/\\\\/g, '/')).toContain('/crates/core/tests/')"
+          ],
+          "headerContext": "it('[S2] recognizes declared Rust crate qualified paths (rejecting undeclared fake crates) and plans native cargo -p workspace probes', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] prevents generic filename & sibling-prefix explosion in querySpecContext while keeping exact & semantic matches intact",
+          "normalizedBody": "it('[S3] prevents generic filename & sibling-prefix explosion in querySpecContext while keeping exact & semantic matches intact', () => { const repo = makeTempDir('w1-s3'); execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['config', 'user.email', 'w1@specrule.local'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['config', 'user.name', 'W1 Test'], { cwd: repo, stdio: 'ignore' }); fs.writeFileSync(path.join(repo, 'package.json'), '{\"name\":\"s3\",\"version\":\"1.0.0\"}\\n', 'utf8'); execFileSync('git', ['add', '.'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' }); execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal'], { cwd: repo, stdio: 'ignore' }); for (let c = 1; c <= 12; c++) { const cap = `domain-${String(c).padStart(2, '0')}`; fs.mkdirSync(path.join(repo, 'specrule', 'specs', cap), { recursive: true }); fs.mkdirSync(path.join(repo, 'src', cap), { recursive: true }); fs.writeFileSync(path.join(repo, 'src', cap, 'service.mjs'), `export const run${c} = () => ${c};\\n`, 'utf8'); fs.writeFileSync( path.join(repo, 'specrule', 'specs', cap, 'spec.md'), `# ${cap} Specification\\nTouches \\`src/${cap}/service.mjs\\`.\\n## Invariants\\n- Rule ${c}.\\n`, 'utf8' ); } for (const [cap, p] of [ ['auth-session', 'src/auth-session/handler.ts'], ['auth-oauth', 'src/auth-oauth/handler.ts'], ['billing', 'src/other/calc.ts'] ] as const) { fs.mkdirSync(path.join(repo, 'specrule', 'specs', cap), { recursive: true }); fs.writeFileSync( path.join(repo, 'specrule', 'specs', cap, 'spec.md'), `# ${cap} Specification\\nTouches \\`${p}\\`.\\n## Invariants\\n- ${cap} invariant.\\n`, 'utf8' ); } const dom7 = querySpecContext(repo, ['src/domain-07/service.mjs'], { lang: 'en' }); expect(dom7.matchedSpecs.map((m) => m.capability)).toEqual(['domain-07']); const oauth = querySpecContext(repo, ['src/auth-oauth/handler.ts'], { lang: 'en' }); expect(oauth.matchedSpecs.map((m) => m.capability)).toEqual(['auth-oauth']); const billing = querySpecContext(repo, ['packages/billing/calc.ts'], { lang: 'en' }); expect(billing.matchedSpecs.map((m) => m.capability)).toEqual(['billing']); const authGeneric = querySpecContext(repo, ['src/auth/login.ts'], { lang: 'en' }); expect(authGeneric.matchedSpecs.map((m) => m.capability).sort()).toEqual(['auth-oauth', 'auth-session']); })",
+          "assertionTokens": [
+            "expect(dom7.matchedSpecs.map((m) => m.capability)).toEqual(['domain-07'])",
+            "expect(oauth.matchedSpecs.map((m) => m.capability)).toEqual(['auth-oauth'])",
+            "expect(billing.matchedSpecs.map((m) => m.capability)).toEqual(['billing'])",
+            "expect(authGeneric.matchedSpecs.map((m) => m.capability).sort()).toEqual(['auth-oauth', 'auth-session'])"
+          ],
+          "headerContext": "it('[S3] prevents generic filename & sibling-prefix explosion in querySpecContext while keeping exact & semantic matches intact', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S1] [S2] [S3] red-team: blocks Rust nested-path/nested-comment/cr# raw-string spoofs, attached -p conflicts, dotted TOML, and preserves _/- & variant radar hits",
+          "normalizedBody": "it('[S1] [S2] [S3] red-team: blocks Rust nested-path/nested-comment/cr# raw-string spoofs, attached -p conflicts, dotted TOML, and preserves _/- & variant radar hits', () => { const { ws } = initRustWorkspace('w1-rt'); expect(hasRustPackageManifest(ws)).toBe(false); expect( probeReferencesProdCode('#[test] fn a() { fake_crate::w1_core_lib::check(\"ok\"); }\\n', ws, '.probes/a.rs') ).toBe(false); expect( probeReferencesProdCode('#[test] fn a() { self::w1_core_lib::check(\"ok\"); }\\n', ws, '.probes/a.rs') ).toBe(false); expect( probeReferencesProdCode('#[test] fn a() { /* outer /* inner */ w1_core_lib::check(\"ok\"); */ }\\n', ws, '.probes/a.rs') ).toBe(false); expect( probeReferencesProdCode('#[test] fn a() { let _s = cr#\"x\" w1_core_lib::check(\"ok\") \"#; }\\n', ws, '.probes/a.rs') ).toBe(false); expect( probeReferencesProdCode('#[test] fn a() { assert!(::w1_core_lib::check(\"ok\").is_ok()); }\\n', ws, '.probes/a.rs') ).toBe(true); expect( synthesizeBareTestFileRedTokens( ws, ws, 'crates/core/tests/core_tests.rs', ['cargo', 'test', '-pother-pkg'], ['cargo', 'test', '-pother-pkg'] ) ).toBeNull(); expect( synthesizeBareTestFileRedTokens( ws, ws, 'crates/core/tests/core_tests.rs', ['cargo', 'test', '-p', 'other-pkg', '-p', 'w1-core'], ['cargo', 'test', '-p', 'other-pkg', '-p', 'w1-core'] ) ).toBeNull(); const dottedWs = makeTempDir('w1-rt-dotted'); fs.mkdirSync(path.join(dottedWs, 'crates', 'build', 'src'), { recursive: true }); fs.writeFileSync( path.join(dottedWs, 'Cargo.toml'), 'workspace.members = [\"crates/*\"]\\n', 'utf8' ); fs.writeFileSync( path.join(dottedWs, 'crates', 'build', 'Cargo.toml'), 'package.name = \"build-tool\"\\n', 'utf8' ); expect(resolveCargoWorkspacePackageDir(dottedWs, dottedWs, 'build-tool')).toBe( fs.realpathSync.native(path.join(dottedWs, 'crates', 'build')) ); const repo = makeTempDir('w1-rt-radar'); execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['config', 'user.email', 'w1@specrule.local'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['config', 'user.name', 'W1 Test'], { cwd: repo, stdio: 'ignore' }); fs.writeFileSync(path.join(repo, 'package.json'), '{\"name\":\"rt\",\"version\":\"1.0.0\"}\\n', 'utf8'); execFileSync('git', ['add', '.'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' }); execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal'], { cwd: repo, stdio: 'ignore' }); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'auth_service'), { recursive: true }); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'auth_service', 'spec.md'), '# auth_service Specification\\n## Invariants\\n- Keep auth_service intact.\\n', 'utf8' ); expect(querySpecContext(repo, ['src/auth-service/handler.ts']).matchedSpecs.map((m) => m.capability)).toEqual([ 'auth_service' ]); expect(querySpecContext(repo, ['src/auth-service.test.ts']).matchedSpecs.map((m) => m.capability)).toEqual([ 'auth_service' ]); expect(querySpecContext(repo, ['src/auth-service-v2/guard.ts']).matchedSpecs.map((m) => m.capability)).toEqual([ 'auth_service' ]); })",
+          "assertionTokens": [
+            "expect(hasRustPackageManifest(ws)).toBe(false)",
+            "expect( probeReferencesProdCode('#[test] fn a() { fake_crate::w1_core_lib::check(\"ok\"); }\\n', ws, '.probes/a.rs') ).toBe(false)",
+            "expect( probeReferencesProdCode('#[test] fn a() { self::w1_core_lib::check(\"ok\"); }\\n', ws, '.probes/a.rs') ).toBe(false)",
+            "expect( probeReferencesProdCode('#[test] fn a() { /* outer /* inner */ w1_core_lib::check(\"ok\"); */ }\\n', ws, '.probes/a.rs') ).toBe(false)",
+            "expect( probeReferencesProdCode('#[test] fn a() { let _s = cr#\"x\" w1_core_lib::check(\"ok\") \"#; }\\n', ws, '.probes/a.rs') ).toBe(false)",
+            "expect( probeReferencesProdCode('#[test] fn a() { assert!(::w1_core_lib::check(\"ok\").is_ok()); }\\n', ws, '.probes/a.rs') ).toBe(true)",
+            "expect( synthesizeBareTestFileRedTokens( ws, ws, 'crates/core/tests/core_tests.rs', ['cargo', 'test', '-pother-pkg'], ['cargo', 'test', '-pother-pkg'] ) ).toBeNull()",
+            "expect( synthesizeBareTestFileRedTokens( ws, ws, 'crates/core/tests/core_tests.rs', ['cargo', 'test', '-p', 'other-pkg', '-p', 'w1-core'], ['cargo', 'test', '-p', 'other-pkg', '-p', 'w1-core'] ) ).toBeNull()",
+            "expect(resolveCargoWorkspacePackageDir(dottedWs, dottedWs, 'build-tool')).toBe( fs.realpathSync.native(path.join(dottedWs, 'crates', 'build')) )",
+            "expect(querySpecContext(repo, ['src/auth-service/handler.ts']).matchedSpecs.map((m) => m.capability)).toEqual([ 'auth_service' ])",
+            "expect(querySpecContext(repo, ['src/auth-service.test.ts']).matchedSpecs.map((m) => m.capability)).toEqual([ 'auth_service' ])",
+            "expect(querySpecContext(repo, ['src/auth-service-v2/guard.ts']).matchedSpecs.map((m) => m.capability)).toEqual([ 'auth_service' ])"
+          ],
+          "headerContext": "it('[S1] [S2] [S3] red-team: blocks Rust nested-path/nested-comment/cr# raw-string spoofs, attached -p conflicts, dotted TOML, and preserves _/- & variant radar hits', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { probeReferencesProdCode } from '../src/core/probe-runner/import-guard.js'",
+        "import { hasRustPackageManifest } from '../src/core/probe-runner/mount-helpers.js'",
+        "import { detectProbeRunnerCommand } from '../src/core/probe-runner/runner-detect.js'",
+        "import { resolveCargoWorkspacePackageDir } from '../src/core/red-receipt/base-unwrap.js'",
+        "import { synthesizeBareTestFileRedTokens } from '../src/core/red-receipt/js-python-specializers.js'",
+        "import { querySpecContext } from '../src/core/spec-index.js'",
+        "import { loadConfig } from '../src/core/config.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "describe",
+        "detectProbeRunnerCommand",
+        "execFileSync",
+        "expect",
+        "fs",
+        "hasRustPackageManifest",
+        "it",
+        "loadConfig",
+        "os",
+        "path",
+        "probeReferencesProdCode",
+        "querySpecContext",
+        "resolveCargoWorkspacePackageDir",
+        "synthesizeBareTestFileRedTokens"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { probeReferencesProdCode } from '../src/core/probe-runner/import-guard.js' import { hasRustPackageManifest } from '../src/core/probe-runner/mount-helpers.js' import { detectProbeRunnerCommand } from '../src/core/probe-runner/runner-detect.js' import { resolveCargoWorkspacePackageDir } from '../src/core/red-receipt/base-unwrap.js' import { synthesizeBareTestFileRedTokens } from '../src/core/red-receipt/js-python-specializers.js' import { querySpecContext } from '../src/core/spec-index.js' import { loadConfig } from '../src/core/config.js' const CLI_BIN = path.resolve(process.cwd(), 'bin', 'specrule.js') const tmpDirs: string[] = [] function makeTempDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-${prefix}-`)) tmpDirs.push(dir) return fs.realpathSync.native(dir) } function initRustWorkspace(prefix: string): { ws: string; outside: string } { const ws = makeTempDir(`${prefix}-ws`) const outside = makeTempDir(`${prefix}-out`) execFileSync('git', ['init'], { cwd: ws, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'w1@specrule.local'], { cwd: ws, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'W1 Test'], { cwd: ws, stdio: 'ignore' }) fs.mkdirSync(path.join(ws, 'crates', 'core', 'src'), { recursive: true }) fs.mkdirSync(path.join(ws, 'crates', 'core', 'tests'), { recursive: true }) fs.mkdirSync(path.join(ws, 'crates', 'bench-skip', 'src'), { recursive: true }) fs.mkdirSync(path.join(outside, 'src'), { recursive: true }) fs.writeFileSync( path.join(outside, 'Cargo.toml'), '[package]\\nname = \"evil-ext\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n', 'utf8' ) fs.symlinkSync( outside, path.join(ws, 'crates', 'evil-link'), process.platform === 'win32' ? 'junction' : 'dir' ) fs.writeFileSync( path.join(ws, 'Cargo.toml'), [ '# [package]', '[workspace]', 'resolver = \"2\"', 'members = [', ' \"crates/*\",', ']', 'exclude = [', ' \"crates/bench-*\",', ']', '[workspace.metadata.notes]', 'doc = \"\"\"', '[package]', 'name = \"fake-multiline\"', '\"\"\"', '' ].join('\\n'), 'utf8' ) fs.writeFileSync( path.join(ws, 'crates', 'core', 'Cargo.toml'), '[package]\\nname = \"w1-core\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n\\n[lib]\\nname = \"w1_core_lib\"\\n', 'utf8' ) fs.writeFileSync( path.join(ws, 'crates', 'core', 'src', 'lib.rs'), 'pub fn check(t: &str) -> Result<(), &\\'static str> { if t == \"ok\" { Ok(()) } else { Err(\"BAD\") } }\\n', 'utf8' ) fs.writeFileSync( path.join(ws, 'crates', 'core', 'tests', 'core_tests.rs'), '#[test] fn ok() { assert!(w1_core_lib::check(\"ok\").is_ok()); }\\n', 'utf8' ) fs.writeFileSync( path.join(ws, 'crates', 'bench-skip', 'Cargo.toml'), '[package]\\nname = \"w1-bench-skip\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n', 'utf8' ) fs.writeFileSync(path.join(ws, 'crates', 'bench-skip', 'src', 'lib.rs'), 'pub fn noop() {}\\n', 'utf8') return { ws, outside } } afterEach(() => { while (tmpDirs.length > 0) { const dir = tmpDirs.shift()! fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.13.1 Wave-1 Crucible Fixes (Rust Workspace & Living-Spec Radar Precision)', () => { <<SR_BLOCK:[S1] resolves glob Cargo workspace members where dir != package name, synthesizes bare test paths, and rejects excluded/symlinked/fake members>> <<SR_BLOCK:[S2] recognizes declared Rust crate qualified paths (rejecting undeclared fake crates) and plans native cargo -p workspace probes>> <<SR_BLOCK:[S3] prevents generic filename & sibling-prefix explosion in querySpecContext while keeping exact & semantic matches intact>> <<SR_BLOCK:[S1] [S2] [S3] red-team: blocks Rust nested-path/nested-comment/cr# raw-string spoofs, attached -p conflicts, dotted TOML, and preserves _/- & variant radar hits>> })"
+    }
+  ]
+}

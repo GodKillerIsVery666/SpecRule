@@ -139,10 +139,11 @@ export function skipBlockCommentEnd(code: string, startIdx: number, nested: bool
 
 export function tryMatchRustRawStringEnd(code: string, startIdx: number): number {
   const ch = code[startIdx];
-  if (ch !== 'r' && !(ch === 'b' && code[startIdx + 1] === 'r')) return -1;
+  const isTwoCharPrefix = (ch === 'b' || ch === 'c') && code[startIdx + 1] === 'r';
+  if (ch !== 'r' && !isTwoCharPrefix) return -1;
   const prev = startIdx > 0 ? code[startIdx - 1]! : '';
   if (/[A-Za-z0-9_$]/.test(prev)) return -1;
-  const rStart = ch === 'b' ? startIdx + 2 : startIdx + 1;
+  const rStart = isTwoCharPrefix ? startIdx + 2 : startIdx + 1;
   let hashes = 0;
   while (rStart + hashes < code.length && code[rStart + hashes] === '#') hashes++;
   if (code[rStart + hashes] !== '"') return -1;

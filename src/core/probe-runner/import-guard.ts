@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { findMatchingParenEnd, stripCommentsAndStrings, stripCommentsPreservingLiterals } from '../lexer.js';
+import { listSafeCargoWorkspaceMembers } from '../red-receipt/cargo-workspace.js';
 import { probeSpawnsDeclaredCliBin } from './cli-bin-guard.js';
 import { collectCSharpProdTypeNames, maskCSharpCommentsAndStrings } from './csharp-probe.js';
 import { hasJavaAsciiUnicodeEscape, maskJvmCommentsAndStrings } from './jvm-lexer.js';
@@ -31,7 +32,9 @@ export function buildOffsetAlignedCodeMask(
   style: 'python' | 'c-family',
   isRust = false
 ): { code: string; masked: string } {
-  let code = stripCommentsPreservingLiterals(raw.replace(/\r\n/g, '\n'), style);
+  let code = stripCommentsPreservingLiterals(raw.replace(/\r\n/g, '\n'), style, {
+    nestedBlockComments: isRust
+  });
   if (style === 'python') {
     // Fold explicit Python backslash line continuations outside comments (preserves 1:1 with masked)
     code = code.replace(/\\\n/g, '  ');
@@ -343,7 +346,8 @@ export function probeReferencesProdCode(raw: string, projectRoot?: string, relPa
       }
     }
   }
-  // Rust (`use crate::...`, `use super::...`, integration test `use my_crate::...`, `extern crate ...`)
+  // Rust (`use crate::...`, `use super::...`, integration test `use my_crate::...`, `extern crate ...`,
+  // or inline qualified paths `<declared_crate>::...` verified against root/workspace Cargo.toml manifests)
   if (isRustFile) {
     for (const m of masked.matchAll(
       /^[ \t]*(?:use[ \t]+([a-zA-Z_][a-zA-Z0-9_]*)::[a-zA-Z0-9_:{},* \t]+|extern[ \t]+crate[ \t]+([a-zA-Z_][a-zA-Z0-9_]*))/gm
@@ -351,6 +355,30 @@ export function probeReferencesProdCode(raw: string, projectRoot?: string, relPa
       const root = (m[1] ?? m[2] ?? '').trim();
       if (root && !RUST_NON_PROD_CRATES.test(root)) {
         return true;
+      }
+    }
+    if (projectRoot) {
+      try {
+        const canonicalRoot = fs.realpathSync.native(path.resolve(projectRoot));
+        const members = listSafeCargoWorkspaceMembers(projectRoot, canonicalRoot);
+        const declaredCrates = new Set(
+          members
+            .map((m) => m.libIdent)
+            .filter((id) => Boolean(id) && !RUST_NON_PROD_CRATES.test(id))
+        );
+        if (declaredCrates.size > 0) {
+          // Match ONLY root-level qualified crate paths (`crate_ident::...` or `::crate_ident::...`),
+          // strictly rejecting nested suffixes like `fake_crate::crate_ident::`, `self::crate_ident::`, or `x.crate_ident::`.
+          for (const m of masked.matchAll(
+            /(?<![A-Za-z0-9_.)\]:])(?:::\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*::/g
+          )) {
+            if (m[1] && declaredCrates.has(m[1])) {
+              return true;
+            }
+          }
+        }
+      } catch {
+        // Non-fatal fallback
       }
     }
   }

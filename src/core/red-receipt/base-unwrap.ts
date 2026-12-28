@@ -1,12 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  listSafeCargoWorkspaceMembers,
+  SAFE_CARGO_PKG_NAME_RE
+} from './cargo-workspace.js';
+import {
   isContainedInRoot,
   tokenizeCommandLine,
   unwrapStrictQuotedValue
 } from './test-discovery.js';
 
-export const SAFE_CARGO_PKG_NAME_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,120}$/;
+export { SAFE_CARGO_PKG_NAME_RE };
 
 const BARE_SOURCE_OR_TEST_EXT_RE =
   /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|rs|go|cs|java|kt|kts|cpp|cc|cxx|c|h|hpp|rb|php)$/i;
@@ -169,7 +173,8 @@ export function resolveTrustedPackageManagerTestScript(
 
 /**
  * Resolves a Cargo workspace member directory strictly inside `canonicalRoot` without symlinks
- * whose `Cargo.toml` declares `[package] name = "<pkgName>"`.
+ * whose `Cargo.toml` declares `[package] name = "<pkgName>"` (supporting glob members like
+ * `crates/*`, honoring `exclude`, and stripping TOML comments & multiline strings).
  */
 export function resolveCargoWorkspacePackageDir(
   projectRoot: string,
@@ -177,65 +182,7 @@ export function resolveCargoWorkspacePackageDir(
   pkgName: string
 ): string | null {
   if (!SAFE_CARGO_PKG_NAME_RE.test(pkgName)) return null;
-
-  const checkMemberDir = (relDirPosix: string): string | null => {
-    const segs = relDirPosix.split('/').filter(Boolean);
-    if (segs.length === 0 || segs.some((s) => s === '.' || s === '..')) return null;
-    let cur = path.resolve(projectRoot);
-    for (const seg of segs) {
-      cur = path.join(cur, seg);
-      try {
-        const lst = fs.lstatSync(cur);
-        if (lst.isSymbolicLink() || !lst.isDirectory()) return null;
-        if (!isContainedInRoot(fs.realpathSync.native(cur), canonicalRoot)) return null;
-      } catch {
-        return null;
-      }
-    }
-    const manifestPath = path.join(cur, 'Cargo.toml');
-    try {
-      const lst = fs.lstatSync(manifestPath);
-      if (lst.isSymbolicLink() || !lst.isFile()) return null;
-      const realManifest = fs.realpathSync.native(manifestPath);
-      if (!isContainedInRoot(realManifest, canonicalRoot)) return null;
-      const raw = fs.readFileSync(realManifest, 'utf8').replace(/\r\n/g, '\n');
-      const pkgHeaderMatch = raw.match(/^\s*\[package\]\s*$/m);
-      let section = raw;
-      if (pkgHeaderMatch && pkgHeaderMatch.index !== undefined) {
-        const afterHeader = raw.slice(pkgHeaderMatch.index + pkgHeaderMatch[0].length);
-        const nextSec = afterHeader.search(/^\s*\[/m);
-        section = nextSec === -1 ? afterHeader : afterHeader.slice(0, nextSec);
-      }
-      const nameMatch = section.match(/^\s*name\s*=\s*"([^"]+)"/m);
-      if (nameMatch?.[1] === pkgName) {
-        return fs.realpathSync.native(cur);
-      }
-    } catch {
-      return null;
-    }
-    return null;
-  };
-
-  const direct = checkMemberDir(`crates/${pkgName}`);
-  if (direct) return direct;
-
-  const rootCargo = path.join(projectRoot, 'Cargo.toml');
-  try {
-    const lst = fs.lstatSync(rootCargo);
-    if (lst.isSymbolicLink() || !lst.isFile()) return null;
-    const realRootCargo = fs.realpathSync.native(rootCargo);
-    if (!isContainedInRoot(realRootCargo, canonicalRoot)) return null;
-    const raw = fs.readFileSync(realRootCargo, 'utf8');
-    const wsMatch = raw.match(/^\s*\[workspace\][\s\S]*?members\s*=\s*\[([\s\S]*?)\]/m);
-    if (!wsMatch) return null;
-    for (const m of wsMatch[1]!.matchAll(/"([^"]+)"/g)) {
-      const memberRel = m[1]!.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-      if (!memberRel || memberRel.includes('*')) continue;
-      const found = checkMemberDir(memberRel);
-      if (found) return found;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  const members = listSafeCargoWorkspaceMembers(projectRoot, canonicalRoot);
+  const found = members.find((m) => m.pkgName === pkgName);
+  return found ? found.dirReal : null;
 }

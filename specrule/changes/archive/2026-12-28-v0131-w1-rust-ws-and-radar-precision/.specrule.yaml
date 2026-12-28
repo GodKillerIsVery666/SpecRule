@@ -1,0 +1,40 @@
+id: v0131-w1-rust-ws-and-radar-precision
+title: Fix Rust workspace glob RED/probe and living-spec radar precision
+mode: full
+phase: archive
+createdAt: 2026-12-28T01:27:02.149Z
+updatedAt: 2026-12-28T01:40:01.707Z
+baseSha: 7508fa85a815823acad4477e7b3bdfeba820f309
+baseTree: 0b0832043580cb1f55faf887d93fc83985da62b4
+touchGlobs:
+  - src/core/red-receipt/base-unwrap.ts
+  - src/core/red-receipt/js-python-specializers.ts
+  - src/core/probe-runner/import-guard.ts
+  - src/core/probe-runner/runner-detect.ts
+  - src/core/probe-runner/cargo-workspace-advisor.ts
+  - src/core/spec-index/context-and-integrity.ts
+  - tests/v0131-w1-crucible-fixes.test.ts
+verifiedAt: 2026-12-28T01:39:30.082Z
+verifiedFingerprint: 67536fc79071e91e
+verifiedArtifactsFingerprint: b510c48f7b2d8511
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T01:36:13.286Z
+  prodFingerprintAtRed: 0beff33f0eaeeddb
+  testFiles:
+    - tests/v0131-w1-crucible-fixes.test.ts
+  failedCount: 4
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: 67536fc79071e91e
+  artifactsFingerprint: b510c48f7b2d8511
+  updatedAt: 2026-12-28T01:39:59.011Z
+  notes: "Helium 2-round blind audit GO; full test suite + lint:size (max 688L, 0
+    soft) + lint:cycles (0 cycles) green; Rust workspace glob RED/probe & radar
+    precision verified. | Wave-1 crucible fixes archived: Cargo glob workspace
+    RED/probe, declared crate qualified paths, and living-spec radar precision."

@@ -12,7 +12,7 @@ import {
   formatActiveGuardrailsBannerLine,
   formatActiveGuardrailsContextLines
 } from '../spec-guardrails.js';
-import { matchPosixGlobLinear } from '../spec-guardrails-parser.js';
+import { matchEntryAgainstTargets, tokenizeTargetPath } from './matcher.js';
 import {
   analyzeParameterizedTestCases,
   hasParameterizedTestConstruct
@@ -41,91 +41,6 @@ import type {
   SpecContextQueryResult,
   SpecIndexEntry
 } from './types.js';
-
-function tokenizeTargetPath(relPath: string): string[] {
-  const clean = toPosixPath(relPath).replace(/^\.\//, '').toLowerCase();
-  const withoutExt = clean.replace(/\.[a-z0-9]+$/i, '');
-  const tokens = withoutExt.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
-  const extra: string[] = [];
-  for (const t of tokens) {
-    if (t.endsWith('s') && t.length >= 4) extra.push(t.slice(0, -1));
-  }
-  return Array.from(new Set([...tokens, ...extra]));
-}
-
-function matchEntryAgainstTargets(
-  entry: SpecIndexEntry,
-  queryPaths: string[],
-  normalizedTargets: string[],
-  targetTokens: Set<string>,
-  projectRoot: string
-): string | null {
-  for (const target of normalizedTargets) {
-    if (entry.paths.some((p) => p.toLowerCase() === target)) {
-      return `exact path (${target})`;
-    }
-    if (entry.aliases.some((a) => a.toLowerCase() === target)) {
-      return `renamed alias (${target})`;
-    }
-    const targetPrefix = target.endsWith('/') ? target : `${target}/`;
-    if (
-      entry.paths.some((p) => p.toLowerCase().startsWith(targetPrefix)) ||
-      entry.dirPrefixes.some((dp) => target.startsWith(dp.toLowerCase()))
-    ) {
-      return `directory prefix (${target})`;
-    }
-  }
-
-  const capForTokens = entry.capability.startsWith('store:')
-    ? entry.capability.slice(entry.capability.indexOf('/') + 1)
-    : entry.capability;
-  const capParts = capForTokens.toLowerCase().split(/[-_./:]+/).filter((p) => p.length >= 3);
-  for (const cp of capParts) {
-    if (targetTokens.has(cp)) {
-      return `module match ("${cp}")`;
-    }
-  }
-
-  const kwSet = new Set(entry.keywords.map((k) => k.toLowerCase()));
-  for (const tok of targetTokens) {
-    if (kwSet.has(tok) && !['src', 'lib', 'app', 'index', 'types', 'utils', 'test', 'tests', 'spec'].includes(tok)) {
-      return `spec keyword ("${tok}")`;
-    }
-  }
-
-  for (const target of normalizedTargets) {
-    const abs = path.join(projectRoot, ...target.split('/'));
-    if (!fs.existsSync(abs)) continue;
-    try {
-      const stat = fs.statSync(abs);
-      if (!stat.isFile() || stat.size > 64 * 1024) continue;
-      const content = fs.readFileSync(abs, 'utf8').toLowerCase();
-      for (const kw of entry.keywords) {
-        if (kw.length >= 6 && /^[a-z][a-z0-9_]+$/i.test(kw) && content.includes(kw.toLowerCase())) {
-          return `symbol reference (\`${kw}\` in ${target})`;
-        }
-      }
-    } catch {}
-  }
-
-  // Lowest-priority fallback: scoped guardrail match surfaces security invariants/guardrails
-  // without shadowing semantic capability/keyword/symbol hits needed for contract enforcement.
-  if (entry.guardrailScopes && entry.guardrailScopes.length > 0) {
-    const isWin = process.platform === 'win32';
-    for (const scope of entry.guardrailScopes) {
-      const cmpScope = isWin ? scope.toLowerCase() : scope;
-      for (const q of queryPaths) {
-        if (!isProductionSourcePath(q)) continue;
-        const cmpQ = isWin ? q.toLowerCase() : q;
-        if (matchPosixGlobLinear(cmpScope, cmpQ)) {
-          return `guardrail scope (${scope})`;
-        }
-      }
-    }
-  }
-
-  return null;
-}
 
 function collectActiveChangeOverlaps(
   projectRoot: string,

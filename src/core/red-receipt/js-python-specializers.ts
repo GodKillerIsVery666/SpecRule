@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveGitProjectContext } from '../git-commits.js';
 import { toPosixPath } from '../paths.js';
+import { resolveCargoWorkspaceMemberByDir } from './cargo-workspace.js';
 import {
   consumeAllowedPytestReadOnlyFlag,
   isBareSourceOrTestFileToken,
@@ -35,7 +36,7 @@ const DISALLOWED_NODE_TEST_FLAG_RE =
   /^(?:-e|--eval|-p|--print|-r|--require|--import|--loader|--experimental-loader|--test-force-exit|--watch|--input-type|--conditions|-C|--env-file|--env-file-if-exists|--node-options|--v8-options|--inspect.*|--experimental-.*)$/i;
 const SAFE_RUST_BARE_FILE_RE = /^tests\/([A-Za-z_][A-Za-z0-9_-]{0,120})(?:\/main)?\.rs$/;
 const SAFE_RUST_WORKSPACE_BARE_FILE_RE =
-  /^crates\/([A-Za-z_][A-Za-z0-9_-]{0,120})\/tests\/([A-Za-z_][A-Za-z0-9_-]{0,120})(?:\/main)?\.rs$/;
+  /^([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,4})\/tests\/([A-Za-z_][A-Za-z0-9_-]{0,120})(?:\/main)?\.rs$/;
 
 function isPythonExeName(token: string): boolean {
   return /^(?:python|python3|py)(?:\.exe)?$/i.test(token);
@@ -519,22 +520,28 @@ export function synthesizeBareTestFileRedTokens(
     }
     const wsMatch = relFile.match(SAFE_RUST_WORKSPACE_BARE_FILE_RE);
     if (wsMatch) {
-      const [, pkgName, testStem] = wsMatch;
-      const memberDir = resolveCargoWorkspacePackageDir(projectRoot, canonicalRoot, pkgName!);
-      if (memberDir) {
-        let basePkg: string | null = null;
+      const [, memberRelDir, testStem] = wsMatch;
+      const memberSegs = memberRelDir!.split('/');
+      if (memberSegs.some((s) => !s || s === '.' || s === '..')) return null;
+      const memberAbs = path.resolve(projectRoot, ...memberSegs);
+      const memberInfo = resolveCargoWorkspaceMemberByDir(projectRoot, canonicalRoot, memberAbs);
+      if (memberInfo) {
+        const pkgName = memberInfo.pkgName;
+        const basePkgs: string[] = [];
         for (let i = 2; i < baseTokens.length; i++) {
           const t = baseTokens[i]!;
           if (t === '--') break;
           if ((t === '-p' || t === '--package') && i + 1 < baseTokens.length) {
-            basePkg = baseTokens[i + 1]!;
+            basePkgs.push(baseTokens[i + 1]!);
             i++;
           } else if (t.startsWith('--package=')) {
-            basePkg = t.slice('--package='.length);
+            basePkgs.push(t.slice('--package='.length));
+          } else if (t.startsWith('-p') && t.length > 2) {
+            basePkgs.push(t.slice(2));
           }
         }
-        if (basePkg && basePkg !== pkgName) return null;
-        return insertBeforeDd(basePkg ? ['--test', testStem!] : ['-p', pkgName!, '--test', testStem!]);
+        if (basePkgs.some((p) => p !== pkgName)) return null;
+        return insertBeforeDd(basePkgs.length > 0 ? ['--test', testStem!] : ['-p', pkgName, '--test', testStem!]);
       }
     }
     return null;

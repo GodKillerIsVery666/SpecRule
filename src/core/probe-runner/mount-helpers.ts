@@ -5,6 +5,7 @@ import type { SpecRuleConfig } from '../../types.js';
 import { SpecRuleError } from '../errors.js';
 import { stripCommentsPreservingLiterals } from '../lexer.js';
 import { toPosixPath } from '../paths.js';
+import { stripTomlComments } from '../red-receipt/cargo-workspace.js';
 import { isCommandSetTrusted } from '../trust.js';
 import { extractJvmTypesWithPackage } from './jvm-lexer.js';
 import {
@@ -36,10 +37,11 @@ export function detectPythonBinary(): string {
 
 export function hasRustPackageManifest(projectRoot: string): boolean {
   const cargoPath = path.join(projectRoot, 'Cargo.toml');
-  if (!fs.existsSync(cargoPath)) return false;
   try {
-    const raw = fs.readFileSync(cargoPath, 'utf8');
-    return /^\s*\[package\]\s*(?:#.*)?$/m.test(raw);
+    const lst = fs.lstatSync(cargoPath);
+    if (lst.isSymbolicLink() || !lst.isFile()) return false;
+    const cleaned = stripTomlComments(fs.readFileSync(cargoPath, 'utf8'));
+    return /(?:^|\n)[ \t]*(?:\[package\][ \t]*(?:\n|$)|package\.name[ \t]*=)/.test(cleaned);
   } catch {
     return false;
   }

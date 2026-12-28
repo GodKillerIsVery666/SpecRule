@@ -7,6 +7,7 @@ import { SpecRuleError } from '../errors.js';
 import { getChangeDir, toPosixPath } from '../paths.js';
 import { terminateProcessTree } from '../process-monitor.js';
 import { buildJvmEnvStripOverlay } from '../red-receipt/jvm-launcher.js';
+import { planRustProbeRunner } from './rust-probe.js';
 import {
   assertNoCSharpClassCollision,
   DOTNET_EN_LOCALE_ENV,
@@ -133,96 +134,10 @@ export function detectProbeRunnerCommand(
     };
   }
 
-  // 2. Rust probes (.rs): zero-config temp integration test mounting under `tests/sr_probe_exec_<rand>.rs` (only when root Cargo.toml has [package]; never edits Cargo.toml)
+  // 2. Rust probes (.rs): zero-config temp integration test mounting (root `[package]` or verified workspace member)
   const rsProbes = probeRelPaths.filter((p) => p.toLowerCase().endsWith('.rs'));
   if (rsProbes.length > 0) {
-    const explicitOrCfgCmd = resolveTrustedProbeCommand(projectRoot, changeId, config, customCmd);
-    const tempFiles: string[] = [];
-    const createdDirs: string[] = [];
-    const stems: string[] = [];
-    let mountedInRootTests = true;
-    try {
-      for (const rel of rsProbes) {
-        const abs = path.join(projectRoot, ...rel.split('/'));
-        const raw = fs.readFileSync(abs, 'utf8');
-        const directive = extractProbeDirDirective(raw);
-        let targetDir: string | null = null;
-        let isRootTests = false;
-        if (directive.present) {
-          const resolved = resolveContainedProbeTargetDir(projectRoot, directive.value, {
-            allowCreate: false
-          });
-          targetDir = resolved.absDir;
-          isRootTests = toPosixPath(path.relative(projectRoot, targetDir)) === 'tests';
-        } else if (config.verification.probeTargetDir?.trim()) {
-          const resolved = resolveContainedProbeTargetDir(
-            projectRoot,
-            config.verification.probeTargetDir.trim(),
-            { allowCreate: false }
-          );
-          targetDir = resolved.absDir;
-          isRootTests = toPosixPath(path.relative(projectRoot, targetDir)) === 'tests';
-        } else if (hasRustPackageManifest(projectRoot)) {
-          const resolved = resolveContainedProbeTargetDir(projectRoot, 'tests', {
-            allowCreate: true
-          });
-          targetDir = resolved.absDir;
-          createdDirs.push(...resolved.createdDirs);
-          isRootTests = true;
-        }
-
-        if (!targetDir) {
-          if (explicitOrCfgCmd) {
-            mountedInRootTests = false;
-            continue;
-          }
-          throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rel, projectRoot));
-        }
-
-        if (!isRootTests) {
-          mountedInRootTests = false;
-          if (!explicitOrCfgCmd) {
-            throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rel, projectRoot));
-          }
-        }
-
-        const randHex = crypto.randomBytes(3).toString('hex');
-        const fileName = computeMountedFileName('.rs', raw, randHex);
-        const tmpAbs = copyProbeExclusively(projectRoot, abs, targetDir, fileName);
-        tempFiles.push(tmpAbs);
-        stems.push(path.basename(fileName, '.rs'));
-      }
-    } catch (err) {
-      cleanupMountedArtifacts(tempFiles, createdDirs);
-      throw err;
-    }
-
-    if (explicitOrCfgCmd) {
-      assertProbeCommandNotReusingOrdinaryTestCmd(
-        config,
-        explicitOrCfgCmd.command,
-        rsProbes,
-        tempFiles.length
-      );
-      return {
-        command: explicitOrCfgCmd.command,
-        runnerKind: explicitOrCfgCmd.runnerKind,
-        tempFiles,
-        createdDirs
-      };
-    }
-    if (!mountedInRootTests || stems.length === 0) {
-      cleanupMountedArtifacts(tempFiles, createdDirs);
-      throw new SpecRuleError('PROBE_RUNNER_REQUIRED', buildCompiledProbeRunnerHint(changeId, rsProbes[0]!, projectRoot));
-    }
-    const cargoArgs = ['test', ...stems.flatMap((s) => ['--test', s])];
-    return {
-      command: `cargo ${cargoArgs.join(' ')}`,
-      runnerKind: 'native',
-      argv: { bin: 'cargo', args: cargoArgs },
-      tempFiles,
-      createdDirs
-    };
+    return planRustProbeRunner(projectRoot, changeId, rsProbes, config, customCmd);
   }
 
   // 3. Go probes (.go): safe mounting into matching package directory
