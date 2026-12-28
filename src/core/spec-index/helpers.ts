@@ -17,6 +17,7 @@ import { isProductionSourcePath, isTestSourcePath } from '../review-planner/risk
 import { parseLivingSpec } from '../spec-parser.js';
 import { extractInvariantsFromMarkdown, normalizeInvariantKey } from '../traceability/spec-tags.js';
 import { countTestCases } from '../traceability/test-counter.js';
+import { GENERIC_PATH_STOPWORDS } from './matcher.js';
 import { SPEC_INDEX_FILE, type SpecIndexFile } from './types.js';
 
 export function getSpecIndexPath(projectRoot: string): string {
@@ -90,8 +91,21 @@ export function extractDeclaredContractsFromSpec(markdown: string): string[] {
 
 export const MAX_KEYWORDS_PER_CAPABILITY = 48;
 
+const KEYWORD_STOPWORDS = new Set([
+  ...GENERIC_PATH_STOPWORDS,
+  // Common English function/requirement words (strictly preserving domain terms like jwt/tax/api/sql/mcp/git/cli)
+  'and', 'the', 'for', 'with', 'from', 'that', 'this', 'into', 'onto', 'over', 'under',
+  'must', 'shall', 'should', 'not', 'all', 'any', 'are', 'was', 'were', 'been', 'has',
+  'have', 'had', 'can', 'will', 'non', 'new', 'old', 'via', 'per', 'use', 'using', 'only',
+  'when', 'then', 'given', 'also', 'but', 'its', 'out', 'off', 'too', 'more', 'most',
+  // Generic code/repo terms & file extensions (preserve real domain terms like lock/rust/python/java/cpp)
+  'core', 'pkg', 'dist', 'build', 'specs', 'file', 'files', 'code', 'data', 'item', 'items',
+  'mjs', 'cjs', 'jsx', 'tsx', 'mts', 'cts', 'json', 'yaml', 'yml', 'toml', 'txt', 'hpp'
+]);
+
 function isNoisyKeywordToken(token: string): boolean {
   if (!token) return true;
+  if (KEYWORD_STOPWORDS.has(token)) return true;
   if (/^\d[\d_.]*$/.test(token)) return true;
   if (/^0x[0-9a-f]{4,}$/i.test(token)) return true;
   if (/^[0-9a-f]{16,}$/i.test(token)) return true;
@@ -155,7 +169,9 @@ export function extractInvariantsAndKeywords(
   }
 
   for (const m of maskMarkdownFencedCodeBlocks(markdown).matchAll(/`((?:src|lib|app|packages?|server|client|api)\/[a-zA-Z0-9_./-]+)`/g)) {
-    addTo(primaryKw, m[1]!);
+    const rawPath = m[1]!;
+    if (rawPath.includes('..') || rawPath.startsWith('/')) continue;
+    addTo(primaryKw, rawPath);
   }
 
   const capped: string[] = [];

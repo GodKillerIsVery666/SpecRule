@@ -20,7 +20,9 @@ import { assertProbeCommandNotReusingOrdinaryTestCmd } from './static-audit.js';
 import type { ProbeRunnerPlan } from './types.js';
 
 function isTestsDirName(name: string): boolean {
-  return process.platform === 'win32' ? name.toLowerCase() === 'tests' : name === 'tests';
+  return process.platform === 'win32' || process.platform === 'darwin'
+    ? name.toLowerCase() === 'tests'
+    : name === 'tests';
 }
 
 function resolveSafeCargoExecutable(projectRoot: string, canonicalRoot: string): string {

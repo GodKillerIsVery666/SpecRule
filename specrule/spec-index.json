@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T01:40:01.708Z",
+  "updatedAt": "2026-12-28T02:11:50.915Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -607,9 +607,15 @@
         "src/core/fingerprint.ts",
         "src/core/git-guard.ts",
         "src/core/handoff.ts",
+        "src/core/mcp/cli-error-extract.ts",
+        "src/core/mcp/executor.ts",
+        "src/core/mcp/tools.ts",
         "src/core/paths.ts",
         "src/core/phase-brief.ts",
+        "src/core/probe-runner/import-guard.ts",
+        "src/core/probe-runner/mount-helpers.ts",
         "src/core/probe-runner/multimodule-advisor.ts",
+        "src/core/probe-runner/rust-probe.ts",
         "src/core/protocol.ts",
         "src/core/red-receipt/base-unwrap.ts",
         "src/core/red-receipt/command-policy.ts",
@@ -626,6 +632,7 @@
         "src/core/spec-index/context-and-integrity.ts",
         "src/core/spec-index/contract-directives.ts",
         "src/core/spec-index/helpers.ts",
+        "src/core/spec-index/matcher.ts",
         "src/core/spec-index/store-sync.ts",
         "src/core/spec-index/types.ts",
         "src/core/spec-split/executor.ts",
@@ -647,6 +654,7 @@
         "src/commands/verify/",
         "src/core/",
         "src/core/change-manager/",
+        "src/core/mcp/",
         "src/core/probe-runner/",
         "src/core/red-receipt/",
         "src/core/review-planner/",
@@ -656,8 +664,10 @@
       ],
       "aliases": [
         "src/app.py",
+        "src/discount.mjs",
         "src/ok.ts",
         "src/other/foo.mjs",
+        "src/promo-engine.mjs",
         "src/users/export.mjs"
       ],
       "invariants": [
@@ -671,14 +681,14 @@
         "No Real macOS Test Failure May Ever Bypass Publish Gate",
         "No baseline guardrail migration or malformed `workflow.riskGlobs` configuration may ever silently weaken enforcement or downgrade a `strict` risk boundary to `light`, and no `--plan` path may escape the repository root.",
         "Splitting slow soak tests into `test:heavy` MUST NEVER drop any test file from CI/Release execution or shrink any bound `contractTests` baseline, and `readStdinBounded` MUST NEVER busy-spin indefinitely on `EAGAIN`.",
-        "Unwrapping `npm test` or memoizing fingerprint directory prefixes MUST NEVER relax symlink/boundary containment or allow shell execution, and bare source files MUST NEVER be recorded as `weak` RED receipts even when `--trust` is passed."
+        "Unwrapping `npm test` or memoizing fingerprint directory prefixes MUST NEVER relax symlink/boundary containment or allow shell execution, and bare source files MUST NEVER be recorded as `weak` RED receipts even when `--trust` is passed.",
+        "`specrule mcp` 绝不暴露 `specrule_probe` 工具或绕过参数；关键词去噪不得误杀有效领域词或改变 `aliases` 既有重命名追溯语义。"
       ],
       "keywords": [
         "acquisition",
         "actions",
         "adapter",
         "ancestor",
-        "and",
         "availability",
         "aware",
         "backoff",
@@ -689,6 +699,7 @@
         "blocks",
         "boundaries",
         "bounded",
+        "bug",
         "busy",
         "call",
         "capability",
@@ -698,17 +709,9 @@
         "closed",
         "closure",
         "codebase",
-        "cold",
         "governance",
-        "packages/api",
-        "packages/billing/src/",
-        "packages/other/",
-        "packages/sub/.probes/x",
-        "spec",
         "src/adapters/installer.ts",
         "src/adapters/registry.ts",
-        "src/app.py",
-        "src/auth/",
         "src/commands/finish.ts",
         "src/commands/review.ts",
         "src/commands/verify.ts",
@@ -718,10 +721,7 @@
         "src/core/spec-guardrails.ts",
         "src/core/spec-index.ts",
         "src/core/spec-split/validator.ts",
-        "src/core/validator.ts",
-        "src/ok.ts",
-        "src/other/foo.mjs",
-        "src/users/export.mjs"
+        "src/core/validator.ts"
       ],
       "contractTests": [
         {
@@ -820,6 +820,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0131-w2-crucible-fixes.test.ts",
+          "baselineTestCount": 6,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v080-modular-architecture.test.ts",
           "baselineTestCount": 2,
           "counterVersion": 2
@@ -847,6 +852,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0131-w2-mcp-handoff-and-hygiene",
+          "summary": "波次二 MCP 终态交接协议、活规范关键词清理与 W1 遗留加固",
+          "updatedAt": "2026-12-28T02:11:50.915Z"
+        },
+        {
           "changeId": "v0124-real-world-battle-fixes",
           "summary": "Real-world battle-test fixes: RED specialization, init/doctor hygiene, Monorepo new speed, C# benchmark filter & Husky guard",
           "updatedAt": "2026-12-24T09:58:53.097Z"
@@ -855,14 +865,9 @@
           "changeId": "v0123-engineering-hygiene-and-boundaries",
           "summary": "v0.12.3 工程止血、测试提速解耦、思考语言协议调整与诚实边界声明",
           "updatedAt": "2026-12-24T08:00:43.177Z"
-        },
-        {
-          "changeId": "v0122-cross-battle-fixes",
-          "summary": "v0.12.2 跨模型实战暴露引擎缺陷与 DX 盲区修复",
-          "updatedAt": "2026-12-24T07:13:07.614Z"
         }
       ],
-      "updatedAt": "2026-12-24T09:58:53.097Z"
+      "updatedAt": "2026-12-28T02:11:50.915Z"
     },
     "tdd-verification": {
       "capability": "tdd-verification",

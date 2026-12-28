@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "changeId": "v0131-w2-mcp-handoff-and-hygiene",
+  "recordedAt": "2026-12-28T02:00:15.769Z",
+  "command": "npx vitest run tests/v0131-w2-crucible-fixes.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "f9ef434086c14f69",
+  "baseShaAtRed": "a998f095412783bcef3a217c86a1c2ec16046ed8",
+  "failedCount": 3,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0131-w2-crucible-fixes.test.ts:\u001b[2m181:7\u001b[22m\u001b[39m\n    \u001b[90m179|\u001b[39m     \u001b[34mexpect\u001b[39m(\n    \u001b[90m180|\u001b[39m       probeReferencesProdCode('#[test] fn t() { let _ = fake_crate:: c…\n    \u001b[90m181|\u001b[39m     )\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[35mfalse\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m       \u001b[31m^\u001b[39m\n    \u001b[90m182|\u001b[39m     \u001b[34mexpect\u001b[39m(\n    \u001b[90m183|\u001b[39m       probeReferencesProdCode('#[test] fn t() { let _ = fake_crate\\n  …\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m3 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 10:00:14\n\u001b[2m   Duration \u001b[22m 762ms\u001b[2m (transform 45%, import 36%, tests 18%, worker 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0131-w2-crucible-fixes.test.ts",
+      "sha256": "923cc109affce8c8d3e53eeb58ccf846214e28db179f6dc8d5abd1069566c764",
+      "assertionCount": 44,
+      "blocks": [
+        {
+          "id": "[S1] MCP PROBE_EVIDENCE_REQUIRED returns non-actionable handoff and never exposes specrule_probe",
+          "normalizedBody": "it('[S1] MCP PROBE_EVIDENCE_REQUIRED returns non-actionable handoff and never exposes specrule_probe', async () => { const toolNames = listPublicMcpTools(false).map((t) => t.name); expect(toolNames).not.toContain('specrule_probe'); const finishDef = MCP_TOOL_DEFINITIONS.find((t) => t.name === 'specrule_finish'); expect(finishDef?.description).toMatch(/probe/i); expect(finishDef?.description).toMatch(/CLI|terminal|subagent|does not execute/i); const probeNext = extractCliNextStep( { strictProbeRequired: true, next: '1) run specrule probe chg1 2) re-run specrule finish chg1' }, 'PROBE_EVIDENCE_REQUIRED' ); expect(probeNext).toMatch(/do not retry|never retry/i); expect(probeNext).toMatch(/specrule probe/i); const escNext = extractCliNextStep( { escalated: true, next: 'Upgrade complete' }, 'QUICK_ESCALATION_REQUIRED' ); expect(escNext).toMatch(/specrule_finish/i); expect(escNext).toMatch(/full/i); const boundaryNext = extractCliNextStep( { boundaryCheckRequired: true }, 'QUICK_BOUNDARY_CHECK_REQUIRED' ); expect(boundaryNext).toMatch(/notes/i); const redNoCmdNext = extractCliNextStep( { error: { code: 'RED_RECEIPT_INVALID', message: 'RED_RECEIPT_INVALID: No test command configured.' } }, 'RED_RECEIPT_INVALID' ); expect(redNoCmdNext).toMatch(/verification\\.testCommand/i); expect(redNoCmdNext).toMatch(/--trust/i); const repo = mkTmpDir('sr-w2-mcp-'); fs.mkdirSync(path.join(repo, 'specrule'), { recursive: true }); fs.writeFileSync(path.join(repo, 'specrule', 'config.yaml'), 'version: 1\\nlanguage: zh-CN\\n', 'utf8'); const stubBin = path.join(repo, 'fake-cli.mjs'); fs.writeFileSync( stubBin, `console.log(JSON.stringify({ ok: false, strictProbeRequired: true, code: \"PROBE_EVIDENCE_REQUIRED\", message: \"PROBE_EVIDENCE_REQUIRED: run specrule probe chg-1\", next: \"run specrule probe chg-1 then specrule finish chg-1\" }));\\nprocess.exit(2);\\n`, 'utf8' ); const repoReal = fs.realpathSync.native(repo); const exec = new McpToolExecutor(repoReal, stubBin); const res = await exec.executeGovernedWrite( 'specrule_finish', { changeId: 'chg-1' }, { effectiveCwd: repoReal, anchorBaseReal: repoReal }, 1 ); expect(res.isError).toBe(true); expect(res.structuredContent.code).toBe('PROBE_EVIDENCE_REQUIRED'); expect(res.structuredContent.mcpActionable).toBe(false); expect(res.structuredContent.mcpNoProbeExecution).toBe(true); expect(String(res.structuredContent.next ?? '')).toMatch(/do not retry|never retry/i); })",
+          "assertionTokens": [
+            "expect(toolNames).not.toContain('specrule_probe')",
+            "expect(finishDef?.description).toMatch(/probe/i)",
+            "expect(finishDef?.description).toMatch(/CLI|terminal|subagent|does not execute/i)",
+            "expect(probeNext).toMatch(/do not retry|never retry/i)",
+            "expect(probeNext).toMatch(/specrule probe/i)",
+            "expect(escNext).toMatch(/specrule_finish/i)",
+            "expect(escNext).toMatch(/full/i)",
+            "expect(boundaryNext).toMatch(/notes/i)",
+            "expect(redNoCmdNext).toMatch(/verification\\.testCommand/i)",
+            "expect(redNoCmdNext).toMatch(/--trust/i)",
+            "expect(res.isError).toBe(true)",
+            "expect(res.structuredContent.code).toBe('PROBE_EVIDENCE_REQUIRED')",
+            "expect(res.structuredContent.mcpActionable).toBe(false)",
+            "expect(res.structuredContent.mcpNoProbeExecution).toBe(true)",
+            "expect(String(res.structuredContent.next ?? '')).toMatch(/do not retry|never retry/i)"
+          ],
+          "headerContext": "it('[S1] MCP PROBE_EVIDENCE_REQUIRED returns non-actionable handoff and never exposes specrule_probe', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] recoverable MCP verification errors stay actionable without mcpActionable=false",
+          "normalizedBody": "it('[S2] recoverable MCP verification errors stay actionable without mcpActionable=false', async () => { const repo = mkTmpDir('sr-w2-mcp-ok-'); fs.mkdirSync(path.join(repo, 'specrule'), { recursive: true }); fs.writeFileSync(path.join(repo, 'specrule', 'config.yaml'), 'version: 1\\nlanguage: zh-CN\\n', 'utf8'); const stubBin = path.join(repo, 'fake-cli-fail.mjs'); fs.writeFileSync( stubBin, `console.log(JSON.stringify({ allPassed: false, commands: [{ label: \"Test\", passed: false, exitCode: 1, outputTail: \"AssertionError: 1 !== 2\" }] }));\\nprocess.exit(1);\\n`, 'utf8' ); const repoReal = fs.realpathSync.native(repo); const exec = new McpToolExecutor(repoReal, stubBin); const res = await exec.executeGovernedWrite( 'specrule_verify', { changeId: 'chg-2' }, { effectiveCwd: repoReal, anchorBaseReal: repoReal }, 2 ); expect(res.isError).toBe(true); expect(res.structuredContent.code).toBe('VERIFY_COMMAND_FAILED'); expect(res.structuredContent.mcpActionable).toBeUndefined(); expect(res.structuredContent.mcpNoProbeExecution).toBeUndefined(); })",
+          "assertionTokens": [
+            "expect(res.isError).toBe(true)",
+            "expect(res.structuredContent.code).toBe('VERIFY_COMMAND_FAILED')",
+            "expect(res.structuredContent.mcpActionable).toBeUndefined()",
+            "expect(res.structuredContent.mcpNoProbeExecution).toBeUndefined()"
+          ],
+          "headerContext": "it('[S2] recoverable MCP verification errors stay actionable without mcpActionable=false', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] spec-index filters generic stopwords/extensions and evicts deleted renamed paths from keywords",
+          "normalizedBody": "it('[S3] spec-index filters generic stopwords/extensions and evicts deleted renamed paths from keywords', () => { const md = [ '# discount-core Specification', 'Touches `src/discount.mjs` and `src/promo-engine.mjs`.', '## Invariants', '- Discount percentage MUST stay in [0, 50].', '## Requirements', '### Requirement: Subtotal and Tax API with JWT', 'Uses `src/promo-engine.mjs`, `jwt`, and `api` tokens for tax calculation.' ].join('\\n'); const extracted = extractInvariantsAndKeywords('discount-core', md); expect(extracted.keywords).not.toContain('and'); expect(extracted.keywords).not.toContain('with'); expect(extracted.keywords).not.toContain('for'); expect(extracted.keywords).not.toContain('core'); expect(extracted.keywords).not.toContain('src'); expect(extracted.keywords).not.toContain('mjs'); expect(extracted.keywords).toContain('jwt'); expect(extracted.keywords).toContain('tax'); expect(extracted.keywords).toContain('api'); expect(extracted.keywords).toContain('subtotal'); expect(extracted.keywords).toContain('discount'); const repo = mkTmpDir('sr-w2-idx-'); fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'discount-core'), { recursive: true }); fs.writeFileSync(path.join(repo, 'specrule', 'config.yaml'), 'version: 1\\nlanguage: zh-CN\\n', 'utf8'); fs.writeFileSync(path.join(repo, 'src', 'promo-engine.mjs'), 'export const applyPromo = () => 0;\\n', 'utf8'); fs.writeFileSync(path.join(repo, 'specrule', 'specs', 'discount-core', 'spec.md'), md, 'utf8'); const index = updateSpecIndex(repo, { changeId: 'rename-promo', summary: 'Renamed discount to promo-engine', capabilities: ['discount-core'], explicitPaths: ['src/promo-engine.mjs'] }); const entry = index.capabilities['discount-core']!; expect(entry.paths).toContain('src/promo-engine.mjs'); expect(entry.paths).not.toContain('src/discount.mjs'); expect(entry.aliases).toContain('src/discount.mjs'); expect(entry.keywords).not.toContain('src/discount.mjs'); expect(entry.keywords).toContain('src/promo-engine.mjs'); expect(entry.keywords).not.toContain('and'); expect(entry.keywords).not.toContain('mjs'); })",
+          "assertionTokens": [
+            "expect(extracted.keywords).not.toContain('and')",
+            "expect(extracted.keywords).not.toContain('with')",
+            "expect(extracted.keywords).not.toContain('for')",
+            "expect(extracted.keywords).not.toContain('core')",
+            "expect(extracted.keywords).not.toContain('src')",
+            "expect(extracted.keywords).not.toContain('mjs')",
+            "expect(extracted.keywords).toContain('jwt')",
+            "expect(extracted.keywords).toContain('tax')",
+            "expect(extracted.keywords).toContain('api')",
+            "expect(extracted.keywords).toContain('subtotal')",
+            "expect(extracted.keywords).toContain('discount')",
+            "expect(entry.paths).toContain('src/promo-engine.mjs')",
+            "expect(entry.paths).not.toContain('src/discount.mjs')",
+            "expect(entry.aliases).toContain('src/discount.mjs')",
+            "expect(entry.keywords).not.toContain('src/discount.mjs')",
+            "expect(entry.keywords).toContain('src/promo-engine.mjs')",
+            "expect(entry.keywords).not.toContain('and')",
+            "expect(entry.keywords).not.toContain('mjs')"
+          ],
+          "headerContext": "it('[S3] spec-index filters generic stopwords/extensions and evicts deleted renamed paths from keywords', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] rejects whitespace-separated nested Rust paths and non-root package.name decoys while preserving valid root paths",
+          "normalizedBody": "it('[S4] rejects whitespace-separated nested Rust paths and non-root package.name decoys while preserving valid root paths', () => { const repo = mkTmpDir('sr-w2-rust-lows-'); fs.mkdirSync(path.join(repo, 'crates', 'core-lib', 'src'), { recursive: true }); fs.writeFileSync( path.join(repo, 'Cargo.toml'), '[workspace]\\nmembers = [\"crates/*\"]\\n[workspace.metadata]\\npackage.name = \"decoy\"\\n', 'utf8' ); fs.writeFileSync( path.join(repo, 'crates', 'core-lib', 'Cargo.toml'), '[package]\\nname = \"core-lib\"\\nversion = \"0.1.0\"\\n', 'utf8' ); expect( probeReferencesProdCode('#[test] fn t() { let _ = fake_crate:: core_lib::check(); }', repo, 'tests/probe.rs') ).toBe(false); expect( probeReferencesProdCode('#[test] fn t() { let _ = fake_crate\\n ::core_lib::check(); }', repo, 'tests/probe.rs') ).toBe(false); expect( probeReferencesProdCode('#[test] fn t() { let _ = obj. core_lib::check(); }', repo, 'tests/probe.rs') ).toBe(false); expect( probeReferencesProdCode('#[test] fn t() { let _ = ::core_lib::check(); }', repo, 'tests/probe.rs') ).toBe(true); expect( probeReferencesProdCode('#[test] fn t() { foo( :: core_lib :: check() ); }', repo, 'tests/probe.rs') ).toBe(true); expect(hasRustPackageManifest(repo)).toBe(false); const rootPkg = mkTmpDir('sr-w2-rust-rootpkg-'); fs.writeFileSync(path.join(rootPkg, 'Cargo.toml'), 'package.name = \"real\"\\n[dependencies]\\n', 'utf8'); expect(hasRustPackageManifest(rootPkg)).toBe(true); })",
+          "assertionTokens": [
+            "expect( probeReferencesProdCode('#[test] fn t() { let _ = fake_crate:: core_lib::check(); }', repo, 'tests/probe.rs') ).toBe(false)",
+            "expect( probeReferencesProdCode('#[test] fn t() { let _ = fake_crate\\n ::core_lib::check(); }', repo, 'tests/probe.rs') ).toBe(false)",
+            "expect( probeReferencesProdCode('#[test] fn t() { let _ = obj. core_lib::check(); }', repo, 'tests/probe.rs') ).toBe(false)",
+            "expect( probeReferencesProdCode('#[test] fn t() { let _ = ::core_lib::check(); }', repo, 'tests/probe.rs') ).toBe(true)",
+            "expect( probeReferencesProdCode('#[test] fn t() { foo( :: core_lib :: check() ); }', repo, 'tests/probe.rs') ).toBe(true)",
+            "expect(hasRustPackageManifest(repo)).toBe(false)",
+            "expect(hasRustPackageManifest(rootPkg)).toBe(true)"
+          ],
+          "headerContext": "it('[S4] rejects whitespace-separated nested Rust paths and non-root package.name decoys while preserving valid root paths', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { extractCliNextStep } from '../src/core/mcp/cli-error-extract.js'",
+        "import { McpToolExecutor } from '../src/core/mcp/executor.js'",
+        "import { MCP_TOOL_DEFINITIONS, listPublicMcpTools } from '../src/core/mcp/tools.js'",
+        "import { probeReferencesProdCode } from '../src/core/probe-runner/import-guard.js'",
+        "import { hasRustPackageManifest } from '../src/core/probe-runner/mount-helpers.js'",
+        "import { extractInvariantsAndKeywords } from '../src/core/spec-index/helpers.js'",
+        "import { updateSpecIndex } from '../src/core/spec-index/store-sync.js'"
+      ],
+      "importedIdentifiers": [
+        "MCP_TOOL_DEFINITIONS",
+        "McpToolExecutor",
+        "afterEach",
+        "describe",
+        "expect",
+        "extractCliNextStep",
+        "extractInvariantsAndKeywords",
+        "fs",
+        "hasRustPackageManifest",
+        "it",
+        "listPublicMcpTools",
+        "os",
+        "path",
+        "probeReferencesProdCode",
+        "updateSpecIndex"
+      ],
+      "outsideSkeleton": "import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { extractCliNextStep } from '../src/core/mcp/cli-error-extract.js' import { McpToolExecutor } from '../src/core/mcp/executor.js' import { MCP_TOOL_DEFINITIONS, listPublicMcpTools } from '../src/core/mcp/tools.js' import { probeReferencesProdCode } from '../src/core/probe-runner/import-guard.js' import { hasRustPackageManifest } from '../src/core/probe-runner/mount-helpers.js' import { extractInvariantsAndKeywords } from '../src/core/spec-index/helpers.js' import { updateSpecIndex } from '../src/core/spec-index/store-sync.js' const tmpDirs: string[] = [] function mkTmpDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)) tmpDirs.push(dir) return dir } afterEach(() => { while (tmpDirs.length > 0) { const d = tmpDirs.pop()! try { fs.rmSync(d, { recursive: true, force: true }) } catch {} } }) describe('v0.13.1-w2: MCP terminal handoff, spec-index keyword hygiene & W1 residual LOWs', () => { <<SR_BLOCK:[S1] MCP PROBE_EVIDENCE_REQUIRED returns non-actionable handoff and never exposes specrule_probe>> <<SR_BLOCK:[S2] recoverable MCP verification errors stay actionable without mcpActionable=false>> <<SR_BLOCK:[S3] spec-index filters generic stopwords/extensions and evicts deleted renamed paths from keywords>> <<SR_BLOCK:[S4] rejects whitespace-separated nested Rust paths and non-root package.name decoys while preserving valid root paths>> })"
+    }
+  ]
+}

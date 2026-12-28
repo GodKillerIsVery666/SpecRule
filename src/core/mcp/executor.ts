@@ -14,6 +14,7 @@ import { resolveLanguage } from '../../i18n/index.js';
 import {
   extractCliErrorCode,
   extractCliErrorMessage,
+  extractCliMcpErrorMeta,
   extractCliNextStep,
   parseTrailingJsonObject
 } from './cli-error-extract.js';
@@ -519,11 +520,13 @@ export class McpToolExecutor {
         const combined = `${rawOut}\n${rawErr}`.trim();
         const errCode = extractCliErrorCode(parsed, combined);
         const errMessage = extractCliErrorMessage(parsed, errCode, rawOut, rawErr, code);
-        const nextStep = extractCliNextStep(parsed, errCode);
+        const nextStep = extractCliNextStep(parsed, errCode, errMessage);
+        const mcpMeta = extractCliMcpErrorMeta(parsed, errCode, errMessage);
 
         resolve(
           makeToolError(errCode, errMessage, {
             exitCode: code ?? 1,
+            ...mcpMeta,
             ...(nextStep ? { next: nextStep } : {}),
             ...(parsed ? { details: parsed } : {})
           })

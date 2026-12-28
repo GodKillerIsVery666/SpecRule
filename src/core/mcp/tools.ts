@@ -133,7 +133,8 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   },
   {
     name: 'specrule_finish',
-    description: 'Run single-command SpecRule closure (verify + auto-review on light/standard + archive); stops fail-closed at strict blind-probe gate.',
+    description:
+      'Run single-command SpecRule closure (verify + auto-review on light/standard + archive); stops fail-closed at strict blind-probe gate (strict changes require terminal or independent blind-subagent `specrule probe <id>` — MCP intentionally does not execute probes).',
     readOnly: false,
     allowedKeys: new Set(['changeId', 'notes', 'strict', 'cwd']),
     inputSchema: {

@@ -1,0 +1,38 @@
+id: v0131-w2-mcp-handoff-and-hygiene
+title: 波次二 MCP 终态交接协议、活规范关键词清理与 W1 遗留加固
+mode: full
+phase: archive
+createdAt: 2026-12-28T01:59:19.120Z
+updatedAt: 2026-12-28T02:11:50.910Z
+baseSha: a998f095412783bcef3a217c86a1c2ec16046ed8
+baseTree: 4a3b07b21d6dc4cd51c87d0e693c98f01c0409a4
+touchGlobs:
+  - src/core/mcp/**
+  - src/core/spec-index/**
+  - src/core/probe-runner/**
+  - tests/v0131-w2-crucible-fixes.test.ts
+verifiedAt: 2026-12-28T02:11:43.394Z
+verifiedFingerprint: 88bddbf3244edc3c
+verifiedArtifactsFingerprint: 86d84e8404ac1089
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T02:00:15.769Z
+  prodFingerprintAtRed: f9ef434086c14f69
+  testFiles:
+    - tests/v0131-w2-crucible-fixes.test.ts
+  failedCount: 3
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 88bddbf3244edc3c
+  artifactsFingerprint: 86d84e8404ac1089
+  updatedAt: 2026-12-28T02:11:47.733Z
+  notes: Wave 2 MCP terminal handoff
+    (PROBE_EVIDENCE_REQUIRED/VERIFY_COMMANDS_UNTRUSTED/QUICK_ESCALATION_REQUIRED/QUICK_BOUNDARY_CHECK_REQUIRED),
+    spec-index keyword stopword/dead-path eviction, and W1 Rust
+    import-guard/TOML preamble/darwin tests fixes; Helium 2-round blind audit
+    GO.

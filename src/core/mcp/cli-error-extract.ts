@@ -178,7 +178,75 @@ export function extractCliErrorMessage(
   return rawErr.trim() || rawOut.trim() || `SpecRule CLI exited with code ${String(exitCode)}`;
 }
 
-export function extractCliNextStep(parsed: Record<string, unknown> | null, errCode: string): string | null {
+export interface CliMcpErrorMeta {
+  mcpActionable?: false;
+  mcpNoProbeExecution?: true;
+}
+
+export function extractCliMcpErrorMeta(
+  parsed: Record<string, unknown> | null,
+  errCode: string,
+  errMessage = ''
+): CliMcpErrorMeta {
+  if (errCode === 'PROBE_EVIDENCE_REQUIRED') {
+    return { mcpActionable: false, mcpNoProbeExecution: true };
+  }
+  if (
+    errCode === 'NO_VERIFY_COMMANDS' ||
+    errCode === 'VERIFY_COMMANDS_UNTRUSTED'
+  ) {
+    return { mcpActionable: false };
+  }
+  const msg =
+    errMessage ||
+    (typeof parsed?.message === 'string' ? parsed.message : '') ||
+    (parsed?.error &&
+    typeof parsed.error === 'object' &&
+    typeof (parsed.error as Record<string, unknown>).message === 'string'
+      ? ((parsed.error as Record<string, unknown>).message as string)
+      : '');
+  if (errCode === 'RED_RECEIPT_INVALID' && /no test command configured/i.test(msg)) {
+    return { mcpActionable: false };
+  }
+  return {};
+}
+
+export function extractCliNextStep(
+  parsed: Record<string, unknown> | null,
+  errCode: string,
+  errMessage = ''
+): string | null {
+  const changeId =
+    typeof parsed?.changeId === 'string' && parsed.changeId.trim()
+      ? parsed.changeId.trim()
+      : '<change-id>';
+  const combinedMsg =
+    errMessage ||
+    (typeof parsed?.message === 'string' ? parsed.message : '') ||
+    (parsed?.error &&
+    typeof parsed.error === 'object' &&
+    typeof (parsed.error as Record<string, unknown>).message === 'string'
+      ? ((parsed.error as Record<string, unknown>).message as string)
+      : '');
+
+  if (errCode === 'PROBE_EVIDENCE_REQUIRED') {
+    return `SpecRule MCP server intentionally does not execute \`specrule probe\` to preserve blind subagent isolation. DO NOT retry \`specrule_finish\` after writing \`.probes/\` — hand off \`specrule probe ${changeId}\` to a terminal or independent blind subagent with CLI access, then run \`specrule finish ${changeId}\`.`;
+  }
+  if (errCode === 'QUICK_ESCALATION_REQUIRED') {
+    return `Change was auto-upgraded to full mode. Do NOT retry \`specrule_verify(close: true)\`; inspect \`.review-brief.md\`, complete \`proposal.md\` and \`specs/*/spec.md\`, record RED if missing, then call \`specrule_finish\` (or hand off \`specrule probe ${changeId}\` to CLI if escalated to STRICT).`;
+  }
+  if (errCode === 'QUICK_BOUNDARY_CHECK_REQUIRED') {
+    return 'Ensure `spec.md` has a non-placeholder `### Invariant:` and all `[S1]`/`[S2]` scenarios are mapped by non-skipped tests, then re-call `specrule_verify(changeId, close: true)` (omit `notes` to auto-generate, or pass `notes` >= 10 chars).';
+  }
+  if (errCode === 'RED_RECEIPT_INVALID' && /no test command configured/i.test(combinedMsg)) {
+    return 'SpecRule MCP `specrule_verify` does not accept ad-hoc `--test` overrides. Configure `verification.testCommand` in `specrule/config.yaml` and authorize once in an interactive terminal via `specrule verify --trust`.';
+  }
+  if (errCode === 'VERIFY_COMMANDS_UNTRUSTED') {
+    return 'Authorize repository commands once in an interactive terminal via `specrule verify --trust` before retrying MCP verification.';
+  }
+  if (errCode === 'NO_VERIFY_COMMANDS') {
+    return 'Configure `verification.testCommand` in `specrule/config.yaml` and authorize once in an interactive terminal via `specrule verify --trust`.';
+  }
   if (typeof parsed?.next === 'string' && parsed.next.trim()) {
     return parsed.next.trim();
   }
@@ -190,9 +258,6 @@ export function extractCliNextStep(parsed: Record<string, unknown> | null, errCo
   }
   if (errCode === 'SPEC_VALIDATION_FAILED') {
     return 'Fix the validation error(s) in proposal.md or delta spec.md and re-run specrule_verify or specrule_finish.';
-  }
-  if (errCode === 'NO_VERIFY_COMMANDS') {
-    return 'Configure verification.testCommand in specrule/config.yaml and authorize once via `specrule verify --trust`.';
   }
   return null;
 }

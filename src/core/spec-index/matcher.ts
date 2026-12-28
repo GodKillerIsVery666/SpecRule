@@ -5,7 +5,7 @@ import { isProductionSourcePath } from '../review-planner/risk-rules.js';
 import { matchPosixGlobLinear } from '../spec-guardrails-parser.js';
 import type { SpecIndexEntry } from './types.js';
 
-const GENERIC_PATH_STOPWORDS = new Set([
+export const GENERIC_PATH_STOPWORDS = new Set([
   'src',
   'lib',
   'app',

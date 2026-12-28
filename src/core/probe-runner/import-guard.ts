@@ -367,14 +367,52 @@ export function probeReferencesProdCode(raw: string, projectRoot?: string, relPa
             .filter((id) => Boolean(id) && !RUST_NON_PROD_CRATES.test(id))
         );
         if (declaredCrates.size > 0) {
+          const rustRootPrefixKeywords = new Set([
+            'return', 'in', 'match', 'if', 'else', 'while', 'for', 'loop', 'let',
+            'mut', 'ref', 'as', 'where', 'move', 'async', 'await', 'unsafe', 'pub',
+            'use', 'break', 'yield', 'const', 'static', 'type', 'impl', 'trait', 'fn'
+          ]);
           // Match ONLY root-level qualified crate paths (`crate_ident::...` or `::crate_ident::...`),
-          // strictly rejecting nested suffixes like `fake_crate::crate_ident::`, `self::crate_ident::`, or `x.crate_ident::`.
-          for (const m of masked.matchAll(
-            /(?<![A-Za-z0-9_.)\]:])(?:::\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*::/g
-          )) {
-            if (m[1] && declaredCrates.has(m[1])) {
-              return true;
+          // using lookahead `(?=\s*::)` so preceding tokens never consume `::`, strictly rejecting nested
+          // suffixes across optional whitespace/newlines (`fake_crate:: crate_ident::`, `fake_crate\n::crate_ident::`,
+          // `self::crate_ident::`, `x. crate_ident::`) while preserving `let x: crate_ident::T`,
+          // `return crate_ident::check()`, and `return ::crate_ident::check()`.
+          for (const m of masked.matchAll(/([A-Za-z_][A-Za-z0-9_]*)(?=\s*::)/g)) {
+            if (!m[1] || !declaredCrates.has(m[1])) continue;
+            const matchStart = m.index ?? 0;
+            const immPrev = matchStart > 0 ? masked[matchStart - 1]! : '';
+            if (/[A-Za-z0-9_.]/.test(immPrev)) continue;
+            let k = matchStart - 1;
+            while (k >= 0 && /\s/.test(masked[k]!)) k--;
+            if (k >= 0 && masked[k] === '.') continue;
+            if (k >= 1 && masked[k] === ':' && masked[k - 1] === ':') {
+              // Preceded by `::` — valid ONLY as a global root path `::crate_ident::`, NOT `<expr>::crate_ident::`,
+              // `r#return::crate_ident::`, `Wrap<u8>::crate_ident::`, or `<S as T>::crate_ident::`, while
+              // preserving single-colon type annotations (`let x: ::crate_ident::T`), `-> ::crate_ident::T`, and `=> ::crate_ident::check()`.
+              let beforeColons = k - 2;
+              while (beforeColons >= 0 && /\s/.test(masked[beforeColons]!)) beforeColons--;
+              if (beforeColons >= 0) {
+                const prev = masked[beforeColons]!;
+                if (prev === '.' || prev === ')' || prev === ']') continue;
+                if (prev === ':' && beforeColons > 0 && masked[beforeColons - 1] === ':') continue;
+                if (prev === '>') {
+                  const arrowLead = beforeColons > 0 ? masked[beforeColons - 1]! : '';
+                  if (arrowLead !== '-' && arrowLead !== '=') continue;
+                }
+                if (/[A-Za-z0-9_]/.test(prev)) {
+                  let tokStart = beforeColons;
+                  while (tokStart > 0 && /[A-Za-z0-9_]/.test(masked[tokStart - 1]!)) tokStart--;
+                  const isRawIdent =
+                    tokStart >= 2 &&
+                    masked[tokStart - 1] === '#' &&
+                    masked[tokStart - 2] === 'r' &&
+                    (tokStart === 2 || !/[A-Za-z0-9_]/.test(masked[tokStart - 3]!));
+                  if (isRawIdent) continue;
+                  if (!rustRootPrefixKeywords.has(masked.slice(tokStart, beforeColons + 1))) continue;
+                }
+              }
             }
+            return true;
           }
         }
       } catch {

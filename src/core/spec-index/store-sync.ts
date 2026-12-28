@@ -40,6 +40,38 @@ import type {
 
 export const MAX_ALIASES_PER_CAPABILITY = 32;
 
+const DEAD_PATH_KEYWORD_RE = /^(?:src|lib|app|packages?|server|client|api)\//;
+
+function isSafeRepoRelativePath(rel: string): boolean {
+  if (!rel || rel.startsWith('/') || rel.includes('\\') || rel.includes('\0')) return false;
+  const segments = rel.split('/');
+  if (segments.some((s) => !s || s === '.' || s === '..')) return false;
+  const norm = path.posix.normalize(rel);
+  return norm === rel && !norm.startsWith('..') && !path.posix.isAbsolute(norm);
+}
+
+function filterActiveKeywords(
+  projectRoot: string,
+  keywords: readonly string[],
+  livePaths: readonly string[],
+  prunedAliases: readonly string[] = []
+): string[] {
+  const liveLowerSet = new Set(livePaths.map((p) => p.toLowerCase()));
+  const prunedAliasSet = new Set(prunedAliases.map((p) => p.toLowerCase()));
+  return keywords.filter((kw) => {
+    const low = kw.toLowerCase();
+    // Preserve live paths first (fixes case-sensitive Linux FS where kw is lowercased e.g. `src/authservice.ts`
+    // while `src/AuthService.ts` exists on disk, or `src/Foo.ts` was deleted while `src/foo.ts` still lives)
+    if (liveLowerSet.has(low)) return true;
+    if (prunedAliasSet.has(low)) return false;
+    if (DEAD_PATH_KEYWORD_RE.test(low)) {
+      if (!isSafeRepoRelativePath(kw)) return false;
+      return fs.existsSync(path.join(projectRoot, ...kw.split('/')));
+    }
+    return true;
+  });
+}
+
 function extractCompiledGuardrailScopes(source: string, markdown: string): string[] {
   const scopes = new Set<string>();
   for (const rule of extractGuardrailRulesFromMarkdown(source, markdown)) {
@@ -149,6 +181,7 @@ export function updateSpecIndex(
       if (recentFirstAliases.length >= MAX_ALIASES_PER_CAPABILITY) break;
     }
     const mergedAliases = recentFirstAliases;
+    const activeKeywords = filterActiveKeywords(projectRoot, keywords, mergedPaths, prunedAliases);
     const dirPrefixes = computeDirPrefixes(mergedPaths);
 
     // Apply audited migrations & retirements for this capability
@@ -217,7 +250,7 @@ export function updateSpecIndex(
       dirPrefixes,
       aliases: mergedAliases,
       invariants,
-      keywords,
+      keywords: activeKeywords,
       ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
       contractTests,
       recentDecisions,
@@ -361,16 +394,27 @@ export function buildEffectiveEntries(projectRoot: string): {
           }
           // Legacy v1 entries (counterVersion < 2) are preserved verbatim until recalibrated by updateSpecIndex.
         }
+        const liveExistingPaths = Array.from(
+          new Set([...(existing.paths ?? []), ...specMentioned])
+        ).filter((p) => isSafeRepoRelativePath(p) && fs.existsSync(path.join(projectRoot, ...p.split('/'))));
         const { guardrailScopes: _staleScopes, ...existingWithoutScopes } = existing;
         map.set(cap, {
           ...existingWithoutScopes,
           aliases: (existing.aliases ?? []).slice(0, MAX_ALIASES_PER_CAPABILITY),
           invariants: invariants.length > 0 ? invariants : existing.invariants,
-          keywords: Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort(),
+          keywords: filterActiveKeywords(
+            projectRoot,
+            Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort(),
+            liveExistingPaths,
+            existing.aliases ?? []
+          ),
           ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
           contractTests: Array.from(mergedContracts.values())
         });
       } else {
+        const liveMentioned = specMentioned.filter(
+          (p) => isSafeRepoRelativePath(p) && fs.existsSync(path.join(projectRoot, ...p.split('/')))
+        );
         map.set(cap, {
           capability: cap,
           specPath: `specrule/specs/${cap}/spec.md`,
@@ -378,7 +422,7 @@ export function buildEffectiveEntries(projectRoot: string): {
           dirPrefixes: computeDirPrefixes(specMentioned),
           aliases: [],
           invariants,
-          keywords,
+          keywords: filterActiveKeywords(projectRoot, keywords, liveMentioned),
           ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
           contractTests: declaredContracts,
           recentDecisions: [],

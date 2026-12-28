@@ -41,7 +41,11 @@ export function hasRustPackageManifest(projectRoot: string): boolean {
     const lst = fs.lstatSync(cargoPath);
     if (lst.isSymbolicLink() || !lst.isFile()) return false;
     const cleaned = stripTomlComments(fs.readFileSync(cargoPath, 'utf8'));
-    return /(?:^|\n)[ \t]*(?:\[package\][ \t]*(?:\n|$)|package\.name[ \t]*=)/.test(cleaned);
+    if (/(?:^|\n)[ \t]*\[package\][ \t]*(?:\n|$)/.test(cleaned)) return true;
+    // Dotted `package.name =` is only valid in the TOML root preamble before the first `[section]` header
+    const firstSectionIdx = cleaned.search(/(?:^|\n)[ \t]*\[/);
+    const rootPreamble = firstSectionIdx === -1 ? cleaned : cleaned.slice(0, firstSectionIdx);
+    return /(?:^|\n)[ \t]*package\.name[ \t]*=/.test(rootPreamble);
   } catch {
     return false;
   }
