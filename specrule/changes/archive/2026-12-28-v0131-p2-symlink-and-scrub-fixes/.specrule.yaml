@@ -1,0 +1,53 @@
+id: v0131-p2-symlink-and-scrub-fixes
+title: Evict symlinked living specs from index cache and tighten MCP error scrubbing
+mode: full
+phase: archive
+createdAt: 2026-12-28T01:13:20.125Z
+updatedAt: 2026-12-28T01:25:27.996Z
+baseSha: 2fbf309ba9c0bfad2c37fa72140890bb299ea7ba
+baseTree: 9d84429181b8f9fc3f771e63c61fbdd5ee362dde
+touchGlobs:
+  - src/core/spec-index/store-sync.ts
+  - src/core/mcp/security.ts
+  - src/core/mcp/cli-error-extract.ts
+  - tests/v0131-p2-hardening.test.ts
+verifiedAt: 2026-12-28T01:22:08.391Z
+verifiedFingerprint: cce2416f2126d21c
+verifiedArtifactsFingerprint: 33085a94833ce70f
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T01:16:53.188Z
+  prodFingerprintAtRed: 426ad439d38c86ed
+  testFiles:
+    - tests/v0131-p2-hardening.test.ts
+  failedCount: 2
+probe:
+  probeHash: 98c4763c0820c86a
+  codeFingerprint: cce2416f2126d21c
+  specHash: f56a338d7f7fe0b3
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 5602
+  attempts: 1
+  updatedAt: 2026-12-28T01:24:35.705Z
+  probeFiles:
+    - specrule/changes/v0131-p2-symlink-and-scrub-fixes/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0131-p2-symlink-and-scrub-fixes/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: cce2416f2126d21c
+  artifactsFingerprint: 33085a94833ce70f
+  updatedAt: 2026-12-28T01:25:25.336Z
+  notes: "Helium 2-round audit GO + independent blind probe PASS (4 cases, 11
+    assertions, exit 0); full suite + lint:size (0 soft) + lint:cycles (0
+    cycles) green. | P2 hardening closed: buildEffectiveEntries
+    symlink/junction/key eviction + Bearer Base64 padding redaction &
+    failedCmd.label scrubbing."

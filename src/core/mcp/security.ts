@@ -409,7 +409,7 @@ const ANSI_OSC_CTRL_RE =
   /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
 
 const SECRET_TOKEN_RE =
-  /\b(?:Bearer\s+[A-Za-z0-9._~+/-]{12,}|(?:sk|pk|ghp|gho|ghu|ghs|ghr|npm|xoxb|xoxp)[_-][A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16})\b/g;
+  /\b(?:Bearer\s+[A-Za-z0-9._~+/-]{12,}=*|(?:(?:sk|pk|ghp|gho|ghu|ghs|ghr|npm|xoxb|xoxp)[_-][A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16})\b)/g;
 
 export function scrubCommandOutputForMcp(raw: string): string {
   return raw

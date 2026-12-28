@@ -139,7 +139,9 @@ export function extractCliErrorMessage(
   if (errCode === 'VERIFY_COMMAND_FAILED' || errCode === 'VERIFY_COMMAND_TIMEOUT') {
     const failedCmd = findFailedVerifyCommand(parsed);
     if (failedCmd) {
-      const label = typeof failedCmd.label === 'string' && failedCmd.label ? failedCmd.label : 'Command';
+      const rawLabel = typeof failedCmd.label === 'string' && failedCmd.label ? failedCmd.label : 'Command';
+      const cleanLabel = scrubCommandOutputForMcp(rawLabel);
+      const label = cleanLabel ? Array.from(cleanLabel).slice(0, 64).join('') : 'Command';
       const cmdExit = failedCmd.exitCode ?? exitCode ?? 1;
       const tailRaw = typeof failedCmd.outputTail === 'string' ? failedCmd.outputTail : '';
       // Sanitize full outputTail BEFORE slicing so host paths/secrets/ANSI/surrogate pairs are never split

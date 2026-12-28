@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { SpecRuleConfig } from '../../types.js';
 import { writeFileAtomically } from '../atomic-fs.js';
 import { loadConfig } from '../config.js';
-import { getLivingSpecsDir, toPosixPath } from '../paths.js';
+import { getLivingSpecsDir, getSpecRuleRoot, toPosixPath } from '../paths.js';
 import { isProductionSourcePath, isTestSourcePath } from '../review-planner/risk-rules.js';
 import { readSafeLivingSpecMarkdown } from '../spec-guardrails-migration.js';
 import { extractGuardrailRulesFromMarkdown } from '../spec-guardrails-parser.js';
@@ -304,18 +304,28 @@ export function buildEffectiveEntries(projectRoot: string): {
 } {
   const index = loadSpecIndex(projectRoot);
   const livingDir = getLivingSpecsDir(projectRoot);
+  const indexedByCap = new Map<string, SpecIndexEntry>();
   const map = new Map<string, SpecIndexEntry>();
 
   for (const [cap, entry] of Object.entries(index.capabilities)) {
-    if (cap.startsWith('store:')) continue;
-    const abs = path.join(livingDir, cap, 'spec.md');
-    if (fs.existsSync(abs)) {
-      map.set(cap, entry);
+    if (cap.startsWith('store:') || cap.startsWith('.') || cap.includes('/') || cap.includes('\\')) {
+      continue;
     }
+    indexedByCap.set(cap, entry);
   }
 
-  if (fs.existsSync(livingDir)) {
-    for (const entry of fs.readdirSync(livingDir, { withFileTypes: true })) {
+  let livingEntries: fs.Dirent[] = [];
+  try {
+    const srLst = fs.lstatSync(getSpecRuleRoot(projectRoot));
+    const lvLst = fs.lstatSync(livingDir);
+    if (!srLst.isSymbolicLink() && srLst.isDirectory() && !lvLst.isSymbolicLink() && lvLst.isDirectory()) {
+      livingEntries = fs.readdirSync(livingDir, { withFileTypes: true });
+    }
+  } catch {
+    livingEntries = [];
+  }
+
+  for (const entry of livingEntries) {
       if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.')) continue;
       const cap = entry.name;
       const markdown = readSafeLivingSpecMarkdown(projectRoot, cap);
@@ -332,7 +342,7 @@ export function buildEffectiveEntries(projectRoot: string): {
           counterVersion: 2
         }));
 
-      const existing = map.get(cap);
+      const existing = indexedByCap.get(cap);
       if (existing) {
         const mergedContracts = new Map<string, ContractTestBaseline>();
         for (const c of existing.contractTests ?? []) {
@@ -372,10 +382,9 @@ export function buildEffectiveEntries(projectRoot: string): {
           ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
           contractTests: declaredContracts,
           recentDecisions: [],
-          updatedAt: new Date(fs.statSync(abs).mtimeMs).toISOString()
+          updatedAt: new Date(fs.lstatSync(abs).mtimeMs).toISOString()
         });
       }
-    }
   }
 
   const config = loadConfig(projectRoot);
