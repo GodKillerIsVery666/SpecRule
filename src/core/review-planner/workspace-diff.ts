@@ -16,7 +16,8 @@ import { readChangeMetadata } from '../validator.js';
 import {
   hasLinearSqlRisk,
   isProductionSourcePath,
-  STRICT_CONTENT_REGEX
+  STRICT_CONTENT_REGEX,
+  STRICT_NATIVE_CONTENT_REGEX
 } from './risk-rules.js';
 import type { WorkspaceDiffSnapshot } from './types.js';
 
@@ -344,7 +345,11 @@ export function inspectWorkspaceChanges(
       for (const [gapFile, gapText] of gapAdded.entries()) {
         if (!isProductionSourcePath(gapFile)) continue;
         const sqlRisk = hasLinearSqlRisk(gapText, gapFile);
-        if (STRICT_CONTENT_REGEX.test(gapText) || sqlRisk.hasInterpolatedDml) {
+        if (
+          STRICT_CONTENT_REGEX.test(gapText) ||
+          STRICT_NATIVE_CONTENT_REGEX.test(gapText) ||
+          sqlRisk.hasInterpolatedDml
+        ) {
           const prevText = addedTextByFile.get(gapFile);
           addedTextByFile.set(gapFile, prevText ? `${prevText}\n${gapText}` : gapText);
           const lineCount = gapText.split('\n').filter(Boolean).length || 1;

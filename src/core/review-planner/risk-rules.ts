@@ -76,10 +76,10 @@ const SOFT_STRICT_PATH_TOKENS = new Set([
 ]);
 
 export const SOFT_STRICT_CONTENT_REGEX =
-  /\b(?:async\s+(?:function|\w+\s*\()|await\s+|Promise\.all|mutex|semaphore|lock|transaction|verifyAuth\w*|authHeader|timingSafeEqual|createHmac|hmac\.(?:new|compare_digest)|jwt\.(?:sign|verify)|process\.env|fetch\s*\(|createClient|redis|prisma|knex|sequelize)\b|from\s+['"]node:(?:fs|net|http|https|child_process)['"]|\bstore\.(?:read|write|save|update|delete)\s*\(|\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b|\b(?:INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\b|\b(?:queryRaw|\$queryRaw|executeRaw|\$executeRaw|rawQuery|sql\.raw|knex\.raw|sequelize\.query|cursor\.execute|FromSqlRaw|FromSqlInterpolated|JdbcTemplate|createNativeQuery|db\.(?:query|exec|execute|run))\b/i;
+  /\b(?:async\s+(?:function|\w+\s*\()|await\s+|Promise\.all|mutex|semaphore|lock|transaction|verifyAuth\w*|authHeader|timingSafeEqual|createHmac|hmac\.(?:new|compare_digest)|jwt\.(?:sign|verify)|process\.env|fetch\s*\(|createClient|redis|prisma|knex|sequelize|std::fs|tokio::fs|sqlite3|psycopg2?|pymysql|mysql2|better-sqlite3|Files\.write|File\.(?:WriteAllText|ReadAllText|Open|Create|Delete))\b|(?:from\s+|(?:require|import)\s*\(\s*)['"](?:node:)?(?:fs(?:\/promises)?|net|http|https|child_process)['"]|\bfs\.(?:promises\.)?(?:writeFile|appendFile|readFile|open|unlink|rm|rename|mkdir)(?:Sync)?\s*\(|\bstore\.(?:read|write|save|update|delete)\s*\(|\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b|\b(?:INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\b|\b(?:queryRaw|\$queryRaw|executeRaw|\$executeRaw|rawQuery|sql\.raw|knex\.raw|sequelize\.query|cursor\.execute|FromSqlRaw|FromSqlInterpolated|JdbcTemplate|createNativeQuery|db\.(?:query|exec|execute|run))\b/i;
 
 export const STRICT_CONTENT_REGEX =
-  /(?:from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|createHmac|timingSafeEqual|pbkdf2|scrypt|bcrypt|argon2)\b|\bhmac\.(?:new|compare_digest)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b|\b(?:\$queryRawUnsafe|\$executeRawUnsafe|FromSqlRaw)\b/i;
+  /(?:from\s+['"](?:node:)?child_process['"]|(?:require|import)\s*\(\s*['"](?:node:)?child_process['"]\s*\))|\b(?:spawnSync|execSync|execFileSync)\s*\(|\b(?:createCipheriv|createDecipheriv|createHmac|timingSafeEqual|pbkdf2|scrypt|bcrypt|argon2)\b|\bhmac\.(?:new|compare_digest)\b|\beval\s*\(|jwt\.(?:sign|verify)\b|\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b|\b(?:\$queryRawUnsafe|\$executeRawUnsafe|FromSqlRaw)\b/i;
 
 // Case-sensitive narrow native socket listeners & Rust cryptographic primitives (zero CRUD/lowercase `.listen()` noise)
 export const STRICT_NATIVE_CONTENT_REGEX =
@@ -199,7 +199,7 @@ export function detectAuthDeclarationRisk(
 }
 
 const SQL_INTERPOLATION_REGEX =
-  /\$\{[^}]+\}|\+\s*[A-Za-z_$][\w$.]*|[A-Za-z_$][\w$.]*\s*\+\s*['"`]|%(?:\([^)\n]{1,40}\))?[sdrif]\b|\.format\s*\(|fmt\.Sprintf\s*\(|String\.format\s*\(|\bf['"]{1,3}/;
+  /\$\{[^}]+\}|\+\s*[A-Za-z_$][\w$.]*|[A-Za-z_$][\w$.]*\s*\+\s*['"`]|%(?:\([^)\n]{1,40}\))?[sdrif]\b|\.format\s*\(|\bformat!\s*\(|fmt\.Sprintf\s*\(|String\.format\s*\(|\bf['"]{1,3}|(?:^|[\s(=,\[{:+?;]|\b(?:return|throw))(?:\$+@?|@\$+)"/;
 
 const SQL_WINDOW_LINES = 8;
 

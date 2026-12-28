@@ -15,7 +15,9 @@ import { getChangeDir, getLivingSpecsDir, toPosixPath } from './paths.js';
 import { isProductionSourcePath } from './review-planner.js';
 import {
   extractGuardrailRulesFromMarkdown,
+  findFirstBoundedWindowMatch,
   isSafeGuardrailRegex,
+  matchesInBoundedWindows,
   ruleMatchesFile,
   type GuardrailKind,
   type ParsedGuardrailRule
@@ -63,8 +65,6 @@ export interface ForbidGuardrailResult {
   checkedRules: number;
   violations: ForbidGuardrailViolation[];
 }
-
-const MAX_GUARDRAIL_SCAN_WINDOW = 4096;
 
 interface AddedDiffHunk {
   file: string;
@@ -260,22 +260,6 @@ function tamperCodeFor(kind: GuardrailKind): 'FORBID_RULE_TAMPER' | 'REQUIRE_RUL
   return kind === 'require' ? 'REQUIRE_RULE_TAMPER' : 'FORBID_RULE_TAMPER';
 }
 
-function matchesInBoundedWindows(regex: RegExp, text: string): boolean {
-  if (text.length === 0) {
-    regex.lastIndex = 0;
-    return regex.test('');
-  }
-  // If pattern anchors start-of-string `^` without multiline `/m`, ONLY window 0 can validly match `^`
-  const startOnlyAnchor = !regex.multiline && /^\^/.test(regex.source);
-  for (let offset = 0; offset < text.length; offset += MAX_GUARDRAIL_SCAN_WINDOW - 200) {
-    const windowText = text.slice(offset, offset + MAX_GUARDRAIL_SCAN_WINDOW);
-    regex.lastIndex = 0;
-    if (regex.test(windowText)) return true;
-    if (startOnlyAnchor || offset + MAX_GUARDRAIL_SCAN_WINDOW >= text.length) break;
-  }
-  return false;
-}
-
 /**
  * Bidirectional mechanical guardrail engine enforcing BOTH:
  *  - `<!-- specrule-forbid: /regex/flags [in <glob>] | reason -->` (negative diff guard)
@@ -313,6 +297,17 @@ export function checkForbidGuardrails(
 
   // 1. Collect rules from read-only cached external stores (`specrule/.stores/`)
   const loadedStores = loadCachedStoreSpecs(projectRoot, config);
+  for (const warn of loadedStores.warnings) {
+    if (/STORE_CACHE_TAMPERED|STORE_SYMLINK_ESCAPE/i.test(warn)) {
+      violations.push({
+        code: 'FORBID_RULE_TAMPER',
+        source: 'store:cache',
+        rule: 'read-only store integrity',
+        reason: warn,
+        message: `FORBID_RULE_TAMPER (store:cache): ${warn}`
+      });
+    }
+  }
   for (const spec of loadedStores.specs) {
     for (const r of extractGuardrailRulesFromMarkdown(spec.namespacedCapability, spec.markdown)) {
       pushRuleOrInvalid(r);
@@ -474,30 +469,22 @@ export function checkForbidGuardrails(
       const commentStyle: 'python' | 'c-family' = ext === '.py' ? 'python' : 'c-family';
       const strippedBlock = stripCommentsPreservingLiterals(hunk.lines.join('\n'), commentStyle);
 
-      const reportedInHunk = new Set<ParsedGuardrailRule>();
-      for (let offset = 0; offset < strippedBlock.length; offset += MAX_GUARDRAIL_SCAN_WINDOW - 200) {
-        const windowText = strippedBlock.slice(offset, offset + MAX_GUARDRAIL_SCAN_WINDOW);
-        for (const rule of applicableForbid) {
-          if (!rule.regex || reportedInHunk.has(rule)) continue;
-          rule.regex.lastIndex = 0;
-          const m = rule.regex.exec(windowText);
-          if (m) {
-            reportedInHunk.add(rule);
-            const matchPos = offset + m.index;
-            const lineDelta = strippedBlock.slice(0, matchPos).split('\n').length - 1;
-            const exactLine = hunk.startLine + lineDelta;
-            violations.push({
-              code: 'GUARDRAIL_VIOLATION',
-              source: rule.source,
-              rule: rule.rawDirective,
-              reason: rule.reason,
-              file: hunk.file,
-              line: exactLine,
-              message: `GUARDRAIL_VIOLATION [${rule.source}] ${hunk.file}:${exactLine} matched /${rule.pattern}/${rule.flags} — ${rule.reason}`
-            });
-          }
+      for (const rule of applicableForbid) {
+        if (!rule.regex) continue;
+        const matchPos = findFirstBoundedWindowMatch(rule.regex, strippedBlock);
+        if (matchPos !== -1) {
+          const lineDelta = strippedBlock.slice(0, matchPos).split('\n').length - 1;
+          const exactLine = hunk.startLine + lineDelta;
+          violations.push({
+            code: 'GUARDRAIL_VIOLATION',
+            source: rule.source,
+            rule: rule.rawDirective,
+            reason: rule.reason,
+            file: hunk.file,
+            line: exactLine,
+            message: `GUARDRAIL_VIOLATION [${rule.source}] ${hunk.file}:${exactLine} matched /${rule.pattern}/${rule.flags} — ${rule.reason}`
+          });
         }
-        if (offset + MAX_GUARDRAIL_SCAN_WINDOW >= strippedBlock.length) break;
       }
     }
   }
@@ -613,11 +600,7 @@ export function collectActiveGuardrailSummaries(
         !capMatched &&
         hasProdTarget &&
         (r.scopes.length > 0
-          ? prodTargets.some((t) =>
-              process.platform === 'win32'
-                ? ruleMatchesFile({ ...r, scopes: r.scopes.map((s) => s.toLowerCase()) }, t.toLowerCase())
-                : ruleMatchesFile(r, t)
-            )
+          ? prodTargets.some((t) => ruleMatchesFile(r, t))
           : r.kind === 'forbid');
       if (!capMatched && !targetMatched) continue;
       const key = `${r.kind}|${capability}|/${r.pattern}/${r.flags}|${r.scopes.join(',')}`;

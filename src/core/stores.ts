@@ -5,8 +5,17 @@ import path from 'node:path';
 import type { SpecRuleConfig, SpecStoreConfig } from '../types.js';
 import { writeFileAtomically } from './atomic-fs.js';
 import { getSpecRuleRoot, toPosixPath } from './paths.js';
+import {
+  collectMarkdownFiles,
+  computeMarkdownTreeContentSha,
+  copyMarkdownTreeAndHash,
+  isRealNonSymlinkContained,
+  replaceDirectoryCleanly,
+  STORES_CACHE_DIR_NAME,
+  stripWinLongPrefix
+} from './stores-fs.js';
 
-export const STORES_CACHE_DIR_NAME = '.stores';
+export { STORES_CACHE_DIR_NAME };
 export const STORES_LOCK_FILE_NAME = 'stores.lock';
 
 const VALID_STORE_NAME_REGEX = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
@@ -15,6 +24,7 @@ const SAFE_GIT_REF_REGEX = /^[a-zA-Z0-9._/@-]+$/;
 export interface StoreLockEntry {
   source: string;
   sha: string;
+  contentSha?: string;
   ref?: string;
   subdir?: string;
   syncedAt: string;
@@ -30,6 +40,7 @@ export interface SyncStoreItemResult {
   name: string;
   status: 'synced' | 'cached-fallback' | 'failed';
   sha?: string;
+  contentSha?: string;
   cacheDir?: string;
   message?: string;
 }
@@ -71,9 +82,27 @@ export function getStoresLockPath(projectRoot: string): string {
   return path.join(getSpecRuleRoot(projectRoot), STORES_LOCK_FILE_NAME);
 }
 
-export function loadStoresLock(projectRoot: string): StoresLockFile {
+export function loadStoresLockWithStatus(projectRoot: string): {
+  lock: StoresLockFile;
+  corrupt: boolean;
+  exists: boolean;
+} {
   const lockPath = getStoresLockPath(projectRoot);
-  if (fs.existsSync(lockPath)) {
+  let exists = false;
+  try {
+    const lst = fs.lstatSync(lockPath);
+    exists = true;
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      return {
+        lock: { version: 1, updatedAt: new Date().toISOString(), stores: {} },
+        corrupt: true,
+        exists: true
+      };
+    }
+  } catch {
+    exists = false;
+  }
+  if (exists) {
     try {
       const parsed = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as Partial<StoresLockFile>;
       if (
@@ -91,25 +120,49 @@ export function loadStoresLock(projectRoot: string): StoresLockFile {
           sanitizedStores[key] = {
             source: rec.source,
             sha: rec.sha,
+            ...(typeof rec.contentSha === 'string' && rec.contentSha.trim()
+              ? { contentSha: rec.contentSha.trim() }
+              : {}),
             ...(typeof rec.ref === 'string' ? { ref: rec.ref } : {}),
             ...(typeof rec.subdir === 'string' ? { subdir: rec.subdir } : {}),
             syncedAt: typeof rec.syncedAt === 'string' ? rec.syncedAt : new Date().toISOString()
           };
         }
         return {
-          version: 1,
-          updatedAt:
-            typeof parsed.updatedAt === 'string'
-              ? parsed.updatedAt
-              : new Date().toISOString(),
-          stores: sanitizedStores
+          lock: {
+            version: 1,
+            updatedAt:
+              typeof parsed.updatedAt === 'string'
+                ? parsed.updatedAt
+                : new Date().toISOString(),
+            stores: sanitizedStores
+          },
+          corrupt: false,
+          exists: true
         };
       }
+      return {
+        lock: { version: 1, updatedAt: new Date().toISOString(), stores: {} },
+        corrupt: true,
+        exists: true
+      };
     } catch {
-      // Corrupt lockfile -> rebuild cleanly
+      return {
+        lock: { version: 1, updatedAt: new Date().toISOString(), stores: {} },
+        corrupt: true,
+        exists: true
+      };
     }
   }
-  return { version: 1, updatedAt: new Date().toISOString(), stores: {} };
+  return {
+    lock: { version: 1, updatedAt: new Date().toISOString(), stores: {} },
+    corrupt: false,
+    exists: false
+  };
+}
+
+export function loadStoresLock(projectRoot: string): StoresLockFile {
+  return loadStoresLockWithStatus(projectRoot).lock;
 }
 
 function validateSafeSubdir(subdir?: string): string | null {
@@ -120,72 +173,6 @@ function validateSafeSubdir(subdir?: string): string | null {
     return null;
   }
   return cleaned;
-}
-
-function collectMarkdownFiles(rootDir: string, curDir: string, acc: string[]): void {
-  if (!fs.existsSync(curDir)) return;
-  for (const entry of fs.readdirSync(curDir, { withFileTypes: true })) {
-    if (entry.isSymbolicLink()) continue;
-    if (
-      entry.name === '.git' ||
-      entry.name === 'node_modules' ||
-      entry.name === STORES_CACHE_DIR_NAME
-    ) {
-      continue;
-    }
-    const abs = path.join(curDir, entry.name);
-    if (entry.isDirectory()) {
-      collectMarkdownFiles(rootDir, abs, acc);
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
-      acc.push(toPosixPath(path.relative(rootDir, abs)));
-    }
-  }
-}
-
-function copyMarkdownTreeAndHash(srcRoot: string, destRoot: string): { sha: string; fileCount: number } {
-  const relFiles: string[] = [];
-  collectMarkdownFiles(srcRoot, srcRoot, relFiles);
-  relFiles.sort();
-
-  fs.mkdirSync(destRoot, { recursive: true });
-  const hash = crypto.createHash('sha256');
-  for (const rel of relFiles) {
-    const srcAbs = path.join(srcRoot, ...rel.split('/'));
-    const destAbs = path.join(destRoot, ...rel.split('/'));
-    const content = fs.readFileSync(srcAbs, 'utf8');
-    fs.mkdirSync(path.dirname(destAbs), { recursive: true });
-    fs.writeFileSync(destAbs, content, 'utf8');
-    hash.update(`S:${rel}:${content.replace(/\r\n/g, '\n')}\0`);
-  }
-  return {
-    sha: hash.digest('hex').slice(0, 12),
-    fileCount: relFiles.length
-  };
-}
-
-function replaceDirectoryCleanly(tempDir: string, finalDir: string): void {
-  fs.mkdirSync(path.dirname(finalDir), { recursive: true });
-  const backupDir = `${finalDir}.bak-${process.pid}-${crypto.randomBytes(3).toString('hex')}`;
-  let movedOld = false;
-  try {
-    if (fs.existsSync(finalDir)) {
-      fs.renameSync(finalDir, backupDir);
-      movedOld = true;
-    }
-    fs.renameSync(tempDir, finalDir);
-    if (movedOld) {
-      fs.rmSync(backupDir, { recursive: true, force: true });
-    }
-  } catch (err) {
-    if (movedOld && !fs.existsSync(finalDir) && fs.existsSync(backupDir)) {
-      try {
-        fs.renameSync(backupDir, finalDir);
-      } catch {
-        // Best-effort rollback
-      }
-    }
-    throw err;
-  }
 }
 
 function prevLockMatchesStoreConfig(
@@ -282,7 +269,7 @@ function syncSingleStore(
       const effectiveSrc = resolveContainedSubdir(resolvedSrc, safeSubdir, name);
       const { sha } = copyMarkdownTreeAndHash(effectiveSrc, tmpDir);
       replaceDirectoryCleanly(tmpDir, finalDir);
-      return { name, status: 'synced', sha, cacheDir: finalDir };
+      return { name, status: 'synced', sha, contentSha: sha, cacheDir: finalDir };
     }
 
     if (store.git) {
@@ -322,7 +309,7 @@ function syncSingleStore(
       const { sha: contentSha } = copyMarkdownTreeAndHash(effectiveSrc, tmpDir);
       fs.rmSync(cloneDir, { recursive: true, force: true });
       replaceDirectoryCleanly(tmpDir, finalDir);
-      return { name, status: 'synced', sha: commitSha || contentSha, cacheDir: finalDir };
+      return { name, status: 'synced', sha: commitSha || contentSha, contentSha, cacheDir: finalDir };
     }
 
     throw new Error(`Store "${name}" must specify either "path" or "git".`);
@@ -395,6 +382,7 @@ export function syncSpecStores(
       nextLockStores[trimmedName] = {
         source: (store.git ? store.git : store.path ?? '').trim(),
         sha: item.sha,
+        ...(item.contentSha ? { contentSha: item.contentSha } : {}),
         ...(store.ref ? { ref: store.ref.trim() } : {}),
         ...(store.subdir ? { subdir: store.subdir.trim() } : {}),
         syncedAt: now
@@ -461,8 +449,50 @@ export function loadCachedStoreSpecs(
     return { specs, warnings, missingStores, invalidStores };
   }
 
+  const srRoot = getSpecRuleRoot(projectRoot);
   const cacheRoot = getStoresCacheRoot(projectRoot);
-  const lock = loadStoresLock(projectRoot);
+  const lockPath = getStoresLockPath(projectRoot);
+  const lockStatus = loadStoresLockWithStatus(projectRoot);
+  const lock = lockStatus.lock;
+  let canonicalRoot = path.resolve(projectRoot);
+  try {
+    canonicalRoot = stripWinLongPrefix(fs.realpathSync.native(canonicalRoot));
+  } catch {
+    return { specs, warnings, missingStores, invalidStores };
+  }
+  const safeRoots =
+    isRealNonSymlinkContained(srRoot, 'dir', canonicalRoot) &&
+    (!fs.existsSync(cacheRoot) || isRealNonSymlinkContained(cacheRoot, 'dir', canonicalRoot));
+  if (!safeRoots) {
+    for (const s of configured) {
+      const n = typeof s.name === 'string' ? s.name.trim() : '';
+      if (n) invalidStores.push(n);
+    }
+    warnings.push(
+      'STORE_SYMLINK_ESCAPE: Refusing symlink/junction in specrule/ or specrule/.stores/.'
+    );
+    return { specs, warnings, missingStores, invalidStores };
+  }
+  if (lockStatus.exists && !isRealNonSymlinkContained(lockPath, 'file', canonicalRoot)) {
+    for (const s of configured) {
+      const n = typeof s.name === 'string' ? s.name.trim() : '';
+      if (n) invalidStores.push(n);
+    }
+    warnings.push(
+      'STORE_SYMLINK_ESCAPE: Refusing symlink/junction at specrule/stores.lock.'
+    );
+    return { specs, warnings, missingStores, invalidStores };
+  }
+  if (lockStatus.corrupt) {
+    for (const s of configured) {
+      const n = typeof s.name === 'string' ? s.name.trim() : '';
+      if (n) invalidStores.push(n);
+    }
+    warnings.push(
+      'STORE_CACHE_TAMPERED: specrule/stores.lock is corrupt or tampered — run `specrule update` to restore.'
+    );
+    return { specs, warnings, missingStores, invalidStores };
+  }
 
   for (const store of configured) {
     const name = typeof store.name === 'string' ? store.name.trim() : '';
@@ -485,19 +515,66 @@ export function loadCachedStoreSpecs(
 
     const storeDir = path.join(cacheRoot, name);
     const lockEntry = lock.stores[name];
-    if (!fs.existsSync(storeDir) || !prevLockMatchesStoreConfig(lockEntry, store, safeSubdir)) {
+    let storeLst: fs.Stats | null = null;
+    try {
+      storeLst = fs.lstatSync(storeDir);
+    } catch {
+      storeLst = null;
+    }
+    if (storeLst && !isRealNonSymlinkContained(storeDir, 'dir', canonicalRoot)) {
+      invalidStores.push(name);
+      warnings.push(
+        `STORE_SYMLINK_ESCAPE: Shared spec store cache "specrule/.stores/${name}" is a symlink/junction or escapes repository root — refusing to load.`
+      );
+      continue;
+    }
+    if (!storeLst) {
       missingStores.push(name);
       warnings.push(
         `Shared spec store "${name}" is not cached or its lockfile does not match specrule/config.yaml — run \`specrule update\` to fetch it.`
       );
       continue;
     }
+    if (!prevLockMatchesStoreConfig(lockEntry, store, safeSubdir)) {
+      invalidStores.push(name);
+      warnings.push(
+        `STORE_CACHE_TAMPERED: Cached store "${name}" exists in specrule/.stores/ without a matching entry in stores.lock — run \`specrule update\` to restore.`
+      );
+      continue;
+    }
+
+    const internalEscapes: string[] = [];
+    const actualContentSha = computeMarkdownTreeContentSha(storeDir, internalEscapes);
+    if (internalEscapes.length > 0) {
+      invalidStores.push(name);
+      warnings.push(
+        `STORE_SYMLINK_ESCAPE: Shared spec store cache "specrule/.stores/${name}" contains symlink/junction escape ("${internalEscapes[0]}") — refusing to load.`
+      );
+      continue;
+    }
+
+    const expectedContentSha = lockEntry!.contentSha ?? (store.path ? lockEntry!.sha : undefined);
+    if (!expectedContentSha) {
+      invalidStores.push(name);
+      warnings.push(
+        `STORE_CACHE_TAMPERED: Read-only store "${name}" is missing contentSha in stores.lock — run \`specrule update\` to restore.`
+      );
+      continue;
+    }
+    if (actualContentSha !== expectedContentSha) {
+      invalidStores.push(name);
+      warnings.push(
+        `STORE_CACHE_TAMPERED: Read-only store "${name}" cache content hash (${actualContentSha}) does not match stores.lock (${expectedContentSha}) — run \`specrule update\` to restore.`
+      );
+      continue;
+    }
 
     const sha = lockEntry!.sha;
     const sourceTag = `store:${name}@${sha}`;
-    const searchRoot = fs.existsSync(path.join(storeDir, 'specs'))
-      ? path.join(storeDir, 'specs')
-      : storeDir;
+    const nestedSpecsDir = path.join(storeDir, 'specs');
+    const hasSafeNestedSpecs =
+      fs.existsSync(nestedSpecsDir) && isRealNonSymlinkContained(nestedSpecsDir, 'dir', canonicalRoot);
+    const searchRoot = hasSafeNestedSpecs ? nestedSpecsDir : storeDir;
 
     const mdFiles: string[] = [];
     collectMarkdownFiles(searchRoot, searchRoot, mdFiles);

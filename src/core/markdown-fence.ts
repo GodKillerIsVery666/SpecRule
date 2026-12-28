@@ -204,16 +204,132 @@ function findInlineCodeSpanClose(text: string, startIdx: number, tickLen: number
   return -1;
 }
 
+function leadingColumns(line: string): number {
+  let cols = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === ' ') cols += 1;
+    else if (ch === '\t') cols += 4 - (cols % 4);
+    else break;
+  }
+  return cols;
+}
+
+function stripLeadingBlockquotes(line: string): { bqDepth: number; rest: string } {
+  let s = line;
+  let bqDepth = 0;
+  while (true) {
+    const m = s.match(/^ {0,3}>[ \t]?/);
+    if (!m) break;
+    bqDepth++;
+    s = s.slice(m[0].length);
+  }
+  return { bqDepth, rest: s };
+}
+
+function matchListMarkerContentIndent(rest: string): number | null {
+  let cols = 0;
+  let idx = 0;
+  while (idx < rest.length && (rest[idx] === ' ' || rest[idx] === '\t')) {
+    cols += rest[idx] === ' ' ? 1 : 4 - (cols % 4);
+    idx++;
+  }
+  const afterLead = rest.slice(idx);
+  const m = afterLead.match(/^(?:[-*+]|\d{1,9}[.)])(?:([ \t]+)|$)/);
+  if (!m) return null;
+  const markerEndCols = cols + m[0].length - (m[1]?.length ?? 0);
+  if (!m[1]) return markerEndCols + 1;
+  // CommonMark: tab-expanded spacing after list marker; >= 5 columns of padding starts indented code at markerEnd + 1
+  let sepCols = markerEndCols;
+  for (let k = 0; k < m[1].length; k++) {
+    sepCols += m[1][k] === ' ' ? 1 : 4 - (sepCols % 4);
+  }
+  const pad = sepCols - markerEndCols;
+  return pad >= 5 ? markerEndCols + 1 : sepCols;
+}
+
 /**
- * Replaces fenced code blocks, 4-space/tab indented code lines (including inside blockquotes),
- * and inline backtick code spans (respecting backslash escapes and paragraph boundaries)
+ * Replaces fenced code blocks, CommonMark-compliant indented code blocks (respecting
+ * tab-to-4-column expansion, blockquote-internal blank lines, ATX headings / thematic breaks,
+ * and active list-item content indentation), and inline backtick code spans
  * with spaces/empty lines while preserving exact newline positions.
  */
 export function maskMarkdownCodeForInlineDirectives(markdown: string): string {
-  const fencedMasked = maskMarkdownFencedCodeBlocks(markdown);
-  const lines = fencedMasked
-    .split('\n')
-    .map((line) => (/^(?: {0,3}>[ \t]?)*(?: {4,}|\t)/.test(line) ? '' : line));
+  const normalized = markdown.replace(/\r\n/g, '\n');
+  const rawLines = normalized.split('\n');
+  const { mask: fencedMask } = computeFencedLineMask(rawLines);
+
+  const lines: string[] = [];
+  let canStartIndentedCode = true;
+  let inIndentedCode = false;
+  const listStack: Array<{ bqDepth: number; contentIndent: number }> = [];
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i] ?? '';
+    const { bqDepth, rest } = stripLeadingBlockquotes(line);
+
+    if (fencedMask[i]) {
+      // Preserve active list context across a fenced code block inside a list item
+      while (listStack.length > 0 && bqDepth < listStack[listStack.length - 1]!.bqDepth) {
+        listStack.pop();
+      }
+      lines.push('');
+      inIndentedCode = false;
+      canStartIndentedCode = true;
+      continue;
+    }
+
+    while (listStack.length > 0 && bqDepth < listStack[listStack.length - 1]!.bqDepth) {
+      listStack.pop();
+    }
+
+    if (rest.trim() === '') {
+      lines.push(line);
+      canStartIndentedCode = true;
+      inIndentedCode = false;
+      continue;
+    }
+
+    const indent = leadingColumns(rest);
+    while (
+      listStack.length > 0 &&
+      bqDepth === listStack[listStack.length - 1]!.bqDepth &&
+      indent < listStack[listStack.length - 1]!.contentIndent
+    ) {
+      listStack.pop();
+    }
+
+    const activeListIndent =
+      listStack.length > 0 && listStack[listStack.length - 1]!.bqDepth === bqDepth
+        ? listStack[listStack.length - 1]!.contentIndent
+        : 0;
+    const codeThreshold = activeListIndent + 4;
+
+    if (indent >= codeThreshold && (inIndentedCode || canStartIndentedCode)) {
+      lines.push('');
+      inIndentedCode = true;
+      canStartIndentedCode = false;
+      continue;
+    }
+
+    inIndentedCode = false;
+
+    const listContentIndent = indent < codeThreshold ? matchListMarkerContentIndent(rest) : null;
+    if (listContentIndent !== null) {
+      listStack.push({ bqDepth, contentIndent: listContentIndent });
+      lines.push(line);
+      canStartIndentedCode = false;
+      continue;
+    }
+
+    // CommonMark: ATX headings and thematic breaks terminate paragraphs and allow an indented code block on the next line
+    const isAtxHeading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(rest);
+    const isThematicBreak = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(
+      rest
+    );
+    lines.push(line);
+    canStartIndentedCode = isAtxHeading || isThematicBreak;
+  }
   const text = lines.join('\n');
 
   let out = '';

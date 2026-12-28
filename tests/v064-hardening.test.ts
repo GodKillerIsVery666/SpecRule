@@ -499,11 +499,12 @@ describe('v0.6.4 Cross-Process Trust Locking, Audited Contract Migration, Scoped
     expect(tamperRes.violations[0]?.code).toBe('FORBID_RULE_TAMPER');
     git(repoRoot, ['checkout', '--', 'specrule/specs/auth/spec.md']);
 
-    // 4. Unsafe ReDoS pattern `(a+)+` or `(a|aa)+` in store -> FORBID_INVALID_RULE (fail-closed!)
+    // 4. Unsafe ReDoS pattern `(a+)+` or `(a|aa)+` synced from store -> FORBID_INVALID_RULE (fail-closed!)
     writeFile(
-      path.join(repoRoot, 'specrule', '.stores', 'corp-sec', 'specs', 'security', 'spec.md'),
+      path.join(storeDir, 'specs', 'security', 'spec.md'),
       `# security\n<!-- specrule-forbid: /(a|aa)+/i | bad redos -->\n\n## Requirements\n### Requirement: X\nX.\n`
     );
+    expect(runCli(['update'], repoRoot).status).toBe(0);
     const redosRes = checkForbidGuardrails!(repoRoot, ['src/auth.ts']);
     expect(redosRes.ok).toBe(false);
     expect(redosRes.violations[0]?.code).toBe('FORBID_INVALID_RULE');

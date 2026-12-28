@@ -23,7 +23,9 @@ export function computeNormalizedSpecDigest(markdown: string): string {
 }
 
 export function normalizeGuardrailKey(rawDirective: string): string {
-  return rawDirective.trim().replace(/\s+/g, ' ');
+  // Collapse ONLY line breaks + indentation (keeps multiline directives single-line while preserving
+  // exact internal horizontal whitespace inside regex patterns like `/a  b/`)
+  return rawDirective.replace(/\r?\n[ \t]*/g, ' ').trim();
 }
 
 export function normalizeFullInvariantBlockKey(rawBlock: string): string {
@@ -81,6 +83,48 @@ export function stripManagedDirectivesOutsideFences(markdown: string): string {
     .join('\n');
 }
 
+function stripContractDirectivesOutsideFences(markdown: string): string {
+  const lines = normalizeMarkdownEol(markdown).split('\n');
+  const { mask } = computeFencedLineMask(lines);
+  const segments: Array<{ fenced: boolean; text: string }> = [];
+  let curFenced: boolean | null = null;
+  let buf: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const f = Boolean(mask[i]);
+    if (curFenced === null) {
+      curFenced = f;
+    } else if (f !== curFenced) {
+      segments.push({ fenced: curFenced, text: buf.join('\n') });
+      buf = [];
+      curFenced = f;
+    }
+    buf.push(lines[i] ?? '');
+  }
+  if (curFenced !== null) {
+    segments.push({ fenced: curFenced, text: buf.join('\n') });
+  }
+  return segments
+    .map((seg) =>
+      seg.fenced
+        ? seg.text
+        : seg.text.replace(/<!--\s*specrule-contracts\s*:[\s\S]*?-->/gi, '')
+    )
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd();
+}
+
+function measureLeadingIndent(line: string): number {
+  let cols = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === ' ') cols += 1;
+    else if (ch === '\t') cols += 4 - (cols % 4);
+    else break;
+  }
+  return cols;
+}
+
 function splitTrailingSections(trailing: string): {
   invariantBlocks: string[];
   trailingProse: string;
@@ -93,10 +137,24 @@ function splitTrailingSections(trailing: string): {
 
   let i = 0;
   let inInvariantsH2 = false;
+  let inHtmlComment = false;
   while (i < lines.length) {
     const line = lines[i] ?? '';
     if (mask[i]) {
-      if (!inInvariantsH2) proseLines.push(line);
+      if (inInvariantsH2) {
+        if (invariantBlocks.length > 0) {
+          invariantBlocks[invariantBlocks.length - 1] = `${invariantBlocks[invariantBlocks.length - 1]}\n${line.trimEnd()}`;
+        } else {
+          proseLines.push(line);
+        }
+      } else {
+        proseLines.push(line);
+      }
+      i++;
+      continue;
+    }
+    if (inHtmlComment) {
+      if (line.includes('-->')) inHtmlComment = false;
       i++;
       continue;
     }
@@ -112,10 +170,15 @@ function splitTrailingSections(trailing: string): {
       continue;
     }
     if (INVARIANT_HEADING_RE.test(line)) {
+      inInvariantsH2 = false;
       const collected: string[] = [line.trimEnd()];
       let j = i + 1;
       while (j < lines.length) {
-        if (mask[j]) break;
+        if (mask[j]) {
+          collected.push((lines[j] ?? '').trimEnd());
+          j++;
+          continue;
+        }
         const nextLine = lines[j] ?? '';
         if (/^#{1,4}\s+/.test(nextLine)) break;
         collected.push(nextLine.trimEnd());
@@ -125,15 +188,63 @@ function splitTrailingSections(trailing: string): {
       i = j;
       continue;
     }
-    if (!inInvariantsH2) {
-      proseLines.push(line);
+    if (inInvariantsH2) {
+      // Non-invariant H3/H4 heading (e.g. `### Notes`) closes the `## Invariants` bullet section
+      if (/^#{3,4}\s+/.test(line)) {
+        inInvariantsH2 = false;
+        proseLines.push(line);
+        i++;
+        continue;
+      }
+      const trimmed = line.trim();
+      if (trimmed.startsWith('<!--')) {
+        if (!trimmed.includes('-->')) inHtmlComment = true;
+        i++;
+        continue;
+      }
+      if (/^[-*+]\s+/.test(trimmed) && !/^[-*+]\s+<!--/.test(trimmed)) {
+        const baseIndent = measureLeadingIndent(line);
+        const collected: string[] = [line.trimEnd()];
+        let j = i + 1;
+        while (j < lines.length) {
+          if (mask[j]) {
+            collected.push((lines[j] ?? '').trimEnd());
+            j++;
+            continue;
+          }
+          const nextLine = lines[j] ?? '';
+          const nextTrim = nextLine.trim();
+          if (!nextTrim || /^#{1,4}\s+/.test(nextLine)) break;
+          const nextIndent = measureLeadingIndent(nextLine);
+          // Preserve nested sub-bullets (`  - Child inv`) as part of their parent invariant block!
+          if (/^[-*+]\s+/.test(nextTrim) && nextIndent <= baseIndent) break;
+          if (nextIndent > baseIndent) {
+            collected.push(nextLine.trimEnd());
+            j++;
+            continue;
+          }
+          break;
+        }
+        invariantBlocks.push(collected.join('\n').trimEnd());
+        i = j;
+        continue;
+      }
+      if (trimmed) {
+        proseLines.push(line);
+      }
+      i++;
+      continue;
     }
+    proseLines.push(line);
     i++;
   }
 
   return {
     invariantBlocks,
-    trailingProse: proseLines.join('\n').trim()
+    trailingProse: proseLines
+      .join('\n')
+      .replace(/^(?:[ \t]*\n)+/, '')
+      .replace(/(?:\n[ \t]*)+$/, '')
   };
 }
 
@@ -164,8 +275,10 @@ export function dissectLivingSpec(markdown: string, sourceLabel = 'living'): Dis
     });
   }
 
+  const preambleSplit = splitTrailingSections(parsed.preamble);
   const trailingSplit = splitTrailingSections(parsed.trailing);
   const rawInvBlocks: string[] = [
+    ...preambleSplit.invariantBlocks,
     ...(parsed.invariants ?? []),
     ...trailingSplit.invariantBlocks
   ];
@@ -182,7 +295,7 @@ export function dissectLivingSpec(markdown: string, sourceLabel = 'living'): Dis
 
   const guardrails = extractGuardrailDirectives(normalized, sourceLabel);
   return {
-    preamble: parsed.preamble,
+    preamble: preambleSplit.trailingProse,
     requirementsHeading: parsed.requirementsHeading || '## Requirements',
     requirements,
     duplicateRequirementNames,
@@ -215,6 +328,7 @@ export function renderSplitLivingSpec(options: {
   requirementBlocks: string[];
   invariantBlocks: string[];
   guardrails: string[];
+  contractTests?: string[];
   existingPreamble?: string;
   trailingProse?: string;
 }): string {
@@ -224,43 +338,79 @@ export function renderSplitLivingSpec(options: {
     extractGuardrailDirectives(inlineScanBody, options.capability).map(normalizeGuardrailKey)
   );
 
-  // Strip top H1 title and multi-line specrule-forbid/require/contracts comments safely outside fences
+  // Strip top ATX H1 title strictly OUTSIDE fenced code blocks and 4-space indented code blocks
   let cleanPreamble = '';
   if (options.existingPreamble) {
     const stripped = stripManagedDirectivesOutsideFences(options.existingPreamble);
+    const preambleLines = stripped.split('\n');
+    const { mask: preambleMask } = computeFencedLineMask(preambleLines);
     const kept: string[] = [];
-    for (const line of stripped.split('\n')) {
-      if (/^#\s+/.test(line.trim())) continue;
+    for (let idx = 0; idx < preambleLines.length; idx++) {
+      const line = preambleLines[idx] ?? '';
+      if (!preambleMask[idx] && /^ {0,3}#\s+/.test(line)) continue;
       kept.push(line.trimEnd());
     }
-    cleanPreamble = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    cleanPreamble = kept
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/^(?:[ \t]*\n)+/, '')
+      .replace(/(?:\n[ \t]*)+$/, '');
   }
 
-  const topGuardrails: string[] = [];
+  const topDirectives: string[] = [];
+  const contracts = Array.from(
+    new Set((options.contractTests ?? []).map((c) => c.trim()).filter(Boolean))
+  ).sort();
+  if (contracts.length > 0) {
+    topDirectives.push(`<!-- specrule-contracts: ${contracts.join(', ')} -->`);
+  }
+
   const seenTop = new Set<string>();
   for (const g of options.guardrails) {
-    const key = normalizeGuardrailKey(g);
+    const singleLine = g.replace(/\r?\n[ \t]*/g, ' ').trim();
+    const key = normalizeGuardrailKey(singleLine);
     if (!key || existingInlineGuardrails.has(key) || seenTop.has(key)) continue;
     seenTop.add(key);
-    topGuardrails.push(key);
+    topDirectives.push(singleLine);
   }
 
   const sections: string[] = [heading];
   if (cleanPreamble) {
     sections.push(cleanPreamble);
   }
-  if (topGuardrails.length > 0) {
-    sections.push(topGuardrails.join('\n'));
+  if (topDirectives.length > 0) {
+    sections.push(topDirectives.join('\n'));
+  }
+
+  const headingInvs: string[] = [];
+  const bulletInvs: string[] = [];
+  for (const block of options.invariantBlocks) {
+    const trimmed = stripContractDirectivesOutsideFences(block);
+    if (!trimmed) continue;
+    if (/^[-*+]\s+/.test(trimmed.trimStart())) {
+      bulletInvs.push(trimmed);
+    } else {
+      headingInvs.push(trimmed);
+    }
   }
 
   const bodyParts: string[] = [options.requirementsHeading || '## Requirements'];
   if (options.requirementBlocks.length > 0) {
-    bodyParts.push(options.requirementBlocks.map((b) => b.trimEnd()).join('\n\n'));
+    bodyParts.push(
+      options.requirementBlocks
+        .map((b) => stripContractDirectivesOutsideFences(b))
+        .filter(Boolean)
+        .join('\n\n')
+    );
   }
-  if (options.invariantBlocks.length > 0) {
-    bodyParts.push(options.invariantBlocks.map((b) => b.trimEnd()).join('\n\n'));
+  if (headingInvs.length > 0) {
+    bodyParts.push(headingInvs.join('\n\n'));
   }
   sections.push(bodyParts.join('\n\n'));
+
+  if (bulletInvs.length > 0) {
+    sections.push(`## Invariants\n${bulletInvs.join('\n')}`);
+  }
 
   if (options.trailingProse && options.trailingProse.trim()) {
     const cleanTrailing = stripManagedDirectivesOutsideFences(options.trailingProse)

@@ -498,5 +498,105 @@ export function ruleMatchesFile(rule: ParsedGuardrailRule, relFile: string): boo
   const cleanFile = toPosixPath(relFile).replace(/\\/g, '/').replace(/^\.\//, '');
   if (!cleanFile) return false;
   if (rule.scopes.length === 0) return rule.kind === 'forbid';
-  return rule.scopes.some((glob) => matchPosixGlobLinear(glob, cleanFile));
+  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+  const cmpFile = caseInsensitive ? cleanFile.toLowerCase() : cleanFile;
+  return rule.scopes.some((glob) =>
+    matchPosixGlobLinear(caseInsensitive ? glob.toLowerCase() : glob, cmpFile)
+  );
+}
+
+export const MAX_GUARDRAIL_SCAN_WINDOW = 4096;
+
+function inspectEndBoundaryAnchors(source: string): {
+  hasDollar: boolean;
+  hasWordBoundary: boolean;
+} {
+  let inClass = false;
+  let hasDollar = false;
+  let hasWordBoundary = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    if (ch === '\\') {
+      const next = source[i + 1];
+      if (!inClass && (next === 'b' || next === 'B')) {
+        hasWordBoundary = true;
+      }
+      i++;
+      continue;
+    }
+    if (inClass) {
+      if (ch === ']') inClass = false;
+      continue;
+    }
+    if (ch === '[') {
+      inClass = true;
+      continue;
+    }
+    if (ch === '$') hasDollar = true;
+  }
+  return { hasDollar, hasWordBoundary };
+}
+
+/**
+ * Bounded 50%-overlap sliding-window regex matcher shared by BOTH `forbid` and `require`.
+ * Guards artificial window cut boundaries so `^`, `$`, `\b`/`\B`, and `/m` line anchors NEVER
+ * produce false positives or false negatives on split edges while keeping every regex call bounded.
+ */
+export function findFirstBoundedWindowMatch(regex: RegExp, text: string): number {
+  if (text.length <= MAX_GUARDRAIL_SCAN_WINDOW) {
+    regex.lastIndex = 0;
+    const m = regex.exec(text);
+    return m ? m.index : -1;
+  }
+  const baseFlags = regex.flags.replace(/[gy]/g, '');
+  const gRe = new RegExp(regex.source, `${baseFlags}g`);
+  const { hasDollar, hasWordBoundary } = inspectEndBoundaryAnchors(regex.source);
+  const yRe = hasDollar || hasWordBoundary ? new RegExp(regex.source, `${baseFlags}y`) : null;
+  const step = Math.max(1, Math.floor(MAX_GUARDRAIL_SCAN_WINDOW / 2));
+
+  for (let winStart = 0; winStart < text.length; ) {
+    const winEnd = Math.min(text.length, winStart + MAX_GUARDRAIL_SCAN_WINDOW);
+    const slice = text.slice(winStart, winEnd);
+    const nextChar = winEnd < text.length ? text[winEnd]! : '';
+    const needStartGuard =
+      winStart > 0 && (!regex.multiline || text[winStart - 1] !== '\n');
+    const needDollarGuard =
+      hasDollar && winEnd < text.length && (!regex.multiline || nextChar !== '\n');
+    const needWordEndGuard = hasWordBoundary && winEnd < text.length && /\w/.test(nextChar);
+    const needEndGuard = needDollarGuard || needWordEndGuard;
+
+    const prevChar = winStart > 0 ? text[winStart - 1]! : '';
+    const prefix = needStartGuard ? (/\w/.test(prevChar) ? prevChar : '\u0000') : '';
+    const prefixLen = prefix.length;
+    const scanText = prefix + slice;
+    const sliceEndInScan = prefixLen + slice.length;
+    const endSentinel = /\w/.test(nextChar) ? nextChar : '\u0000';
+    const endCheckText = needEndGuard ? `${scanText}${endSentinel}` : scanText;
+
+    gRe.lastIndex = prefixLen;
+    let m: RegExpExecArray | null;
+    while ((m = gRe.exec(scanText)) !== null) {
+      const mEnd = m.index + m[0].length;
+      if (needEndGuard && yRe && mEnd === sliceEndInScan) {
+        yRe.lastIndex = m.index;
+        const vm = yRe.exec(endCheckText);
+        if (!vm || vm.index + vm[0].length > sliceEndInScan) {
+          if (m[0].length === 0) {
+            if (gRe.lastIndex >= scanText.length) break;
+            gRe.lastIndex = m.index + 1;
+          }
+          continue;
+        }
+      }
+      return winStart + (m.index - prefixLen);
+    }
+
+    if (winEnd >= text.length) break;
+    winStart += step;
+  }
+  return -1;
+}
+
+export function matchesInBoundedWindows(regex: RegExp, text: string): boolean {
+  return findFirstBoundedWindowMatch(regex, text) !== -1;
 }

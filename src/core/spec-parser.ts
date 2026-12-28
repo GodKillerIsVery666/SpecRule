@@ -116,8 +116,13 @@ function consumeInvariantBlock(
   };
 
   for (let j = startIdx + 1; j < lines.length; j++) {
-    if (mask[j]) break;
     const nextRaw = lines[j] ?? '';
+    if (mask[j]) {
+      sawBody = true;
+      blockLines.push(nextRaw.trimEnd());
+      endIdx = j;
+      continue;
+    }
     const nextTrim = nextRaw.trim();
     if (/^#{1,4}\s+/.test(nextRaw)) break;
     if (!nextTrim) {

@@ -311,33 +311,8 @@ export function executeSpecSplit(
       }
     }
 
-    const renderedMarkdown = renderSplitLivingSpec({
-      capability: target.capability,
-      requirementsHeading: dissected.requirementsHeading,
-      requirementBlocks: reqBlocks,
-      invariantBlocks: invBlocks,
-      guardrails: targetGuardrails,
-      existingPreamble: isAppending
-        ? existingTargetDissected?.preamble
-        : target.capability === cap
-          ? dissected.preamble
-          : undefined,
-      trailingProse: isAppending
-        ? existingTargetDissected?.trailingProse
-        : target.capability === cap
-          ? dissected.trailingProse
-          : undefined
-    });
-
-    const metrics = countLivingSpecMetrics(renderedMarkdown);
-    if (!options.allowOversize && (metrics.lineCount > maxLines || metrics.uniqueInvariants > maxInvariants)) {
-      throw new SpecRuleError(
-        'POST_SPLIT_BLOAT',
-        `POST_SPLIT_BLOAT: Target "${target.capability}" would have ${metrics.lineCount} lines (max ${maxLines}) and ${metrics.uniqueInvariants} invariants (max ${maxInvariants}). Split further or pass --allow-oversize.`
-      );
-    }
-
     // Conserve pre-existing target contracts (index + declared in spec.md) + migrated contracts
+    // BEFORE rendering so `<!-- specrule-contracts: ... -->` is losslessly emitted into each target spec.md!
     const existingTargetEntry = isAppending ? index.capabilities[target.capability] : undefined;
     const contractMap = isAppending
       ? collectCapabilityContractBaselines(projectRoot, existingTargetEntry, existingTargetMd)
@@ -377,6 +352,37 @@ export function executeSpecSplit(
       });
     }
 
+    const contractList = Array.from(contractMap.values()).sort((a, b) =>
+      a.file.localeCompare(b.file)
+    );
+
+    const renderedMarkdown = renderSplitLivingSpec({
+      capability: target.capability,
+      requirementsHeading: dissected.requirementsHeading,
+      requirementBlocks: reqBlocks,
+      invariantBlocks: invBlocks,
+      guardrails: targetGuardrails,
+      contractTests: contractList.map((c) => c.file),
+      existingPreamble: isAppending
+        ? existingTargetDissected?.preamble
+        : target.capability === cap
+          ? dissected.preamble
+          : undefined,
+      trailingProse: isAppending
+        ? existingTargetDissected?.trailingProse
+        : target.capability === cap
+          ? dissected.trailingProse
+          : undefined
+    });
+
+    const metrics = countLivingSpecMetrics(renderedMarkdown);
+    if (!options.allowOversize && (metrics.lineCount > maxLines || metrics.uniqueInvariants > maxInvariants)) {
+      throw new SpecRuleError(
+        'POST_SPLIT_BLOAT',
+        `POST_SPLIT_BLOAT: Target "${target.capability}" would have ${metrics.lineCount} lines (max ${maxLines}) and ${metrics.uniqueInvariants} invariants (max ${maxInvariants}). Split further or pass --allow-oversize.`
+      );
+    }
+
     const candidatePaths = new Set<string>([
       ...(existingTargetEntry?.paths ?? []),
       ...extractMentionedPathsFromText(renderedMarkdown)
@@ -402,9 +408,6 @@ export function executeSpecSplit(
     const { invariants: indexedInvariants, keywords } = extractInvariantsAndKeywords(
       target.capability,
       renderedMarkdown
-    );
-    const contractList = Array.from(contractMap.values()).sort((a, b) =>
-      a.file.localeCompare(b.file)
     );
     const recentDecisions =
       target.capability === cap

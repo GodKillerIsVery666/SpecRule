@@ -14,10 +14,10 @@ import {
   SOFT_STRICT_CONTENT_REGEX,
   STANDARD_CONTENT_REGEX,
   STRICT_CONTENT_REGEX,
+  STRICT_NATIVE_CONTENT_REGEX,
   detectAuthDeclarationRisk,
   detectBehaviorDomains,
   hasLinearSqlRisk,
-  hasStrictRiskSignal,
   isHardStrictPath,
   isProductionSourcePath,
   isSoftStrictPath,
@@ -130,14 +130,19 @@ export function computeReviewPlanWithPaths(
     const sqlRisk = addedText
       ? hasLinearSqlRisk(addedText, rel)
       : { hasDml: false, hasInterpolatedDml: false };
-    if (addedText && (STRICT_CONTENT_REGEX.test(addedText) || sqlRisk.hasInterpolatedDml)) {
+    if (
+      addedText &&
+      (STRICT_CONTENT_REGEX.test(addedText) ||
+        STRICT_NATIVE_CONTENT_REGEX.test(addedText) ||
+        sqlRisk.hasInterpolatedDml)
+    ) {
       riskFloor = maxReviewTier(riskFloor, 'strict');
       riskHits.push({
         file: rel,
         level: 'strict',
         reason: sqlRisk.hasInterpolatedDml
           ? 'high-risk interpolated/concatenated SQL query in diff'
-          : 'high-risk execution/crypto/schema pattern in diff'
+          : 'high-risk execution/crypto/schema/network pattern in diff'
       });
       continue;
     }

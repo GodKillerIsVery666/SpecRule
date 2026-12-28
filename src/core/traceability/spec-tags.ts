@@ -114,7 +114,7 @@ export function extractInvariantsFromMarkdown(
       continue;
     }
     if (inInvariantsSection) {
-      const bm = rawLine.match(/^[-*]\s+(.+)$/);
+      const bm = rawLine.match(/^[-*+]\s+(.+)$/);
       if (bm?.[1]) {
         pushInvariant(bm[1]);
       }

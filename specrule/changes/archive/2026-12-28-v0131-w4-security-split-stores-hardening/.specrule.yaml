@@ -1,0 +1,55 @@
+id: v0131-w4-security-split-stores-hardening
+title: 波次四纵深安全加固（风险分级、无损拆分、只读Store防篡改、全局护栏与L1钩子）
+mode: full
+phase: archive
+createdAt: 2026-12-28T03:45:48.379Z
+updatedAt: 2026-12-28T04:27:05.145Z
+baseSha: 3d7d146cf456ce8138c27cfaf85edf12f58c2c94
+baseTree: aa84f991cd494fd8c7a8c9ed17004d6b721621b8
+touchGlobs:
+  - src/core/spec-guardrails*.ts
+  - src/core/review-planner/**
+  - src/core/spec-split/**
+  - src/core/stores.ts
+  - src/core/fingerprint.ts
+  - src/core/git-guard.ts
+  - src/core/markdown-fence.ts
+  - tests/v0131-w4-security-split-stores.test.ts
+verifiedAt: 2026-12-28T04:26:59.962Z
+verifiedFingerprint: 6cadbe87160e6d44
+verifiedArtifactsFingerprint: bd57d77b4df9a856
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T03:47:12.793Z
+  prodFingerprintAtRed: 4846c4cffa22022e
+  testFiles:
+    - tests/v0131-w4-security-split-stores.test.ts
+  failedCount: 5
+probe:
+  probeHash: 849bbc89c459eb77
+  codeFingerprint: 6cadbe87160e6d44
+  specHash: 15cf6cfc47599b8c
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 1181
+  attempts: 1
+  updatedAt: 2026-12-28T04:24:45.979Z
+  probeFiles:
+    - specrule/changes/v0131-w4-security-split-stores-hardening/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0131-w4-security-split-stores-hardening/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 6cadbe87160e6d44
+  artifactsFingerprint: bd57d77b4df9a856
+  updatedAt: 2026-12-28T04:27:02.857Z
+  notes: Wave 4 security, lossless split, store tamper/junction, bounded guardrail
+    regex (incl. promoted \\b end-boundary blind-probe fix) & L1 guard hardening
+    verified across 102 suites

@@ -279,6 +279,8 @@ export function generateSpecSplitPlan(
       requirementBlocks: b.requirements.map((r) => r.rawBlock),
       invariantBlocks: b.invariants.map((i) => i.rawBlock),
       guardrails: b.guardrails,
+      contractTests: b.contractTests,
+      existingPreamble: b.capability === cap ? dissected.preamble : undefined,
       trailingProse: b.capability === cap ? dissected.trailingProse : undefined
     });
     const metrics = countLivingSpecMetrics(rendered);

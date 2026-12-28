@@ -26,7 +26,9 @@ export function normalizeGuardrailFlags(flags: string): string {
  */
 function normalizeScopeGlobForCompare(glob: string): string {
   const norm = toPosixPath(glob.trim()).replace(/^\.\//, '');
-  return process.platform === 'win32' ? norm.toLowerCase() : norm;
+  return process.platform === 'win32' || process.platform === 'darwin'
+    ? norm.toLowerCase()
+    : norm;
 }
 
 /**
@@ -41,6 +43,10 @@ export function normalizeGuardrailRuleKey(
       ? [...rule.scopes].map(normalizeScopeGlobForCompare).sort().join(',')
       : '*';
   return `${rule.kind}|/${rule.pattern}/${normFlags}|${normScopes}`;
+}
+
+function stripWinLongPrefix(p: string): string {
+  return process.platform === 'win32' && p.startsWith('\\\\?\\') ? p.slice(4) : p;
 }
 
 function isNonSymlinkInsideRoot(
@@ -59,13 +65,27 @@ function isNonSymlinkInsideRoot(
   if (expectedType === 'file' && !lst.isFile()) return null;
   let realAbs: string;
   try {
-    realAbs = fs.realpathSync.native(absPath);
+    realAbs = stripWinLongPrefix(path.resolve(fs.realpathSync.native(absPath)));
   } catch {
     return null;
   }
-  const cmpAbs = process.platform === 'win32' ? realAbs.toLowerCase() : realAbs;
+  const cmpAbs =
+    process.platform === 'win32' || process.platform === 'darwin' ? realAbs.toLowerCase() : realAbs;
   if (cmpAbs !== normRootCmp && !cmpAbs.startsWith(normRootCmp + path.sep)) return null;
   return realAbs;
+}
+
+function canonicalizeRootCmp(projectRoot: string): string | null {
+  try {
+    const canonicalRoot = stripWinLongPrefix(
+      path.resolve(fs.realpathSync.native(path.resolve(projectRoot)))
+    );
+    return process.platform === 'win32' || process.platform === 'darwin'
+      ? canonicalRoot.toLowerCase()
+      : canonicalRoot;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -80,14 +100,8 @@ export function readSafeLivingSpecMarkdown(
   if (!capability || capability.startsWith('.') || capability.includes('/') || capability.includes('\\')) {
     return null;
   }
-  let canonicalRoot = path.resolve(projectRoot);
-  try {
-    canonicalRoot = fs.realpathSync.native(canonicalRoot);
-  } catch {
-    return null;
-  }
-  const normRootCmp =
-    process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot;
+  const normRootCmp = canonicalizeRootCmp(projectRoot);
+  if (!normRootCmp) return null;
 
   const srRoot = getSpecRuleRoot(projectRoot);
   const livingDir = getLivingSpecsDir(projectRoot);
@@ -118,14 +132,10 @@ export function collectLiveWorkingSpecGuardrails(
 ): LiveWorkingGuardrailsSnapshot {
   const allValidRules: ParsedGuardrailRule[] = [];
   const rulesByCap = new Map<string, ParsedGuardrailRule[]>();
-  let canonicalRoot = path.resolve(projectRoot);
-  try {
-    canonicalRoot = fs.realpathSync.native(canonicalRoot);
-  } catch {
+  const normRootCmp = canonicalizeRootCmp(projectRoot);
+  if (!normRootCmp) {
     return { allValidRules, rulesByCap };
   }
-  const normRootCmp =
-    process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot;
 
   const srRoot = getSpecRuleRoot(projectRoot);
   const livingDir = getLivingSpecsDir(projectRoot);
@@ -180,8 +190,8 @@ export function isMonotonicScopeSuperset(
   kind: GuardrailKind
 ): boolean {
   if (baselineScopes.length === 0) {
-    // Baseline was global (`*`) -> candidate must also be global (`*`)
-    return kind === 'forbid' && candidateScopes.length === 0;
+    // Baseline was global (`*`) -> candidate must also be global (`*`) for BOTH forbid and require
+    return candidateScopes.length === 0;
   }
   if (kind === 'forbid' && candidateScopes.length === 0) {
     // Unscoped global forbid is strictly broader than any scoped forbid
