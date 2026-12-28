@@ -58,6 +58,156 @@ export function countTopLevelCommaElements(inner: string): number {
   return count;
 }
 
+function parseRustIntLiteral(raw: string): number | null {
+  const m = raw.trim().match(/^(\d[\d_]*)(?:[ui](?:8|16|32|64|128|size))?$/);
+  if (!m) return null;
+  const val = Number.parseInt(m[1]!.replace(/_/g, ''), 10);
+  return Number.isSafeInteger(val) ? val : null;
+}
+
+function findTopLevelSemicolon(inner: string): number {
+  let d = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i]!;
+    if (c === '(' || c === '[' || c === '{') d++;
+    else if (c === ')' || c === ']' || c === '}') d = Math.max(0, d - 1);
+    else if (c === ';' && d === 0) return i;
+  }
+  return -1;
+}
+
+function countRustSequenceInner(inner: string): number {
+  const semiIdx = findTopLevelSemicolon(inner);
+  if (semiIdx !== -1) {
+    // Repeat array/vec syntax `[val; N]` / `vec![val; N]`
+    const repeatCount = parseRustIntLiteral(inner.slice(semiIdx + 1));
+    if (repeatCount !== null) return Math.max(0, repeatCount);
+  }
+  return countTopLevelCommaElements(inner);
+}
+
+function evaluateRustInlineIteratorCount(iterExpr: string): number | null {
+  let s = iterExpr.trim();
+  // Unwrap balanced outer `(...)`, strip leading `&` / `&mut`, and strip chained `.iter()` / `.into_iter()` / `.copied()`
+  let changed = true;
+  while (changed && s) {
+    changed = false;
+    if (s.startsWith('(') && s.endsWith(')') && findMatchingParenEnd(s, 0) === s.length) {
+      s = s.slice(1, -1).trim();
+      changed = true;
+      continue;
+    }
+    const refStrip = s.match(/^&\s*(?:mut\s+)?([\s\S]+)$/);
+    if (refStrip?.[1]) {
+      s = refStrip[1].trim();
+      changed = true;
+      continue;
+    }
+    const methodStrip = s.match(/^([\s\S]+?)\s*\.\s*(?:iter|into_iter|iter_mut|cloned|copied|rev)\s*\(\s*\)$/);
+    if (methodStrip?.[1]) {
+      s = methodStrip[1].trim();
+      changed = true;
+    }
+  }
+  if (!s) return null;
+  if (/\.\s*take\s*\(\s*0(?:[ui](?:8|16|32|64|128|size))?\s*\)$/.test(s)) {
+    return 0;
+  }
+  if (/^(?:::\s*)?(?:(?:std|core)::)?iter::empty(?:::<[\s\S]*?>)?\s*\(\s*\)$/.test(s)) {
+    return 0;
+  }
+  const rangeMatch = s.match(
+    /^(\d[\d_]*(?:[ui](?:8|16|32|64|128|size))?)\s*\.\.(=?)\s*(\d[\d_]*(?:[ui](?:8|16|32|64|128|size))?)$/
+  );
+  if (rangeMatch) {
+    const start = parseRustIntLiteral(rangeMatch[1]!);
+    const end = parseRustIntLiteral(rangeMatch[3]!);
+    if (start !== null && end !== null) {
+      return Math.max(0, rangeMatch[2] === '=' ? end - start + 1 : end - start);
+    }
+  }
+  const vecMatch = s.match(/^vec!\s*([(\[{][\s\S]*[)\]}])$/);
+  if (vecMatch?.[1]) {
+    const body = vecMatch[1];
+    const openCh = body[0]!;
+    const endIdx =
+      openCh === '['
+        ? findMatchingBracketEnd(body, 0)
+        : openCh === '('
+          ? findMatchingParenEnd(body, 0)
+          : findMatchingBraceEnd(body, 0);
+    if (endIdx === body.length) {
+      return countRustSequenceInner(body.slice(1, -1));
+    }
+  }
+  if (s.startsWith('[') && s.endsWith(']') && findMatchingBracketEnd(s, 0) === s.length) {
+    return countRustSequenceInner(s.slice(1, -1));
+  }
+  return null;
+}
+
+/**
+ * Scans balanced Rust `for <pat> in <iter> { <body> }` loops whose own body (strictly inside `{...}`)
+ * contains an `assert*!(` macro, handling `vec!{...}` and `[val; N]` without truncating on `{` or `;`.
+ */
+function scanRustForAssertLoops(cleaned: string): Array<{ iterExpr: string; inlineCount: number | null }> {
+  const results: Array<{ iterExpr: string; inlineCount: number | null }> = [];
+  // Scope to `#[...test...]` function bodies when present so non-test helper functions never inflate counts
+  const searchRegions: string[] = [];
+  const testFnRe = /#\[(?:[\w:]+::)?test(?:\([^)]*\))?\][\s\S]{0,160}?\bfn\s+[A-Za-z0-9_]+\s*\([^)]*\)(?:\s*->[^{]+)?\s*\{/gm;
+  let tm: RegExpExecArray | null;
+  while ((tm = testFnRe.exec(cleaned)) !== null) {
+    const openB = tm.index + tm[0].length - 1;
+    const closeB = findMatchingBraceEnd(cleaned, openB);
+    if (closeB !== -1) {
+      searchRegions.push(cleaned.slice(openB + 1, closeB - 1));
+    }
+  }
+  if (searchRegions.length === 0) searchRegions.push(cleaned);
+
+  for (const region of searchRegions) {
+    const forRe = /\bfor\s+[\s\S]{1,80}?\bin\s+/gm;
+    let m: RegExpExecArray | null;
+    while ((m = forRe.exec(region)) !== null) {
+      const iterStart = m.index + m[0].length;
+      let i = iterStart;
+      let paren = 0;
+      let bracket = 0;
+      let bodyOpenBrace = -1;
+      while (i < region.length && i - iterStart < 320) {
+        const c = region[i]!;
+        if (c === '(') paren++;
+        else if (c === ')') paren = Math.max(0, paren - 1);
+        else if (c === '[') bracket++;
+        else if (c === ']') bracket = Math.max(0, bracket - 1);
+        else if (c === '{' && paren === 0 && bracket === 0) {
+          // If preceded immediately by `vec!`, this `{` starts `vec!{...}` (part of iterator, NOT loop body!)
+          const beforeBrace = region.slice(iterStart, i).trimEnd();
+          if (/(?:^|[^\w])vec!$/.test(beforeBrace)) {
+            const vecEnd = findMatchingBraceEnd(region, i);
+            if (vecEnd === -1) break;
+            i = vecEnd;
+            continue;
+          }
+          bodyOpenBrace = i;
+          break;
+        } else if (c === ';' && paren === 0 && bracket === 0) {
+          break;
+        }
+        i++;
+      }
+      if (bodyOpenBrace === -1) continue;
+      const bodyCloseBrace = findMatchingBraceEnd(region, bodyOpenBrace);
+      if (bodyCloseBrace === -1) continue;
+      const body = region.slice(bodyOpenBrace + 1, bodyCloseBrace - 1);
+      if (!/\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(/.test(body)) continue;
+      const iterExpr = region.slice(iterStart, bodyOpenBrace).trim();
+      results.push({ iterExpr, inlineCount: evaluateRustInlineIteratorCount(iterExpr) });
+    }
+  }
+  return results;
+}
+
 /**
  * Returns true if the test file contains a genuine parameterized / table-driven test
  * construct (outside comments & string literal bodies).
@@ -105,7 +255,8 @@ export function hasParameterizedTestConstruct(content: string, filePath?: string
     }
   }
   if (lang === 'rust' || lang === 'unknown') {
-    if (/\bfor\s+[\s\S]{1,80}\bin\b[\s\S]{0,260}\b(?:debug_)?assert(?:_eq|_ne)?!\s*\(/.test(cleaned)) {
+    for (const loop of scanRustForAssertLoops(cleaned)) {
+      if (loop.inlineCount !== null && loop.inlineCount <= 0) continue;
       return true;
     }
   }
@@ -293,6 +444,16 @@ export function analyzeParameterizedTestCases(
         hasExplicitInlineTable = true;
         const rows = countTopLevelCommaElements(body.slice(tOpen + 1, tClose - 1));
         delta += rows - 1;
+      }
+    }
+    return { effectiveCases: Math.max(0, baseCount + delta), hasExplicitInlineTable };
+  }
+
+  if (lang === 'rust') {
+    for (const loop of scanRustForAssertLoops(cleaned)) {
+      if (loop.inlineCount !== null) {
+        hasExplicitInlineTable = true;
+        delta += loop.inlineCount - 1;
       }
     }
     return { effectiveCases: Math.max(0, baseCount + delta), hasExplicitInlineTable };

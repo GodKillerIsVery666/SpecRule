@@ -30,6 +30,8 @@ import {
   collectJsBlockLocalBindings,
   extractOuterProtectedIdentifiers,
   findOuterBareMutationInJsBlock,
+  findOuterContainerOrDeleteMutationInJsBlock,
+  isLocallyShadowedAt,
   maskJsRegexLiterals
 } from './local-scope.js';
 import { findRegisteredSliceWorktreeMatch } from './slice-guard.js';
@@ -373,11 +375,12 @@ export function verifyRedReceiptAtGreen(
         /\b([A-Za-z_$][\w$]*)(?:\s*(?:\.[A-Za-z_$][\w$]*|\[\s*[^\s\]][^\]]*\]))+\s*((?:\*\*|\/\/|<<|>>|[+\-*/%&|^@])?=(?![=>])|\+\+|--)/g;
       let pm: RegExpExecArray | null;
       let mutatedProtected = false;
-      while ((pm = propAssignRe.exec(blockCodeOnly)) !== null) {
+      while ((pm = propAssignRe.exec(blockRegexMasked)) !== null) {
         if (!sharedStateProtectedIds.has(pm[1]!)) continue;
+        if (blockStyle === 'c-family' && isLocallyShadowedAt(pm[1]!, pm.index, localBindings)) continue;
         const op = pm[2]!;
         if (op === '=' && blockStyle === 'c-family') {
-          const prefix = blockCodeOnly.slice(0, pm.index);
+          const prefix = blockRegexMasked.slice(0, pm.index);
           if (
             /(?:^|[^\w$.])(?:const|let|var|val)\s+[A-Za-z_$][\w$]*[!?]?\s*:\s*(?:readonly\s+)?$/.test(
               prefix
@@ -562,11 +565,13 @@ export function verifyRedReceiptAtGreen(
         }
         if (mutatedProtected) continue;
       } else {
-        const mutatedOuter = findOuterBareMutationInJsBlock(
-          blockRegexMasked,
-          outerProtectedIds,
-          localBindings!
-        );
+        const mutatedOuter =
+          findOuterBareMutationInJsBlock(blockRegexMasked, outerProtectedIds, localBindings!) ??
+          findOuterContainerOrDeleteMutationInJsBlock(
+            blockRegexMasked,
+            sharedStateProtectedIds,
+            localBindings!
+          );
         if (mutatedOuter) {
           fileTampered = true;
           droppedBlocks.push(

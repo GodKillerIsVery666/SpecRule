@@ -1,0 +1,44 @@
+id: v0131-w3-redteam-hardening
+title: 波次三深水红队加固（TDD守恒、跨进程锁、多语言词法与Quick升格能力推断）
+mode: full
+phase: archive
+createdAt: 2026-12-28T02:23:10.317Z
+updatedAt: 2026-12-28T02:45:30.605Z
+baseSha: f2fccb2c9e09205ab3725ddbd374229ece31d00b
+baseTree: 02deb48160ab57d7b30b22f2d228e6522c305389
+touchGlobs:
+  - src/core/red-receipt/**
+  - src/core/atomic-fs.ts
+  - src/core/probe-runner/csharp-mask.ts
+  - src/core/traceability/**
+  - src/commands/verify/close-phase.ts
+  - src/core/change-manager/**
+  - tests/v0131-w3-redteam-hardening.test.ts
+verifiedAt: 2026-12-28T02:45:01.886Z
+verifiedFingerprint: 59b828932d08cccb
+verifiedArtifactsFingerprint: eaa0b9c75b044d31
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-28T02:32:57.346Z
+  prodFingerprintAtRed: 4e80e8a478c1d493
+  testFiles:
+    - tests/v0131-w3-redteam-hardening.test.ts
+  failedCount: 5
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 59b828932d08cccb
+  artifactsFingerprint: eaa0b9c75b044d31
+  updatedAt: 2026-12-28T02:45:20.759Z
+  notes: "Wave 3 red-team deep-water hardening across 8 confirmed engine bugs
+    (esm-bindings ASI, local-scope nested/member destructuring + JS
+    container/delete conservation, atomic-fs linkSync restore + corrupt-lock
+    deadlock fix, C# Kleene #if dead-branch masking preserving outer directives,
+    Rust parameterized empty-loop & repeat-array counter, Rust bitwise/matches!
+    negative-assert precedence, quick auto-escalation structural capability
+    inference, and date-prefix dedup on archive/abandon); Helium 2-round blind
+    audit GO."

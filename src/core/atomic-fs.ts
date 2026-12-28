@@ -86,7 +86,9 @@ export interface FileLockOptions {
   timeoutMs?: number;
   /** Minimum lock age before a definitely-dead PID (`ESRCH`) lock may be reclaimed (default 5000ms). */
   stalePidMinAgeMs?: number;
-  /** Hard lock age after which even an empty/unreadable or live-PID lock is considered abandoned (default 30000ms). */
+  /** Minimum lock age before an empty/corrupt JSON lock may be reclaimed (default min(2000ms, stalePidMinAgeMs)). */
+  staleCorruptMinAgeMs?: number;
+  /** Hard lock age after which even a live-PID lock is considered abandoned (default 30000ms). */
   staleHardAgeMs?: number;
 }
 
@@ -108,13 +110,21 @@ function isPidDefinitelyDead(pid: number): boolean {
   }
 }
 
-function readLockPayloadSafe(lockPath: string): { valid: boolean; payload: LockPayload | null; mtimeMs: number } | null {
+function readLockPayloadSafe(
+  lockPath: string
+): { valid: boolean; empty: boolean; payload: LockPayload | null; mtimeMs: number } | null {
+  let stat: fs.Stats;
+  let raw: string;
   try {
-    const stat = fs.statSync(lockPath);
-    const raw = fs.readFileSync(lockPath, 'utf8').trim();
-    if (!raw) {
-      return { valid: false, payload: null, mtimeMs: stat.mtimeMs };
-    }
+    stat = fs.statSync(lockPath);
+    raw = fs.readFileSync(lockPath, 'utf8').trim();
+  } catch {
+    return null;
+  }
+  if (!raw) {
+    return { valid: false, empty: true, payload: null, mtimeMs: stat.mtimeMs };
+  }
+  try {
     const parsed = JSON.parse(raw) as Partial<LockPayload>;
     if (
       parsed &&
@@ -126,13 +136,67 @@ function readLockPayloadSafe(lockPath: string): { valid: boolean; payload: LockP
     ) {
       return {
         valid: true,
+        empty: false,
         payload: { pid: parsed.pid, createdAt: parsed.createdAt, token: parsed.token },
         mtimeMs: stat.mtimeMs
       };
     }
-    return { valid: false, payload: null, mtimeMs: stat.mtimeMs };
   } catch {
-    return null;
+    // Syntactically corrupt non-empty JSON (e.g. crashed mid-write `{`) -> report invalid+non-empty so staleCorruptMinAgeMs reclaims it
+  }
+  return { valid: false, empty: false, payload: null, mtimeMs: stat.mtimeMs };
+}
+
+/**
+ * Atomically restores an accidentally captured foreign lock ONLY if `lockPath` does not already exist:
+ * prefers hardlink (`linkSync`, zero 0-byte window, preserves exact inode & mtime, fails with `EEXIST`
+ * if a newer live owner already holds `lockPath`), falling back to `wx` write with cleanup-on-failure
+ * only on filesystems without hardlink support, and always removes `sourcePath`.
+ */
+function restoreLockIfAbsent(sourcePath: string, lockPath: string): void {
+  try {
+    fs.linkSync(sourcePath, lockPath);
+    return;
+  } catch (linkErr) {
+    const linkCode = (linkErr as NodeJS.ErrnoException)?.code;
+    if (linkCode === 'EEXIST') {
+      // A live owner already created lockPath — NEVER clobber it!
+      return;
+    }
+    // Filesystem may disallow hardlinks -> fallback to exclusive `wx` write with zero-orphan cleanup
+    let fd: number | null = null;
+    let createdFallback = false;
+    try {
+      const raw = fs.readFileSync(sourcePath);
+      fd = fs.openSync(lockPath, 'wx');
+      createdFallback = true;
+      fs.writeSync(fd, raw);
+      try {
+        fs.fsyncSync(fd);
+      } catch {}
+    } catch {
+      if (createdFallback) {
+        if (fd !== null) {
+          try {
+            fs.closeSync(fd);
+          } catch {}
+          fd = null;
+        }
+        try {
+          fs.rmSync(lockPath, { force: true });
+        } catch {}
+      }
+    } finally {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
+    }
+  } finally {
+    try {
+      if (fs.existsSync(sourcePath)) fs.rmSync(sourcePath, { force: true });
+    } catch {}
   }
 }
 
@@ -140,6 +204,7 @@ function tryReclaimStaleLock(
   lockPath: string,
   myToken: string,
   stalePidMinAgeMs: number,
+  staleCorruptMinAgeMs: number,
   staleHardAgeMs: number
 ): void {
   const info = readLockPayloadSafe(lockPath);
@@ -147,10 +212,14 @@ function tryReclaimStaleLock(
   const now = Date.now();
   const ageMs = Math.max(0, now - info.mtimeMs);
 
-  // Protect open()->write() race window: empty/corrupt lock content is treated as ALIVE until staleHardAgeMs!
-  const isStale = info.valid && info.payload
-    ? ageMs >= staleHardAgeMs || (ageMs >= stalePidMinAgeMs && isPidDefinitelyDead(info.payload.pid))
-    : ageMs >= staleHardAgeMs;
+  // Protect 0-byte open()->write() pause windows with full `stalePidMinAgeMs` (default 5s), while
+  // reclaiming non-empty syntactically corrupt JSON locks after `staleCorruptMinAgeMs` (default <=2.5s, >=500ms).
+  const isStale =
+    info.valid && info.payload
+      ? ageMs >= staleHardAgeMs || (ageMs >= stalePidMinAgeMs && isPidDefinitelyDead(info.payload.pid))
+      : info.empty
+        ? ageMs >= stalePidMinAgeMs
+        : ageMs >= staleCorruptMinAgeMs;
   if (!isStale) return;
 
   const expectedOldToken = info.payload?.token ?? null;
@@ -174,12 +243,8 @@ function tryReclaimStaleLock(
             : typeof parsed.createdAt === 'number' &&
               Date.now() - parsed.createdAt < staleHardAgeMs);
         if (isFreshForeign) {
-          // Unexpectedly captured a fresh valid lock -> restore best-effort and bail
-          try {
-            fs.renameSync(stalePath, lockPath);
-          } catch {
-            // Ignore restore race
-          }
+          // Unexpectedly captured a fresh valid lock -> restore exclusively ONLY if absent and bail
+          restoreLockIfAbsent(stalePath, lockPath);
           return;
         }
       } catch {
@@ -220,16 +285,12 @@ function releaseOwnedLock(lockPath: string, myToken: string): void {
           }
         }
         if (!owned) {
-          // Captured an empty or foreign lock during race -> restore best-effort and bail!
-          try {
-            fs.renameSync(releasePath, lockPath);
-          } catch {}
+          // Captured an empty or foreign lock during race -> restore exclusively ONLY if absent and bail!
+          restoreLockIfAbsent(releasePath, lockPath);
           return;
         }
       } catch {
-        try {
-          fs.renameSync(releasePath, lockPath);
-        } catch {}
+        restoreLockIfAbsent(releasePath, lockPath);
         return;
       }
       fs.rmSync(releasePath, { force: true });
@@ -256,6 +317,10 @@ export function withFileLock<T>(
 ): T {
   const timeoutMs = options.timeoutMs ?? 5_000;
   const stalePidMinAgeMs = options.stalePidMinAgeMs ?? 5_000;
+  const staleCorruptMinAgeMs = Math.max(
+    500,
+    options.staleCorruptMinAgeMs ?? Math.min(2_500, stalePidMinAgeMs)
+  );
   const staleHardAgeMs = options.staleHardAgeMs ?? 30_000;
 
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
@@ -289,7 +354,7 @@ export function withFileLock<T>(
       }
       const code = (err as NodeJS.ErrnoException)?.code;
       if (code === 'EEXIST') {
-        tryReclaimStaleLock(lockPath, token, stalePidMinAgeMs, staleHardAgeMs);
+        tryReclaimStaleLock(lockPath, token, stalePidMinAgeMs, staleCorruptMinAgeMs, staleHardAgeMs);
       } else if (isRetryableFsError(err)) {
         // Distinguish transient Windows lock contention (lockPath exists) vs read-only dir (lockPath missing)
         if (!fs.existsSync(lockPath)) {

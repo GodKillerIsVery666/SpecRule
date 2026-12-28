@@ -33,6 +33,7 @@ import {
   validateChange
 } from '../validator.js';
 import { pruneDeadWorktreeSlices } from '../worktree-manager.js';
+import { hasValidIsoDatePrefix } from './change-ids.js';
 import { VALID_SPEC_GAP_NOTE_REGEX } from './defer-policy.js';
 import { evaluateReviewStatus, getChangeSummary } from './lifecycle.js';
 import { hasAnyDeltaSpecFile } from './review-record.js';
@@ -437,13 +438,16 @@ export function archiveChange(
 
   const datePrefix = new Date().toISOString().slice(0, 10);
   const archiveRoot = getArchiveDir(projectRoot);
-  let targetArchiveDir = path.join(archiveRoot, `${datePrefix}-${changeId}`);
+  const baseArchiveName = hasValidIsoDatePrefix(changeId)
+    ? changeId
+    : `${datePrefix}-${changeId}`;
+  let targetArchiveDir = path.join(archiveRoot, baseArchiveName);
   if (fs.existsSync(targetArchiveDir)) {
     let suffix = 2;
-    while (fs.existsSync(path.join(archiveRoot, `${datePrefix}-${changeId}-${suffix}`))) {
+    while (fs.existsSync(path.join(archiveRoot, `${baseArchiveName}-${suffix}`))) {
       suffix++;
     }
-    targetArchiveDir = path.join(archiveRoot, `${datePrefix}-${changeId}-${suffix}`);
+    targetArchiveDir = path.join(archiveRoot, `${baseArchiveName}-${suffix}`);
   }
 
   let forceAuditContext: { computedTier: string; nonTty: boolean } | null = null;

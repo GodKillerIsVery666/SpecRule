@@ -133,9 +133,10 @@ function extractExportedVarDeclNames(codeOnly: string): Set<string> {
       const pat = codeOnly.slice(patStart, i).trim();
       for (const id of extractBindingIdentifiersFromPattern(pat)) names.add(id);
 
-      // Advance past optional `: Type` and `= initializer` until top-level `,` or `;`
+      // Advance past optional `: Type` and `= initializer` until top-level `,`, `;`, or ASI newline
       let depth = 0;
       let sawComma = false;
+      const declInitStart = patStart;
       while (i < len) {
         const c = codeOnly[i]!;
         if (c === '{' || c === '[' || c === '(') {
@@ -151,6 +152,41 @@ function extractExportedVarDeclNames(codeOnly: string): Set<string> {
             sawComma = true;
             i++;
             break;
+          }
+          if (c === '\n') {
+            // Check whether statement continues across newline (trailing or leading continuation op).
+            // Strictly exclude `!` (TS non-null assertion), `>` (generic/JSX close, except `=>`),
+            // and `/` (regex literal end) from trailing continuations so ASI terminates cleanly.
+            let prev = i - 1;
+            while (prev >= declInitStart && (codeOnly[prev] === ' ' || codeOnly[prev] === '\t' || codeOnly[prev] === '\r')) {
+              prev--;
+            }
+            const prevCh = prev >= declInitStart ? codeOnly[prev]! : '';
+            const prevPrevCh = prev - 1 >= declInitStart ? codeOnly[prev - 1]! : '';
+            const isTrailingPostfixIncDec =
+              (prevCh === '+' && prevPrevCh === '+') || (prevCh === '-' && prevPrevCh === '-');
+            const isTrailingArrow = prevCh === '>' && prevPrevCh === '=';
+            const trailingContinues =
+              isTrailingArrow ||
+              (Boolean(prevCh) &&
+                !isTrailingPostfixIncDec &&
+                '=,?:+-*%&|^~<.'.includes(prevCh));
+
+            let nxt = i + 1;
+            while (nxt < len && /\s/.test(codeOnly[nxt]!)) nxt++;
+            const nxtCh = nxt < len ? codeOnly[nxt]! : '';
+            const nxt2 = nxt + 1 < len ? codeOnly.slice(nxt, nxt + 2) : '';
+            const isLeadingIncDec = nxt2 === '++' || nxt2 === '--';
+            const leadingContinues =
+              (!isLeadingIncDec &&
+                Boolean(nxtCh) &&
+                '.,?:=+-*/%&|^<>'.includes(nxtCh)) ||
+              /^(?:as|satisfies|instanceof|in)\b/.test(codeOnly.slice(nxt, nxt + 16));
+
+            if (!trailingContinues && !leadingContinues) {
+              i++;
+              break;
+            }
           }
         }
         i++;

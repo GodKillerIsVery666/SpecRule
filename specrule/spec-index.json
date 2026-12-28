@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T02:11:50.915Z",
+  "updatedAt": "2026-12-28T02:45:30.611Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -884,7 +884,10 @@
         "src/commands/verify/command-auth.ts",
         "src/commands/verify/green-phase.ts",
         "src/commands/verify/red-phase.ts",
+        "src/core/atomic-fs.ts",
         "src/core/change-manager/archive-sync.ts",
+        "src/core/change-manager/change-ids.ts",
+        "src/core/change-manager/lifecycle.ts",
         "src/core/change-manager/review-record.ts",
         "src/core/change-manager/review-snapshot.ts",
         "src/core/delta-merger.ts",
@@ -897,6 +900,7 @@
         "src/core/phase-brief.ts",
         "src/core/probe-runner/cargo-workspace-advisor.ts",
         "src/core/probe-runner/cli-bin-guard.ts",
+        "src/core/probe-runner/csharp-mask.ts",
         "src/core/probe-runner/import-guard.ts",
         "src/core/probe-runner/multimodule-advisor.ts",
         "src/core/probe-runner/receipt-store.ts",
@@ -970,6 +974,7 @@
         "src/Syntax.ts",
         "src/Tokenizer.ts",
         "src/authentic.ts",
+        "src/ledger.mjs",
         "src/lib.rs",
         "src/orders.mjs",
         "src/payments/calc.ts",
@@ -987,12 +992,12 @@
         "单文件 RED 特化绝不绕过 `shell: false` 与 `realpath` 仓库边界校验，且活规范双向护栏（`forbid`/`require`）在注释剥离态执行并严禁作用域覆盖 `specrule/` 或测试文件自身。",
         "参数化测试提取与计数 MUST 保守且绝不放水（禁止将 `describe.each`/`skip`/`todo` 计为有效测试）；多模块 `manual-cmd` 建议器与活规范膨胀提醒 MUST 严格只读（绝不自动写入 `config.yaml`、绝不替用户选择模块、绝不删改任何活规范 `Invariant` 或 `contractTests` 基线）。",
         "`classifyRedOutput` 绝不得被测试名称中的伪造失败字样欺骗，对 0 测试执行、语法错误与显式期望 TODO/not implemented 的占位作弊必须保持 fail-closed 拦截。",
-        "任何防误报豁免（`helper-strip.ts`、`NON_PRODUCTION_PATTERNS`、CLI 摘要折叠）MUST NOT 削弱 RED 守恒防篡改语义、`--refresh-review` 敏感文件保护、Husky L1 真实拦截校验或非双 TTY fail-closed 信任门禁。"
+        "任何防误报豁免（`helper-strip.ts`、`NON_PRODUCTION_PATTERNS`、CLI 摘要折叠）MUST NOT 削弱 RED 守恒防篡改语义、`--refresh-review` 敏感文件保护、Husky L1 真实拦截校验或非双 TTY fail-closed 信任门禁。",
+        "跨进程文件锁严禁降级为无锁写或覆盖他人活锁；所有词法/守恒加固必须保持既有 8 语言测试与合法局部重构零误杀。"
       ],
       "keywords": [
         "additive",
         "allow",
-        "and",
         "assertion",
         "attribution",
         "audit",
@@ -1016,26 +1021,8 @@
         "cross",
         "declaration",
         "destructuring",
-        "src/authcontroller.java",
-        "src/authentic.ts",
-        "src/authenticationservice.java",
-        "src/authorservice.java",
-        "src/clockservice.ts",
         "src/core/lexer.ts",
         "src/core/red-receipt/language-drivers.ts",
-        "src/jwtverifier.java",
-        "src/lib.rs",
-        "src/oauth2client.java",
-        "src/orders.mjs",
-        "src/payments/calc.ts",
-        "src/payments/checkout.ts",
-        "src/paymentservice.cs",
-        "src/reconcile/ledgerpager.java",
-        "src/restore.ts",
-        "src/secretary.java",
-        "src/securityfilter.java",
-        "src/syntax.ts",
-        "src/tokenizer.ts",
         "tdd",
         "verification"
       ],
@@ -1062,6 +1049,11 @@
         },
         {
           "file": "tests/v0130-c0-conservation-probe-fixes.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-w3-redteam-hardening.test.ts",
           "baselineTestCount": 5,
           "counterVersion": 2
         },
@@ -1158,6 +1150,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0131-w3-redteam-hardening",
+          "summary": "波次三深水红队加固（TDD守恒、跨进程锁、多语言词法与Quick升格能力推断）",
+          "updatedAt": "2026-12-28T02:45:30.611Z"
+        },
+        {
           "changeId": "v0130-c0-conservation-probe-fixes",
           "summary": "Wave 0 conservation false-positive, CLI probe import guard & MCP config symlink parity",
           "updatedAt": "2026-12-25T06:31:01.459Z"
@@ -1166,14 +1163,9 @@
           "changeId": "v0125-deepwater-fixes",
           "summary": "V0125 Deepwater Fixes",
           "updatedAt": "2026-12-25T03:41:02.878Z"
-        },
-        {
-          "changeId": "v0125-crucible-hardening",
-          "summary": "V0125 Crucible Hardening",
-          "updatedAt": "2026-12-25T01:23:14.188Z"
         }
       ],
-      "updatedAt": "2026-12-25T06:31:01.459Z"
+      "updatedAt": "2026-12-28T02:45:30.611Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

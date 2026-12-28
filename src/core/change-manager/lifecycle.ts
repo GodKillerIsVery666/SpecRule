@@ -44,6 +44,7 @@ import {
   removeChangeWorktree
 } from '../worktree-manager.js';
 import {
+  hasValidIsoDatePrefix,
   listActiveChangeIds,
   listArchivedChangeIds
 } from './change-ids.js';
@@ -362,10 +363,11 @@ export function abandonChange(
 
   const now = new Date();
   const stamp = now.toISOString().slice(0, 10);
-  let targetDir = path.join(abandonedRoot, `${stamp}-${changeId}`);
+  const baseAbandonName = hasValidIsoDatePrefix(changeId) ? changeId : `${stamp}-${changeId}`;
+  let targetDir = path.join(abandonedRoot, baseAbandonName);
   let suffix = 2;
   while (fs.existsSync(targetDir)) {
-    targetDir = path.join(abandonedRoot, `${stamp}-${changeId}-${suffix++}`);
+    targetDir = path.join(abandonedRoot, `${baseAbandonName}-${suffix++}`);
   }
 
   const abandonedAt = now.toISOString();
@@ -453,7 +455,11 @@ export function findArchivedChangeDir(
   changeId: string
 ): string | null {
   const archived = listArchivedChangeIds(projectRoot);
-  const pattern = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${changeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:-\\d+)?$`);
+  const escaped = changeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const dupSuffix = '(?:-(?:[2-9]|[1-9]\\d+))?';
+  const pattern = hasValidIsoDatePrefix(changeId)
+    ? new RegExp(`^(?:\\d{4}-\\d{2}-\\d{2}-)?${escaped}${dupSuffix}$`)
+    : new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${escaped}${dupSuffix}$`);
   const match = archived.find((name) => pattern.test(name));
   return match ? path.join(getArchiveDir(projectRoot), match) : null;
 }

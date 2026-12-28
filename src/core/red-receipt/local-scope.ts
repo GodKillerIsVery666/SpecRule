@@ -140,12 +140,61 @@ export interface LocalScopeBindings {
   scopedRanges: Array<{ id: string; start: number; end: number }>;
 }
 
-function collectDeclaredNamesFromPattern(pattern: string, out: Set<string>): void {
-  const trimmed = pattern.trim();
+function unwrapOuterBalancedParens(raw: string): string {
+  let s = raw.trim();
+  while (s.startsWith('(') && s.endsWith(')') && findMatchingParenEnd(s, 0) === s.length) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+function stripTopLevelDefaultInitializer(expr: string): string {
+  let d = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i]!;
+    if (c === '[' || c === '{' || c === '(') d++;
+    else if (c === ']' || c === '}' || c === ')') d = Math.max(0, d - 1);
+    else if (c === '=' && d === 0 && expr[i + 1] !== '=' && expr[i + 1] !== '>') {
+      return expr.slice(0, i).trim();
+    }
+  }
+  return expr.trim();
+}
+
+function findTopLevelObjectColonBeforeAssign(part: string): number {
+  let d = 0;
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i]!;
+    if (c === '[' || c === '{' || c === '(') d++;
+    else if (c === ']' || c === '}' || c === ')') d = Math.max(0, d - 1);
+    else if (d === 0) {
+      if (c === '=' && part[i + 1] !== '=' && part[i + 1] !== '>') return -1;
+      if (c === ':') return i;
+    }
+  }
+  return -1;
+}
+
+function collectDeclaredNamesFromPattern(
+  pattern: string,
+  out: Set<string>,
+  includeMemberRoots = false
+): void {
+  const unwrapped = stripTopLevelDefaultInitializer(unwrapOuterBalancedParens(pattern));
+  const trimmed = unwrapOuterBalancedParens(unwrapped);
   if (!trimmed) return;
   if (/^[A-Za-z_$][\w$]*$/.test(trimmed)) {
     if (!NON_SYMBOL_LANGUAGE_KEYWORDS.has(trimmed)) out.add(trimmed);
     return;
+  }
+  if (includeMemberRoots) {
+    const memberRoot = trimmed.match(
+      /^\(*\s*([A-Za-z_$][\w$]*)\s*\)*(?:\s*(?:\??\.[A-Za-z_$][\w$]*|\[\s*[^\s\]][^\]]*\]))+$/
+    );
+    if (memberRoot?.[1] && !NON_SYMBOL_LANGUAGE_KEYWORDS.has(memberRoot[1])) {
+      out.add(memberRoot[1]);
+      return;
+    }
   }
   if ((trimmed.startsWith('[') && trimmed.endsWith(']')) || (trimmed.startsWith('{') && trimmed.endsWith('}'))) {
     const inner = trimmed.slice(1, -1);
@@ -163,23 +212,15 @@ function collectDeclaredNamesFromPattern(pattern: string, out: Set<string>): voi
     }
     parts.push(inner.slice(segStart));
     for (const rawPart of parts) {
-      let part = rawPart.trim().replace(/^\.\.\./, '');
-      let d = 0;
-      for (let i = 0; i < part.length; i++) {
-        const c = part[i]!;
-        if (c === '[' || c === '{' || c === '(') d++;
-        else if (c === ']' || c === '}' || c === ')') d = Math.max(0, d - 1);
-        else if (c === '=' && d === 0 && part[i + 1] !== '=' && part[i + 1] !== '>') {
-          part = part.slice(0, i).trim();
-          break;
-        }
-      }
+      let part = rawPart.trim().replace(/^\.\.\./, '').trim();
       if (!part) continue;
       if (trimmed.startsWith('{')) {
-        const colonIdx = part.indexOf(':');
+        const colonIdx = findTopLevelObjectColonBeforeAssign(part);
         if (colonIdx !== -1) part = part.slice(colonIdx + 1).trim();
       }
-      collectDeclaredNamesFromPattern(part, out);
+      part = stripTopLevelDefaultInitializer(part);
+      if (!part) continue;
+      collectDeclaredNamesFromPattern(part, out, includeMemberRoots);
     }
   }
 }
@@ -216,6 +257,59 @@ function findTestCallbackBodyOpenBrace(code: string): number {
  * scope depth or local declarations; rejects `as const` ASI false declarations and conservative-skips
  * braceless compound `for` bodies.
  */
+function collectTestCallbackParamNames(code: string, openBrace: number, out: Set<string>): void {
+  const header = code.slice(0, openBrace).trimEnd();
+  // Match arrow `(...) =>` or single-ident `ctx =>` or `function [name](...)` right before `{`
+  let paramList = '';
+  const arrowHeader = header.endsWith('=>') ? header.slice(0, -2).trimEnd() : null;
+  if (arrowHeader !== null) {
+    // Strip optional TS return type `: Type` after closing `)`
+    const lastCloseParen = arrowHeader.lastIndexOf(')');
+    if (lastCloseParen !== -1) {
+      let d = 0;
+      let openP = -1;
+      for (let i = lastCloseParen; i >= 0; i--) {
+        if (arrowHeader[i] === ')') d++;
+        else if (arrowHeader[i] === '(') {
+          d--;
+          if (d === 0) {
+            openP = i;
+            break;
+          }
+        }
+      }
+      if (openP !== -1) paramList = arrowHeader.slice(openP + 1, lastCloseParen);
+    } else {
+      const singleParam = arrowHeader.match(/\b([A-Za-z_$][\w$]*)$/);
+      if (singleParam?.[1]) paramList = singleParam[1];
+    }
+  } else {
+    const fnMatch = header.match(/\bfunction\s*(?:[A-Za-z_$][\w$]*)?\s*\(([^)]*)\)\s*(?::[^{;]+)?$/);
+    if (fnMatch?.[1]) paramList = fnMatch[1];
+  }
+  if (!paramList.trim()) return;
+  // Split top-level comma-separated parameters
+  let depth = 0;
+  let start = 0;
+  const rawParams: string[] = [];
+  for (let i = 0; i < paramList.length; i++) {
+    const c = paramList[i]!;
+    if (c === '(' || c === '[' || c === '{' || c === '<') depth++;
+    else if (c === ')' || c === ']' || c === '}' || c === '>') depth = Math.max(0, depth - 1);
+    else if (c === ',' && depth === 0) {
+      rawParams.push(paramList.slice(start, i));
+      start = i + 1;
+    }
+  }
+  rawParams.push(paramList.slice(start));
+  for (const rp of rawParams) {
+    const cleaned = stripTopLevelTypeAnnotation(
+      stripTopLevelDefaultInitializer(rp.trim().replace(/^\.\.\./, '').trim())
+    );
+    collectDeclaredNamesFromPattern(cleaned, out, false);
+  }
+}
+
 export function collectJsBlockLocalBindings(blockCodeRegexMasked: string): LocalScopeBindings {
   const topLevelLocals = new Set<string>();
   const scopedRanges: Array<{ id: string; start: number; end: number }> = [];
@@ -224,6 +318,8 @@ export function collectJsBlockLocalBindings(blockCodeRegexMasked: string): Local
   if (openBrace === -1) return { topLevelLocals, scopedRanges };
   const closeBrace = findMatchingBraceEnd(blockCodeRegexMasked, openBrace);
   if (closeBrace === -1) return { topLevelLocals, scopedRanges };
+
+  collectTestCallbackParamNames(blockCodeRegexMasked, openBrace, topLevelLocals);
 
   const bodyStart = openBrace + 1;
   const bodyEnd = closeBrace - 1;
@@ -513,11 +609,45 @@ export function findOuterBareMutationInJsBlock(
       continue;
     }
     const targets = new Set<string>();
-    collectDeclaredNamesFromPattern(blockCodeRegexMasked.slice(i, j), targets);
+    collectDeclaredNamesFromPattern(blockCodeRegexMasked.slice(i, j), targets, true);
     for (const sym of targets) {
       if (outerProtectedIds.has(sym) && !isLocallyShadowedAt(sym, i, localBindings)) {
         return sym;
       }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Detects JS/TS in-place container mutations (`SHARED.push/splice/clear/set/delete/add/...(...)`,
+ * including parenthesized receivers `(SHARED).splice(...)` and optional chaining `SHARED?.clear()`)
+ * and property/element deletions (`delete SHARED.prop` / `delete SHARED?.prop` / `delete SHARED[k]`)
+ * on outer/shared symbols inside newly added c-family test blocks while honoring local lexical shadowing.
+ */
+export function findOuterContainerOrDeleteMutationInJsBlock(
+  blockCodeRegexMasked: string,
+  sharedStateProtectedIds: ReadonlySet<string>,
+  localBindings: LocalScopeBindings
+): string | null {
+  const containerMutRe =
+    /(?<![.\w$])([A-Za-z_$][\w$]*)(?:\s*\)*(?:\s*(?:\??\.[A-Za-z_$][\w$]*|\??\.\[\s*[^\s\]][^\]]*\]|\[\s*[^\s\]][^\]]*\])))*\s*\)*\s*\??\.\s*(?:push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin|set|add|delete|clear)\s*\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = containerMutRe.exec(blockCodeRegexMasked)) !== null) {
+    const sym = m[1]!;
+    if (sharedStateProtectedIds.has(sym) && !isLocallyShadowedAt(sym, m.index, localBindings)) {
+      return sym;
+    }
+  }
+
+  const deletePropRe =
+    /(?<![.\w$])(delete\s+\(*\s*)([A-Za-z_$][\w$]*)\s*\)*(?:\s*(?:\??\.[A-Za-z_$][\w$]*|\??\.\[\s*[^\s\]][^\]]*\]|\[\s*[^\s\]][^\]]*\]))+/g;
+  while ((m = deletePropRe.exec(blockCodeRegexMasked)) !== null) {
+    const sym = m[2]!;
+    const symOffset = m.index + m[1]!.length;
+    if (sharedStateProtectedIds.has(sym) && !isLocallyShadowedAt(sym, symOffset, localBindings)) {
+      return sym;
     }
   }
 

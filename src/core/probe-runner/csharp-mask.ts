@@ -234,6 +234,100 @@ export function maskCSharpCommentsAndStrings(raw: string): string {
     return -1;
   };
 
+  const splitTopLevelPpOp = (expr: string, op: '||' | '&&' | '==' | '!='): string[] => {
+    const parts: string[] = [];
+    let d = 0;
+    let start = 0;
+    for (let k = 0; k < expr.length; k++) {
+      const c = expr[k]!;
+      if (c === '(') d++;
+      else if (c === ')') d = Math.max(0, d - 1);
+      else if (d === 0 && expr.slice(k, k + 2) === op) {
+        parts.push(expr.slice(start, k).trim());
+        start = k + 2;
+        k++;
+      }
+    }
+    if (parts.length > 0) parts.push(expr.slice(start).trim());
+    return parts;
+  };
+
+  // Kleene 3-valued static preprocessor evaluator (true | false | null=unknown symbol)
+  const evalStaticPpCond = (rawExpr: string): boolean | null => {
+    let s = rawExpr
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/\/\/.*$/, '')
+      .trim();
+    while (s.startsWith('(') && s.endsWith(')')) {
+      let d = 0;
+      let balanced = true;
+      for (let k = 0; k < s.length - 1; k++) {
+        if (s[k] === '(') d++;
+        else if (s[k] === ')') {
+          d--;
+          if (d === 0) {
+            balanced = false;
+            break;
+          }
+        }
+      }
+      if (!balanced) break;
+      s = s.slice(1, -1).trim();
+    }
+    if (!s) return null;
+
+    const orParts = splitTopLevelPpOp(s, '||');
+    if (orParts.length > 1) {
+      let sawUnknown = false;
+      for (const p of orParts) {
+        const v = evalStaticPpCond(p);
+        if (v === true) return true;
+        if (v === null) sawUnknown = true;
+      }
+      return sawUnknown ? null : false;
+    }
+
+    const andParts = splitTopLevelPpOp(s, '&&');
+    if (andParts.length > 1) {
+      let sawUnknown = false;
+      for (const p of andParts) {
+        const v = evalStaticPpCond(p);
+        if (v === false) return false;
+        if (v === null) sawUnknown = true;
+      }
+      return sawUnknown ? null : true;
+    }
+
+    const eqParts = splitTopLevelPpOp(s, '==');
+    if (eqParts.length === 2) {
+      const l = evalStaticPpCond(eqParts[0]!);
+      const r = evalStaticPpCond(eqParts[1]!);
+      return l !== null && r !== null ? l === r : null;
+    }
+    const neParts = splitTopLevelPpOp(s, '!=');
+    if (neParts.length === 2) {
+      const l = evalStaticPpCond(neParts[0]!);
+      const r = evalStaticPpCond(neParts[1]!);
+      return l !== null && r !== null ? l !== r : null;
+    }
+
+    if (s.startsWith('!')) {
+      const inner = evalStaticPpCond(s.slice(1));
+      return inner === null ? null : !inner;
+    }
+    if (s === 'true') return true;
+    if (s === 'false') return false;
+    return null;
+  };
+
+  interface PpFrame {
+    parentActive: boolean;
+    active: boolean;
+    anyBranchTaken: boolean;
+  }
+  const ppStack: PpFrame[] = [];
+  const isBranchActive = (): boolean => ppStack.length === 0 || ppStack[ppStack.length - 1]!.active;
+
   let i = 0;
   let atLineStart = true;
   while (i < len) {
@@ -241,7 +335,71 @@ export function maskCSharpCommentsAndStrings(raw: string): string {
       let lineEnd = src.indexOf('\n', i);
       if (lineEnd === -1) lineEnd = len;
       const ppSlice = src.slice(i, lineEnd);
-      if (/^#\s*(?:region|endregion|warning|error)\b/.test(ppSlice)) {
+      const ifMatch = ppSlice.match(/^#\s*if\b([\s\S]*)$/);
+      const elifMatch = ppSlice.match(/^#\s*elif\b([\s\S]*)$/);
+      const elseMatch = /^#\s*else\b/.test(ppSlice);
+      const endifMatch = /^#\s*endif\b/.test(ppSlice);
+
+      if (ifMatch || elifMatch || elseMatch || endifMatch) {
+        let keepDirectiveLine = true;
+        if (ifMatch) {
+          const parentActive = isBranchActive();
+          keepDirectiveLine = parentActive;
+          if (!parentActive) {
+            ppStack.push({ parentActive: false, active: false, anyBranchTaken: true });
+          } else {
+            const condVal = evalStaticPpCond(ifMatch[1] ?? '');
+            if (condVal === false) {
+              ppStack.push({ parentActive: true, active: false, anyBranchTaken: false });
+            } else if (condVal === true) {
+              ppStack.push({ parentActive: true, active: true, anyBranchTaken: true });
+            } else {
+              // Unknown compile symbol (e.g. #if DEBUG): keep both branches conservatively visible
+              ppStack.push({ parentActive: true, active: true, anyBranchTaken: false });
+            }
+          }
+        } else if (elifMatch && ppStack.length > 0) {
+          const top = ppStack[ppStack.length - 1]!;
+          keepDirectiveLine = top.parentActive;
+          if (!top.parentActive || top.anyBranchTaken) {
+            top.active = false;
+          } else {
+            const condVal = evalStaticPpCond(elifMatch[1] ?? '');
+            if (condVal === false) {
+              top.active = false;
+            } else if (condVal === true) {
+              top.active = true;
+              top.anyBranchTaken = true;
+            } else {
+              top.active = true;
+            }
+          }
+        } else if (elseMatch && ppStack.length > 0) {
+          const top = ppStack[ppStack.length - 1]!;
+          keepDirectiveLine = top.parentActive;
+          top.active = top.parentActive && !top.anyBranchTaken;
+          top.anyBranchTaken = true;
+        } else if (endifMatch && ppStack.length > 0) {
+          const popped = ppStack.pop()!;
+          keepDirectiveLine = popped.parentActive;
+        }
+        // Preserve outer `#if`/`#elif`/`#else`/`#endif` directive lines so downstream C# namespace
+        // scanners (`csharp-lexer.ts`) still track conditional `#if NET8_0 ... #else ... #endif` forks
+        if (keepDirectiveLine) {
+          out.push(ppSlice);
+        } else {
+          pushBlank(i, lineEnd);
+        }
+        i = lineEnd;
+        if (i < len && src[i] === '\n') {
+          out.push('\n');
+          i++;
+        }
+        atLineStart = true;
+        continue;
+      }
+
+      if (isBranchActive() && /^#\s*(?:region|endregion|warning|error)\b/.test(ppSlice)) {
         out.push(ppSlice);
         i = lineEnd;
         if (i < len && src[i] === '\n') {
@@ -252,6 +410,20 @@ export function maskCSharpCommentsAndStrings(raw: string): string {
         continue;
       }
     }
+
+    if (!isBranchActive()) {
+      let lineEnd = src.indexOf('\n', i);
+      if (lineEnd === -1) lineEnd = len;
+      pushBlank(i, lineEnd);
+      i = lineEnd;
+      if (i < len && src[i] === '\n') {
+        out.push('\n');
+        i++;
+      }
+      atLineStart = true;
+      continue;
+    }
+
     const nextIdx = tryScanCommentOrLiteral(i);
     if (nextIdx !== -1) {
       atLineStart = nextIdx > 0 && src[nextIdx - 1] === '\n';

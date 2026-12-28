@@ -10,7 +10,10 @@ import type { loadConfig } from '../../core/config.js';
 import { toPosixPath } from '../../core/paths.js';
 import { renderArchivedFlowBanner } from '../../core/protocol.js';
 import type { verifyRedReceiptAtGreen } from '../../core/red-receipt.js';
-import { formatUncoveredSpecWarningsForCli } from '../../core/spec-index/context-and-integrity.js';
+import {
+  formatUncoveredSpecWarningsForCli,
+  querySpecContext
+} from '../../core/spec-index/context-and-integrity.js';
 import {
   writeReviewBriefFile,
   type computeReviewPlan
@@ -65,10 +68,27 @@ export function runVerifyClosePhase(ctx: VerifyClosePhaseContext): void {
     plan.riskFloor !== 'light' || plan.forbiddenQuickPathsHit.length > 0;
 
   if (mustEscalate) {
+    let inferredCapability: string | undefined;
+    if (plan.productionFiles.length > 0) {
+      // Strictly require high-confidence structural match (never hijack an unrelated living spec via weak keyword/symbol substring!)
+      const highConfidenceMatchRe = /^(?:exact path|renamed alias|directory prefix|module match)\b/;
+      const localMatchedCaps = querySpecContext(projectRoot, plan.productionFiles).matchedSpecs
+        .filter(
+          (s) =>
+            !s.readOnly &&
+            !s.capability.startsWith('store:') &&
+            highConfidenceMatchRe.test(s.matchReason)
+        )
+        .map((s) => s.capability);
+      if (localMatchedCaps.length === 1) {
+        inferredCapability = localMatchedCaps[0];
+      }
+    }
     const upgrade = upgradeChangeMode(projectRoot, changeId, 'full', {
       lang,
       noTasks: true,
-      escalatedFromQuick: true
+      escalatedFromQuick: true,
+      ...(inferredCapability ? { capability: inferredCapability } : {})
     });
     const { briefPath } = writeReviewBriefFile(projectRoot, changeId, {
       extraContextLines: briefExtraLines
