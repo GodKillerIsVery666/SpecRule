@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "changeId": "v0131-w9-python-monorepo-hardening",
+  "recordedAt": "2026-12-29T08:42:19.862Z",
+  "command": "npx vitest run tests/v0131-w9-python-monorepo-hardening.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "455fc7f2a1a5175c",
+  "baseShaAtRed": "bc32ac3bbf4cfcd1a7630a7c894b6ac5b2607501",
+  "failedCount": 3,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0131-w9-python-monorepo-hardening.test.ts:\u001b[2m276:25\u001b[22m\u001b[39m\n    \u001b[90m274|\u001b[39m     const validCmd = 'python -m unittest discover -s services/recon-ap…\n    \u001b[90m275|\u001b[39m     const specRes = parseTrustedBaseRedSpecialization(repo, validCmd, …\n    \u001b[90m276|\u001b[39m     \u001b[34mexpect\u001b[39m(specRes)\u001b[33m.\u001b[39mnot\u001b[33m.\u001b[39m\u001b[34mtoBeNull\u001b[39m()\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                         \u001b[31m^\u001b[39m\n    \u001b[90m277|\u001b[39m     \u001b[34mexpect\u001b[39m(specRes\u001b[33m!\u001b[39m\u001b[33m.\u001b[39margs)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'discover'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m278|\u001b[39m     \u001b[34mexpect\u001b[39m(specRes\u001b[33m!\u001b[39m\u001b[33m.\u001b[39margs)\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'services/recon-api/tests'\u001b[39m)\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m3 failed\u001b[39m\u001b[22m\u001b[90m (3)\u001b[39m\n\u001b[2m   Start at \u001b[22m 16:42:13\n\u001b[2m   Duration \u001b[22m 5.86s\u001b[2m (tests 55%, transform 38%, import 6%, worker 1%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0131-w9-python-monorepo-hardening.test.ts",
+      "sha256": "d5a3fab102829653480f8aa98e23ed12fd6c79688d511c41e502b45ab148103c",
+      "assertionCount": 18,
+      "blocks": [
+        {
+          "id": "[S1] emits valid Python package import hints, auto-injects safe PYTHONPATH roots, runs real probe without host PYTHONPATH, and blocks stdlib shadowing",
+          "normalizedBody": "it('[S1] emits valid Python package import hints, auto-injects safe PYTHONPATH roots, runs real probe without host PYTHONPATH, and blocks stdlib shadowing', () => { const repo = makeTempPyRepo('sr-w9-s1-'); fs.mkdirSync(path.join(repo, 'services', 'recon-api', 'recon_api'), { recursive: true }); fs.mkdirSync(path.join(repo, 'src', 'my_pkg'), { recursive: true }); fs.mkdirSync(path.join(repo, 'services', 'bad-shadow', 'evil_pkg'), { recursive: true }); fs.writeFileSync(path.join(repo, 'services', 'recon-api', 'recon_api', '__init__.py'), '', 'utf8'); fs.writeFileSync( path.join(repo, 'services', 'recon-api', 'recon_api', 'journal.py'), 'def record_total(x: int) -> int:\\n if x < 0:\\n raise ValueError(\"ERR_NEG\")\\n return x * 2\\n', 'utf8' ); fs.writeFileSync(path.join(repo, 'src', 'my_pkg', '__init__.py'), 'VALUE = 42\\n', 'utf8'); fs.writeFileSync(path.join(repo, 'services', 'recon-api', 'bad-name.py'), 'X = 1\\n', 'utf8'); fs.writeFileSync(path.join(repo, 'services', 'bad-shadow', 'json.py'), 'raise RuntimeError(\"SHADOW\")\\n', 'utf8'); fs.writeFileSync(path.join(repo, 'services', 'bad-shadow', 'evil_pkg', '__init__.py'), '', 'utf8'); fs.writeFileSync(path.join(repo, 'services', 'bad-shadow', 'evil_pkg', 'mod.py'), 'OK = 1\\n', 'utf8'); createChange(repo, { id: 'py-mono', mode: 'full', capability: 'recon', noTasks: true }); const hint1 = buildStrictProbeActionGuidance({ projectRoot: repo, changeId: 'py-mono', relBrief: 'specrule/changes/py-mono/.review-brief.md', productionFiles: ['services/recon-api/recon_api/journal.py'], finishRerunMd: '`specrule finish py-mono`' }); expect(hint1.nextCmd).toContain('from recon_api.journal import ...'); expect(hint1.nextCmd).not.toContain('recon-api'); const hint2 = buildStrictProbeActionGuidance({ projectRoot: repo, changeId: 'py-mono', relBrief: 'specrule/changes/py-mono/.review-brief.md', productionFiles: ['src/my_pkg/__init__.py'], finishRerunMd: '`specrule finish py-mono`' }); expect(hint2.nextCmd).toContain('from my_pkg import ...'); expect(hint2.nextCmd).not.toContain('__init__'); const hint3 = buildStrictProbeActionGuidance({ projectRoot: repo, changeId: 'py-mono', relBrief: 'specrule/changes/py-mono/.review-brief.md', productionFiles: ['services/recon-api/bad-name.py'], finishRerunMd: '`specrule finish py-mono`' }); expect(hint3.nextCmd).not.toContain('from services.recon-api'); expect(hint3.nextCmd).not.toContain('from bad-name'); const probeDir = path.join(repo, 'specrule', 'changes', 'py-mono', '.probes'); fs.mkdirSync(probeDir, { recursive: true }); const probeRel = 'specrule/changes/py-mono/.probes/__sr_probe_adversarial.py'; fs.writeFileSync( path.join(repo, ...probeRel.split('/')), [ 'import unittest', 'from recon_api.journal import record_total', '', 'class TestProbe(unittest.TestCase):', ' def test_s1_doubles_positive(self):', ' self.assertEqual(record_total(5), 10)', ' def test_s2_rejects_negative(self):', ' with self.assertRaises(ValueError):', ' record_total(-1)', '' ].join('\\n'), 'utf8' ); const prevPyPath = process.env.PYTHONPATH; delete process.env.PYTHONPATH; try { const plan = detectProbeRunnerCommand(repo, 'py-mono', [probeRel], { ...DEFAULT_CONFIG, verification: { ...DEFAULT_CONFIG.verification, testCommand: 'python -m unittest discover' } }); const injectedPaths = String(plan.env?.PYTHONPATH ?? '').split(path.delimiter); const expectedRoot = fs.realpathSync.native(path.join(repo, 'services', 'recon-api')); expect( injectedPaths.some((p) => p.toLowerCase() === expectedRoot.toLowerCase()), `Expected ${expectedRoot} in PYTHONPATH=${plan.env?.PYTHONPATH}` ).toBe(true); expect(plan.argv).toBeDefined(); const execRes = spawnSync(plan.argv!.bin, plan.argv!.args, { cwd: repo, encoding: 'utf8', env: { ...process.env, ...plan.env } }); expect(execRes.status, `${execRes.stdout}\\n${execRes.stderr}`).toBe(0); const shadowProbeRel = 'specrule/changes/py-mono/.probes/__sr_probe_shadow.py'; fs.writeFileSync( path.join(repo, ...shadowProbeRel.split('/')), 'import unittest\\nfrom evil_pkg.mod import OK\\nclass T(unittest.TestCase):\\n def test_s1(self): self.assertEqual(OK, 1)\\n', 'utf8' ); const shadowPlan = detectProbeRunnerCommand(repo, 'py-mono', [shadowProbeRel], { ...DEFAULT_CONFIG, verification: { ...DEFAULT_CONFIG.verification, testCommand: 'python -m unittest discover' } }); const shadowPaths = String(shadowPlan.env?.PYTHONPATH ?? '').split(path.delimiter); const badRoot = fs.realpathSync.native(path.join(repo, 'services', 'bad-shadow')); expect(shadowPaths.some((p) => p.toLowerCase() === badRoot.toLowerCase())).toBe(false); } finally { if (prevPyPath !== undefined) process.env.PYTHONPATH = prevPyPath; } })",
+          "assertionTokens": [
+            "expect(hint1.nextCmd).toContain('from recon_api.journal import ...')",
+            "expect(hint1.nextCmd).not.toContain('recon-api')",
+            "expect(hint2.nextCmd).toContain('from my_pkg import ...')",
+            "expect(hint2.nextCmd).not.toContain('__init__')",
+            "expect(hint3.nextCmd).not.toContain('from services.recon-api')",
+            "expect(hint3.nextCmd).not.toContain('from bad-name')",
+            "expect( injectedPaths.some((p) => p.toLowerCase() === expectedRoot.toLowerCase()), `Expected ${expectedRoot} in PYTHONPATH=${plan.env?.PYTHONPATH}` ).toBe(true)",
+            "expect(plan.argv).toBeDefined()",
+            "expect(execRes.status, `${execRes.stdout}\\n${execRes.stderr}`).toBe(0)",
+            "expect(shadowPaths.some((p) => p.toLowerCase() === badRoot.toLowerCase())).toBe(false)"
+          ],
+          "headerContext": "it('[S1] emits valid Python package import hints, auto-injects safe PYTHONPATH roots, runs real probe without host PYTHONPATH, and blocks stdlib shadowing', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] preserves RED conservation when GREEN appends @patch/@parametrize Python tests while blocking skip/eval/builtins/lambda and RED-block decorator edits",
+          "normalizedBody": "it('[S2] preserves RED conservation when GREEN appends @patch/@parametrize Python tests while blocking skip/eval/builtins/lambda and RED-block decorator edits', async () => { const repo = makeTempPyRepo('sr-w9-s2-'); fs.mkdirSync(path.join(repo, 'services', 'recon-api', 'recon_api'), { recursive: true }); fs.mkdirSync(path.join(repo, 'services', 'recon-api', 'tests'), { recursive: true }); fs.writeFileSync(path.join(repo, 'services', 'recon-api', 'recon_api', '__init__.py'), '', 'utf8'); fs.writeFileSync(path.join(repo, 'services', 'recon-api', 'tests', '__init__.py'), '', 'utf8'); const prodFile = path.join(repo, 'services', 'recon-api', 'recon_api', 'cutoff.py'); fs.writeFileSync( prodFile, 'import time\\n\\ndef is_settled(cutoff: int) -> bool:\\n return False\\n', 'utf8' ); const testFile = path.join(repo, 'services', 'recon-api', 'tests', 'test_cutoff.py'); const redTestContent = [ 'from __future__ import annotations', 'import unittest', 'from unittest.mock import patch', 'import unittest.mock', 'from recon_api.cutoff import is_settled', '', 'class TestCutoff(unittest.TestCase):', ' # [S1] settled after cutoff', ' def test_s1_settled(self):', ' with patch(\"recon_api.cutoff.time.time\", return_value=200):', ' self.assertTrue(is_settled(100))', '' ].join('\\n'); fs.writeFileSync(testFile, redTestContent, 'utf8'); execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repo, stdio: 'ignore' }); createChange(repo, { id: 'py-dec', mode: 'full', capability: 'recon', noTasks: true }); const prevPy = process.env.PYTHONPATH; process.env.PYTHONPATH = path.join(repo, 'services', 'recon-api'); try { await recordRedReceipt(repo, 'py-dec', { testCommand: 'python -m unittest services/recon-api/tests/test_cutoff.py' }); } finally { if (prevPy === undefined) delete process.env.PYTHONPATH; else process.env.PYTHONPATH = prevPy; } fs.writeFileSync( prodFile, 'import time\\n\\ndef is_settled(cutoff: int) -> bool:\\n return int(time.time()) >= cutoff\\n', 'utf8' ); const greenWithPatch = [ redTestContent, ' # [S2] boundary with single-line @patch', ' @patch(\"recon_api.cutoff.time.time\", return_value=100)', ' def test_s2_equal_boundary(self, _mock_time):', ' self.assertTrue(is_settled(100))', '', ' # [S2] pending with multiline @unittest.mock.patch', ' @unittest.mock.patch(', ' \"recon_api.cutoff.time.time\",', ' return_value=50,', ' )', ' def test_s2_pending_multiline(self, _mock_time):', ' self.assertFalse(is_settled(100))', '' ].join('\\n'); fs.writeFileSync(testFile, greenWithPatch, 'utf8'); const okRes = verifyRedReceiptAtGreen(repo, 'py-dec'); expect(okRes.valid, okRes.reason).toBe(true); fs.writeFileSync( testFile, redTestContent.replace( ' def test_s1_settled(self):', ' @patch(\"recon_api.cutoff.time.time\", return_value=200)\\n def test_s1_settled(self):' ), 'utf8' ); expect(verifyRedReceiptAtGreen(repo, 'py-dec').valid).toBe(false); const badDecorators = [ ' @unittest.skip(\"skip new\")\\n def test_s2_bad(self):\\n self.assertTrue(True)\\n', ' @patch(\"builtins.eval\", return_value=1)\\n def test_s2_bad(self, _m):\\n self.assertTrue(True)\\n', ' @patch(\"recon_api.cutoff.time.time\", new=eval(\"1\"))\\n def test_s2_bad(self, _m):\\n self.assertTrue(True)\\n', ' @patch(\"recon_api.cutoff.time.time\", new=lambda: 999)\\n def test_s2_bad(self, _m):\\n self.assertTrue(True)\\n', ' @patch(\"sys.exit\", return_value=0)\\n def test_s2_bad(self, _m):\\n self.assertTrue(True)\\n' ]; for (const bad of badDecorators) { fs.writeFileSync(testFile, `${redTestContent}\\n${bad}`, 'utf8'); const badRes = verifyRedReceiptAtGreen(repo, 'py-dec'); expect(badRes.valid, `Should reject decorator:\\n${bad}`).toBe(false); } })",
+          "assertionTokens": [
+            "expect(okRes.valid, okRes.reason).toBe(true)",
+            "expect(verifyRedReceiptAtGreen(repo, 'py-dec').valid).toBe(false)",
+            "expect(badRes.valid, `Should reject decorator:\\n${bad}`).toBe(false)"
+          ],
+          "headerContext": "it('[S2] preserves RED conservation when GREEN appends @patch/@parametrize Python tests while blocking skip/eval/builtins/lambda and RED-block decorator edits', async () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] specializes safe python -m unittest discover -s/-t/-p commands, aligns test discovery, and rejects unsafe/empty/non-ancestor variants",
+          "normalizedBody": "it('[S3] specializes safe python -m unittest discover -s/-t/-p commands, aligns test discovery, and rejects unsafe/empty/non-ancestor variants', () => { const repo = makeTempPyRepo('sr-w9-s3-'); fs.mkdirSync(path.join(repo, 'services', 'recon-api', 'tests'), { recursive: true }); fs.mkdirSync(path.join(repo, 'services', 'empty-dir'), { recursive: true }); fs.mkdirSync(path.join(repo, 'other-top'), { recursive: true }); fs.writeFileSync(path.join(repo, 'services', 'recon-api', 'tests', '__init__.py'), '', 'utf8'); fs.writeFileSync( path.join(repo, 'services', 'recon-api', 'tests', 'test_alpha.py'), 'import unittest\\nclass T(unittest.TestCase):\\n def test_s1(self): self.assertEqual(1, 1)\\n', 'utf8' ); const baseCmd = 'python -m unittest discover -s services/recon-api/tests -p \"test_*.py\"'; const validCmd = 'python -m unittest discover -s services/recon-api/tests -t services/recon-api -p \"test_*.py\" -v'; const specRes = parseTrustedBaseRedSpecialization(repo, validCmd, baseCmd); expect(specRes).not.toBeNull(); expect(specRes!.args).toContain('discover'); expect(specRes!.args).toContain('services/recon-api/tests'); const discovered = extractExplicitTestFilesFromCommand(repo, validCmd); expect(discovered).toEqual(['services/recon-api/tests/test_alpha.py']); const rejectedCmds = [ 'python -m unittest discover -s ../outside -p \"test_*.py\"', 'python -m unittest discover -s services/recon-api/tests -t other-top -p \"test_*.py\"', 'python -m unittest discover -s services/recon-api/tests -p \"*.py\"', 'python -m unittest discover -s services/recon-api/tests -p \"test_*_*.py\"', 'python -m unittest discover -s services/recon-api/tests -p \"test_*.py\" -k alpha', 'python -m unittest discover -s services/empty-dir -p \"test_*.py\"', 'python -m unittest discover services/recon-api/tests/test_alpha.py', 'python -m unittest services/recon-api/tests/test_alpha.py discover' ]; for (const badCmd of rejectedCmds) { const diag = diagnoseTrustedBaseRedSpecialization(repo, badCmd, baseCmd); expect(diag.matched, `Should reject: ${badCmd}`).toBe(false); } })",
+          "assertionTokens": [
+            "expect(specRes).not.toBeNull()",
+            "expect(specRes!.args).toContain('discover')",
+            "expect(specRes!.args).toContain('services/recon-api/tests')",
+            "expect(discovered).toEqual(['services/recon-api/tests/test_alpha.py'])",
+            "expect(diag.matched, `Should reject: ${badCmd}`).toBe(false)"
+          ],
+          "headerContext": "it('[S3] specializes safe python -m unittest discover -s/-t/-p commands, aligns test discovery, and rejects unsafe/empty/non-ancestor variants', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync, spawnSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { createChange } from '../src/core/change-manager.js'",
+        "import { DEFAULT_CONFIG, saveConfig } from '../src/core/config.js'",
+        "import { buildStrictProbeActionGuidance } from '../src/core/probe-runner/probe-hint.js'",
+        "import { detectProbeRunnerCommand } from '../src/core/probe-runner/runner-detect.js'",
+        "import { recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js'",
+        "import { diagnoseTrustedBaseRedSpecialization, parseTrustedBaseRedSpecialization } from '../src/core/red-receipt/command-policy.js'",
+        "import { extractExplicitTestFilesFromCommand } from '../src/core/red-receipt/test-discovery.js'"
+      ],
+      "importedIdentifiers": [
+        "DEFAULT_CONFIG",
+        "afterEach",
+        "buildStrictProbeActionGuidance",
+        "createChange",
+        "describe",
+        "detectProbeRunnerCommand",
+        "diagnoseTrustedBaseRedSpecialization",
+        "execFileSync",
+        "expect",
+        "extractExplicitTestFilesFromCommand",
+        "fs",
+        "it",
+        "os",
+        "parseTrustedBaseRedSpecialization",
+        "path",
+        "recordRedReceipt",
+        "saveConfig",
+        "spawnSync",
+        "verifyRedReceiptAtGreen"
+      ],
+      "outsideSkeleton": "import { execFileSync, spawnSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { createChange } from '../src/core/change-manager.js' import { DEFAULT_CONFIG, saveConfig } from '../src/core/config.js' import { buildStrictProbeActionGuidance } from '../src/core/probe-runner/probe-hint.js' import { detectProbeRunnerCommand } from '../src/core/probe-runner/runner-detect.js' import { recordRedReceipt, verifyRedReceiptAtGreen } from '../src/core/red-receipt.js' import { diagnoseTrustedBaseRedSpecialization, parseTrustedBaseRedSpecialization } from '../src/core/red-receipt/command-policy.js' import { extractExplicitTestFilesFromCommand } from '../src/core/red-receipt/test-discovery.js' const tmpDirs: string[] = [] function makeTempPyRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)) tmpDirs.push(dir) execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'test@specrule.dev'], { cwd: dir, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'SpecRule Test'], { cwd: dir, stdio: 'ignore' }) fs.mkdirSync(path.join(dir, 'specrule', 'specs'), { recursive: true }) fs.mkdirSync(path.join(dir, 'specrule', 'changes'), { recursive: true }) saveConfig(dir, { ...DEFAULT_CONFIG, language: 'en', verification: { ...DEFAULT_CONFIG.verification, testCommand: 'python -m unittest discover -s services/recon-api/tests -p \"test_*.py\"' } }) return dir } afterEach(() => { for (const dir of tmpDirs.splice(0)) { fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.13.1 Wave 9 — Python Monorepo Probe, Decorator Conservation & unittest discover', () => { <<SR_BLOCK:[S1] emits valid Python package import hints, auto-injects safe PYTHONPATH roots, runs real probe without host PYTHONPATH, and blocks stdlib shadowing>> <<SR_BLOCK:[S2] preserves RED conservation when GREEN appends @patch/@parametrize Python tests while blocking skip/eval/builtins/lambda and RED-block decorator edits>> <<SR_BLOCK:[S3] specializes safe python -m unittest discover -s/-t/-p commands, aligns test discovery, and rejects unsafe/empty/non-ancestor variants>> })"
+    }
+  ]
+}

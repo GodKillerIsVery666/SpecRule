@@ -250,6 +250,30 @@ SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility p
 - **WHEN** 查询 `src/domain-07/service.mjs` 或 `src/auth-oauth/handler.ts`
 - **THEN** 分别仅命中 `domain-07` 与 `auth-oauth`（绝不因 `domain`/`service`/`auth`/`handler` 泛词误拉入其他兄弟能力域），而精确能力匹配（如 `packages/billing/calc.ts` → `billing`、`src/auth/login.ts` → `auth-session`）保持完整
 
+### Requirement: Python Monorepo 与 `src/` 布局盲探针合法导入提示与安全 `PYTHONPATH`
+`buildStrictProbeActionGuidance` 与 `detectProbeRunnerCommand` MUST 沿仓内非软链 `__init__.py` 解析真实 Python 包根与合法 `dottedModule`（剥离 `__init__.py`、绝不把带连字符的服务目录拼进 `from ... import`），并仅基于探针显式导入与变更目标将已验安全（非软链、严格在仓内、顶层无标准库撞名模块如 `json.py`/`unittest.py`）的包根注入 `PYTHONPATH`。
+
+#### Scenario [S1]: Python Monorepo 探针生成合法导入提示、自动解析 `PYTHONPATH` 并阻断标准库遮蔽
+- **GIVEN** `services/recon-api/recon_api/journal.py`、`src/my_pkg/__init__.py` 与含 `json.py` 的碰撞目录
+- **WHEN** 生成 `STRICT` 探针提示并脱离外部 `PYTHONPATH` 运行原生 Python `unittest` 盲探针
+- **THEN** 提示输出 `from recon_api.journal import ...` 与 `from my_pkg import ...`（无连字符语法错），原生探针自动注入安全包根后成功通过，且含标准库撞名或软链的目录绝不注入 `PYTHONPATH`
+
+### Requirement: Python GREEN 新增测试块的良性非跳过装饰器 RED 守恒
+`computeOutsideSkeleton` 在开启 `ignoreNewSafeImports` 时 MUST 仅对 GREEN 阶段**新增**的 Python 测试函数（不在 `redBlockIds` 中）安全吸收紧邻同缩进、白名单前缀（`@patch`/`@unittest.mock.patch`/`@pytest.mark.parametrize`/`@parameterized`）且未剥离全文本不含 `skip`/`xfail`/`lambda`/`eval`/`exec`/`builtins`/`sys.`/`os.`/`subprocess` 等危险项的装饰器；已有 RED 测试块的任何装饰器变动 MUST 继续 100% 阻断。
+
+#### Scenario [S2]: 新增 `@patch` 测试块通过守恒，危险装饰器与已有 RED 块装饰器改动全量拦截
+- **GIVEN** 已记录 RED 收据的 Python `unittest.TestCase` 文件
+- **WHEN** GREEN 阶段分别追加合法单行/多行 `@patch(...)` 新测试、带 `@patch("builtins.eval")` / `@patch("x", new=eval("1"))` / `@patch("x", new=lambda: 1)` / `@unittest.skip` 的新测试，或给已有 RED 测试加装饰器
+- **THEN** 仅合法 `@patch`/`@parametrize` 新测试返回 `valid: true`，其余全部 fail-closed 返回 `valid: false`
+
+### Requirement: Python `unittest discover -s/-t/-p` 安全 RED 特化与测试发现对齐
+`specializeUnittestRed` 与 `extractExplicitTestFilesFromCommand` MUST 安全放行首位 `discover` 子命令（仅限 `-s`/`-t`/`-p`/`-v`/`--verbose`/`-f`/`--failfast`），逐段校验 `-s`/`-t` 非软链且在仓内、`-t` 为 `-s` 祖先或相等、`-p` 为单星号测试文件名模式且命中 >=1 仓内非软链测试文件。
+
+#### Scenario [S3]: 合法 `unittest discover -s/-t/-p` 免审特化并同步发现测试，越界/软链/空匹配全量拒绝
+- **GIVEN** 受信基准命令为 `python -m unittest discover ...` 的 Python Monorepo
+- **WHEN** 分别传入合法 `discover -s services/recon-api/tests -t services/recon-api -p "test_*.py" -v` 与越界 `-s`、非祖先 `-t`、宽通配 `-p "*.py"`、混用位置参数、`-k` 或空目录
+- **THEN** 合法命令特化成功并精确发现匹配测试文件，所有非法变体均被拒绝
+
 ### Invariant: Python `unittest` 点号白名单绝不得放行任意标准库/内置/非测试模块执行、软链或仓外路径逃逸及危险 CLI 参数注入，且纯 Java 计数与负向覆盖补齐绝不得破坏既有 8 语言单测与 `CONTRACT_TEST_SHRINK` 基线。
 
 ### Invariant: 任何编译型自动盲探针严禁修改用户构建文件（`.csproj`/`CMakeLists.txt`）或放宽 `shell: false`，遇到多测试项目歧义、类名冲突或 0 测试通过必须 fail-closed；未获真实 GUI 客户端加载证据绝不将实验性 IDE 适配器标为 `verified`。
@@ -261,3 +285,6 @@ SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility p
 ### Invariant: STRICT 盲探针 MUST 严格绑定全树 `codeFingerprint` 与 `specHash` 且全仓仅此一套校验函数；`cargo-virtual-workspace` 建议器 MUST 严格只读且拒绝任何软链、Junction 或路径穿越。
 
 ### Invariant: Rust 工作区成员解析绝不得跟随软链、越出仓库边界、放行 `exclude` 排除目录或未声明假 crate，也不得被 TOML 注释与多行 `"""`/`'''` 字符串内的伪造 `[package]`/`members` 欺骗；活规范雷达精度收敛绝不得丢失精确路径、别名、目录前缀或合法语义能力域命中。
+
+### Invariant: Wave 9 Python 引擎修复绝不得放松标准库防遮蔽、软链防逃逸与 RED 装饰器防跳过红线
+- 严禁向 `PYTHONPATH` 注入全仓盲扫结果、仓外软链或含标准库撞名文件的目录；严禁吸收任何 RED 既有测试块装饰器或含 `skip`/`lambda`/`eval`/`builtins` 的装饰器；`specrule-forbid` 保持原文 fail-closed 扫描。

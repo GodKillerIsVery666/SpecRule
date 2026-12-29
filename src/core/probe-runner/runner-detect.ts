@@ -7,6 +7,7 @@ import { SpecRuleError } from '../errors.js';
 import { getChangeDir, toPosixPath } from '../paths.js';
 import { terminateProcessTree } from '../process-monitor.js';
 import { buildJvmEnvStripOverlay } from '../red-receipt/jvm-launcher.js';
+import { collectPythonProbePathRoots } from './python-paths.js';
 import { planRustProbeRunner } from './rust-probe.js';
 import {
   assertNoCSharpClassCollision,
@@ -47,7 +48,10 @@ import {
 import { PROBES_DIR_NAME, type ProbeRunnerPlan } from './types.js';
 
 const PY_UNITTEST_LOADER = [
-  'import importlib.util, os, sys, traceback, unittest',
+  'import os, sys',
+  'if os.environ.get("SR_STRIP_CWD_SYSPATH") == "1":',
+  '    sys.path = [p for p in sys.path if p != ""]',
+  'import importlib.util, traceback, unittest',
   'paths = sys.argv[1:]',
   'loader = unittest.TestLoader()',
   'suite = unittest.TestSuite()',
@@ -91,10 +95,18 @@ export function detectProbeRunnerCommand(
         `PROBE_INVALID: CLI --cmd is forbidden for Python probes because SpecRule provides a deterministic native runner. Remove --cmd so SpecRule executes .probes/ directly (or configure a trusted verification.probeCommand in specrule/config.yaml).`
       );
     }
+    const absPyProbes = pyProbes.map((p) => path.resolve(projectRoot, ...p.split('/')));
     const existingPyPath = process.env.PYTHONPATH;
+    const { roots: safePyRoots, rootSafe } = collectPythonProbePathRoots(projectRoot, absPyProbes);
+    const pyPathParts = [
+      ...safePyRoots,
+      ...(existingPyPath ? [existingPyPath] : [])
+    ];
     const pyEnv: NodeJS.ProcessEnv = {
       PYTHONDONTWRITEBYTECODE: '1',
-      PYTHONPATH: existingPyPath ? `${projectRoot}${path.delimiter}${existingPyPath}` : projectRoot
+      PYTHONSAFEPATH: '1',
+      ...(!rootSafe ? { SR_STRIP_CWD_SYSPATH: '1' } : {}),
+      ...(pyPathParts.length > 0 ? { PYTHONPATH: pyPathParts.join(path.delimiter) } : {})
     };
     const cfgProbeRaw = config.verification.probeCommand?.trim() ?? '';
     const cfgCmd =
@@ -126,7 +138,6 @@ export function detectProbeRunnerCommand(
         env: pyEnv
       };
     }
-    const absPyProbes = pyProbes.map((p) => path.resolve(projectRoot, ...p.split('/')));
     const args = ['-B', '-c', PY_UNITTEST_LOADER, ...absPyProbes];
     return {
       command: `${pythonBin} -B -c "<specrule-unittest-loader>" ${pyProbes.join(' ')}`,

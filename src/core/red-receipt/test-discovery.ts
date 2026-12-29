@@ -5,6 +5,7 @@ import { parseGitStatusPorcelainZ, resolveGitProjectContext, toProjectRelPath } 
 import { toPosixPath } from '../paths.js';
 import { terminateProcessTree } from '../process-monitor.js';
 import { isTestSourcePath } from '../review-planner.js';
+import { parsePythonUnittestDiscoverArgs } from './python-discover.js';
 import { RED_SHELL_METACHAR_RE, SKIP_DIRS } from './types.js';
 
 const EXPLICIT_TEST_FLAG_KEYS = new Set(['--test', '--test-file', '--tests', '--file', '-t']);
@@ -16,8 +17,9 @@ export function stripWinLongPathPrefix(p: string): string {
 export function isContainedInRoot(absFile: string, resolvedRoot: string): boolean {
   const normFile = stripWinLongPathPrefix(path.resolve(absFile));
   const normRoot = stripWinLongPathPrefix(path.resolve(resolvedRoot));
-  const cmpFile = process.platform === 'win32' ? normFile.toLowerCase() : normFile;
-  const cmpRoot = process.platform === 'win32' ? normRoot.toLowerCase() : normRoot;
+  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+  const cmpFile = caseInsensitive ? normFile.toLowerCase() : normFile;
+  const cmpRoot = caseInsensitive ? normRoot.toLowerCase() : normRoot;
   return cmpFile === cmpRoot || cmpFile.startsWith(cmpRoot + path.sep);
 }
 
@@ -71,11 +73,13 @@ export function unwrapStrictQuotedValue(val: string): string | null {
 const PYTHON_DOTTED_SEGMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const PYTHON_PEP420_SAFE_TOPLEVEL_RE = /^(?:tests|test_[A-Za-z0-9_]+)$/;
 const PYTHON_ROOT_TEST_MODULE_RE = /^test_[A-Za-z0-9_]+$/;
-const PYTHON_RESERVED_TOPLEVEL_MODULES = new Set([
+export const PYTHON_RESERVED_TOPLEVEL_MODULES = new Set([
   // Built-ins, interpreter-startup / unittest-loaded & Python 3.x stdlib top-level modules
   // that shadow sys.path[0] or expose stdlib side effects (checked case-insensitively).
   'sys', 'builtins', 'os', 'io', 'abc', 're', 'stat', 'nt', 'posix', 'posixpath', 'ntpath',
-  'genericpath', 'site', 'importlib', 'types', 'warnings', 'linecache', 'tokenize', 'token',
+  'genericpath', 'site', 'sitecustomize', 'usercustomize', 'encodings', 'conftest', '_pytest',
+  'pluggy', 'contextvars', 'selectors', 'tomllib', 'graphlib', '_collections_abc', '__future__',
+  '_sitebuiltins', 'importlib', 'types', 'warnings', 'linecache', 'tokenize', 'token',
   'codecs', 'collections', 'functools', 'itertools', 'operator', 'keyword', 'reprlib', 'enum',
   'sre_compile', 'sre_parse', 'sre_constants', 'traceback', 'unittest', 'argparse', 'gettext',
   'locale', 'shutil', 'fnmatch', 'signal', 'difflib', 'pprint', 'inspect', 'dis', 'opcode',
@@ -281,14 +285,23 @@ export function extractExplicitTestFilesFromCommand(
   }
 
   // Enforce strict unittest security boundaries in explicit file extraction as well:
-  // reject shell metacharacters, unclosed quotes, and non-whitelisted flags (e.g. `-k`, `-c`, `-s`, `-p`, `--test-name-pattern=`)
+  // reject shell metacharacters, unclosed quotes, and non-whitelisted flags (e.g. `-k`, `-c`, `--test-name-pattern=`),
+  // while supporting verified `discover [-s <dir>] [-t <dir>] [-p <pat>]`.
   if (pythonUnittestArgStart !== -1) {
     if (RED_SHELL_METACHAR_RE.test(testCommand) || rawTokens.some((t) => t.unclosedQuote)) {
       return [];
     }
+    const restUnwrapped: string[] = [];
     for (let i = pythonUnittestArgStart; i < unwrapped.length; i++) {
       const val = unwrapped[i];
       if (!val) return [];
+      restUnwrapped.push(val);
+    }
+    if (restUnwrapped[0] === 'discover') {
+      const parsed = parsePythonUnittestDiscoverArgs(projectRoot, canonicalRoot, restUnwrapped);
+      return parsed.ok ? parsed.matchedTestFiles : [];
+    }
+    for (const val of restUnwrapped) {
       if (val.startsWith('-') && !PYTHON_UNITTEST_SAFE_FLAGS.has(val)) {
         return [];
       }

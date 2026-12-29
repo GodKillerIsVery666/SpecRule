@@ -21,6 +21,7 @@ import {
   type RedCommandSpecializationContext,
   type RedDriverAttemptResult
 } from './specializer-helpers.js';
+import { isPathContainedOs, parsePythonUnittestDiscoverArgs } from './python-discover.js';
 import { isContainedInRoot, resolvePythonUnittestDottedTestFile } from './test-discovery.js';
 
 export {
@@ -388,58 +389,114 @@ export function specializeUnittestRed(
       reason: 'python unittest specialization requires at least one verified test target.'
     };
   }
-  let targetCount = 0;
   const safeRest: string[] = [];
-  for (let i = 0; i < rest.length; i++) {
-    const arg = rest[i]!;
-    if (arg === '-v' || arg === '-q' || arg === '--verbose' || arg === '-f' || arg === '--failfast') {
-      safeRest.push(arg);
-      continue;
-    }
-    if (arg === '-k' && i + 1 < rest.length) {
-      const pat = rest[i + 1]!;
-      if (!pat || pat.startsWith('-') || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) {
-        return {
-          applicable: true,
-          matched: false,
-          reasonCode: 'DISALLOWED_FLAG',
-          reason: 'Invalid python unittest -k pattern.'
-        };
-      }
-      safeRest.push(arg, pat);
-      i++;
-      continue;
-    }
-    if (arg.startsWith('-')) {
-      return {
-        applicable: true,
-        matched: false,
-        reasonCode: 'DISALLOWED_FLAG',
-        reason: `Disallowed python unittest flag "${sanitizeTokenForDiag(arg)}".`
-      };
-    }
-    const isFile = verifyInRepoNonSymlinkTestFile(projectRoot, canonicalRoot, arg);
-    const isDotted = !isFile && resolvePythonUnittestDottedTestFile(projectRoot, canonicalRoot, arg) !== null;
-    if (!isFile && !isDotted) {
+  if (rest[0] === 'discover') {
+    const baseRest = baseTokens.slice(baseMatch.afterModuleIdx);
+    if (baseRest[0] !== 'discover') {
       return {
         applicable: true,
         matched: false,
         reasonCode: 'INVALID_TEST_TARGET',
-        reason: `Target "${sanitizeTokenForDiag(arg)}" is not a verified in-repo Python test file or module.`
+        reason: 'Cannot widen a non-discover trusted unittest base command into `unittest discover`.'
       };
     }
-    safeRest.push(
-      isFile ? path.posix.normalize(toPosixPath(arg).replace(/\\/g, '/')).replace(/^\.\//, '') : arg
-    );
-    targetCount++;
-  }
-  if (targetCount === 0) {
-    return {
-      applicable: true,
-      matched: false,
-      reasonCode: 'MISSING_FILTER_TARGET',
-      reason: 'python unittest specialization requires at least one verified test target.'
-    };
+    const baseDiscover = parsePythonUnittestDiscoverArgs(projectRoot, canonicalRoot, baseRest);
+    if (!baseDiscover.ok) {
+      return {
+        applicable: true,
+        matched: false,
+        reasonCode: baseDiscover.reasonCode,
+        reason: `Trusted base unittest discover command is outside safe bounds: ${baseDiscover.reason}`
+      };
+    }
+    const parsedDiscover = parsePythonUnittestDiscoverArgs(projectRoot, canonicalRoot, rest);
+    if (!parsedDiscover.ok) {
+      return {
+        applicable: true,
+        matched: false,
+        reasonCode: parsedDiscover.reasonCode,
+        reason: parsedDiscover.reason
+      };
+    }
+    // Enforce monotonic narrowing: scoped `-s` (and `-t` if constrained) and every discovered file
+    // MUST stay strictly within the trusted base `discover` scope.
+    const baseFileSet = new Set(baseDiscover.matchedTestFiles);
+    const widened =
+      !isPathContainedOs(parsedDiscover.startRealDir, baseDiscover.startRealDir) ||
+      (baseDiscover.topRealDir !== null &&
+        parsedDiscover.topRealDir !== null &&
+        !isPathContainedOs(parsedDiscover.topRealDir, baseDiscover.topRealDir)) ||
+      parsedDiscover.matchedTestFiles.some((f) => !baseFileSet.has(f));
+    if (widened) {
+      return {
+        applicable: true,
+        matched: false,
+        reasonCode: 'INVALID_TEST_TARGET',
+        reason: 'Scoped unittest discover command widens beyond trusted base testCommand scope.'
+      };
+    }
+    safeRest.push(...parsedDiscover.safeArgs);
+  } else {
+    let targetCount = 0;
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i]!;
+      if (arg === 'discover') {
+        return {
+          applicable: true,
+          matched: false,
+          reasonCode: 'INVALID_TEST_TARGET',
+          reason: 'python unittest discover subcommand must appear first and cannot mix with positional targets.'
+        };
+      }
+      if (arg === '-v' || arg === '-q' || arg === '--verbose' || arg === '-f' || arg === '--failfast') {
+        safeRest.push(arg);
+        continue;
+      }
+      if (arg === '-k' && i + 1 < rest.length) {
+        const pat = rest[i + 1]!;
+        if (!pat || pat.startsWith('-') || !SAFE_TEST_NAME_PATTERN_RE.test(pat)) {
+          return {
+            applicable: true,
+            matched: false,
+            reasonCode: 'DISALLOWED_FLAG',
+            reason: 'Invalid python unittest -k pattern.'
+          };
+        }
+        safeRest.push(arg, pat);
+        i++;
+        continue;
+      }
+      if (arg.startsWith('-')) {
+        return {
+          applicable: true,
+          matched: false,
+          reasonCode: 'DISALLOWED_FLAG',
+          reason: `Disallowed python unittest flag "${sanitizeTokenForDiag(arg)}".`
+        };
+      }
+      const isFile = verifyInRepoNonSymlinkTestFile(projectRoot, canonicalRoot, arg);
+      const isDotted = !isFile && resolvePythonUnittestDottedTestFile(projectRoot, canonicalRoot, arg) !== null;
+      if (!isFile && !isDotted) {
+        return {
+          applicable: true,
+          matched: false,
+          reasonCode: 'INVALID_TEST_TARGET',
+          reason: `Target "${sanitizeTokenForDiag(arg)}" is not a verified in-repo Python test file or module.`
+        };
+      }
+      safeRest.push(
+        isFile ? path.posix.normalize(toPosixPath(arg).replace(/\\/g, '/')).replace(/^\.\//, '') : arg
+      );
+      targetCount++;
+    }
+    if (targetCount === 0) {
+      return {
+        applicable: true,
+        matched: false,
+        reasonCode: 'MISSING_FILTER_TARGET',
+        reason: 'python unittest specialization requires at least one verified test target.'
+      };
+    }
   }
   const bare = scopedTokens[0]!.toLowerCase().replace(/\.exe$/, '');
   const exe = resolveSystemExecutableOutsideRepo(bare, projectRoot);

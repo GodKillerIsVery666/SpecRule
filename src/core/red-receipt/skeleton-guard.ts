@@ -15,6 +15,7 @@ import {
   IMPORT_LINE_RE,
   maskCommentsPreservingOffsets
 } from './import-lexer.js';
+import { findSafePythonAdditiveDecoratorStart } from './python-decorators.js';
 import type { TestBlockSnapshot, TopLevelShadowEntry } from './types.js';
 
 export { DISALLOWED_HELPER_BODY_RE };
@@ -176,11 +177,46 @@ export function computeOutsideSkeleton(
   const masked = maskCommentsPreservingOffsets(text, style);
   const spans = locateLiveTestBlockSpans(text).sort((a, b) => a.start - b.start);
 
+  let pyRawLines: string[] | null = null;
+  let pyMaskedLines: string[] | null = null;
+  let pyLineOffsets: number[] | null = null;
+  if (style === 'python' && options.ignoreNewSafeImports) {
+    pyRawLines = text.split('\n');
+    pyMaskedLines = masked.split('\n');
+    pyLineOffsets = [];
+    let off = 0;
+    for (const l of pyMaskedLines) {
+      pyLineOffsets.push(off);
+      off += l.length + 1;
+    }
+  }
+
   let rebuilt = '';
   let cursor = 0;
   for (const sp of spans) {
     if (sp.start < cursor) continue;
-    rebuilt += masked.slice(cursor, sp.start);
+    let effectiveStart = sp.start;
+    if (
+      sp.blockKind === 'python' &&
+      !redBlockIds.has(sp.id) &&
+      pyRawLines &&
+      pyMaskedLines &&
+      pyLineOffsets
+    ) {
+      const defLineIdx = pyLineOffsets.indexOf(sp.start);
+      if (defLineIdx > 0) {
+        const decStart = findSafePythonAdditiveDecoratorStart(
+          pyMaskedLines,
+          pyRawLines,
+          pyLineOffsets,
+          defLineIdx
+        );
+        if (decStart >= cursor && decStart < sp.start) {
+          effectiveStart = decStart;
+        }
+      }
+    }
+    rebuilt += masked.slice(cursor, effectiveStart);
     let end = sp.end;
     // Consume optional immediately following semicolon so adding/removing a new test block leaves identical syntax
     while (end < masked.length && (masked[end] === ' ' || masked[end] === '\t')) end++;
@@ -223,12 +259,17 @@ export function computeOutsideSkeleton(
           : splitTopLevelStatements(noSemi).length === 1;
       if (isSingleStatement && !options.ignoreNewSafeImports.origImports.has(noSemi)) {
         const isDangerousJvmImport = /\bjava\.lang\.(?:System|Runtime|ProcessBuilder)\b/.test(noSemi);
+        const isDangerousPyImport =
+          style === 'python' &&
+          /^(?:from\s+(?:builtins|inspect|operator|ctypes|importlib|sys|gc|runpy|marshal)\b|import\s+(?:[^#\n]*,\s*)?(?:builtins|inspect|operator|ctypes|importlib|sys|gc|runpy|marshal)\b)/.test(
+            noSemi
+          );
         const meta = extractImportMetadata(line);
         const collides = meta.importedIdentifiers.some((id) =>
           options.ignoreNewSafeImports!.protectedIds.has(id)
         );
-        if (!isDangerousJvmImport && !collides) {
-          continue; // Allow benign additive new imports that do not shadow RED bindings or import JVM exit hooks
+        if (!isDangerousJvmImport && !isDangerousPyImport && !collides) {
+          continue; // Allow benign additive new imports that do not shadow RED bindings or import exit/reflection hooks
         }
       }
     }

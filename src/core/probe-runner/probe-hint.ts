@@ -3,6 +3,7 @@ import path from 'node:path';
 import { getChangeDir, toPosixPath } from '../paths.js';
 import { extractScenarioIdsFromMarkdown } from '../traceability.js';
 import { listDeltaSpecCapabilities } from '../validator.js';
+import { resolvePythonImportSpec } from './python-paths.js';
 import { detectProjectProbeLang, probeFileHint } from './static-audit.js';
 import { PROBES_DIR_NAME } from './types.js';
 
@@ -114,8 +115,11 @@ function buildImportHint(
   if (stack === 'py') {
     const pyTargets = prioritizeSrcTargets(allTargets.filter((t) => /\.py$/i.test(t))).slice(0, 2);
     if (pyTargets.length > 0) {
-      const dotted = pyTargets[0]!.replace(/\.py$/i, '').replace(/\//g, '.');
-      return `import prod target directly via \`from ${dotted} import ...\` (unittest.TestCase)`;
+      const resolved = resolvePythonImportSpec(projectRoot, pyTargets[0]!);
+      if (resolved) {
+        return `import prod target directly via \`from ${resolved.dottedModule} import ...\` (unittest.TestCase)`;
+      }
+      return `target production Python file(s): ${pyTargets.join(', ')} (unittest.TestCase)`;
     }
   }
   if (stack === 'rs') {

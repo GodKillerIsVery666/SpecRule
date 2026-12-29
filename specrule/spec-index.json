@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T10:59:46.203Z",
+  "updatedAt": "2026-12-29T08:55:33.565Z",
   "capabilities": {
     "probe-runners": {
       "capability": "probe-runners",
@@ -34,6 +34,7 @@
         "src/core/probe-runner/multimodule-advisor.ts",
         "src/core/probe-runner/orchestrator.ts",
         "src/core/probe-runner/probe-hint.ts",
+        "src/core/probe-runner/python-paths.ts",
         "src/core/probe-runner/receipt-store.ts",
         "src/core/probe-runner/runner-detect.ts",
         "src/core/probe-runner/rust-probe.ts",
@@ -43,6 +44,10 @@
         "src/core/red-receipt/cargo-workspace.ts",
         "src/core/red-receipt/js-python-specializers.ts",
         "src/core/red-receipt/output-classifier.ts",
+        "src/core/red-receipt/python-decorators.ts",
+        "src/core/red-receipt/python-discover.ts",
+        "src/core/red-receipt/skeleton-guard.ts",
+        "src/core/red-receipt/test-discovery.ts",
         "src/core/spec-guardrails-parser.ts",
         "src/core/spec-index/context-and-integrity.ts",
         "src/core/spec-index/helpers.ts",
@@ -60,12 +65,15 @@
         "src/core/spec-index/"
       ],
       "aliases": [
+        "crates/core/Cargo.toml",
         "packages/billing/calc.ts",
+        "services/recon-api/recon_api/journal.py",
         "src/auth-oauth/handler.ts",
         "src/auth/file-guard.mjs",
         "src/auth/login.ts",
         "src/domain-07/service.mjs",
-        "src/domain-XX/service.mjs"
+        "src/domain-XX/service.mjs",
+        "src/my_pkg/__init__.py"
       ],
       "invariants": [
         "Python `unittest` 点号白名单绝不得放行任意标准库/内置/非测试模块执行、软链或仓外路径逃逸及危险 CLI 参数注入，且纯 Java 计数与负向覆盖补齐绝不得破坏既有 8 语言单测与 `CONTRACT_TEST_SHRINK` 基线。",
@@ -73,11 +81,11 @@
         "JVM 启动器与 Maven 自动探针严禁使用 `shell: true`、严禁无授信执行仓内 `./mvnw`/`./gradlew` 或读取仓内 `.mvn/jvm.config`，所有外部二进制与 JAR 路径必须经 `fs.realpathSync.native` 校验位于系统安装根内且严格在仓库外部；多模块 POM、类名碰撞与 Surefire 0-测试通过必须 fail-closed。",
         "L1 Git 守卫零覆盖且 handoff 绝对只读",
         "STRICT 盲探针 MUST 严格绑定全树 `codeFingerprint` 与 `specHash` 且全仓仅此一套校验函数；`cargo-virtual-workspace` 建议器 MUST 严格只读且拒绝任何软链、Junction 或路径穿越。",
-        "Rust 工作区成员解析绝不得跟随软链、越出仓库边界、放行 `exclude` 排除目录或未声明假 crate，也不得被 TOML 注释与多行 `\"\"\"`/`'''` 字符串内的伪造 `[package]`/`members` 欺骗；活规范雷达精度收敛绝不得丢失精确路径、别名、目录前缀或合法语义能力域命中。"
+        "Rust 工作区成员解析绝不得跟随软链、越出仓库边界、放行 `exclude` 排除目录或未声明假 crate，也不得被 TOML 注释与多行 `\"\"\"`/`'''` 字符串内的伪造 `[package]`/`members` 欺骗；活规范雷达精度收敛绝不得丢失精确路径、别名、目录前缀或合法语义能力域命中。",
+        "Wave 9 Python 引擎修复绝不得放松标准库防遮蔽、软链防逃逸与 RED 装饰器防跳过红线: 严禁向 `PYTHONPATH` 注入全仓盲扫结果、仓外软链或含标准库撞名文件的目录；严禁吸收任何 RED 既有测试块装饰器或含 `skip`/`lambda`/`eval`/`builtins` 的装饰器；`specrule-forbid` 保持原文 fail-closed 扫描。"
       ],
       "keywords": [
         "actionable",
-        "and",
         "anti",
         "assertion",
         "assertionerror",
@@ -91,39 +99,29 @@
         "contract",
         "counting",
         "coverage",
+        "crates/core",
+        "crates/core/tests/core_tests.rs",
         "dependency",
         "detection",
         "deterministic",
+        "discover",
         "dotted",
         "error",
         "explicit",
         "extension",
         "fallback",
         "false",
-        "file",
         "filtering",
-        "for",
         "glob",
         "gradle",
-        "guards",
-        "gui",
-        "guidance",
-        "packages/billing/calc.ts",
         "probe",
         "runners",
         "src/adapters/registry.ts",
-        "src/auth-oauth/handler.ts",
-        "src/auth/file-guard.mjs",
-        "src/auth/login.ts",
         "src/commands/probe.ts",
         "src/core/lexer.ts",
         "src/core/probe-runner.ts",
         "src/core/probe-runner/orchestrator.ts",
-        "src/core/probe-runner/probe-hint.ts",
-        "src/domain-07/service.mjs",
-        "src/domain-xx/service.mjs",
-        "src/parser_test.cpp",
-        "src/test/java/authtest.java"
+        "src/core/probe-runner/probe-hint.ts"
       ],
       "contractTests": [
         {
@@ -207,6 +205,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0131-w9-python-monorepo-hardening.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v061-live-fixes.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
@@ -229,6 +232,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0131-w9-python-monorepo-hardening",
+          "summary": "V0131 W9 Python Monorepo Hardening",
+          "updatedAt": "2026-12-29T08:55:33.565Z"
+        },
+        {
           "changeId": "v0131-w1-rust-ws-and-radar-precision",
           "summary": "Fix Rust workspace glob RED/probe and living-spec radar precision",
           "updatedAt": "2026-12-28T01:40:01.708Z"
@@ -237,14 +245,9 @@
           "changeId": "v0125-crucible-hardening",
           "summary": "V0125 Crucible Hardening",
           "updatedAt": "2026-12-25T01:23:14.188Z"
-        },
-        {
-          "changeId": "split-from-spec-engine",
-          "summary": "Lossless split from spec-engine (14 req(s))",
-          "updatedAt": "2026-12-24T03:43:15.598Z"
         }
       ],
-      "updatedAt": "2026-12-28T01:40:01.708Z"
+      "updatedAt": "2026-12-29T08:55:33.565Z"
     },
     "spec-engine": {
       "capability": "spec-engine",

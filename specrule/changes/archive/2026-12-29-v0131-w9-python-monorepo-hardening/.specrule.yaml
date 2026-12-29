@@ -1,0 +1,34 @@
+id: v0131-w9-python-monorepo-hardening
+title: V0131 W9 Python Monorepo Hardening
+mode: full
+phase: archive
+createdAt: 2026-12-29T08:40:20.442Z
+updatedAt: 2026-12-29T08:55:33.562Z
+baseSha: bc32ac3bbf4cfcd1a7630a7c894b6ac5b2607501
+baseTree: 5a87f931f5e185fe01dfbb88065f104788f4131a
+verifiedAt: 2026-12-29T08:55:07.731Z
+verifiedFingerprint: 256a2116897a50a3
+verifiedArtifactsFingerprint: b5bddd5e4b4ab5d4
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-29T08:42:19.862Z
+  prodFingerprintAtRed: 455fc7f2a1a5175c
+  testFiles:
+    - tests/v0131-w9-python-monorepo-hardening.test.ts
+  failedCount: 3
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 256a2116897a50a3
+  artifactsFingerprint: b5bddd5e4b4ab5d4
+  updatedAt: 2026-12-29T08:55:30.736Z
+  notes: "Wave 9 (v120 4-model consensus + Helium R1/R2 GO closing 4H+5M+2L):
+    W9-01 Python monorepo/src probe import spec + safe PYTHONPATH &
+    PYTHONSAFEPATH=1, W9-02 pure-literal lexical Python additive decorator RED
+    conservation & dangerous Python import block, W9-03 monotonic safe unittest
+    discover -s/-t/-p specialization & test discovery alignment. 107/107 suites
+    green, 190 files max 694L (0 soft warnings), 0 cycles."
