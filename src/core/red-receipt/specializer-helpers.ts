@@ -92,7 +92,10 @@ export function resolveSystemExecutableOutsideRepo(
         if (isContainedInRoot(candidateReal, rootReal) || isContainedInRoot(candidateReal, boundaryRoot)) {
           continue;
         }
-        return candidateReal;
+        // Return `candidate` (NOT `candidateReal`) so multi-call symlink binaries such as
+        // `~/.cargo/bin/cargo -> rustup`, Python venv shims, and pyenv/asdf/mise shims preserve
+        // their exact `argv[0]` dispatch name while still enforcing external realpath containment.
+        return candidate;
       } catch {
         // Not in this PATH dir
       }

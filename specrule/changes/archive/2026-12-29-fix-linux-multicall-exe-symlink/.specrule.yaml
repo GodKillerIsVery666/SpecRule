@@ -1,0 +1,25 @@
+id: fix-linux-multicall-exe-symlink
+title: Fix Linux Multicall Exe Symlink
+mode: quick
+phase: archive
+createdAt: 2026-12-29T09:12:34.089Z
+updatedAt: 2026-12-29T09:16:08.409Z
+baseSha: 42aada7d4f3146f6fdf1b96fb2d220e171ea0660
+baseTree: a49fff28ce005d4cafbae5dec54befa7e5536770
+verifiedAt: 2026-12-29T09:16:02.882Z
+verifiedFingerprint: 84558185c78145e1
+verifiedArtifactsFingerprint: f8ac1c48c06d0ad6
+verifiedCommandsDigest: fc610049276f047e
+review:
+  stage1: skipped
+  stage2: pass
+  tier: light
+  computedTier: light
+  reviewer: host
+  degraded: true
+  fingerprint: 84558185c78145e1
+  artifactsFingerprint: f8ac1c48c06d0ad6
+  updatedAt: 2026-12-29T09:16:05.721Z
+  notes: Preserve external symlink argv[0] in resolveSystemExecutableOutsideRepo
+    for Linux/macOS multi-call binaries (cargo->rustup, python venv) while
+    enforcing candidateReal outside-repo containment.
