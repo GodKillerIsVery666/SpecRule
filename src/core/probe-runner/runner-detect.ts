@@ -8,6 +8,7 @@ import { getChangeDir, toPosixPath } from '../paths.js';
 import { terminateProcessTree } from '../process-monitor.js';
 import { buildJvmEnvStripOverlay } from '../red-receipt/jvm-launcher.js';
 import { collectPythonProbePathRoots } from './python-paths.js';
+import { assertProbeDirMatchesConfiguredCommand } from './module-mismatch.js';
 import { planRustProbeRunner } from './rust-probe.js';
 import {
   assertNoCSharpClassCollision,
@@ -254,6 +255,7 @@ export function detectProbeRunnerCommand(
       ext: string;
       targetDir: string | null;
       relTargetDir: string | null;
+      hasExplicitProbeDir: boolean;
     }> = [];
     for (const rel of compiledProbes) {
       const abs = path.join(projectRoot, ...rel.split('/'));
@@ -275,7 +277,15 @@ export function detectProbeRunnerCommand(
         ).absDir;
         relTargetDir = toPosixPath(path.relative(projectRoot, targetDir));
       }
-      mountTargets.push({ rel, abs, raw, ext, targetDir, relTargetDir });
+      mountTargets.push({
+        rel,
+        abs,
+        raw,
+        ext,
+        targetDir,
+        relTargetDir,
+        hasExplicitProbeDir: directive.present
+      });
     }
 
     // Check trust gate / runner command BEFORE writing any temporary mounted file
@@ -306,6 +316,19 @@ export function detectProbeRunnerCommand(
         'PROBE_RUNNER_REQUIRED',
         buildCompiledProbeRunnerHint(changeId, compiledProbes[0]!, projectRoot)
       );
+    }
+
+    // Reject configured Maven/Gradle/C# module scope mismatches when // specrule-probe-dir is explicit
+    if (explicitOrCfgCmd.runnerKind === 'configured') {
+      for (const item of mountTargets) {
+        if (item.hasExplicitProbeDir && item.relTargetDir) {
+          assertProbeDirMatchesConfiguredCommand(
+            explicitOrCfgCmd.command,
+            item.relTargetDir,
+            item.ext
+          );
+        }
+      }
     }
 
     // When configured/custom command explicitly invokes `dotnet test` on C# probes,
@@ -527,7 +550,14 @@ export function execCommandWithTimeout(
   timeoutMs: number,
   extraEnv?: NodeJS.ProcessEnv,
   argv?: { bin: string; args: string[] }
-): Promise<{ exitCode: number; timedOut: boolean; durationMs: number; output: string }> {
+): Promise<{
+  exitCode: number;
+  timedOut: boolean;
+  durationMs: number;
+  output: string;
+  stdout: string;
+  stderr: string;
+}> {
   const t0 = Date.now();
   return new Promise((resolve) => {
     let childEnv: NodeJS.ProcessEnv = process.env;
@@ -559,6 +589,8 @@ export function execCommandWithTimeout(
       ? spawn(argv.bin, argv.args, { ...spawnOpts, shell: false })
       : spawn(command, { ...spawnOpts, shell: true });
     let output = '';
+    let stdout = '';
+    let stderr = '';
     let settled = false;
     let timedOut = false;
 
@@ -568,17 +600,25 @@ export function execCommandWithTimeout(
       await terminateProcessTree(child.pid, 1500);
       if (!settled) {
         settled = true;
-        resolve({ exitCode: 124, timedOut: true, durationMs: Date.now() - t0, output });
+        resolve({ exitCode: 124, timedOut: true, durationMs: Date.now() - t0, output, stdout, stderr });
       }
     }, timeoutMs);
     timer.unref?.();
 
-    const onData = (c: Buffer | string) => {
-      output += typeof c === 'string' ? c : c.toString('utf8');
-      if (output.length > 128 * 1024) output = output.slice(-64 * 1024);
+    const appendBounded = (buf: string, chunk: string): string => {
+      const next = buf + chunk;
+      return next.length > 128 * 1024 ? next.slice(-64 * 1024) : next;
     };
-    child.stdout?.on('data', onData);
-    child.stderr?.on('data', onData);
+    child.stdout?.on('data', (c: Buffer | string) => {
+      const text = typeof c === 'string' ? c : c.toString('utf8');
+      stdout = appendBounded(stdout, text);
+      output = appendBounded(output, text);
+    });
+    child.stderr?.on('data', (c: Buffer | string) => {
+      const text = typeof c === 'string' ? c : c.toString('utf8');
+      stderr = appendBounded(stderr, text);
+      output = appendBounded(output, text);
+    });
     child.on('error', (err) => {
       if (settled) return;
       settled = true;
@@ -587,7 +627,9 @@ export function execCommandWithTimeout(
         exitCode: 1,
         timedOut: false,
         durationMs: Date.now() - t0,
-        output: `${output}\n${err.message}`
+        output: `${output}\n${err.message}`,
+        stdout,
+        stderr: appendBounded(stderr, `\n${err.message}`)
       });
     });
     child.on('close', (code) => {
@@ -598,7 +640,9 @@ export function execCommandWithTimeout(
         exitCode: code ?? 1,
         timedOut,
         durationMs: Date.now() - t0,
-        output
+        output,
+        stdout,
+        stderr
       });
     });
   });

@@ -1,0 +1,45 @@
+id: v0140-p0-probe-multimodule-guard
+title: 修复多模块探针假绿与Rust导出识别
+mode: full
+phase: archive
+createdAt: 2026-12-29T13:03:15.784Z
+updatedAt: 2026-12-29T13:26:10.734Z
+baseSha: 5cc3a40f794883716bbe86b6a9407b69ec4c8500
+baseTree: 2aa05c57038ed9f37788313a1249022359a8df75
+verifiedAt: 2026-12-29T13:24:06.264Z
+verifiedFingerprint: 033d6cb3256e5fa4
+verifiedArtifactsFingerprint: 2d8290e9002f4e45
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: weak
+  recordedAt: 2026-12-29T13:21:22.792Z
+  prodFingerprintAtRed: 8b83bb35fbe77ed3
+  testFiles:
+    - tests/v0140-p0-probe-multimodule-guard.test.ts
+  failedCount: 1
+probe:
+  probeHash: fd5e9db392dfdd21
+  codeFingerprint: 033d6cb3256e5fa4
+  specHash: baede891401bd46e
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 3140
+  attempts: 1
+  updatedAt: 2026-12-29T13:25:33.940Z
+  probeFiles:
+    - specrule/changes/v0140-p0-probe-multimodule-guard/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0140-p0-probe-multimodule-guard/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 033d6cb3256e5fa4
+  artifactsFingerprint: 2d8290e9002f4e45
+  updatedAt: 2026-12-29T13:26:06.095Z
+  notes: Helium R1/R2 red-team GO and independent blind probe 4 cases / 12
+    assertions PASS

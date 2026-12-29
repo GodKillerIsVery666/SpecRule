@@ -23,6 +23,7 @@ import {
 import { cleanupMountedArtifacts, resolveContainedProbeTargetDir } from './mount-helpers.js';
 import { listProbeFiles } from './receipt-store.js';
 import { detectProbeRunnerCommand, execCommandWithTimeout } from './runner-detect.js';
+import { verifyCargoProbeExecution } from './rust-probe.js';
 import { assertProbeStackMatchesRepo, staticAuditProbeFiles } from './static-audit.js';
 import {
   MAX_PROBE_ATTEMPTS,
@@ -81,10 +82,18 @@ export async function runChangeProbes(
     isMavenNative,
     isGradleNative,
     isGradleStdoutGuard,
-    gradleExpectedFqns
+    gradleExpectedFqns,
+    rustExpectedStems
   } = runnerPlan;
 
-  let runResult: { exitCode: number; timedOut: boolean; durationMs: number; output: string };
+  let runResult: {
+    exitCode: number;
+    timedOut: boolean;
+    durationMs: number;
+    output: string;
+    stdout?: string;
+    stderr?: string;
+  };
   try {
     runResult = await execCommandWithTimeout(
       command,
@@ -138,6 +147,20 @@ export async function runChangeProbes(
         ...runResult,
         exitCode: 5,
         output: `${runResult.output}\nPROBE_INVALID: ${gradleStdCheck.reason}`
+      };
+    }
+  }
+  if (rustExpectedStems && rustExpectedStems.length > 0 && runResult.exitCode === 0) {
+    const cargoCheck = verifyCargoProbeExecution(
+      runResult.output,
+      rustExpectedStems,
+      runResult.stderr
+    );
+    if (!cargoCheck.ok) {
+      runResult = {
+        ...runResult,
+        exitCode: 5,
+        output: `${runResult.output}\nPROBE_INVALID: ${cargoCheck.reason}`
       };
     }
   }

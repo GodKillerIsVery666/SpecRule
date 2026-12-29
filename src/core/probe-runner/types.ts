@@ -62,4 +62,5 @@ export interface ProbeRunnerPlan {
   isGradleNative?: boolean;
   isGradleStdoutGuard?: boolean;
   gradleExpectedFqns?: string[];
+  rustExpectedStems?: string[];
 }
