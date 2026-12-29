@@ -1,7 +1,211 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-29T09:05:53.922Z",
+  "updatedAt": "2026-12-29T09:42:02.034Z",
   "capabilities": {
+    "governance-hardening": {
+      "capability": "governance-hardening",
+      "specPath": "specrule/specs/governance-hardening/spec.md",
+      "paths": [],
+      "dirPrefixes": [],
+      "aliases": [],
+      "invariants": [
+        "`specrule mcp` 绝不暴露 `specrule_probe` 工具或绕过参数；关键词去噪不得误杀有效领域词或改变 `aliases` 既有重命名追溯语义。",
+        "只读 Store 缓存严禁跟进软链/Junction 或静默接受篡改内容；无损拆分严禁静默丢弃任何不变量、契约注释或围栏代码块正文。",
+        "去注释风险分级遇截断块注释/未闭合字符串必须 fail-closed 保留原文；雷达、合并器、工作树与探针审计严禁跟进仓外软链或静默放行空断言/语义非法配置。",
+        "治理证据保护、复审防绕过与工作树安全不变量: 任何 `handoff --out` / `--temp` 写入严禁覆盖 `specrule/specs/`、`specrule/changes/`、`specrule/spec-index.json` 或钩子目录，且不得将未清洗的 ANSI 控制序列注入交接上下文。"
+      ],
+      "keywords": [
+        "bug",
+        "bullet",
+        "closed",
+        "commonmark",
+        "contracts",
+        "doctor",
+        "fail",
+        "fix",
+        "git",
+        "governance",
+        "hardening",
+        "hunk",
+        "junction",
+        "low",
+        "macos",
+        "manifest",
+        "markdown",
+        "mcp",
+        "packages/app/.probes/",
+        "packages/app/.probes/__sr_probe_leak.test.mjs",
+        "preamble",
+        "probes",
+        "rust",
+        "sha",
+        "specrule",
+        "sql",
+        "src/auth",
+        "src/auth/login.ts",
+        "src/billing/refund.ts",
+        "src/discount.mjs",
+        "src/discounts/calc.mjs",
+        "src/promo-engine.mjs",
+        "src/reports/export.mjs",
+        "store",
+        "不变量",
+        "不可自愈终态交接协议",
+        "交接输出边界",
+        "列表缩进护栏保活",
+        "剥离列表临时契约与跨平台护栏去重",
+        "围栏注释与精确正则空白",
+        "增量合并器无损去重围栏不变量",
+        "复审快照防软链隐身与跨行高危注入阻断",
+        "大小写加固",
+        "完整接通",
+        "工作树写集规范化",
+        "工作树联接逃逸与分离头数据保护",
+        "托管块与更新命令安全加固",
+        "护栏全局迁移单调性与跨平台大小写作用域一致"
+      ],
+      "contractTests": [
+        {
+          "file": "tests/probe-v0131-w4-security-split-stores-hardening-adversarial.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-w2-crucible-fixes.test.ts",
+          "baselineTestCount": 6,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-w4-security-split-stores.test.ts",
+          "baselineTestCount": 8,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-w5-risk-radar-merger-worktree-audit.test.ts",
+          "baselineTestCount": 8,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-w6-handoff-snapshot-worktree-update.test.ts",
+          "baselineTestCount": 11,
+          "counterVersion": 2
+        }
+      ],
+      "recentDecisions": [
+        {
+          "changeId": "split-from-spec-governance",
+          "summary": "Lossless split from spec-governance (18 req(s))",
+          "updatedAt": "2026-12-29T09:42:02.034Z"
+        }
+      ],
+      "updatedAt": "2026-12-29T09:42:02.034Z"
+    },
+    "mcp-and-radar": {
+      "capability": "mcp-and-radar",
+      "specPath": "specrule/specs/mcp-and-radar/spec.md",
+      "paths": [
+        "src/index.ts"
+      ],
+      "dirPrefixes": [],
+      "aliases": [],
+      "invariants": [
+        "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。",
+        "活规范雷达按护栏作用域命中只读共享库或全局 `specrule-forbid` 时，绝不得向未命中且非生产文件泄漏无关护栏，且只读外部共享库绝不得触发误报 `UNCOVERED_SPEC_REQUIREMENT`；MCP 诊断展开绝不得越过脱敏边界或误把用户测试输出中的大写标识符当作 SpecRule 错误码。",
+        "`buildEffectiveEntries` 绝不得仅凭 `fs.existsSync` 放行软链、目录联接（junction）、隐藏目录或穿越键对应的陈旧 `spec-index.json` 缓存条目；MCP 脱敏器绝不得在 `Bearer` Base64 token 后残留 `=` 填充或在 `failedCmd.label` 中泄漏 ANSI/路径/凭据。",
+        "零误杀、零安全降级与长程大仓稳定性不变量: 正则字面量跳过、多语言探针按栈分流、批量 `git cat-file`、活跃域优先注入、共享目录 `dirPrefixes` 精确消歧与 `--ignore-cr-at-eol` 均 MUST NOT 放行任何真实高危代码、违例护栏、未授权同栈命令或缺失的红灯断言。",
+        "Wave 8 精准度与交互修补不得削弱既有安全门禁与公开契约: 绝不得因 Monorepo 去噪漏检真实跨域契约引用、符号引用或护栏作用域；绝不得因基线测试垫片放行引入多重集重复声明或篡改收据白名单绕过；绝不得擅自翻转 `specrule_new` 的 `noTasks` 默认契约。"
+      ],
+      "keywords": [
+        "actionable",
+        "apps/web/main.ts",
+        "assert",
+        "aware",
+        "bearer",
+        "block",
+        "body",
+        "bytecode",
+        "classification",
+        "clean",
+        "command",
+        "comment",
+        "compiled",
+        "complete",
+        "concise",
+        "config",
+        "counting",
+        "crlf",
+        "cwd",
+        "diagnostics",
+        "effective",
+        "error",
+        "exclusion",
+        "gate",
+        "guardrail",
+        "incomplete",
+        "indented",
+        "inline",
+        "label",
+        "leading",
+        "living",
+        "loading",
+        "mcp",
+        "message",
+        "monorepo",
+        "packages/admin-api/src/",
+        "packages/admin-api/src/auth.ts",
+        "packages/admin-api/src/reporting.ts",
+        "packages/alpha/src/index.mjs",
+        "packages/auth/src/index.ts",
+        "padding",
+        "post",
+        "print",
+        "probecommand",
+        "radar",
+        "src/__pycache__/calc.cpython-314.pyc",
+        "src/calc.py",
+        "src/index.ts"
+      ],
+      "contractTests": [
+        {
+          "file": "tests/v0130-c1-crucible-battle-fixes.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0130-mcp-server.test.ts",
+          "baselineTestCount": 8,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0130-round2-crucible-fixes.test.ts",
+          "baselineTestCount": 7,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-p2-hardening.test.ts",
+          "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-w7-longrun-perf-precision-polyglot.test.ts",
+          "baselineTestCount": 9,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0131-w8-longrun-ux-precision.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        }
+      ],
+      "recentDecisions": [
+        {
+          "changeId": "split-from-spec-engine",
+          "summary": "Lossless split from spec-engine (18 req(s))",
+          "updatedAt": "2026-12-29T09:42:01.161Z"
+        }
+      ],
+      "updatedAt": "2026-12-29T09:42:01.161Z"
+    },
     "probe-runners": {
       "capability": "probe-runners",
       "specPath": "specrule/specs/probe-runners/spec.md",
@@ -369,7 +573,6 @@
         "src/core/validator/conflicts.ts",
         "src/core/validator/metadata.ts",
         "src/i18n/index.ts",
-        "src/index.ts",
         "src/types.ts",
         "vitest.config.ts"
       ],
@@ -433,52 +636,48 @@
         "`specrule doctor --fix` MUST 严格限定白名单范围（仅托管适配器/Hook/排除块同步与保留既有 `contractTests` 基线的 `spec-index.json` 重建），严禁修改业务源码、`tests/`、`.gitignore`（`--local` 下严禁修改任何 Git 已跟踪文件）、竞争计划目录或活跃变更，且绝不绕过任何验证门禁或掩盖剩余 `fail` 退出码。",
         "always() 绝不弱化人工取消与真实失败防线",
         "Lossless Living-Spec Split Conservation and Zero-Regression Post-Compaction Enforcement",
-        "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。",
-        "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。",
-        "活规范雷达按护栏作用域命中只读共享库或全局 `specrule-forbid` 时，绝不得向未命中且非生产文件泄漏无关护栏，且只读外部共享库绝不得触发误报 `UNCOVERED_SPEC_REQUIREMENT`；MCP 诊断展开绝不得越过脱敏边界或误把用户测试输出中的大写标识符当作 SpecRule 错误码。",
-        "`buildEffectiveEntries` 绝不得仅凭 `fs.existsSync` 放行软链、目录联接（junction）、隐藏目录或穿越键对应的陈旧 `spec-index.json` 缓存条目；MCP 脱敏器绝不得在 `Bearer` Base64 token 后残留 `=` 填充或在 `failedCmd.label` 中泄漏 ANSI/路径/凭据。",
-        "零误杀、零安全降级与长程大仓稳定性不变量: 正则字面量跳过、多语言探针按栈分流、批量 `git cat-file`、活跃域优先注入、共享目录 `dirPrefixes` 精确消歧与 `--ignore-cr-at-eol` 均 MUST NOT 放行任何真实高危代码、违例护栏、未授权同栈命令或缺失的红灯断言。",
-        "Wave 8 精准度与交互修补不得削弱既有安全门禁与公开契约: 绝不得因 Monorepo 去噪漏检真实跨域契约引用、符号引用或护栏作用域；绝不得因基线测试垫片放行引入多重集重复声明或篡改收据白名单绕过；绝不得擅自翻转 `specrule_new` 的 `noTasks` 默认契约。"
+        "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。"
       ],
       "keywords": [
         "actionable",
         "active",
         "adapter",
         "aligned",
-        "apps/web/main.ts",
         "artifacts",
-        "assert",
-        "aware",
-        "bearer",
         "bilingual",
-        "block",
-        "body",
         "bounded",
-        "bytecode",
         "capability",
         "cards",
         "change",
         "classification",
-        "clean",
         "closure",
         "command",
-        "comment",
-        "compiled",
-        "complete",
-        "concise",
-        "config",
         "continuity",
-        "counting",
-        "crlf",
+        "deep",
+        "deferrals",
+        "delta",
+        "destructive",
+        "deterministic",
+        "diagnostics",
+        "dual",
+        "duplicate",
+        "effect",
         "engine",
-        "packages/admin-api/src/",
-        "packages/admin-api/src/auth.ts",
-        "packages/admin-api/src/reporting.ts",
-        "packages/alpha/src/index.mjs",
-        "packages/auth/src/index.ts",
-        "src/__pycache__/calc.cpython-314.pyc",
+        "escalation",
+        "escape",
+        "facade",
+        "fast",
+        "fingerprinting",
+        "finish",
+        "first",
+        "follow",
+        "full",
+        "gate",
+        "gates",
+        "guard",
+        "hard",
+        "hygiene",
         "src/cache/tokencache.ts",
-        "src/calc.py",
         "src/core/delta-merger.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
@@ -487,7 +686,6 @@
         "src/core/traceability.ts",
         "src/core/validator.ts",
         "src/ext-link",
-        "src/index.ts",
         "src/utils/tokenizer.ts"
       ],
       "contractTests": [
@@ -509,36 +707,6 @@
         {
           "file": "tests/v0125-crucible-hardening.test.ts",
           "baselineTestCount": 9,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0130-c1-crucible-battle-fixes.test.ts",
-          "baselineTestCount": 5,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0130-mcp-server.test.ts",
-          "baselineTestCount": 8,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0130-round2-crucible-fixes.test.ts",
-          "baselineTestCount": 7,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0131-p2-hardening.test.ts",
-          "baselineTestCount": 3,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0131-w7-longrun-perf-precision-polyglot.test.ts",
-          "baselineTestCount": 9,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0131-w8-longrun-ux-precision.test.ts",
-          "baselineTestCount": 5,
           "counterVersion": 2
         },
         {
@@ -599,7 +767,7 @@
           "updatedAt": "2026-12-28T01:25:27.999Z"
         }
       ],
-      "updatedAt": "2026-12-28T10:59:46.203Z"
+      "updatedAt": "2026-12-29T09:42:01.161Z"
     },
     "spec-governance": {
       "capability": "spec-governance",
@@ -748,11 +916,7 @@
         "No Real macOS Test Failure May Ever Bypass Publish Gate",
         "No baseline guardrail migration or malformed `workflow.riskGlobs` configuration may ever silently weaken enforcement or downgrade a `strict` risk boundary to `light`, and no `--plan` path may escape the repository root.",
         "Splitting slow soak tests into `test:heavy` MUST NEVER drop any test file from CI/Release execution or shrink any bound `contractTests` baseline, and `readStdinBounded` MUST NEVER busy-spin indefinitely on `EAGAIN`.",
-        "Unwrapping `npm test` or memoizing fingerprint directory prefixes MUST NEVER relax symlink/boundary containment or allow shell execution, and bare source files MUST NEVER be recorded as `weak` RED receipts even when `--trust` is passed.",
-        "`specrule mcp` 绝不暴露 `specrule_probe` 工具或绕过参数；关键词去噪不得误杀有效领域词或改变 `aliases` 既有重命名追溯语义。",
-        "只读 Store 缓存严禁跟进软链/Junction 或静默接受篡改内容；无损拆分严禁静默丢弃任何不变量、契约注释或围栏代码块正文。",
-        "去注释风险分级遇截断块注释/未闭合字符串必须 fail-closed 保留原文；雷达、合并器、工作树与探针审计严禁跟进仓外软链或静默放行空断言/语义非法配置。",
-        "治理证据保护、复审防绕过与工作树安全不变量: 任何 `handoff --out` / `--temp` 写入严禁覆盖 `specrule/specs/`、`specrule/changes/`、`specrule/spec-index.json` 或钩子目录，且不得将未清洗的 ANSI 控制序列注入交接上下文。"
+        "Unwrapping `npm test` or memoizing fingerprint directory prefixes MUST NEVER relax symlink/boundary containment or allow shell execution, and bare source files MUST NEVER be recorded as `weak` RED receipts even when `--trust` is passed."
       ],
       "keywords": [
         "acquisition",
@@ -769,23 +933,27 @@
         "blocks",
         "boundaries",
         "bounded",
-        "bug",
-        "bullet",
+        "busy",
+        "call",
+        "capability",
+        "cargo",
+        "check",
+        "cli",
+        "closed",
+        "closure",
         "cmd/server/main.go",
+        "codebase",
+        "cold",
+        "command",
         "governance",
         "packages/api",
-        "packages/app/.probes/",
-        "packages/app/.probes/__sr_probe_leak.test.mjs",
         "packages/billing/src/",
         "packages/other/",
         "packages/sub/.probes/x",
         "src/adapters/installer.ts",
         "src/adapters/registry.ts",
         "src/app.py",
-        "src/auth",
         "src/auth/",
-        "src/auth/login.ts",
-        "src/billing/refund.ts",
         "src/commands/finish.ts",
         "src/commands/review.ts",
         "src/commands/verify.ts",
@@ -796,12 +964,8 @@
         "src/core/spec-index.ts",
         "src/core/spec-split/validator.ts",
         "src/core/validator.ts",
-        "src/discount.mjs",
-        "src/discounts/calc.mjs",
         "src/ok.ts",
         "src/other/foo.mjs",
-        "src/promo-engine.mjs",
-        "src/reports/export.mjs",
         "src/users/export.mjs"
       ],
       "contractTests": [
@@ -812,11 +976,6 @@
         },
         {
           "file": "tests/probe-v0122-cross-battle-fixes-v0122_blind_audit.test.ts",
-          "baselineTestCount": 4,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/probe-v0131-w4-security-split-stores-hardening-adversarial.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
         },
@@ -906,26 +1065,6 @@
           "counterVersion": 2
         },
         {
-          "file": "tests/v0131-w2-crucible-fixes.test.ts",
-          "baselineTestCount": 6,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0131-w4-security-split-stores.test.ts",
-          "baselineTestCount": 8,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0131-w5-risk-radar-merger-worktree-audit.test.ts",
-          "baselineTestCount": 8,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0131-w6-handoff-snapshot-worktree-update.test.ts",
-          "baselineTestCount": 11,
-          "counterVersion": 2
-        },
-        {
           "file": "tests/v064-hardening.test.ts",
           "baselineTestCount": 6,
           "counterVersion": 2
@@ -973,7 +1112,7 @@
           "updatedAt": "2026-12-28T04:27:05.148Z"
         }
       ],
-      "updatedAt": "2026-12-28T08:26:54.201Z"
+      "updatedAt": "2026-12-29T09:42:02.034Z"
     },
     "tdd-verification": {
       "capability": "tdd-verification",
