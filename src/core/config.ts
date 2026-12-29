@@ -11,6 +11,7 @@ import type {
   VerificationConfig,
   WorkflowMode
 } from '../types.js';
+import { writeFileAtomically } from './atomic-fs.js';
 import { getConfigPath } from './paths.js';
 import { assertSafeProjectPath } from './safe-path.js';
 
@@ -426,15 +427,11 @@ export interface ConfigLoadResult {
   configWarnings: string[];
 }
 
-export function loadConfigSafe(projectRoot: string): ConfigLoadResult {
-  const filePath = getConfigPath(projectRoot);
-  if (!fs.existsSync(filePath)) {
-    return { config: createDefaultConfig(), parseError: null, configErrors: [], configWarnings: [] };
-  }
-  const raw = fs.readFileSync(filePath, 'utf8');
+export function parseConfigYamlText(raw: string): ConfigLoadResult {
+  const cleanRaw = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
   let rawParsed: unknown;
   try {
-    rawParsed = YAML.parse(raw);
+    rawParsed = YAML.parse(cleanRaw);
   } catch (err) {
     return {
       config: createDefaultConfig(),
@@ -506,6 +503,15 @@ export function loadConfigSafe(projectRoot: string): ConfigLoadResult {
   };
 }
 
+export function loadConfigSafe(projectRoot: string): ConfigLoadResult {
+  const filePath = getConfigPath(projectRoot);
+  if (!fs.existsSync(filePath)) {
+    return { config: createDefaultConfig(), parseError: null, configErrors: [], configWarnings: [] };
+  }
+  const raw = fs.readFileSync(filePath, 'utf8');
+  return parseConfigYamlText(raw);
+}
+
 export function loadConfig(projectRoot: string): SpecRuleConfig {
   return loadConfigSafe(projectRoot).config;
 }
@@ -525,7 +531,7 @@ export function saveConfig(projectRoot: string, config: SpecRuleConfig): string 
     ''
   ].join('\n');
   const body = YAML.stringify(config, { indent: 2 });
-  fs.writeFileSync(filePath, `${header}${body}`, 'utf8');
+  writeFileAtomically(filePath, `${header}${body}`);
   return filePath;
 }
 

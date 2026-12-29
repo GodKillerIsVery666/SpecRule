@@ -29,7 +29,19 @@ export interface MultiModuleManualProbeAdvice {
 const MAX_MANIFEST_BYTES = 512 * 1024;
 const MAX_CANDIDATES = 8;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_@+][A-Za-z0-9._@+-]*$/;
-const FORBIDDEN_SEGMENTS = new Set(['.git', 'specrule', 'node_modules', 'dist', 'build', 'target', 'bin', 'obj']);
+export const FORBIDDEN_MODULE_SEGMENTS = new Set([
+  '.git',
+  '.probes',
+  'specrule',
+  'node_modules',
+  'dist',
+  'build',
+  'target',
+  'bin',
+  'obj'
+]);
+export const WIN_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const FORBIDDEN_SEGMENTS = FORBIDDEN_MODULE_SEGMENTS;
 const SCAN_SKIP_DIRS = new Set([
   '.git',
   'node_modules',
@@ -120,7 +132,8 @@ function sanitizeSafeRelModulePath(projectRoot: string, rawPath: string): string
       seg.startsWith('-') ||
       /[. ]$/.test(seg) ||
       !SAFE_SEGMENT_RE.test(seg) ||
-      FORBIDDEN_SEGMENTS.has(seg.toLowerCase())
+      FORBIDDEN_SEGMENTS.has(seg.toLowerCase()) ||
+      WIN_RESERVED_DEVICE_RE.test(seg)
     ) {
       return null;
     }
@@ -301,10 +314,16 @@ function detectGradleMultiProject(projectRoot: string): MultiModuleManualProbeAd
   }
   if (subprojects.length === 0) return null;
 
-  const hasWrapper =
-    fs.existsSync(path.join(projectRoot, 'gradlew')) ||
-    fs.existsSync(path.join(projectRoot, 'gradlew.bat'));
-  const runner = hasWrapper ? './gradlew' : 'gradle';
+  const hasPosixWrapper = fs.existsSync(path.join(projectRoot, 'gradlew'));
+  const hasWinWrapper = fs.existsSync(path.join(projectRoot, 'gradlew.bat'));
+  const runner =
+    process.platform === 'win32' && hasWinWrapper
+      ? 'gradlew.bat'
+      : hasPosixWrapper
+        ? './gradlew'
+        : hasWinWrapper
+          ? 'gradlew.bat'
+          : 'gradle';
 
   const candidates: MultiModuleCandidate[] = subprojects
     .slice(0, MAX_CANDIDATES)
@@ -518,5 +537,5 @@ export function formatMultiModuleAdviceBlock(advice: MultiModuleManualProbeAdvic
   return `  Detected: ${advice.summary}\n${advice.yamlSnippet
     .split('\n')
     .map((line) => `    ${line}`)
-    .join('\n')}`;
+    .join('\n')}\n  Quick setup: run \`specrule doctor --setup-probe\` to configure interactively.`;
 }

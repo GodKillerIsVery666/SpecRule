@@ -1,13 +1,21 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-29T09:42:02.034Z",
+  "updatedAt": "2026-12-29T10:11:06.497Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
       "specPath": "specrule/specs/governance-hardening/spec.md",
       "paths": [],
       "dirPrefixes": [],
-      "aliases": [],
+      "aliases": [
+        "src/auth/login.ts",
+        "src/billing/refund.ts",
+        "src/discount.mjs",
+        "src/discounts/calc.mjs",
+        "src/promo-engine.mjs",
+        "src/reports/export.mjs",
+        "src/x/../auth/login.ts"
+      ],
       "invariants": [
         "`specrule mcp` 绝不暴露 `specrule_probe` 工具或绕过参数；关键词去噪不得误杀有效领域词或改变 `aliases` 既有重命名追溯语义。",
         "只读 Store 缓存严禁跟进软链/Junction 或静默接受篡改内容；无损拆分严禁静默丢弃任何不变量、契约注释或围栏代码块正文。",
@@ -107,7 +115,14 @@
         "src/index.ts"
       ],
       "dirPrefixes": [],
-      "aliases": [],
+      "aliases": [
+        "apps/web/main.ts",
+        "packages/admin-api/src/auth.ts",
+        "packages/admin-api/src/reporting.ts",
+        "packages/alpha/src/index.mjs",
+        "packages/auth/src/index.ts",
+        "src/calc.py"
+      ],
       "invariants": [
         "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。",
         "活规范雷达按护栏作用域命中只读共享库或全局 `specrule-forbid` 时，绝不得向未命中且非生产文件泄漏无关护栏，且只读外部共享库绝不得触发误报 `UNCOVERED_SPEC_REQUIREMENT`；MCP 诊断展开绝不得越过脱敏边界或误把用户测试输出中的大写标识符当作 SpecRule 错误码。",
@@ -211,13 +226,20 @@
       "specPath": "specrule/specs/probe-runners/spec.md",
       "paths": [
         "src/adapters/registry.ts",
+        "src/cli.ts",
+        "src/commands/doctor-health.ts",
+        "src/commands/doctor-probe-setup-yaml.ts",
+        "src/commands/doctor-probe-setup.ts",
+        "src/commands/doctor.ts",
         "src/commands/finish/orchestrator.ts",
         "src/commands/finish/strict-and-archive.ts",
+        "src/commands/init.ts",
         "src/commands/probe.ts",
         "src/commands/sync.ts",
         "src/commands/verify/green-phase.ts",
         "src/core/change-manager/archive-sync.ts",
         "src/core/change-manager/review-record.ts",
+        "src/core/config.ts",
         "src/core/delta-merger.ts",
         "src/core/git-guard.ts",
         "src/core/lexer-helpers.ts",
@@ -286,7 +308,8 @@
         "L1 Git 守卫零覆盖且 handoff 绝对只读",
         "STRICT 盲探针 MUST 严格绑定全树 `codeFingerprint` 与 `specHash` 且全仓仅此一套校验函数；`cargo-virtual-workspace` 建议器 MUST 严格只读且拒绝任何软链、Junction 或路径穿越。",
         "Rust 工作区成员解析绝不得跟随软链、越出仓库边界、放行 `exclude` 排除目录或未声明假 crate，也不得被 TOML 注释与多行 `\"\"\"`/`'''` 字符串内的伪造 `[package]`/`members` 欺骗；活规范雷达精度收敛绝不得丢失精确路径、别名、目录前缀或合法语义能力域命中。",
-        "Wave 9 Python 引擎修复绝不得放松标准库防遮蔽、软链防逃逸与 RED 装饰器防跳过红线: 严禁向 `PYTHONPATH` 注入全仓盲扫结果、仓外软链或含标准库撞名文件的目录；严禁吸收任何 RED 既有测试块装饰器或含 `skip`/`lambda`/`eval`/`builtins` 的装饰器；`specrule-forbid` 保持原文 fail-closed 扫描。"
+        "Wave 9 Python 引擎修复绝不得放松标准库防遮蔽、软链防逃逸与 RED 装饰器防跳过红线: 严禁向 `PYTHONPATH` 注入全仓盲扫结果、仓外软链或含标准库撞名文件的目录；严禁吸收任何 RED 既有测试块装饰器或含 `skip`/`lambda`/`eval`/`builtins` 的装饰器；`specrule-forbid` 保持原文 fail-closed 扫描。",
+        "多模块探针配置向导绝不得在非交互/`--yes`/`--module` 路径下静默猜选模块或自动授信命令，绝不得破坏既有 `specrule/config.yaml` 注释、跟随软链或覆盖既有受信任验证命令集，且不得增加顶层 CLI 子命令数量。"
       ],
       "keywords": [
         "actionable",
@@ -317,8 +340,6 @@
         "fallback",
         "false",
         "filtering",
-        "glob",
-        "gradle",
         "packages/billing/calc.ts",
         "probe",
         "runners",
@@ -327,6 +348,8 @@
         "src/auth-oauth/handler.ts",
         "src/auth/file-guard.mjs",
         "src/auth/login.ts",
+        "src/cli.ts",
+        "src/commands/doctor-probe-setup.ts",
         "src/commands/probe.ts",
         "src/core/lexer.ts",
         "src/core/probe-runner.ts",
@@ -425,6 +448,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0140-multimodule-probe-wizard.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v061-live-fixes.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
@@ -447,6 +475,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-multimodule-probe-wizard",
+          "summary": "企业多模块交互式探针配置向导",
+          "updatedAt": "2026-12-29T10:10:38.249Z"
+        },
+        {
           "changeId": "v0131-w9-python-monorepo-hardening",
           "summary": "V0131 W9 Python Monorepo Hardening",
           "updatedAt": "2026-12-29T08:55:33.565Z"
@@ -455,14 +488,9 @@
           "changeId": "v0131-w1-rust-ws-and-radar-precision",
           "summary": "Fix Rust workspace glob RED/probe and living-spec radar precision",
           "updatedAt": "2026-12-28T01:40:01.708Z"
-        },
-        {
-          "changeId": "v0125-crucible-hardening",
-          "summary": "V0125 Crucible Hardening",
-          "updatedAt": "2026-12-25T01:23:14.188Z"
         }
       ],
-      "updatedAt": "2026-12-29T08:55:33.565Z"
+      "updatedAt": "2026-12-29T10:10:38.249Z"
     },
     "spec-engine": {
       "capability": "spec-engine",

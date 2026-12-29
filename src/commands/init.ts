@@ -18,6 +18,7 @@ import {
 import {
   getArchiveDir,
   getChangesDir,
+  getConfigPath,
   getLivingSpecsDir,
   getProjectDocPath,
   getSpecRuleRoot
@@ -25,13 +26,19 @@ import {
 import { assertSafeProjectPath } from '../core/safe-path.js';
 import { renderProjectDocTemplate } from '../core/templates.js';
 import { filterDetectedInitVerification } from '../core/toolchain-probe.js';
-import { trustVerificationCommands } from '../core/trust.js';
+import { trustAdditionalVerificationCommands } from '../core/trust.js';
+import { detectMultiModuleManualProbeAdvice } from '../core/probe-runner/multimodule-advisor.js';
 import {
   normalizeLanguageCode,
   resolveLanguage,
   t
 } from '../i18n/index.js';
 import { canPromptInteractive } from '../core/interactive-tty.js';
+import {
+  inspectMultiModuleProbeConfigState,
+  runProbeSetupWizard,
+  type ProbeSetupPromptFn
+} from './doctor-probe-setup.js';
 
 export interface InitCommandOptions {
   tools?: string;
@@ -42,6 +49,12 @@ export interface InitCommandOptions {
   local?: boolean;
   yes?: boolean;
   cwd?: string;
+  /** Internal test seam for deterministic interactive multi-module probe setup tests. */
+  _probeSetupTestHooks?: {
+    promptFn: ProbeSetupPromptFn;
+    interactive?: boolean;
+    trustStorePath?: string;
+  };
 }
 
 function expandInteractivePreset(answer: string): string[] {
@@ -54,13 +67,18 @@ function expandInteractivePreset(answer: string): string[] {
 
 export async function runInitCommand(options: InitCommandOptions): Promise<void> {
   const projectRoot = options.cwd ?? process.cwd();
+  assertSafeProjectPath(projectRoot, getSpecRuleRoot(projectRoot));
+  assertSafeProjectPath(projectRoot, getConfigPath(projectRoot));
   const existing = configExists(projectRoot);
-  const loaded = existing ? loadConfigSafe(projectRoot) : { config: createDefaultConfig(), parseError: null };
-  if (existing && loaded.parseError) {
+  const loaded = existing
+    ? loadConfigSafe(projectRoot)
+    : { config: createDefaultConfig(), parseError: null, configErrors: [], configWarnings: [] };
+  if (existing && (loaded.parseError || loaded.configErrors.length > 0)) {
+    const errDetail = loaded.parseError
+      ? `Invalid YAML syntax in specrule/config.yaml: ${loaded.parseError}`
+      : `INVALID_CONFIG in specrule/config.yaml: ${loaded.configErrors.join('; ')}`;
     console.error(
-      ansi.red(
-        `✖ Invalid YAML syntax in specrule/config.yaml: ${loaded.parseError}. Fix it before running \`specrule init\`.`
-      )
+      ansi.red(`✖ ${errDetail}. Fix it before running \`specrule init\`.`)
     );
     process.exitCode = 1;
     return;
@@ -165,6 +183,7 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
   const filteredInit = filterDetectedInitVerification(projectRoot, rawDetected);
   const detectedVerification = filteredInit.verification;
   const mergedVerification = {
+    ...currentConfig.verification,
     testCommand:
       currentConfig.verification.testCommand?.trim() ||
       detectedVerification.testCommand ||
@@ -234,13 +253,61 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
         .trim()
         .toLowerCase();
       if (trustAns === 'y' || trustAns === 'yes') {
-        trustVerificationCommands(projectRoot, initCmds);
+        trustAdditionalVerificationCommands(projectRoot, initCmds);
         trustedOnInit = true;
       }
     } catch {
       // Fail closed if trust store is unwritable
     } finally {
       trustRl.close();
+    }
+  }
+
+  const multiModAdvice = detectMultiModuleManualProbeAdvice(projectRoot);
+  const probeCfgState = inspectMultiModuleProbeConfigState(nextConfig.verification);
+  let multiModInitHint: string | null = null;
+  let multiModConfiguredNote: string | null = null;
+  if (multiModAdvice.detected) {
+    if (probeCfgState.state === 'partial') {
+      multiModInitHint =
+        displayLang === 'zh-CN'
+          ? `检测到多模块探针配置不完整（缺少 verification.${probeCfgState.missingField}）；请运行 \`specrule doctor --setup-probe\` 补全配置。`
+          : `Incomplete multi-module probe config (missing verification.${probeCfgState.missingField}); run \`specrule doctor --setup-probe\` to complete setup.`;
+    } else if (probeCfgState.state === 'empty') {
+      const canInteractiveProbe =
+        !options.yes &&
+        (options._probeSetupTestHooks !== undefined
+          ? Boolean(options._probeSetupTestHooks.interactive)
+          : canPromptInteractive({ yes: options.yes }));
+      if (canInteractiveProbe) {
+        const setupRes = await runProbeSetupWizard(projectRoot, {
+          lang: displayLang,
+          yes: options.yes,
+          fromInit: true,
+          promptFn: options._probeSetupTestHooks?.promptFn,
+          interactive: options._probeSetupTestHooks?.interactive,
+          trustStorePath: options._probeSetupTestHooks?.trustStorePath
+        });
+        if (setupRes.configured && setupRes.selected) {
+          multiModConfiguredNote = setupRes.trusted
+            ? displayLang === 'zh-CN'
+              ? `probeTargetDir="${setupRes.selected.probeTargetDir}" | probeCommand="${setupRes.selected.probeCommand}"（已本机授信）`
+              : `probeTargetDir="${setupRes.selected.probeTargetDir}" | probeCommand="${setupRes.selected.probeCommand}" (trusted)`
+            : displayLang === 'zh-CN'
+              ? `probeTargetDir="${setupRes.selected.probeTargetDir}" | probeCommand="${setupRes.selected.probeCommand}"（未授信；执行前请运行 \`specrule probe <change-id> --trust\`）`
+              : `probeTargetDir="${setupRes.selected.probeTargetDir}" | probeCommand="${setupRes.selected.probeCommand}" (not yet trusted — run \`specrule probe <change-id> --trust\`)`;
+        } else {
+          multiModInitHint =
+            displayLang === 'zh-CN'
+              ? `检测到多模块/编译型工程（${multiModAdvice.kind}）；如需配置盲探针请运行 \`specrule doctor --setup-probe\`。`
+              : `Multi-module / compiled layout detected (${multiModAdvice.kind}); run \`specrule doctor --setup-probe\` whenever you want to configure manual-cmd probes.`;
+        }
+      } else {
+        multiModInitHint =
+          displayLang === 'zh-CN'
+            ? `检测到多模块/编译型工程（${multiModAdvice.kind}，未自动猜选模块）；请运行 \`specrule doctor --setup-probe\` 交互式配置盲探针。`
+            : `Multi-module / compiled layout detected (${multiModAdvice.kind}; no module auto-selected); run \`specrule doctor --setup-probe\` to configure manual-cmd probes.`;
+      }
     }
   }
 
@@ -283,6 +350,12 @@ export async function runInitCommand(options: InitCommandOptions): Promise<void>
     }
   }
 
+  if (multiModConfiguredNote) {
+    console.log(`  ${ansi.bold('Multi-module probe')}: ${multiModConfiguredNote}`);
+  }
+  if (multiModInitHint) {
+    console.log(ansi.yellow(`  ! ${multiModInitHint}`));
+  }
   for (const notice of filteredInit.notices) {
     console.warn(ansi.yellow(`  ! ${notice}`));
   }

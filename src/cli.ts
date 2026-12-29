@@ -427,13 +427,15 @@ export function createProgram(): Command {
 
   program
     .command('doctor')
-    .description('Diagnose SpecRule workspace health, adapter/hook sync state, spec-index drift, and optionally auto-repair whitelisted issues')
+    .description('Diagnose SpecRule workspace health, adapter/hook sync state, spec-index drift, and optionally auto-repair whitelisted issues or set up multi-module probes')
     .option('--fix', 'Safely auto-repair whitelisted drift (managed adapters/hooks, --local exclude block, and spec-index.json preserving contractTests baselines)')
+    .option('--setup-probe', 'Interactively (or with --module <label>) configure verification.probeTargetDir & probeCommand for multi-module/compiled repos')
+    .option('--module <label>', 'Select a specific multi-module candidate label with --setup-probe (non-interactive; never auto-trusts)')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action(async (opts) => {
       const { runDoctorCommand } = await import('./commands/doctor.js');
-      runDoctorCommand(opts);
+      await runDoctorCommand(opts);
     });
 
   program

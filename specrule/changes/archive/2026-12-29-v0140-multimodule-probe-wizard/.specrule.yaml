@@ -1,0 +1,30 @@
+id: v0140-multimodule-probe-wizard
+title: 企业多模块交互式探针配置向导
+mode: full
+phase: archive
+createdAt: 2026-12-29T09:45:27.704Z
+updatedAt: 2026-12-29T10:10:38.246Z
+baseSha: 90a067f7481f911bb194b5a6be5300174413a2a6
+baseTree: 02786867383cebb4fe42b2104e7c445117b55127
+verifiedAt: 2026-12-29T10:10:32.201Z
+verifiedFingerprint: 5aa52f3ad022fabb
+verifiedArtifactsFingerprint: 9f858bd037318495
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: weak
+  recordedAt: 2026-12-29T10:06:40.290Z
+  prodFingerprintAtRed: 694d2fd095aa9630
+  testFiles:
+    - tests/v0140-multimodule-probe-wizard.test.ts
+  failedCount: 1
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 5aa52f3ad022fabb
+  artifactsFingerprint: 9f858bd037318495
+  updatedAt: 2026-12-29T10:10:35.827Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 8 prod file(s), 4
+    scenario(s) mapped, 4 test(s) added."
