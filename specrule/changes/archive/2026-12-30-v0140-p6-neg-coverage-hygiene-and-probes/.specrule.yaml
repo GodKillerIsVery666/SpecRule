@@ -1,0 +1,30 @@
+id: v0140-p6-neg-coverage-hygiene-and-probes
+title: "P6 Wave 2: HTTP Negative Coverage, Hygiene, Probe & Gate A Short-Circuit"
+mode: full
+phase: archive
+createdAt: 2026-12-30T11:20:43.651Z
+updatedAt: 2026-12-30T11:27:39.055Z
+baseSha: 8fc363f5d1c3ef61fcbd0ad12aede9eedf4f7d3c
+baseTree: 96744d04c180bb83eacde6c18441683da897c7ca
+verifiedAt: 2026-12-30T11:27:05.360Z
+verifiedFingerprint: 4b0e654a4bdaa544
+verifiedArtifactsFingerprint: cca582f4f5a2521d
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T11:21:41.649Z
+  prodFingerprintAtRed: 0ba28bcd0d2eee05
+  testFiles:
+    - tests/v0140-p6-neg-coverage-hygiene-and-probes.test.ts
+  failedCount: 5
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 4b0e654a4bdaa544
+  artifactsFingerprint: cca582f4f5a2521d
+  updatedAt: 2026-12-30T11:27:37.486Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 9 prod file(s), 5
+    scenario(s) mapped, 5 test(s) added."

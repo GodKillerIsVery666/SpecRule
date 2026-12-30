@@ -1,3 +1,10 @@
+import {
+  isHttp4xx5xxValue,
+  isHttpStatusContextExpr,
+  isRustHttpNegativeComparison,
+  isRustHttpRangeContains
+} from './http-neg-assert.js';
+
 /**
  * Splits top-level comma-separated arguments inside balanced `( ... )` (on comment/string-stripped code),
  * returning each argument's `[startOffset, endOffset]` span relative to `src`.
@@ -137,23 +144,28 @@ function isRustNegativeBooleanClause(rawClause: string): boolean {
   }
   if (!expr) return false;
 
-  const cmpMatch = expr.match(/^([\s\S]+?)\s*(==|!=)\s*([\s\S]+)$/);
+  const cmpMatch = expr.match(/^([\s\S]+?)\s*(==|!=|>=|>)\s*([\s\S]+)$/);
   if (cmpMatch) {
     const lhs = unwrapOuterParens(cmpMatch[1]!);
-    const op = cmpMatch[2]!;
+    const op = cmpMatch[2]! as '==' | '!=' | '>=' | '>';
     const rhs = unwrapOuterParens(cmpMatch[3]!);
-    const evaluatePair = (valExpr: string, boolLit: string): boolean => {
-      const targetBool = (boolLit === 'true') === (op === '==');
-      const effectiveTarget = negated ? !targetBool : targetBool;
-      if (isRustNegativeBooleanClause(valExpr)) return effectiveTarget;
-      const inner = unwrapOuterParens(valExpr);
-      if (/\.is_ok\s*\(\s*\)$/.test(inner) || isRustMatchesMacroTargeting(inner, 'Ok')) {
-        return !effectiveTarget;
-      }
-      return false;
-    };
-    if (rhs === 'true' || rhs === 'false') return evaluatePair(lhs, rhs);
-    if (lhs === 'true' || lhs === 'false') return evaluatePair(rhs, lhs);
+    if (!negated && isRustHttpNegativeComparison(lhs, op, rhs)) {
+      return true;
+    }
+    if (op === '==' || op === '!=') {
+      const evaluatePair = (valExpr: string, boolLit: string): boolean => {
+        const targetBool = (boolLit === 'true') === (op === '==');
+        const effectiveTarget = negated ? !targetBool : targetBool;
+        if (isRustNegativeBooleanClause(valExpr)) return effectiveTarget;
+        const inner = unwrapOuterParens(valExpr);
+        if (/\.is_ok\s*\(\s*\)$/.test(inner) || isRustMatchesMacroTargeting(inner, 'Ok')) {
+          return !effectiveTarget;
+        }
+        return false;
+      };
+      if (rhs === 'true' || rhs === 'false') return evaluatePair(lhs, rhs);
+      if (lhs === 'true' || lhs === 'false') return evaluatePair(rhs, lhs);
+    }
   }
 
   // Reject unsplit compound bitwise/logical operators inside a single leaf clause
@@ -175,7 +187,8 @@ function isRustNegativeBooleanClause(rawClause: string): boolean {
   }
   return (
     /\.is_err\s*\(\s*\)$/.test(expr) ||
-    isRustMatchesMacroTargeting(expr, 'Err')
+    isRustMatchesMacroTargeting(expr, 'Err') ||
+    isRustHttpRangeContains(expr)
   );
 }
 
@@ -318,8 +331,9 @@ export function countRustExtraNegativeAssertions(cleanedRust: string): number {
         (isRustNegativeBooleanClause(rhs) && lhs === 'true') ||
         (isIsOk(lhs) && rhs === 'false') ||
         (isIsOk(rhs) && lhs === 'false') ||
-        isErrPattern(lhs) ||
-        isErrPattern(rhs);
+        isErrPattern(lhs) !== isErrPattern(rhs) ||
+        (isHttpStatusContextExpr(lhs) && isHttp4xx5xxValue(rhs)) ||
+        (isHttpStatusContextExpr(rhs) && isHttp4xx5xxValue(lhs));
       if (eqNeg) count++;
     } else if (kind === '_ne') {
       const neNeg =
@@ -327,8 +341,7 @@ export function countRustExtraNegativeAssertions(cleanedRust: string): number {
         (isRustNegativeBooleanClause(rhs) && lhs === 'false') ||
         (isIsOk(lhs) && rhs === 'true') ||
         (isIsOk(rhs) && lhs === 'true') ||
-        isOkPattern(lhs) ||
-        isOkPattern(rhs);
+        isOkPattern(lhs) !== isOkPattern(rhs);
       if (neNeg) count++;
     }
   }

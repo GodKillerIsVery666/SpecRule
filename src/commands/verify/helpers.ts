@@ -106,6 +106,12 @@ export function printVerifyHeaderAndGates(
 
   if (result.noCommandsConfigured) {
     console.error(ansi.red(`  ✖ [NO_COMMANDS_CONFIGURED] ${t(lang, 'verifyNoCommands')}`));
+  } else if (!result.validation.valid && result.commands.length === 0) {
+    console.log(
+      ansi.yellow(
+        '  ⊘ Gate B — Skipped because Gate A (Spec Validation) failed. Fix spec validation error(s) first.'
+      )
+    );
   } else {
     for (const cmd of result.commands) {
       const icon = cmd.passed ? ansi.green('✔') : ansi.red('✖');

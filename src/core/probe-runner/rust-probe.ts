@@ -291,10 +291,15 @@ export function verifyCargoProbeExecution(
           .split('\n')
           .filter((l) => /^[ \t]*(?:Running(?:\s+unittests)?\s+|Doc-tests\s+)/.test(l))
       : null;
-  const stdoutBlocks: Array<{ running: number; passed: number; failed: number }> = [];
+  const stdoutBlocks: Array<{ running: number; passed: number; failed: number; isStdoutDocTest: boolean }> = [];
   if (cleanStdout !== null) {
     let pendingRunning: number | null = null;
+    let pendingDocTest = false;
     for (const line of cleanStdout.split('\n')) {
+      if (/^[ \t]*Doc-tests\s+/.test(line)) {
+        pendingDocTest = true;
+        continue;
+      }
       const rm = line.match(/^running\s+(\d+)\s+tests?\b/);
       if (rm) {
         pendingRunning = Number.parseInt(rm[1]!, 10);
@@ -307,9 +312,11 @@ export function verifyCargoProbeExecution(
         stdoutBlocks.push({
           running: pendingRunning,
           passed: Number.parseInt(tm[1]!, 10),
-          failed: Number.parseInt(tm[2]!, 10)
+          failed: Number.parseInt(tm[2]!, 10),
+          isStdoutDocTest: pendingDocTest
         });
         pendingRunning = null;
+        pendingDocTest = false;
       }
     }
   }
@@ -340,11 +347,24 @@ export function verifyCargoProbeExecution(
     if (verifiedInline) continue;
 
     // Fallback when OS pipe buffering interleaved stderr/stdout: require strict 1:1 target-to-block alignment
+    // (dropping only stdout-only zero-test `Doc-tests` surplus blocks when stderr omits Doc-tests headers)
+    const alignedStdoutBlocks = (() => {
+      if (stderrTargets === null) return null;
+      if (stderrTargets.length === stdoutBlocks.length) return stdoutBlocks;
+      const stderrHasDocTests = stderrTargets.some((l) => /^[ \t]*Doc-tests\s+/.test(l));
+      if (!stderrHasDocTests && stdoutBlocks.length > stderrTargets.length) {
+        const filtered = stdoutBlocks.filter(
+          (b) => !(b.isStdoutDocTest && b.running === 0 && b.passed === 0 && b.failed === 0)
+        );
+        if (filtered.length === stderrTargets.length) return filtered;
+      }
+      return null;
+    })();
     const verifiedSeparated =
       stderrTargets !== null &&
       cleanStdout !== null &&
       stderrTargets.length > 0 &&
-      stderrTargets.length === stdoutBlocks.length &&
+      alignedStdoutBlocks !== null &&
       (() => {
         const matchedIndices = stderrTargets
           .map((hdr, idx) => (headerRe.test(hdr) ? idx : -1))
@@ -352,7 +372,7 @@ export function verifyCargoProbeExecution(
         return (
           matchedIndices.length > 0 &&
           matchedIndices.every((idx) => {
-            const blk = stdoutBlocks[idx]!;
+            const blk = alignedStdoutBlocks[idx]!;
             return blk.running >= 1 && blk.passed >= 1 && blk.failed === 0;
           })
         );
@@ -479,10 +499,11 @@ export function planRustProbeRunner(
         resolveTrustedProbeCommand(projectRoot, changeId, config);
       }
     } else if (isCargoTestCommand(cfgProbeRaw)) {
-      const { packages } = extractCargoConfiguredPackages(cfgProbeRaw);
+      const { packages, hasWorkspaceFlag } = extractCargoConfiguredPackages(cfgProbeRaw);
       const expectedPkg = mountedInRootTests ? readRootCargoPackageName(projectRoot) : workspaceMemberPkg;
       const pointsToDifferentCrate =
-        canRunNative && packages.some((p) => !expectedPkg || p !== expectedPkg);
+        canRunNative &&
+        (hasWorkspaceFlag || packages.some((p) => !expectedPkg || p !== expectedPkg));
       const incompatibleFilter =
         canRunNative && hasIncompatibleCargoTargetFilter(cfgProbeRaw, expectedPkg);
       if (!pointsToDifferentCrate && !incompatibleFilter) {

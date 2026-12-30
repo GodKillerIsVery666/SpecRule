@@ -30,15 +30,7 @@ export function assertProbeStackMatchesRepo(projectRoot: string, probeRelPaths: 
   if (compiledExts.length === 0) return;
 
   const SKIP_SCAN = new Set([
-    '.git',
-    'node_modules',
-    'specrule',
-    'dist',
-    'build',
-    'target',
-    '.venv',
-    'venv',
-    '__pycache__'
+    '.git', 'node_modules', 'specrule', 'dist', 'build', 'target', '.venv', 'venv', '__pycache__'
   ]);
 
   let hasNativeProd = false;
@@ -208,9 +200,15 @@ export function assertProbeCommandNotReusingOrdinaryTestCmd(
   const probeDirRe = changeId
     ? new RegExp(`specrule[/\\\\]changes[/\\\\]${changeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[/\\\\]\\.probes(?:$|[\\s"'=/\\\\])`, 'i')
     : /(?:^|[\s"'=/\\])\.probes(?:$|[\s"'=/\\])/i;
-  const referencesProbe = targetSubcommands.some(
-    (sc) => probeDirRe.test(sc) || probeRelPaths.some((p) => sc.includes(path.basename(p)))
+  const cdProbeIdx = targetSubcommands.findIndex(
+    (sc) => /^(?:cd|chdir|pushd|set-location|sl)\s+/i.test(sc) && probeDirRe.test(sc)
   );
+  const referencesProbe =
+    targetSubcommands.some((sc) => !/^(?:cd|chdir|pushd|set-location|sl)\s+/i.test(sc) && probeDirRe.test(sc)) ||
+    (cdProbeIdx >= 0 &&
+      targetSubcommands.slice(cdProbeIdx + 1).some((sc) =>
+        probeRelPaths.some((p) => sc.includes(path.basename(p)))
+      ));
   if (referencesProbe) return;
   const ordinaryCmds = [
     config.verification.testCommand,
@@ -219,7 +217,11 @@ export function assertProbeCommandNotReusingOrdinaryTestCmd(
   ]
     .map((c) => c?.trim())
     .filter((c): c is string => Boolean(c));
-  if (ordinaryCmds.includes(trimmed) || targetSubcommands.some((sc) => ordinaryCmds.includes(sc))) {
+  const matchesOrdinary = (sc: string): boolean =>
+    ordinaryCmds.some(
+      (ord) => sc === ord || (sc.startsWith(ord) && /^[\s;|&]/.test(sc.slice(ord.length)))
+    );
+  if (matchesOrdinary(trimmed) || targetSubcommands.some(matchesOrdinary)) {
     throw new SpecRuleError(
       'PROBE_INVALID',
       `PROBE_INVALID: Refusing to reuse ordinary verification command ("${trimmed}") as a probe command when no probe file was mounted and the command does not target .probes/.`
@@ -316,27 +318,9 @@ export function detectProjectProbeLang(projectRoot: string): ProbeHintLang {
     js: 0
   };
   const LANG_SCAN_SKIP_DIRS = new Set([
-    '.git',
-    'node_modules',
-    'specrule',
-    'dist',
-    'build',
-    'out',
-    'target',
-    'coverage',
-    '.venv',
-    'venv',
-    '__pycache__',
-    '.agents',
-    '.claude',
-    '.cursor',
-    '.github',
-    'tests',
-    'test',
-    '__tests__',
-    'docs',
-    'scripts',
-    'bin'
+    '.git', 'node_modules', 'specrule', 'dist', 'build', 'out', 'target', 'coverage',
+    '.venv', 'venv', '__pycache__', '.agents', '.claude', '.cursor', '.github',
+    'tests', 'test', '__tests__', 'docs', 'scripts', 'bin'
   ]);
   const tallyFileName = (fileName: string) => {
     const lower = fileName.toLowerCase();

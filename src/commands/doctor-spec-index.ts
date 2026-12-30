@@ -39,6 +39,7 @@ export interface LivingSpecHygieneFinding {
   lineCount: number;
   uniqueInvariants: number;
   duplicateInvariants: number;
+  nearDuplicateInvariants: number;
   reasons: string[];
 }
 
@@ -554,6 +555,45 @@ export function repairSpecIndexSafely(
  * Flags living specs exceeding soft line/invariant thresholds or containing duplicate normalized
  * invariants. Advisory ONLY (`warn`); NEVER auto-mutated by `specrule doctor --fix`.
  */
+function stripInvariantCoreForNearDup(text: string): string {
+  let cur = text.normalize('NFKC').trim();
+  let prev = '';
+  while (cur !== prev) {
+    prev = cur;
+    cur = cur
+      .replace(/[。.;；!！]+\s*$/, '')
+      .replace(/\s*[（(][^()（）]{1,80}[）)]\s*$/, '')
+      .trim();
+  }
+  return cur.replace(/\s+/g, ' ').toLowerCase();
+}
+
+function countNearDuplicateInvariants(uniqueInvs: readonly string[]): number {
+  const cores = uniqueInvs.map(stripInvariantCoreForNearDup);
+  const flagged = new Set<number>();
+  for (let i = 0; i < cores.length; i++) {
+    const ci = cores[i]!;
+    if (!ci) continue;
+    for (let j = 0; j < cores.length; j++) {
+      if (i === j) continue;
+      const cj = cores[j]!;
+      if (!cj) continue;
+      if (ci === cj) {
+        if (i > j) flagged.add(i);
+        continue;
+      }
+      if (ci.length >= 16 && ci.length < cj.length) {
+        const clausesI = ci.split(/[;；]/).map((s) => s.trim()).filter(Boolean);
+        const clausesJ = new Set(cj.split(/[;；]/).map((s) => s.trim()).filter(Boolean));
+        if (clausesI.length > 0 && clausesI.every((c) => clausesJ.has(c))) {
+          flagged.add(i);
+        }
+      }
+    }
+  }
+  return flagged.size;
+}
+
 export function inspectLivingSpecsHygiene(projectRoot: string): LivingSpecsHygieneHealth {
   const { capabilities: livingCaps } = scanLivingSpecCapabilities(projectRoot);
   if (livingCaps.length === 0) {
@@ -580,14 +620,19 @@ export function inspectLivingSpecsHygiene(projectRoot: string): LivingSpecsHygie
     const lineCount = normalizedMd ? normalizedMd.split('\n').length : 0;
     const rawInvs = extractInvariantsFromMarkdown(markdown, { deduplicate: false });
     const seen = new Set<string>();
+    const uniqueRawInvs: string[] = [];
     let duplicateInvariants = 0;
     for (const inv of rawInvs) {
       const key = normalizeInvariantKey(inv);
       if (!key) continue;
       if (seen.has(key)) duplicateInvariants++;
-      else seen.add(key);
+      else {
+        seen.add(key);
+        uniqueRawInvs.push(inv);
+      }
     }
     const uniqueInvariants = seen.size;
+    const nearDuplicateInvariants = countNearDuplicateInvariants(uniqueRawInvs);
     const reasons: string[] = [];
     if (lineCount > LIVING_SPEC_LINE_WARN_THRESHOLD) {
       reasons.push(`${lineCount} lines (>${LIVING_SPEC_LINE_WARN_THRESHOLD})`);
@@ -598,6 +643,9 @@ export function inspectLivingSpecsHygiene(projectRoot: string): LivingSpecsHygie
     if (duplicateInvariants > 0) {
       reasons.push(`${duplicateInvariants} duplicate invariant(s)`);
     }
+    if (nearDuplicateInvariants > 0) {
+      reasons.push(`${nearDuplicateInvariants} near-duplicate invariant(s)`);
+    }
     if (reasons.length > 0) {
       findings.push({
         capability: cap,
@@ -605,6 +653,7 @@ export function inspectLivingSpecsHygiene(projectRoot: string): LivingSpecsHygie
         lineCount,
         uniqueInvariants,
         duplicateInvariants,
+        nearDuplicateInvariants,
         reasons
       });
     }
@@ -622,9 +671,18 @@ export function inspectLivingSpecsHygiene(projectRoot: string): LivingSpecsHygie
     .map((f) => `${f.capability} [${f.reasons.join(', ')}]`)
     .join('; ');
   const firstCap = findings[0]!.capability;
+  const hasNearDupOnly = findings.every(
+    (f) =>
+      f.nearDuplicateInvariants > 0 &&
+      f.lineCount <= LIVING_SPEC_LINE_WARN_THRESHOLD &&
+      f.uniqueInvariants <= LIVING_SPEC_INVARIANT_WARN_THRESHOLD &&
+      f.duplicateInvariants === 0
+  );
   return {
     status: 'warn',
     findings,
-    detail: `Advisory SPEC_BLOAT warning (read-only; never auto-edited by --fix): ${summary} — Fix: run \`specrule sync --split-plan ${firstCap}\` to draft a lossless split plan (then \`specrule sync --split ${firstCap} --plan split-plan.json --dry-run\`).`
+    detail: hasNearDupOnly
+      ? `Advisory invariant hygiene warning (read-only; never auto-edited by --fix): ${summary} — Fix: consolidate redundant prose invariants via an audited \`## REMOVED Invariants\` delta.`
+      : `Advisory SPEC_BLOAT warning (read-only; never auto-edited by --fix): ${summary} — Fix: run \`specrule sync --split-plan ${firstCap}\` to draft a lossless split plan (then \`specrule sync --split ${firstCap} --plan split-plan.json --dry-run\`).`
   };
 }

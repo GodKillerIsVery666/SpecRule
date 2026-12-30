@@ -15,6 +15,10 @@ import { detectCommentStyle, stripCommentsAndStrings, stripCommentsPreservingLit
 import { toPosixPath } from '../paths.js';
 import { isProductionSourcePath, isTestSourcePath } from '../review-planner.js';
 import {
+  countNonRustHttpNegativeAssertions,
+  countVerifiedHelperHttpNegativeAssertions
+} from './http-neg-assert.js';
+import {
   countRustExtraNegativeAssertions,
   extractLinesWithRustAssertionContext
 } from './rust-neg-assert.js';
@@ -94,13 +98,16 @@ export function computeDiffToTestAudit(
   const shrunkTestFiles: Array<{ file: string; before: number; after: number }> = [];
 
   let addedProdText = '';
+  let addedProdStrippedText = '';
   let addedRustProdText = '';
   let addedTestText = '';
-  const mergedAddedTestByFile = new Map<string, string>();
+  const mergedAddedTestByFile = new Map<string, { text: string; fullCleanedText: string }>();
   const workingTreeAddedLinesByTestFile = new Map<string, Set<number>>();
   const untrackedTestFiles = new Set<string>();
-  const workingTreeAddedRustLines = new Map<string, Set<number>>();
-  const untrackedRustProdFiles = new Set<string>();
+  const workingTreeAddedProdLines = new Map<string, Set<number>>();
+  const untrackedProdFiles = new Set<string>();
+  const stripProdForThrows = (code: string, rel: string): string =>
+    stripCommentsAndStrings(code, detectCommentStyle(rel), /\.rs$/i.test(rel));
   const stripTestForNeg = (code: string, rel: string): string => {
     const lang = detectCountLang(rel);
     if (lang === 'unknown') {
@@ -169,6 +176,8 @@ export function computeDiffToTestAudit(
             'diff',
             '--name-status',
             '-M25%',
+            '--no-ext-diff',
+            '--no-textconv',
             '-z',
             ...range.diffArgs
           ],
@@ -227,7 +236,7 @@ export function computeDiffToTestAudit(
       try {
         const rawMergedDiff = execFileSync(
           'git',
-          ['-c', 'core.quotepath=false', 'diff', '-U0', ...range.diffArgs],
+          ['-c', 'core.quotepath=false', 'diff', '-U0', '--no-ext-diff', '--no-textconv', ...range.diffArgs],
           { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 10 * 1024 * 1024 }
         );
         let currentFile: string | null = null;
@@ -235,7 +244,7 @@ export function computeDiffToTestAudit(
         let inHeader = false;
         let newLineNo = 0;
         const mergedLinesInCommit = new Map<string, { gitPath: string; lines: Set<number> }>();
-        const mergedRustLinesInCommit = new Map<string, { gitPath: string; lines: Set<number> }>();
+        const mergedProdLinesInCommit = new Map<string, { gitPath: string; lines: Set<number> }>();
         for (const line of rawMergedDiff.split(/\r?\n/)) {
           if (line.startsWith('diff --git ')) {
             currentFile = null;
@@ -256,11 +265,11 @@ export function computeDiffToTestAudit(
             const content = line.slice(1);
             if (isProductionSourcePath(currentFile)) {
               addedProdText += `${content}\n`;
-              if (/\.rs$/i.test(currentFile) && currentGitPath && newLineNo > 0) {
-                let rec = mergedRustLinesInCommit.get(currentFile);
+              if (currentGitPath && newLineNo > 0) {
+                let rec = mergedProdLinesInCommit.get(currentFile);
                 if (!rec) {
                   rec = { gitPath: currentGitPath, lines: new Set<number>() };
-                  mergedRustLinesInCommit.set(currentFile, rec);
+                  mergedProdLinesInCommit.set(currentFile, rec);
                 }
                 rec.lines.add(newLineNo);
               }
@@ -289,14 +298,19 @@ export function computeDiffToTestAudit(
               stdio: ['ignore', 'pipe', 'ignore'],
               maxBuffer: 5 * 1024 * 1024
             });
-            const cleanedLines = stripTestForNeg(fullAtMerge, rel).split('\n');
+            const fullCleaned = stripTestForNeg(fullAtMerge, rel);
+            const cleanedLines = fullCleaned.split('\n');
             const extracted = extractLinesWithRustAssertionContext(cleanedLines, rec.lines, rel);
-            mergedAddedTestByFile.set(rel, `${mergedAddedTestByFile.get(rel) ?? ''}${extracted}\n`);
+            const prev = mergedAddedTestByFile.get(rel);
+            mergedAddedTestByFile.set(rel, {
+              text: `${prev?.text ?? ''}${extracted}\n`,
+              fullCleanedText: fullCleaned
+            });
           } catch {
             // Ignore unreadable merged commit blob
           }
         }
-        for (const [, rec] of mergedRustLinesInCommit.entries()) {
+        for (const [rel, rec] of mergedProdLinesInCommit.entries()) {
           try {
             const fullAtMerge = execFileSync('git', ['show', `${range.endRef}:${rec.gitPath}`], {
               cwd: gitCtx.repoRoot,
@@ -304,10 +318,12 @@ export function computeDiffToTestAudit(
               stdio: ['ignore', 'pipe', 'ignore'],
               maxBuffer: 5 * 1024 * 1024
             });
-            const cleanedLines = stripCommentsAndStrings(fullAtMerge, 'c-family', true).split('\n');
+            const cleanedLines = stripProdForThrows(fullAtMerge, rel).split('\n');
+            const isRustProd = /\.rs$/i.test(rel);
             for (const ln of Array.from(rec.lines).sort((a, b) => a - b)) {
               if (ln >= 1 && ln <= cleanedLines.length) {
-                addedRustProdText += `${cleanedLines[ln - 1]}\n`;
+                addedProdStrippedText += `${cleanedLines[ln - 1]}\n`;
+                if (isRustProd) addedRustProdText += `${cleanedLines[ln - 1]}\n`;
               }
             }
           } catch {
@@ -411,8 +427,8 @@ export function computeDiffToTestAudit(
     // Collect added lines from working-tree git diff
     try {
       const diffArgs = hasHead
-        ? ['-c', 'core.quotepath=false', 'diff', '-U0', 'HEAD']
-        : ['-c', 'core.quotepath=false', 'diff', '-U0'];
+        ? ['-c', 'core.quotepath=false', 'diff', '-U0', '--no-ext-diff', '--no-textconv', 'HEAD']
+        : ['-c', 'core.quotepath=false', 'diff', '-U0', '--no-ext-diff', '--no-textconv'];
       const rawDiff = execFileSync('git', diffArgs, {
         cwd: projectRoot,
         encoding: 'utf8',
@@ -439,11 +455,11 @@ export function computeDiffToTestAudit(
           const content = line.slice(1);
           if (isProductionSourcePath(currentFile)) {
             addedProdText += `${content}\n`;
-            if (/\.rs$/i.test(currentFile) && newLineNo > 0) {
-              let set = workingTreeAddedRustLines.get(currentFile);
+            if (newLineNo > 0) {
+              let set = workingTreeAddedProdLines.get(currentFile);
               if (!set) {
                 set = new Set<number>();
-                workingTreeAddedRustLines.set(currentFile, set);
+                workingTreeAddedProdLines.set(currentFile, set);
               }
               set.add(newLineNo);
             }
@@ -483,9 +499,11 @@ export function computeDiffToTestAudit(
         const text = fs.readFileSync(abs, 'utf8');
         if (isProductionSourcePath(rel)) {
           addedProdText += `${text}\n`;
+          untrackedProdFiles.add(rel);
+          const strippedProd = stripProdForThrows(text, rel);
+          addedProdStrippedText += `${strippedProd}\n`;
           if (/\.rs$/i.test(rel)) {
-            untrackedRustProdFiles.add(rel);
-            addedRustProdText += `${stripCommentsAndStrings(text, 'c-family', true)}\n`;
+            addedRustProdText += `${strippedProd}\n`;
           }
         } else if (isTestSourcePath(rel)) {
           addedTestText += `${text}\n`;
@@ -494,16 +512,18 @@ export function computeDiffToTestAudit(
       }
     } catch {}
 
-    // Extract working-tree added Rust lines from full-file comment/string-stripped snapshots
-    for (const [rel, lineNums] of workingTreeAddedRustLines.entries()) {
-      if (untrackedRustProdFiles.has(rel)) continue;
+    // Extract working-tree added prod lines from full-file comment/string-stripped snapshots
+    for (const [rel, lineNums] of workingTreeAddedProdLines.entries()) {
+      if (untrackedProdFiles.has(rel)) continue;
       try {
         const abs = path.join(projectRoot, ...rel.split('/'));
         if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-          const cleanedLines = stripCommentsAndStrings(fs.readFileSync(abs, 'utf8'), 'c-family', true).split('\n');
+          const cleanedLines = stripProdForThrows(fs.readFileSync(abs, 'utf8'), rel).split('\n');
+          const isRustProd = /\.rs$/i.test(rel);
           for (const ln of Array.from(lineNums).sort((a, b) => a - b)) {
             if (ln >= 1 && ln <= cleanedLines.length) {
-              addedRustProdText += `${cleanedLines[ln - 1]}\n`;
+              addedProdStrippedText += `${cleanedLines[ln - 1]}\n`;
+              if (isRustProd) addedRustProdText += `${cleanedLines[ln - 1]}\n`;
             }
           }
         }
@@ -518,7 +538,7 @@ export function computeDiffToTestAudit(
   // Fallback for non-git or already-committed test text scanning
   const allTests = listAllTestFiles(projectRoot);
   let allTestCorpus = addedTestText;
-  const allTestStrippedEntries: Array<{ rel: string; text: string }> = [];
+  const allTestStrippedEntries: Array<{ rel: string; text: string; fullCleanedText: string }> = [];
   for (const rel of allTests) {
     try {
       const abs = path.join(projectRoot, ...rel.split('/'));
@@ -526,7 +546,8 @@ export function computeDiffToTestAudit(
       if (stat.isFile() && stat.size <= 256 * 1024) {
         const raw = fs.readFileSync(abs, 'utf8');
         allTestCorpus += `\n${raw}`;
-        allTestStrippedEntries.push({ rel, text: stripTestForNeg(raw, rel) });
+        const cleaned = stripTestForNeg(raw, rel);
+        allTestStrippedEntries.push({ rel, text: cleaned, fullCleanedText: cleaned });
       }
     } catch {}
   }
@@ -537,22 +558,24 @@ export function computeDiffToTestAudit(
   );
   const unreferencedExports = exportedSymbols.filter((s) => !referencedExports.includes(s));
 
-  const throwMatches = addedProdText.match(
+  const throwCorpus = addedProdStrippedText || stripCommentsAndStrings(addedProdText, 'c-family');
+  const throwMatches = throwCorpus.match(
     /\b(?:throw\s+new\s+\w+|throw\s+\w+|raise\s+\w+|return\s+Err\(|errors\.New\()/g
   );
   const addedThrowOrGuardLines = throwMatches ? throwMatches.length : 0;
 
   // Build line-accurate comment & string-body stripped negative-assertion corpus from full files
   // so `git diff -U0` fragments inside multi-line `/* ... */` blocks never false-positive or swallow code.
-  const addedTestStrippedEntries: Array<{ rel: string; text: string }> = [];
-  for (const [rel, chunk] of mergedAddedTestByFile.entries()) {
-    addedTestStrippedEntries.push({ rel, text: chunk });
+  const addedTestStrippedEntries: Array<{ rel: string; text: string; fullCleanedText: string }> = [];
+  for (const [rel, rec] of mergedAddedTestByFile.entries()) {
+    addedTestStrippedEntries.push({ rel, text: rec.text, fullCleanedText: rec.fullCleanedText });
   }
   for (const rel of untrackedTestFiles) {
     try {
       const abs = path.join(projectRoot, ...rel.split('/'));
       if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-        addedTestStrippedEntries.push({ rel, text: stripTestForNeg(fs.readFileSync(abs, 'utf8'), rel) });
+        const cleaned = stripTestForNeg(fs.readFileSync(abs, 'utf8'), rel);
+        addedTestStrippedEntries.push({ rel, text: cleaned, fullCleanedText: cleaned });
       }
     } catch {}
   }
@@ -561,9 +584,9 @@ export function computeDiffToTestAudit(
     try {
       const abs = path.join(projectRoot, ...rel.split('/'));
       if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-        const cleanedLines = stripTestForNeg(fs.readFileSync(abs, 'utf8'), rel).split('\n');
-        const extracted = extractLinesWithRustAssertionContext(cleanedLines, lineNums, rel);
-        addedTestStrippedEntries.push({ rel, text: extracted });
+        const fullCleaned = stripTestForNeg(fs.readFileSync(abs, 'utf8'), rel);
+        const extracted = extractLinesWithRustAssertionContext(fullCleaned.split('\n'), lineNums, rel);
+        addedTestStrippedEntries.push({ rel, text: extracted, fullCleanedText: fullCleaned });
       }
     } catch {}
   }
@@ -578,7 +601,14 @@ export function computeDiffToTestAudit(
     if (baseMatches) addedNegativeAssertions += baseMatches.length;
     if (/\.rs$/i.test(entry.rel)) {
       addedNegativeAssertions += countRustExtraNegativeAssertions(entry.text);
+    } else {
+      addedNegativeAssertions += countNonRustHttpNegativeAssertions(entry.text, entry.rel);
     }
+    addedNegativeAssertions += countVerifiedHelperHttpNegativeAssertions(
+      entry.text,
+      entry.fullCleanedText,
+      entry.rel
+    );
   }
 
   const summaryLines = [

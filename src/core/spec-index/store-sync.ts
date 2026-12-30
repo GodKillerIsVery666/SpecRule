@@ -101,19 +101,33 @@ export function boundCapabilityAliases(
   return out;
 }
 
+function getExtensionLanguageFamily(ext: string): string {
+  const low = ext.toLowerCase();
+  if (/^\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/.test(low)) return 'js-ts';
+  if (/^\.(?:py|pyi)$/.test(low)) return 'python';
+  if (/^\.(?:c|h|cc|cpp|cxx|hh|hpp|hxx)$/.test(low)) return 'c-cpp';
+  return low;
+}
+
 /**
- * Distinguishes genuinely deleted/renamed capability paths from cross-language illustrative
- * backtick paths mentioned in spec prose (e.g. `src/FakeController.java` in a TS repo).
+ * Distinguishes genuinely deleted/renamed capability paths (including same-language-family
+ * migrations like `.js` -> `.ts`) from cross-language illustrative backtick paths mentioned
+ * in spec prose (e.g. `src/FakeController.java` in a TS repo).
  */
 export function filterLegacyCapabilityAliases(
   existingAliases: readonly string[],
   livePaths: readonly string[]
 ): string[] {
-  const liveExts = new Set(livePaths.map((lp) => path.posix.extname(lp).toLowerCase()).filter(Boolean));
-  if (liveExts.size === 0) return [...existingAliases];
+  const liveFamilies = new Set(
+    livePaths
+      .map((lp) => path.posix.extname(lp).toLowerCase())
+      .filter(Boolean)
+      .map(getExtensionLanguageFamily)
+  );
+  if (liveFamilies.size === 0) return [...existingAliases];
   return existingAliases.filter((a) => {
     const ext = path.posix.extname(a).toLowerCase();
-    return !ext || liveExts.has(ext);
+    return !ext || liveFamilies.has(getExtensionLanguageFamily(ext));
   });
 }
 
@@ -130,7 +144,8 @@ export function isPlausibleRetiredPath(
   if (!fs.existsSync(path.join(projectRoot, ...parentRel.split('/')))) return false;
   const ext = path.posix.extname(relPath).toLowerCase();
   if (!ext) return false;
-  return livePaths.some((lp) => path.posix.extname(lp).toLowerCase() === ext);
+  const fam = getExtensionLanguageFamily(ext);
+  return livePaths.some((lp) => getExtensionLanguageFamily(path.posix.extname(lp).toLowerCase()) === fam);
 }
 
 /**
@@ -213,10 +228,8 @@ export function updateSpecIndex(
   );
 
   for (const cap of options.capabilities) {
-    const livingPath = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');
-    if (!fs.existsSync(livingPath)) continue;
-
-    const markdown = fs.readFileSync(livingPath, 'utf8');
+    const markdown = readSafeLivingSpecMarkdown(projectRoot, cap);
+    if (markdown === null) continue;
     const specMentioned = extractMentionedPathsFromText(markdown);
     const declaredContracts = extractDeclaredContractsFromSpec(markdown);
 

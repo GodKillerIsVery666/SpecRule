@@ -576,28 +576,26 @@ export async function verifyChange(
   }
 
   const commands: CommandVerificationEntry[] = [];
-  for (const planned of plannedCommands) {
-    commands.push(
-      await runVerificationCommand(planned.label, planned.command, projectRoot, {
-        idleTimeoutMs: resolvedIdleTimeoutMs,
-        maxTimeoutMs: resolvedMaxTimeoutMs,
-        maxIdleExtensions: resolvedMaxIdleExtensions,
-        cpuProbeWindowMs: resolvedCpuProbeWindowMs,
-        onHeartbeat: options.onHeartbeat
-      })
-    );
+  if (validation.valid) {
+    for (const planned of plannedCommands) {
+      commands.push(
+        await runVerificationCommand(planned.label, planned.command, projectRoot, {
+          idleTimeoutMs: resolvedIdleTimeoutMs,
+          maxTimeoutMs: resolvedMaxTimeoutMs,
+          maxIdleExtensions: resolvedMaxIdleExtensions,
+          cpuProbeWindowMs: resolvedCpuProbeWindowMs,
+          onHeartbeat: options.onHeartbeat
+        })
+      );
+    }
   }
 
   const timestamp = new Date().toISOString();
-  const fingerprint = computeWorkspaceFingerprint(projectRoot, {
-    extraInputs: config.verification.inputs
-  });
+  const fingerprint = computeWorkspaceFingerprint(projectRoot, { extraInputs: config.verification.inputs });
   const tasksPath = path.join(changeDir, 'tasks.md');
   const tasksSnapshot = fs.existsSync(tasksPath)
     ? computeTasksSnapshot(fs.readFileSync(tasksPath, 'utf8'))
     : null;
-
-  // Zero commands configured MUST NOT report fake-green allPassed
   const allPassed =
     !noCommandsConfigured && validation.valid && commands.every((c) => c.passed);
 
@@ -613,25 +611,16 @@ export async function verifyChange(
       (line, idx) => !existingCodeMask[idx] && /^###\s+Verification Run\b/.test(line)
     );
 
-    if (commands.length > 0) {
+    if (commands.length > 0 || !validation.valid) {
       evidencePath = candidateEvidencePath;
-      const entry = formatEvidenceEntry(
-        timestamp,
-        validation,
-        commands,
-        fingerprint,
-        tasksSnapshot
+      const entry = formatEvidenceEntry(timestamp, validation, commands, fingerprint, tasksSnapshot);
+      writeFileAtomically(
+        evidencePath,
+        existingEvidence
+          ? `${existingEvidence.trimEnd()}\n${entry}`
+          : `# Verification Evidence: ${changeId}\n${entry}`
       );
-      if (existingEvidence) {
-        writeFileAtomically(evidencePath, `${existingEvidence.trimEnd()}\n${entry}`);
-      } else {
-        writeFileAtomically(
-          evidencePath,
-          `# Verification Evidence: ${changeId}\n${entry}`
-        );
-      }
     } else if (noCommandsConfigured && hasPriorRun) {
-      // Never leave a prior PASS run looking fresh when commands are removed
       evidencePath = candidateEvidencePath;
       const failEntry = [
         '',
@@ -648,11 +637,10 @@ export async function verifyChange(
       writeFileAtomically(evidencePath, `${existingEvidence.trimEnd()}\n${failEntry}`);
     }
 
-    // Atomically persist (or unconditionally clear!) authoritative verification fingerprint in .specrule.yaml
     if (options.writeMeta !== false) {
       const meta = readChangeMetadata(changeDir, changeId);
       const shouldUpdateMeta =
-        commands.length > 0 || Boolean(meta.verifiedFingerprint) || Boolean(meta.verifiedAt);
+        commands.length > 0 || !validation.valid || Boolean(meta.verifiedFingerprint) || Boolean(meta.verifiedAt);
       if (shouldUpdateMeta) {
         meta.updatedAt = timestamp;
         if (allPassed) {
@@ -667,10 +655,7 @@ export async function verifyChange(
           delete meta.verifiedArtifactsFingerprint;
           delete meta.verifiedCommandsDigest;
         }
-        writeFileAtomically(
-          path.join(changeDir, CHANGE_META_FILE),
-          YAML.stringify(meta, { indent: 2 })
-        );
+        writeFileAtomically(path.join(changeDir, CHANGE_META_FILE), YAML.stringify(meta, { indent: 2 }));
       }
     }
   }
