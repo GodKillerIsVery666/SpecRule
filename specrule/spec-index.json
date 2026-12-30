@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-29T13:26:11.820Z",
+  "updatedAt": "2026-12-30T01:19:47.419Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -313,7 +313,8 @@
         "Rust 工作区成员解析绝不得跟随软链、越出仓库边界、放行 `exclude` 排除目录或未声明假 crate，也不得被 TOML 注释与多行 `\"\"\"`/`'''` 字符串内的伪造 `[package]`/`members` 欺骗；活规范雷达精度收敛绝不得丢失精确路径、别名、目录前缀或合法语义能力域命中。",
         "Wave 9 Python 引擎修复绝不得放松标准库防遮蔽、软链防逃逸与 RED 装饰器防跳过红线: 严禁向 `PYTHONPATH` 注入全仓盲扫结果、仓外软链或含标准库撞名文件的目录；严禁吸收任何 RED 既有测试块装饰器或含 `skip`/`lambda`/`eval`/`builtins` 的装饰器；`specrule-forbid` 保持原文 fail-closed 扫描。",
         "多模块探针配置向导绝不得在非交互/`--yes`/`--module` 路径下静默猜选模块或自动授信命令，绝不得破坏既有 `specrule/config.yaml` 注释、跟随软链或覆盖既有受信任验证命令集，且不得增加顶层 CLI 子命令数量。",
-        "原生精准 Cargo 探针优先策略绝不得破坏显式 `--cmd`（`runnerKind === 'custom'`）既有挂载测试行为，不得将异构栈 `probeCommand` 喂给 `.rs` 探针，不得对未限定子模块的根级 Maven/Gradle/C# 命令误报模块错配，且不得改变 Rust `pub(crate)`/`pub(super)` 私有边界。"
+        "原生精准 Cargo 探针优先策略绝不得破坏显式 `--cmd`（`runnerKind === 'custom'`）既有挂载测试行为，不得将异构栈 `probeCommand` 喂给 `.rs` 探针，不得对未限定子模块的根级 Maven/Gradle/C# 命令误报模块错配，且不得改变 Rust `pub(crate)`/`pub(super)` 私有边界。",
+        "失败探针（`exitCode !== 0`）的 `MAX_PROBE_ATTEMPTS` 上限严禁因 `spec.md` 改动而重置；仅 `exitCode === 0` 且 `specHash` 真实变化时允许重绑。"
       ],
       "keywords": [
         "actionable",
@@ -462,6 +463,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0140-p2-probe-spechash-deadlock.test.ts",
+          "baselineTestCount": 2,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v061-live-fixes.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
@@ -484,6 +490,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-p2-probe-spechash-deadlock",
+          "summary": "修复STRICT探针specHash变更死锁与跨模块边界加固",
+          "updatedAt": "2026-12-30T01:19:24.613Z"
+        },
+        {
           "changeId": "v0140-p0-probe-multimodule-guard",
           "summary": "修复多模块探针假绿与Rust导出识别",
           "updatedAt": "2026-12-29T13:26:10.739Z"
@@ -492,14 +503,9 @@
           "changeId": "v0140-multimodule-probe-wizard",
           "summary": "企业多模块交互式探针配置向导",
           "updatedAt": "2026-12-29T10:10:38.249Z"
-        },
-        {
-          "changeId": "v0131-w9-python-monorepo-hardening",
-          "summary": "V0131 W9 Python Monorepo Hardening",
-          "updatedAt": "2026-12-29T08:55:33.565Z"
         }
       ],
-      "updatedAt": "2026-12-29T13:26:10.739Z"
+      "updatedAt": "2026-12-30T01:19:24.613Z"
     },
     "spec-engine": {
       "capability": "spec-engine",

@@ -54,8 +54,20 @@ export async function runChangeProbes(
   });
 
   const existingMeta = readChangeMetadata(changeDir, changeId);
+  const prevProbe = existingMeta.probe;
+  const sameCodeFp = prevProbe?.codeFingerprint === fpBefore;
+  // When a previously PASSING probe is invalidated solely because change specs were revised
+  // (`specHash` changed), allow re-binding on the new `(codeFingerprint, specHash)` pair so
+  // `finish` ("Re-run specrule probe") and `MAX_PROBE_ATTEMPTS` never Catch-22 deadlock.
+  // Failing probes (`exitCode !== 0`) stay strictly bound to `codeFingerprint` so tweaking
+  // `spec.md` can NEVER reset the 2-attempt anti-rewrite cap.
+  const prevPassedAndSpecChanged =
+    sameCodeFp &&
+    prevProbe?.exitCode === 0 &&
+    typeof prevProbe.specHash === 'string' &&
+    prevProbe.specHash !== audit.specHash;
   const prevAttempts =
-    existingMeta.probe?.codeFingerprint === fpBefore ? (existingMeta.probe.attempts ?? 1) : 0;
+    sameCodeFp && !prevPassedAndSpecChanged ? (prevProbe?.attempts ?? 1) : 0;
   if (prevAttempts >= MAX_PROBE_ATTEMPTS) {
     throw new SpecRuleError(
       'PROBE_INVALID',

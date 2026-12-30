@@ -244,7 +244,7 @@ export function resolveContainedProbeTargetDir(
 const COMPILED_STACK_RUNNER_EXE_RE =
   /^(?:cargo|dotnet|mvn|mvnw|gradle|gradlew|ctest|go)$/i;
 const FOREIGN_STACK_FOR_RUST_EXE_RE =
-  /^(?:dotnet|mvn|mvnw|gradle|gradlew|ctest|go|pytest|vitest|jest|mocha|npm|npx|pnpm|yarn|bun|python|python3|py|uv|poetry|pipenv|make|cmake)$/i;
+  /^(?:dotnet|mvn|mvnw|gradle|gradlew|ctest|go|pytest|vitest|jest|mocha|npm|npx|pnpm|yarn|bun|node|deno|tsx|ts-node|python|python3|py|uv|poetry|pipenv|ruby|php|make|cmake)$/i;
 
 function extractPrimaryCommandExe(command: string, depth = 0): string {
   if (depth > 3) return '';

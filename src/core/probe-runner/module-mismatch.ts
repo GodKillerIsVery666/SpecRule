@@ -80,12 +80,23 @@ function isRelPathUnderPrefix(relDirPosix: string, prefixPosix: string): boolean
   return rel === pre || rel.startsWith(`${pre}/`);
 }
 
-function matchesArtifactSelector(relDirPosix: string, artifact: string): boolean {
-  if (isRelPathUnderPrefix(relDirPosix, artifact)) return true;
+interface MavenArtifactSelector {
+  rootPrefix: string;
+  artifact: string;
+}
+
+function matchesArtifactSelector(relDirPosix: string, selector: MavenArtifactSelector): boolean {
   const rel = normalizeRelPrefix(relDirPosix);
-  const art = normalizeRelPrefix(artifact);
+  const root = normalizeRelPrefix(selector.rootPrefix);
+  const art = normalizeRelPrefix(selector.artifact);
   if (!art) return false;
-  const segs = rel.split('/').filter(Boolean);
+  let scopedRel = rel;
+  if (root) {
+    if (!isRelPathUnderPrefix(rel, root)) return false;
+    scopedRel = rel === root ? '' : rel.slice(root.length + 1);
+  }
+  if (isRelPathUnderPrefix(scopedRel, art)) return true;
+  const segs = scopedRel.split('/').filter(Boolean);
   const nonModuleLeaf = new Set(['src', 'test', 'tests', 'java', 'kotlin', 'main']);
   return segs.some((seg, idx) => seg === art && (idx === 0 || !nonModuleLeaf.has(seg)));
 }
@@ -94,8 +105,9 @@ function extractMavenScopedPrefixes(tokens: readonly string[]): {
   isMavenTest: boolean;
   unscoped: boolean;
   prefixes: string[];
-  artifactSelectors: string[];
+  artifactSelectors: MavenArtifactSelector[];
   excludedPrefixes: string[];
+  excludedArtifactSelectors: MavenArtifactSelector[];
 } {
   let isMavenTest = false;
   let hasAlsoMake = false;
@@ -141,20 +153,49 @@ function extractMavenScopedPrefixes(tokens: readonly string[]): {
   }
 
   if (!isMavenTest) {
-    return { isMavenTest: false, unscoped: false, prefixes: [], artifactSelectors: [], excludedPrefixes: [] };
+    return {
+      isMavenTest: false,
+      unscoped: false,
+      prefixes: [],
+      artifactSelectors: [],
+      excludedPrefixes: [],
+      excludedArtifactSelectors: []
+    };
   }
   if (hasAlsoMake) {
-    return { isMavenTest: true, unscoped: true, prefixes: [], artifactSelectors: [], excludedPrefixes: [] };
+    return {
+      isMavenTest: true,
+      unscoped: true,
+      prefixes: [],
+      artifactSelectors: [],
+      excludedPrefixes: [],
+      excludedArtifactSelectors: []
+    };
   }
   if (rawProjects.length === 0) {
     return pomFileDir
-      ? { isMavenTest: true, unscoped: false, prefixes: [pomFileDir], artifactSelectors: [], excludedPrefixes: [] }
-      : { isMavenTest: true, unscoped: true, prefixes: [], artifactSelectors: [], excludedPrefixes: [] };
+      ? {
+          isMavenTest: true,
+          unscoped: false,
+          prefixes: [pomFileDir],
+          artifactSelectors: [],
+          excludedPrefixes: [],
+          excludedArtifactSelectors: []
+        }
+      : {
+          isMavenTest: true,
+          unscoped: true,
+          prefixes: [],
+          artifactSelectors: [],
+          excludedPrefixes: [],
+          excludedArtifactSelectors: []
+        };
   }
 
   const prefixes: string[] = [];
-  const artifactSelectors: string[] = [];
+  const artifactSelectors: MavenArtifactSelector[] = [];
   const excludedPrefixes: string[] = [];
+  const excludedArtifactSelectors: MavenArtifactSelector[] = [];
   let hasRelaxedGav = false;
 
   for (const list of rawProjects) {
@@ -166,7 +207,7 @@ function extractMavenScopedPrefixes(tokens: readonly string[]): {
         if (!ex) continue;
         if (ex.startsWith(':') && !ex.slice(1).includes(':')) {
           const art = normalizeRelPrefix(ex.slice(1));
-          if (art) excludedPrefixes.push(pomFileDir ? `${pomFileDir}/${art}` : art);
+          if (art) excludedArtifactSelectors.push({ rootPrefix: pomFileDir, artifact: art });
         } else if (!ex.includes(':')) {
           const normEx = normalizeRelPrefix(ex);
           if (normEx) excludedPrefixes.push(pomFileDir ? `${pomFileDir}/${normEx}` : normEx);
@@ -175,7 +216,7 @@ function extractMavenScopedPrefixes(tokens: readonly string[]): {
       }
       if (item.startsWith(':') && !item.slice(1).includes(':')) {
         const art = normalizeRelPrefix(item.slice(1));
-        if (art) artifactSelectors.push(pomFileDir ? `${pomFileDir}/${art}` : art);
+        if (art) artifactSelectors.push({ rootPrefix: pomFileDir, artifact: art });
         continue;
       }
       if (item.includes(':')) {
@@ -184,16 +225,37 @@ function extractMavenScopedPrefixes(tokens: readonly string[]): {
       }
       const clean = normalizeRelPrefix(item);
       if (!clean) {
-        return { isMavenTest: true, unscoped: true, prefixes: [], artifactSelectors: [], excludedPrefixes };
+        return {
+          isMavenTest: true,
+          unscoped: true,
+          prefixes: [],
+          artifactSelectors: [],
+          excludedPrefixes,
+          excludedArtifactSelectors
+        };
       }
       prefixes.push(pomFileDir ? `${pomFileDir}/${clean}` : clean);
     }
   }
 
   if (hasRelaxedGav || (prefixes.length === 0 && artifactSelectors.length === 0)) {
-    return { isMavenTest: true, unscoped: true, prefixes: [], artifactSelectors: [], excludedPrefixes };
+    return {
+      isMavenTest: true,
+      unscoped: true,
+      prefixes: [],
+      artifactSelectors: [],
+      excludedPrefixes,
+      excludedArtifactSelectors
+    };
   }
-  return { isMavenTest: true, unscoped: false, prefixes, artifactSelectors, excludedPrefixes };
+  return {
+    isMavenTest: true,
+    unscoped: false,
+    prefixes,
+    artifactSelectors,
+    excludedPrefixes,
+    excludedArtifactSelectors
+  };
 }
 
 function extractGradleScopedPrefixes(tokens: readonly string[]): {
@@ -320,8 +382,9 @@ export function assertProbeDirMatchesConfiguredCommand(
 
   const subcommands = collectUnwrappedSubcommands(command);
   const collectedPrefixes: string[] = [];
-  const collectedArtifacts: string[] = [];
+  const collectedArtifacts: MavenArtifactSelector[] = [];
   const excludedPrefixes: string[] = [];
+  const excludedArtifacts: MavenArtifactSelector[] = [];
   let hasUnscopedRunner = false;
   let stackLabel = '';
 
@@ -332,6 +395,7 @@ export function assertProbeDirMatchesConfiguredCommand(
       if (mvn.isMavenTest) {
         stackLabel = stackLabel || 'Maven';
         excludedPrefixes.push(...mvn.excludedPrefixes);
+        excludedArtifacts.push(...mvn.excludedArtifactSelectors);
         if (mvn.unscoped) hasUnscopedRunner = true;
         else {
           collectedPrefixes.push(...mvn.prefixes);
@@ -355,17 +419,27 @@ export function assertProbeDirMatchesConfiguredCommand(
     }
   }
 
-  if (excludedPrefixes.some((ex) => isRelPathUnderPrefix(relTargetDir, ex))) {
+  if (
+    excludedPrefixes.some((ex) => isRelPathUnderPrefix(relTargetDir, ex)) ||
+    excludedArtifacts.some((art) => matchesArtifactSelector(relTargetDir, art))
+  ) {
+    const excludedList = [
+      ...excludedPrefixes,
+      ...excludedArtifacts.map((a) => (a.rootPrefix ? `${a.rootPrefix}/:${a.artifact}` : `:${a.artifact}`))
+    ];
     throw new SpecRuleError(
       'PROBE_INVALID',
-      `PROBE_INVALID: Probe target dir "${relTargetDir}" is explicitly excluded by configured ${stackLabel || 'Maven'} probeCommand (${excludedPrefixes.join(', ')}).`
+      `PROBE_INVALID: Probe target dir "${relTargetDir}" is explicitly excluded by configured ${stackLabel || 'Maven'} probeCommand (${excludedList.join(', ')}).`
     );
   }
   if (hasUnscopedRunner || (collectedPrefixes.length === 0 && collectedArtifacts.length === 0)) return;
   const matchedPrefix = collectedPrefixes.some((prefix) => isRelPathUnderPrefix(relTargetDir, prefix));
   const matchedArtifact = collectedArtifacts.some((art) => matchesArtifactSelector(relTargetDir, art));
   if (!matchedPrefix && !matchedArtifact) {
-    const expected = [...collectedPrefixes, ...collectedArtifacts.map((a) => `:${a}`)];
+    const expected = [
+      ...collectedPrefixes,
+      ...collectedArtifacts.map((a) => (a.rootPrefix ? `${a.rootPrefix}/:${a.artifact}` : `:${a.artifact}`))
+    ];
     throw new SpecRuleError(
       'PROBE_INVALID',
       `PROBE_INVALID: Probe target dir "${relTargetDir}" does not match configured ${stackLabel} probeCommand module scope (${expected.join(', ')}). Update // specrule-probe-dir or verification.probeCommand.`

@@ -239,8 +239,6 @@ export function verifyCargoProbeExecution(
     stderrOutput !== undefined
       ? stderrOutput.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r\n?/g, '\n')
       : null;
-  const stderrHasCargoRunning =
-    cleanStderr !== null && /^[ \t]*Running\s+/m.test(cleanStderr);
 
   const sections: Array<{ header: string; body: string }> = [];
   let current: { header: string; bodyLines: string[] } | null = null;
@@ -264,7 +262,7 @@ export function verifyCargoProbeExecution(
     const headerRe = new RegExp(
       `^[ \\t]*Running\\s+"?(?:[^\\r\\n]*[/\\\\])?tests[/\\\\]${escapedStem}\\.rs"?\\s+\\(`
     );
-    if (stderrHasCargoRunning && !new RegExp(headerRe.source, 'm').test(cleanStderr!)) {
+    if (cleanStderr !== null && !new RegExp(headerRe.source, 'm').test(cleanStderr)) {
       return {
         ok: false,
         reason: `Cargo stderr did not report Running tests/${stem}.rs (possible stdout spoofing or cross-module probeCommand mismatch).`

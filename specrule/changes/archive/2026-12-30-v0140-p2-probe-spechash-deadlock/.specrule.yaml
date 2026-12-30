@@ -1,0 +1,30 @@
+id: v0140-p2-probe-spechash-deadlock
+title: 修复STRICT探针specHash变更死锁与跨模块边界加固
+mode: full
+phase: archive
+createdAt: 2026-12-30T01:10:01.043Z
+updatedAt: 2026-12-30T01:19:24.610Z
+baseSha: 6a0437fc090953ea1a5c64ceb8bb881680fc47d5
+baseTree: b297c14535e60db527b78c7ad3bd70dd175649eb
+verifiedAt: 2026-12-30T01:19:16.994Z
+verifiedFingerprint: aeaf5fa78aae0b61
+verifiedArtifactsFingerprint: 7d15b4ff95564161
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T01:14:23.806Z
+  prodFingerprintAtRed: 452dd7907cbdf940
+  testFiles:
+    - tests/v0140-p2-probe-spechash-deadlock.test.ts
+  failedCount: 2
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: aeaf5fa78aae0b61
+  artifactsFingerprint: 7d15b4ff95564161
+  updatedAt: 2026-12-30T01:19:21.602Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 4 prod file(s), 2
+    scenario(s) mapped, 2 test(s) added."

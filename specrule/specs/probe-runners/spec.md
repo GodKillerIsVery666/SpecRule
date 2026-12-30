@@ -328,6 +328,22 @@ SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility p
 - **WHEN** 运行 `computeDiffToTestAudit`
 - **THEN** 仅提取公开 `pub` 导出符号并统计其在测试中的引用覆盖率，排除受限可见性与注释/字符串伪匹配
 
+### Requirement: STRICT 探针 `specHash` 重绑免死锁与失败计数防绕过
+`runChangeProbes`（`src/core/probe-runner/orchestrator.ts`）在校验 `MAX_PROBE_ATTEMPTS` 时 MUST 区分「通过后因 `spec.md` 更新触发 `specHash` 变更的重绑」与「失败探针的循环改写」：
+- 当上一回执 `codeFingerprint === fpBefore` 且 `exitCode === 0` 且 `specHash !== audit.specHash` 时，允许重置该新 `specHash` 的尝试计数（消除 `finish` 要求重跑 `probe` 而 `probe` 报 2 次上限的 Catch-22 死锁）。
+- 当上一回执 `exitCode !== 0`（失败）或 `specHash` 未变时，MUST 严格保留基于 `codeFingerprint` 的尝试计数，绝不允许通过修改 `spec.md` 绕过 `MAX_PROBE_ATTEMPTS` 2 次上限。
+- 同时 `verifyCargoProbeExecution` 在收到显式 `stderrOutput`（含空串）时 MUST 强制校验 `stderr` 含 `Running ...tests/<stem>.rs (`；`module-mismatch.ts` MUST 支持 `-pl !:mod` 嵌套排除与 `-f <parent>/pom.xml -pl :mod` 作用域匹配；`isProbeCommandCompatibleWithStack(..., 'rust')` MUST 拒绝 `node`/`deno`/`tsx`/`ts-node`/`ruby`/`php`。
+
+#### Scenario [S1]: 通过探针后修订 `spec.md`（`specHash` 变化）可正常重跑 `specrule probe` 并消除死锁
+- **GIVEN** 某变更在相同 `codeFingerprint` 下已通过 2 次 `specrule probe`（`exitCode: 0`, `attempts: 2`），随后更新 `spec.md` 导致 `specHash` 改变
+- **WHEN** 重新执行 `specrule probe <id>`
+- **THEN** 允许重新执行并签发绑定新 `specHash` 的通过回执（`attempts: 1`, `exitCode: 0`），不再死锁报 `Reached hard limit of 2 probe attempt(s)`
+
+#### Scenario [S2]: 失败探针修改 `spec.md` 绝不得重置 `MAX_PROBE_ATTEMPTS`，且空 `stderr` 伪造与 `-pl !:mod`/异构栈均被拦阻
+- **GIVEN** 某变更在相同 `codeFingerprint` 下已连续失败 2 次 `specrule probe`（`exitCode !== 0`, `attempts: 2`）并修改 `spec.md` 企图重置次数；以及空 `stderr` 的 Cargo stdout 伪造输出、Maven `-pl !:service-a` / `-f parent/pom.xml -pl :service-a`、Rust 下 `node --test` / `tsx`
+- **WHEN** 执行 `specrule probe`、`verifyCargoProbeExecution`、`assertProbeDirMatchesConfiguredCommand` 与 `isProbeCommandCompatibleWithStack`
+- **THEN** 失败探针修改 `spec.md` 仍被 `PROBE_INVALID` 硬拦；空 `stderr` 伪造返回 `ok: false`；`-pl !:service-a` 拦截 `modules/service-a/src/test/java`、`-f parent/pom.xml -pl :service-a` 放行 `parent/modules/service-a/src/test/java` 且拦截 `other/service-a/src/test/java`；`node`/`deno`/`tsx`/`ruby`/`php` 在 `'rust'` 栈返回 `false`
+
 ### Invariant: Python `unittest` 点号白名单绝不得放行任意标准库/内置/非测试模块执行、软链或仓外路径逃逸及危险 CLI 参数注入，且纯 Java 计数与负向覆盖补齐绝不得破坏既有 8 语言单测与 `CONTRACT_TEST_SHRINK` 基线。
 
 ### Invariant: 任何编译型自动盲探针严禁修改用户构建文件（`.csproj`/`CMakeLists.txt`）或放宽 `shell: false`，遇到多测试项目歧义、类名冲突或 0 测试通过必须 fail-closed；未获真实 GUI 客户端加载证据绝不将实验性 IDE 适配器标为 `verified`。
@@ -346,3 +362,5 @@ SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility p
 ### Invariant: 多模块探针配置向导绝不得在非交互/`--yes`/`--module` 路径下静默猜选模块或自动授信命令，绝不得破坏既有 `specrule/config.yaml` 注释、跟随软链或覆盖既有受信任验证命令集，且不得增加顶层 CLI 子命令数量。
 
 ### Invariant: 原生精准 Cargo 探针优先策略绝不得破坏显式 `--cmd`（`runnerKind === 'custom'`）既有挂载测试行为，不得将异构栈 `probeCommand` 喂给 `.rs` 探针，不得对未限定子模块的根级 Maven/Gradle/C# 命令误报模块错配，且不得改变 Rust `pub(crate)`/`pub(super)` 私有边界。
+
+### Invariant: 失败探针（`exitCode !== 0`）的 `MAX_PROBE_ATTEMPTS` 上限严禁因 `spec.md` 改动而重置；仅 `exitCode === 0` 且 `specHash` 真实变化时允许重绑。
