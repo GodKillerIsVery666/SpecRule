@@ -6,6 +6,7 @@ import { SpecRuleError } from './errors.js';
 export const SPECRULE_DIR = 'specrule';
 export const CONFIG_FILE = 'config.yaml';
 export const PROJECT_DOC_FILE = 'project.md';
+export const LOCAL_RULES_FILE = 'local-rules.md';
 export const SPECS_DIR = 'specs';
 export const CHANGES_DIR = 'changes';
 export const ARCHIVE_DIR = 'archive';
@@ -129,6 +130,10 @@ export function getConfigPath(projectRoot: string): string {
 
 export function getProjectDocPath(projectRoot: string): string {
   return path.join(getSpecRuleRoot(projectRoot), PROJECT_DOC_FILE);
+}
+
+export function getLocalRulesPath(projectRoot: string): string {
+  return path.join(getSpecRuleRoot(projectRoot), LOCAL_RULES_FILE);
 }
 
 export function getLivingSpecsDir(projectRoot: string): string {

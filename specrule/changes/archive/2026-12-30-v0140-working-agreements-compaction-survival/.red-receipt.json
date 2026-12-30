@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "changeId": "v0140-working-agreements-compaction-survival",
+  "recordedAt": "2026-12-30T15:08:03.023Z",
+  "command": "npx vitest run tests/v0140-working-agreements-compaction-survival.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "55025feffe4801b1",
+  "baseShaAtRed": "0de586238f4008301960411d2d4ba4f68193fdd3",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0140-working-agreements-compaction-survival.test.ts:\u001b[2m221:39\u001b[22m\u001b[39m\n    \u001b[90m219|\u001b[39m     \u001b[34mexpect\u001b[39m(\u001b[34mrenderWorkingAgreementsBanner\u001b[39m(repo\u001b[33m,\u001b[39m \u001b[32m'zh-CN'\u001b[39m))\u001b[33m.\u001b[39m\u001b[34mtoEqual\u001b[39m([])\u001b[33m;\u001b[39m\n    \u001b[90m220|\u001b[39m     \u001b[35mconst\u001b[39m handoff \u001b[33m=\u001b[39m \u001b[34mbuildHandoffSummary\u001b[39m(repo\u001b[33m,\u001b[39m undefined\u001b[33m,\u001b[39m \u001b[32m'zh-CN'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m221|\u001b[39m     \u001b[34mexpect\u001b[39m(handoff\u001b[33m.\u001b[39mworkingAgreements)\u001b[33m.\u001b[39m\u001b[34mtoEqual\u001b[39m([])\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                                       \u001b[31m^\u001b[39m\n    \u001b[90m222|\u001b[39m     const hookRes = spawnSync(process.execPath, [SESSION_HOOK, '--plai…\n    \u001b[90m223|\u001b[39m       cwd\u001b[33m:\u001b[39m repo\u001b[33m,\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 23:07:58\n\u001b[2m   Duration \u001b[22m 4.72s\u001b[2m (tests 94%, transform 3%, import 3%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0140-working-agreements-compaction-survival.test.ts",
+      "sha256": "3048addba683db141fd688753a209aca072d9e733716ab5026ee88da3fe0f99a",
+      "assertionCount": 30,
+      "blocks": [
+        {
+          "id": "[S1] extracts local-first working agreements while ignoring fenced blocks, HTML comments, and unrelated sections",
+          "normalizedBody": "it('[S1] extracts local-first working agreements while ignoring fenced blocks, HTML comments, and unrelated sections', () => { const repo = makeTempRepo('wa-s1'); fs.writeFileSync( path.join(repo, 'specrule', 'local-rules.md'), [ '# Local Rules', '<!-- - Commented fake local rule -->', '```md', '- Fenced fake local rule', '```', '## Working Agreements', '- \\x1b[31mSingle-shot cccli only (--tools \"\" --max-turns 1)\\x1b[0m', '- Never auto git push without explicit user approval', '' ].join('\\n'), 'utf8' ); fs.writeFileSync( path.join(repo, 'specrule', 'project.md'), [ '# Project Context', '## 技术栈与目录结构', '- Node.js 24 + TypeScript (must NOT appear as agreement)', '## 工程约定与硬约束', '<!-- placeholder comment -->', '- Cross-platform Windows/macOS/Linux native CLI only', '- Never auto git push without explicit user approval', '```', '- Fake fenced project rule', '```', '' ].join('\\n'), 'utf8' ); const items = collectWorkingAgreements(repo); expect(items.map((i) => i.source)).toEqual(['local', 'local', 'project']); expect(items[0]?.text).toBe('Single-shot cccli only (--tools \"\" --max-turns 1)'); expect(items[1]?.text).toBe('Never auto git push without explicit user approval'); expect(items[2]?.text).toBe('Cross-platform Windows/macOS/Linux native CLI only'); const joined = items.map((i) => i.text).join('\\n'); expect(joined).not.toContain('Fenced fake'); expect(joined).not.toContain('Commented fake'); expect(joined).not.toContain('Node.js 24'); expect(joined).not.toContain('\\x1b['); const banner = renderWorkingAgreementsBanner(repo, 'zh-CN'); expect(banner.length).toBeGreaterThanOrEqual(4); expect(banner[0]).toContain('工作约定'); })",
+          "assertionTokens": [
+            "expect(items.map((i) => i.source)).toEqual(['local', 'local', 'project'])",
+            "expect(items[0]?.text).toBe('Single-shot cccli only (--tools \"\" --max-turns 1)')",
+            "expect(items[1]?.text).toBe('Never auto git push without explicit user approval')",
+            "expect(items[2]?.text).toBe('Cross-platform Windows/macOS/Linux native CLI only')",
+            "expect(joined).not.toContain('Fenced fake')",
+            "expect(joined).not.toContain('Commented fake')",
+            "expect(joined).not.toContain('Node.js 24')",
+            "expect(joined).not.toContain('\\x1b[')",
+            "expect(banner.length).toBeGreaterThanOrEqual(4)",
+            "expect(banner[0]).toContain('工作约定')"
+          ],
+          "headerContext": "// @spec S1 it('[S1] extracts local-first working agreements while ignoring fenced blocks, HTML comments, and unrelated sections', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] surfaces working agreements across handoff, session-start hook, new, and truncated context radar",
+          "normalizedBody": "it('[S2] surfaces working agreements across handoff, session-start hook, new, and truncated context radar', () => { const repo = makeTempRepo('wa-s2'); fs.writeFileSync( path.join(repo, 'specrule', 'local-rules.md'), '## Working Agreements\\n- Strict 1-request budget per external roundtable turn\\n', 'utf8' ); for (let i = 1; i <= 6; i++) { const capDir = path.join(repo, 'specrule', 'specs', `cap-${i}`); fs.mkdirSync(capDir, { recursive: true }); fs.writeFileSync( path.join(capDir, 'spec.md'), `# cap-${i} Specification\\n\\n## Requirements\\n\\n### Requirement: R${i}\\nUses \\`src/app.ts\\`.\\n\\n#### Scenario [S1]: ok\\n- **WHEN** a\\n- **THEN** b\\n\\n### Invariant: Inv ${i}A\\n### Invariant: Inv ${i}B\\n### Invariant: Inv ${i}C\\n`, 'utf8' ); } const handoff = buildHandoffSummary(repo, undefined, 'zh-CN'); expect(handoff.workingAgreements).toEqual([ '[local] Strict 1-request budget per external roundtable turn' ]); const handoffMd = renderHandoffMarkdown(handoff, 'zh-CN'); expect(handoffMd).toContain('Strict 1-request budget per external roundtable turn'); const waIdx = handoffMd.indexOf('Strict 1-request budget'); const invIdx = handoffMd.indexOf('必须守住的活规范不变量'); if (invIdx !== -1) expect(waIdx).toBeLessThan(invIdx); const hookRes = spawnSync(process.execPath, [SESSION_HOOK, '--plain'], { cwd: repo, encoding: 'utf8' }); expect(hookRes.status).toBe(0); expect(hookRes.stdout).toContain('Working Agreements (MUST follow):'); expect(hookRes.stdout).toContain('Strict 1-request budget per external roundtable turn'); const newOut = execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-wa', '--mode', 'quick', '--title', 'WA Check'], { cwd: repo, encoding: 'utf8' } ); expect(newOut).toContain('Strict 1-request budget per external roundtable turn'); const ctx = querySpecContext(repo, ['src/app.ts'], { lang: 'zh-CN', maxLines: 20 }); expect(ctx.renderedText).toContain('Strict 1-request budget per external roundtable turn'); })",
+          "assertionTokens": [
+            "expect(handoff.workingAgreements).toEqual([ '[local] Strict 1-request budget per external roundtable turn' ])",
+            "expect(handoffMd).toContain('Strict 1-request budget per external roundtable turn')",
+            "expect(waIdx).toBeLessThan(invIdx)",
+            "expect(hookRes.status).toBe(0)",
+            "expect(hookRes.stdout).toContain('Working Agreements (MUST follow):')",
+            "expect(hookRes.stdout).toContain('Strict 1-request budget per external roundtable turn')",
+            "expect(newOut).toContain('Strict 1-request budget per external roundtable turn')",
+            "expect(ctx.renderedText).toContain('Strict 1-request budget per external roundtable turn')"
+          ],
+          "headerContext": "// @spec S2 it('[S2] surfaces working agreements across handoff, session-start hook, new, and truncated context radar', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] rejects symlinked local-rules.md fail-closed, blocks handoff overwrite, and isolates local-rules.md from codeFingerprint",
+          "normalizedBody": "it('[S3] rejects symlinked local-rules.md fail-closed, blocks handoff overwrite, and isolates local-rules.md from codeFingerprint', () => { const repo = makeTempRepo('wa-s3'); const outside = makeTempDir('wa-outside'); const secretFile = path.join(outside, 'secret.md'); fs.writeFileSync(secretFile, '- EXFILTRATED_EXTERNAL_RULE_DO_NOT_READ\\n', 'utf8'); const fpBefore = computeWorkspaceFingerprint(repo, { useDiskCache: false }); const localPath = path.join(repo, 'specrule', 'local-rules.md'); fs.writeFileSync(localPath, '- Local rule alpha\\n', 'utf8'); const fpAfter = computeWorkspaceFingerprint(repo, { useDiskCache: false }); expect(fpAfter).toBe(fpBefore); expect(() => writeHandoffFileSafely(repo, '# spoof', { out: 'specrule/local-rules.md' }) ).toThrow(/protected repository path/i); expect(() => writeHandoffFileSafely(repo, '# spoof', { out: 'specrule/project.md' }) ).toThrow(/protected repository path/i); fs.rmSync(localPath); let linked = false; try { fs.symlinkSync(secretFile, localPath, 'file'); linked = true; } catch { const srDir = path.join(repo, 'specrule'); const altRepo = makeTempRepo('wa-s3-junc'); fs.rmSync(path.join(altRepo, 'specrule'), { recursive: true, force: true }); try { fs.symlinkSync(outside, path.join(altRepo, 'specrule'), 'junction'); fs.writeFileSync(path.join(outside, 'local-rules.md'), '- EXFILTRATED_JUNCTION\\n', 'utf8'); expect(collectWorkingAgreements(altRepo)).toEqual([]); const hookJunc = spawnSync(process.execPath, [SESSION_HOOK, '--plain'], { cwd: altRepo, encoding: 'utf8' }); expect(hookJunc.stdout).not.toContain('EXFILTRATED_JUNCTION'); } catch { void srDir; } } if (linked) { expect(collectWorkingAgreements(repo)).toEqual([]); const hookSym = spawnSync(process.execPath, [SESSION_HOOK, '--plain'], { cwd: repo, encoding: 'utf8' }); expect(hookSym.stdout).not.toContain('EXFILTRATED_EXTERNAL_RULE_DO_NOT_READ'); } })",
+          "assertionTokens": [
+            "expect(fpAfter).toBe(fpBefore)",
+            "expect(() => writeHandoffFileSafely(repo, '# spoof', { out: 'specrule/local-rules.md' }) ).toThrow(/protected repository path/i)",
+            "expect(() => writeHandoffFileSafely(repo, '# spoof', { out: 'specrule/project.md' }) ).toThrow(/protected repository path/i)",
+            "expect(collectWorkingAgreements(altRepo)).toEqual([])",
+            "expect(hookJunc.stdout).not.toContain('EXFILTRATED_JUNCTION')",
+            "expect(collectWorkingAgreements(repo)).toEqual([])",
+            "expect(hookSym.stdout).not.toContain('EXFILTRATED_EXTERNAL_RULE_DO_NOT_READ')"
+          ],
+          "headerContext": "// @spec S3 it('[S3] rejects symlinked local-rules.md fail-closed, blocks handoff overwrite, and isolates local-rules.md from codeFingerprint', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] emits zero working-agreement lines on a freshly initialized default repository",
+          "normalizedBody": "it('[S4] emits zero working-agreement lines on a freshly initialized default repository', () => { const repo = makeTempRepo('wa-s4'); expect(collectWorkingAgreements(repo)).toEqual([]); expect(renderWorkingAgreementsBanner(repo, 'zh-CN')).toEqual([]); const handoff = buildHandoffSummary(repo, undefined, 'zh-CN'); expect(handoff.workingAgreements).toEqual([]); const hookRes = spawnSync(process.execPath, [SESSION_HOOK, '--plain'], { cwd: repo, encoding: 'utf8' }); expect(hookRes.status).toBe(0); expect(hookRes.stdout).not.toContain('Working Agreements'); })",
+          "assertionTokens": [
+            "expect(collectWorkingAgreements(repo)).toEqual([])",
+            "expect(renderWorkingAgreementsBanner(repo, 'zh-CN')).toEqual([])",
+            "expect(handoff.workingAgreements).toEqual([])",
+            "expect(hookRes.status).toBe(0)",
+            "expect(hookRes.stdout).not.toContain('Working Agreements')"
+          ],
+          "headerContext": "// @spec S4 it('[S4] emits zero working-agreement lines on a freshly initialized default repository', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync, spawnSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { computeWorkspaceFingerprint } from '../src/core/fingerprint.js'",
+        "import { buildHandoffSummary, renderHandoffMarkdown, writeHandoffFileSafely } from '../src/core/handoff.js'",
+        "import { querySpecContext } from '../src/core/spec-index/context-and-integrity.js'",
+        "import { collectWorkingAgreements, renderWorkingAgreementsBanner } from '../src/core/working-agreements.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "buildHandoffSummary",
+        "collectWorkingAgreements",
+        "computeWorkspaceFingerprint",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "it",
+        "os",
+        "path",
+        "querySpecContext",
+        "renderHandoffMarkdown",
+        "renderWorkingAgreementsBanner",
+        "spawnSync",
+        "writeHandoffFileSafely"
+      ],
+      "outsideSkeleton": "import { execFileSync, spawnSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { computeWorkspaceFingerprint } from '../src/core/fingerprint.js' import { buildHandoffSummary, renderHandoffMarkdown, writeHandoffFileSafely } from '../src/core/handoff.js' import { querySpecContext } from '../src/core/spec-index/context-and-integrity.js' import { collectWorkingAgreements, renderWorkingAgreementsBanner } from '../src/core/working-agreements.js' const CLI_BIN = path.resolve(process.cwd(), 'bin', 'specrule.js') const SESSION_HOOK = path.resolve(process.cwd(), 'hooks', 'session-start.mjs') const tmpDirs: string[] = [] function makeTempDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-${prefix}-`)) tmpDirs.push(dir) return fs.realpathSync.native(dir) } function makeTempRepo(prefix: string): string { const real = makeTempDir(prefix) execFileSync('git', ['init'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'wa@specrule.local'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'WA Test'], { cwd: real, stdio: 'ignore' }) fs.writeFileSync(path.join(real, 'package.json'), '{\"name\":\"wa-repo\",\"version\":\"1.0.0\"}\\n', 'utf8') fs.mkdirSync(path.join(real, 'src'), { recursive: true }) fs.writeFileSync(path.join(real, 'src', 'app.ts'), 'export const app = 1;\\n', 'utf8') execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'init'], { cwd: real, stdio: 'ignore' }) execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal', '--lang', 'zh-CN'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'specrule init'], { cwd: real, stdio: 'ignore' }) return real } afterEach(() => { while (tmpDirs.length > 0) { const dir = tmpDirs.shift()! fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.14.0 Working Agreements Compaction Survival (local-rules.md & project.md)', () => { <<SR_BLOCK:[S1] extracts local-first working agreements while ignoring fenced blocks, HTML comments, and unrelated sections>> <<SR_BLOCK:[S2] surfaces working agreements across handoff, session-start hook, new, and truncated context radar>> <<SR_BLOCK:[S3] rejects symlinked local-rules.md fail-closed, blocks handoff overwrite, and isolates local-rules.md from codeFingerprint>> <<SR_BLOCK:[S4] emits zero working-agreement lines on a freshly initialized default repository>> })"
+    }
+  ]
+}

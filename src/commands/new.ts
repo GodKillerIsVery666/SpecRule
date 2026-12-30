@@ -8,6 +8,7 @@ import { toPosixPath, resolveCommandProjectRoot } from '../core/paths.js';
 import { buildPhaseBrief } from '../core/phase-brief.js';
 import { renderFlowBanner } from '../core/protocol.js';
 import { renderTopInvariantsBanner } from '../core/spec-index.js';
+import { renderWorkingAgreementsBanner } from '../core/working-agreements.js';
 import { resolveLanguage, t } from '../i18n/index.js';
 
 export interface NewCommandOptions {
@@ -77,8 +78,10 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
     );
     if (options.json) {
       let topInvariants: string[] = [];
+      let workingAgreements: string[] = [];
       try {
         topInvariants = renderTopInvariantsBanner(projectRoot, [], lang, 6);
+        workingAgreements = renderWorkingAgreementsBanner(projectRoot, lang, 6);
       } catch {}
       console.log(
         JSON.stringify(
@@ -86,7 +89,8 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
             changeId: result.changeId,
             mode,
             createdFiles: relCreatedFiles,
-            topInvariants
+            topInvariants,
+            ...(workingAgreements.length > 0 ? { workingAgreements } : {})
           },
           null,
           2
@@ -104,6 +108,13 @@ export function runNewCommand(changeId: string, options: NewCommandOptions): voi
       console.log(`  - ${file}`);
     }
     try {
+      const waLines = renderWorkingAgreementsBanner(projectRoot, lang, 6);
+      if (waLines.length > 0) {
+        console.log('');
+        for (const l of waLines) {
+          console.log(ansi.yellow(l));
+        }
+      }
       const invLines = renderTopInvariantsBanner(projectRoot, [], lang, 6);
       if (invLines.length > 0) {
         console.log('');

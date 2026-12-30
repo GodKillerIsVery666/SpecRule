@@ -1,0 +1,30 @@
+id: v0140-working-agreements-compaction-survival
+title: Working Agreements Compaction Survival (local-rules.md & project.md)
+mode: full
+phase: archive
+createdAt: 2026-12-30T15:07:08.713Z
+updatedAt: 2026-12-30T15:12:59.222Z
+baseSha: 0de586238f4008301960411d2d4ba4f68193fdd3
+baseTree: fae6048e8c086269ec5ed6b3aab97a558ff40602
+verifiedAt: 2026-12-30T15:12:34.818Z
+verifiedFingerprint: 054e16f3a30bcab8
+verifiedArtifactsFingerprint: 52409804559c48dc
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T15:08:03.023Z
+  prodFingerprintAtRed: 55025feffe4801b1
+  testFiles:
+    - tests/v0140-working-agreements-compaction-survival.test.ts
+  failedCount: 4
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 054e16f3a30bcab8
+  artifactsFingerprint: 52409804559c48dc
+  updatedAt: 2026-12-30T15:12:57.323Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 7 prod file(s), 4
+    scenario(s) mapped, 4 test(s) added."

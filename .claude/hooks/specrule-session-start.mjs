@@ -19,11 +19,76 @@ const STALE_CHANGE_MS = 60 * 60 * 1000;
 const VALID_LANGUAGES = new Set(['zh-CN', 'en', 'auto']);
 
 function tryRealpath(p) {
-  try {
-    return fs.realpathSync.native(p);
-  } catch {
-    return null;
+  try { return fs.realpathSync.native(p); } catch { return null; }
+}
+
+function isRealInsideRoot(rootReal, targetReal) {
+  const norm = (p) => (process.platform === 'win32' && p.startsWith('\\\\?\\') ? p.slice(4) : p);
+  const r = path.resolve(norm(rootReal));
+  const t = path.resolve(norm(targetReal));
+  const fold = process.platform === 'win32' || process.platform === 'darwin';
+  const cr = fold ? r.toLowerCase() : r;
+  const ct = fold ? t.toLowerCase() : t;
+  return ct === cr || ct.startsWith(cr + path.sep);
+}
+
+function readSafeRepoText(rootDir, relSegments, maxBytes = 32768) {
+  const rootReal = tryRealpath(rootDir);
+  if (!rootReal) return null;
+  let cur = path.resolve(rootDir);
+  for (let i = 0; i < relSegments.length; i++) {
+    cur = path.join(cur, relSegments[i]);
+    let lst;
+    try { lst = fs.lstatSync(cur); } catch { return null; }
+    if (lst.isSymbolicLink()) return null;
+    const isLeaf = i === relSegments.length - 1;
+    if (isLeaf ? !lst.isFile() : !lst.isDirectory()) return null;
+    const realCur = tryRealpath(cur);
+    if (!realCur || !isRealInsideRoot(rootReal, realCur)) return null;
   }
+  try {
+    const fd = fs.openSync(cur, 'r');
+    try {
+      const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, maxBytes));
+      return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+    } finally { fs.closeSync(fd); }
+  } catch { return null; }
+}
+
+function summarizeWorkingAgreements(rootDir) {
+  const H2_AGREE = /^##\s+(?:Working\s+Agreements?|Hard\s+Constraints?|Engineering\s+Conventions?(?:\s*&\s*Guardrails?)?|Conventions?|Agreements?|用户硬约定|工作约定|协作约定|工程约定与硬约束|工程约束与编码规范|工程约定|硬约束)\s*$/i;
+  const CTRL = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
+  const items = [];
+  const seen = new Set();
+  const extract = (raw, tag, allowFallback) => {
+    const lines = stripFencedCodeAndComments(raw).split('\n');
+    const scoped = [], all = [];
+    let inSec = false, sawSec = false;
+    for (const line of lines) {
+      if (H2_AGREE.test(line)) { inSec = true; sawSec = true; continue; }
+      if (/^##\s+/.test(line)) { inSec = false; continue; }
+      const m = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.+?)\s*$/);
+      if (!m) continue;
+      const clean = m[1].replace(CTRL, ' ').replace(/\s+/g, ' ').trim();
+      if (!clean) continue;
+      all.push(clean);
+      if (inSec) scoped.push(clean);
+    }
+    for (const text of (sawSec ? scoped : allowFallback ? all : [])) {
+      const key = text.normalize('NFKC').toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(`[${tag}] ${text.length > 120 ? `${text.slice(0, 119)}…` : text}`);
+      if (items.length >= 6) return;
+    }
+  };
+  const localMd = readSafeRepoText(rootDir, ['specrule', 'local-rules.md']);
+  if (localMd !== null) extract(localMd, 'local', true);
+  if (items.length < 6) {
+    const projMd = readSafeRepoText(rootDir, ['specrule', 'project.md']);
+    if (projMd !== null) extract(projMd, 'project', false);
+  }
+  return items;
 }
 
 function walkUpForSpecRuleRoot(startDir) {
@@ -93,20 +158,9 @@ function parseLiveConfigYaml(raw) {
   let defaultMode = null;
   let autoPromptFlow = null;
 
-  const acceptLanguage = (rawVal) => {
-    const cleaned = stripYamlCommentAndQuotes(rawVal);
-    if (VALID_LANGUAGES.has(cleaned)) language = cleaned;
-  };
-  const acceptDefaultMode = (rawVal) => {
-    const cleaned = stripYamlCommentAndQuotes(rawVal).toLowerCase();
-    if (cleaned === 'full' || cleaned === 'quick') defaultMode = cleaned;
-  };
-  const acceptAutoPromptFlow = (rawVal) => {
-    const cleaned = stripYamlCommentAndQuotes(rawVal).toLowerCase();
-    if (cleaned === 'true') autoPromptFlow = true;
-    else if (cleaned === 'false') autoPromptFlow = false;
-  };
-
+  const acceptLanguage = (rawVal) => { const c = stripYamlCommentAndQuotes(rawVal); if (VALID_LANGUAGES.has(c)) language = c; };
+  const acceptDefaultMode = (rawVal) => { const c = stripYamlCommentAndQuotes(rawVal).toLowerCase(); if (c === 'full' || c === 'quick') defaultMode = c; };
+  const acceptAutoPromptFlow = (rawVal) => { const c = stripYamlCommentAndQuotes(rawVal).toLowerCase(); if (c === 'true') autoPromptFlow = true; else if (c === 'false') autoPromptFlow = false; };
   const parseWorkflowFlow = (flowText) => {
     const inner = flowText.replace(/^\{|\}$/g, '');
     const apfFlow = inner.match(/(?:^|[,{\s])autoPromptFlow\s*:\s*([^,}#]+)/);
@@ -155,44 +209,25 @@ function parseLiveConfigYaml(raw) {
 
     if (indent === 0) {
       const langM = rawLine.match(/^language\s*:\s*(.*)$/);
-      if (langM) {
-        acceptLanguage(langM[1] ?? '');
-        continue;
-      }
+      if (langM) { acceptLanguage(langM[1] ?? ''); continue; }
       const modeM = rawLine.match(/^defaultMode\s*:\s*(.*)$/);
-      if (modeM) {
-        acceptDefaultMode(modeM[1] ?? '');
-        continue;
-      }
+      if (modeM) { acceptDefaultMode(modeM[1] ?? ''); continue; }
       const wfM = rawLine.match(/^workflow\s*:\s*(.*)$/);
       if (wfM) {
         const rest = (wfM[1] ?? '').trim();
         if (rest.startsWith('{')) {
           const noComment = rest.replace(/\s+#.*$/, '');
           const closeBrace = noComment.indexOf('}');
-          if (closeBrace !== -1) {
-            parseWorkflowFlow(noComment.slice(0, closeBrace + 1));
-          } else {
-            inWorkflowFlow = true;
-            workflowFlowBuf = noComment;
-          }
-        } else if (!rest || rest.startsWith('#')) {
-          inWorkflow = true;
-          workflowIndent = indent;
-        }
+          if (closeBrace !== -1) parseWorkflowFlow(noComment.slice(0, closeBrace + 1));
+          else { inWorkflowFlow = true; workflowFlowBuf = noComment; }
+        } else if (!rest || rest.startsWith('#')) { inWorkflow = true; workflowIndent = indent; }
         continue;
       }
     } else if (inWorkflow) {
       const apfM = rawLine.match(/^[ \t]+autoPromptFlow\s*:\s*(.*)$/);
-      if (apfM) {
-        acceptAutoPromptFlow(apfM[1] ?? '');
-        continue;
-      }
+      if (apfM) { acceptAutoPromptFlow(apfM[1] ?? ''); continue; }
       const dmM = rawLine.match(/^[ \t]+defaultMode\s*:\s*(.*)$/);
-      if (dmM) {
-        acceptDefaultMode(dmM[1] ?? '');
-        continue;
-      }
+      if (dmM) { acceptDefaultMode(dmM[1] ?? ''); continue; }
     }
   }
 
@@ -208,57 +243,29 @@ function readProtocol(rootDir) {
   if (fs.existsSync(protocolPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(protocolPath, 'utf8'));
-      if (parsed && typeof parsed === 'object') {
-        protoParsed = parsed;
-      }
-    } catch {
-      // Ignore corrupt protocol.json
-    }
+      if (parsed && typeof parsed === 'object') protoParsed = parsed;
+    } catch {}
   }
 
   let live = { language: null, defaultMode: null, autoPromptFlow: null };
   let configReadOk = false;
   try {
-    const raw = fs.readFileSync(configPath, 'utf8');
-    live = parseLiveConfigYaml(raw);
+    live = parseLiveConfigYaml(fs.readFileSync(configPath, 'utf8'));
     configReadOk = true;
-  } catch {
-    // Fallback to protocol.json ONLY when config.yaml itself cannot be read
-  }
+  } catch {}
 
-  const protoLang =
-    protoParsed && typeof protoParsed.language === 'string' && VALID_LANGUAGES.has(protoParsed.language)
-      ? protoParsed.language
-      : null;
-  const protoMode =
-    protoParsed && (protoParsed.defaultMode === 'full' || protoParsed.defaultMode === 'quick')
-      ? protoParsed.defaultMode
-      : null;
-  const protoAutoPrompt =
-    protoParsed && typeof protoParsed.autoPromptFlow === 'boolean'
-      ? protoParsed.autoPromptFlow
-      : null;
-
-  // When config.yaml was read cleanly, omitted keys fall back to canonical SpecRule defaults (NOT stale protocol.json!)
+  const protoLang = protoParsed && typeof protoParsed.language === 'string' && VALID_LANGUAGES.has(protoParsed.language) ? protoParsed.language : null;
+  const protoMode = protoParsed && (protoParsed.defaultMode === 'full' || protoParsed.defaultMode === 'quick') ? protoParsed.defaultMode : null;
+  const protoAutoPrompt = protoParsed && typeof protoParsed.autoPromptFlow === 'boolean' ? protoParsed.autoPromptFlow : null;
   const language = configReadOk ? (live.language ?? 'auto') : (protoLang ?? 'auto');
   const defaultMode = configReadOk ? (live.defaultMode ?? 'full') : (protoMode ?? 'full');
   const autoPromptFlow = configReadOk ? (live.autoPromptFlow ?? true) : (protoAutoPrompt ?? true);
 
   if (protoParsed) {
-    if (
-      (protoLang && protoLang !== language) ||
-      (protoMode && protoMode !== defaultMode) ||
-      (protoAutoPrompt !== null && protoAutoPrompt !== autoPromptFlow)
-    ) {
+    if ((protoLang && protoLang !== language) || (protoMode && protoMode !== defaultMode) || (protoAutoPrompt !== null && protoAutoPrompt !== autoPromptFlow)) {
       protocolStale = true;
     } else {
-      try {
-        if (fs.statSync(configPath).mtimeMs > fs.statSync(protocolPath).mtimeMs) {
-          protocolStale = true;
-        }
-      } catch {
-        // Ignore stat error
-      }
+      try { if (fs.statSync(configPath).mtimeMs > fs.statSync(protocolPath).mtimeMs) protocolStale = true; } catch {}
     }
   }
 
@@ -622,11 +629,15 @@ function buildDynamicCard() {
         : 'auto (English CLI/keywords; mirror user language consistently for chat, steps/todo, status, tool summaries, docs/specs)';
 
   const topInvs = summarizeTopInvariants(rootDir, activeDirs);
+  const workingAgreements = summarizeWorkingAgreements(rootDir);
   const lines = [
     `[SpecRule Active] lang=${langHint} | defaultMode=${proto.defaultMode}`,
     `- Active changes: ${changesText}`,
     '- Fast SDD+TDD flow (NO need to read sub-SKILL files): quick = `new <id> --mode quick` -> fill 10-line spec.md -> [S1]/[S2] tests + code -> `finish <id>` | full = `new <id> --mode full --no-tasks -c <cap>` -> proposal(<=15L) + spec([S1]/[S2]/Invariant) -> `verify <id> --red --test <file>` -> implement -> `finish <id>` (strict adds 1 blind probe via `specrule probe <id>`).'
   ];
+  if (workingAgreements.length > 0) {
+    lines.push(`- Working Agreements (MUST follow): ${workingAgreements.join(' | ')}`);
+  }
   if (stale.length > 0) {
     lines.push(
       `- STALE_CHANGE detected (${stale.join(', ')}): NEVER burn a new task's budget finishing an unrelated/timed-out old change — run \`specrule abandon <old-id> --reason "timed out / superseded"\` or resume only if this turn is the same task.`

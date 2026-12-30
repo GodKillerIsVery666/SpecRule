@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T11:49:58.579Z",
+  "updatedAt": "2026-12-30T15:12:59.224Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -532,6 +532,7 @@
         "src/core/errors.ts",
         "src/core/fingerprint.ts",
         "src/core/git-guard.ts",
+        "src/core/handoff.ts",
         "src/core/lexer-helpers.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
@@ -592,6 +593,7 @@
         "src/core/validator/conflicts.ts",
         "src/core/validator/metadata.ts",
         "src/core/verifier.ts",
+        "src/core/working-agreements.ts",
         "src/i18n/index.ts",
         "src/types.ts",
         "vitest.config.ts"
@@ -651,12 +653,15 @@
         "`jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。",
         "除规范目录 `specrule/changes/<id>/.probes/` 外，严禁因 `.probes/` 目录名豁免任何非测试源码文件的生产审计、`STRICT` 风险分档与 `specrule-forbid` 护栏扫描。",
         "`parseEvidenceStatus` 必须始终先屏蔽围栏代码块再解析验证头与结果，严禁测试输出通过 stdout 伪造 `Verification Run` 或 `PASS`。",
-        "`## REMOVED Invariants` 严禁删除任何包含 `specrule-forbid`/`specrule-require` 机械护栏的不变量块，且必须精确匹配、附带审计理由并强制升级 `strict` 审查。"
+        "`## REMOVED Invariants` 严禁删除任何包含 `specrule-forbid`/`specrule-require` 机械护栏的不变量块，且必须精确匹配、附带审计理由并强制升级 `strict` 审查。",
+        "`specrule/local-rules.md` 与 `specrule/project.md` 的工作约定读取必须始终拒绝软链/仓外逃逸、屏蔽围栏代码块与 HTML 注释、并限制输出体积；修改 `specrule/local-rules.md` 绝不得污染代码指纹 `computeWorkspaceFingerprint`。",
+        "未配置任何非占位工作约定的默认初始化仓库必须保持零额外噪音输出（向后 100% 兼容既有契约）。"
       ],
       "keywords": [
         "actionable",
         "active",
         "adapter",
+        "agreements",
         "alias",
         "aligned",
         "anti",
@@ -664,6 +669,7 @@
         "attribute",
         "audited",
         "baseline",
+        "behavior",
         "bilingual",
         "bounded",
         "breakout",
@@ -674,12 +680,9 @@
         "closed",
         "closure",
         "command",
+        "compaction",
+        "context",
         "continuity",
-        "contract",
-        "deep",
-        "deferrals",
-        "delta",
-        "destructive",
         "engine",
         "src/core/change-manager/lifecycle.ts",
         "src/core/delta-merger.ts",
@@ -693,7 +696,8 @@
         "src/core/traceability.ts",
         "src/core/traceability/scenario-scan.ts",
         "src/core/validator.ts",
-        "src/core/verifier.ts"
+        "src/core/verifier.ts",
+        "src/core/working-agreements.ts"
       ],
       "contractTests": [
         {
@@ -742,6 +746,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0140-working-agreements-compaction-survival.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v040-features.test.ts",
           "baselineTestCount": 5,
           "counterVersion": 2
@@ -784,6 +793,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-working-agreements-compaction-survival",
+          "summary": "Working Agreements Compaction Survival (local-rules.md & project.md)",
+          "updatedAt": "2026-12-30T15:12:59.224Z"
+        },
+        {
           "changeId": "v0140-p6-security-and-invariant-lifecycle",
           "summary": "v0.14.0 P6 Wave 1: Evidence Fence Guard, Trailing Skip Scan, Audited REMOVED Invariants & Symlink/HEAD Fail-Closed",
           "updatedAt": "2026-12-30T11:19:54.928Z"
@@ -792,14 +806,9 @@
           "changeId": "v0140-rt-round4-zero-probes-bypass",
           "summary": "v0.14.0 Round 4 Final Closure: Eliminate Stray .probes Production Exemption",
           "updatedAt": "2026-12-30T08:40:32.097Z"
-        },
-        {
-          "changeId": "v0140-rt-round3-probes-closure",
-          "summary": "v0.14.0 Round 3 Closure: Strict Anchored Stray Probe Filter & Win32 Path Normalization",
-          "updatedAt": "2026-12-30T08:21:55.621Z"
         }
       ],
-      "updatedAt": "2026-12-30T11:19:54.928Z"
+      "updatedAt": "2026-12-30T15:12:59.224Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

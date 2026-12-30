@@ -25,6 +25,7 @@ import {
   scanScenarioTraceability
 } from '../traceability.js';
 import { listDeltaSpecCapabilities, readChangeMetadata } from '../validator.js';
+import { collectWorkingAgreements } from '../working-agreements.js';
 import {
   contractPathCompareKey,
   normalizeContractDirectiveRel,
@@ -199,9 +200,17 @@ export function querySpecContext(
     );
   }
 
-  // Reserve highest priority for storeWarnings, activeOverlaps, and active specrule-forbid guardrails
-  // so spec bloat NEVER silently truncates critical safety & conflict alerts.
+  // Reserve highest priority for workingAgreements, storeWarnings, activeOverlaps, and active guardrails
+  // so spec bloat NEVER silently truncates user agreements or critical safety & conflict alerts.
   const criticalAlertLines: string[] = [];
+  const agreements = collectWorkingAgreements(projectRoot, { maxItems: 6 });
+  if (agreements.length > 0) {
+    criticalAlertLines.push(
+      `${isZh ? '用户工作约定（必守）' : 'Working Agreements (MUST follow)'}: ${agreements
+        .map((a) => `[${a.source}] ${a.text}`)
+        .join(' | ')}`
+    );
+  }
   for (const sw of storeWarnings) {
     criticalAlertLines.push(`! ${sw}`);
   }

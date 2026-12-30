@@ -15,6 +15,7 @@ import { collectActiveGuardrailSummaries } from './spec-guardrails.js';
 import { querySpecContext } from './spec-index.js';
 import { extractMentionedPathsFromText } from './spec-index/helpers.js';
 import { listDeltaSpecCapabilities, readChangeMetadata } from './validator.js';
+import { collectWorkingAgreements } from './working-agreements.js';
 
 export type VerificationFreshness = 'fresh' | 'stale' | 'unverified';
 
@@ -35,6 +36,7 @@ export interface HandoffSummary {
   redStatus: string;
   probeStatus: string;
   reviewStatus: string;
+  workingAgreements: string[];
   invariants: string[];
   activeGuardrails: string[];
   contextHint: string;
@@ -42,7 +44,7 @@ export interface HandoffSummary {
 }
 
 const FORBIDDEN_HANDOFF_OUT_RE =
-  /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|spec-index\.json$|specs(?:\/|$)|changes(?:\/|$))|\.claude\/(?:hooks(?:\/|$)|commands(?:\/|$)|settings(?:\.local)?\.json$)|\.agents\/plugins\/specrule\/(?:hooks|rules)(?:\/|$)|\.husky(?:\/|$)|\.github\/workflows(?:\/|$)|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
+  /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|spec-index\.json$|local-rules\.md$|project\.md$|specs(?:\/|$)|changes(?:\/|$))|\.claude\/(?:hooks(?:\/|$)|commands(?:\/|$)|settings(?:\.local)?\.json$)|\.agents\/plugins\/specrule\/(?:hooks|rules)(?:\/|$)|\.husky(?:\/|$)|\.github\/workflows(?:\/|$)|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
 
 const ANSI_AND_CTRL_RE =
   /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
@@ -268,6 +270,9 @@ export function buildHandoffSummary(
   const safeDirtyFiles = gitSnap.dirtyFiles.map((df) => sanitizeHandoffText(df));
   const safeBranch = gitSnap.branch ? sanitizeHandoffText(gitSnap.branch) : null;
   const safeActiveChanges = activeChanges.map((id) => sanitizeHandoffText(id));
+  const workingAgreements = collectWorkingAgreements(projectRoot, { maxItems: 8 }).map(
+    (item) => `[${item.source}] ${sanitizeHandoffText(item.text)}`
+  );
 
   if (!targetId) {
     const nextStep =
@@ -286,6 +291,7 @@ export function buildHandoffSummary(
       redStatus: 'n/a',
       probeStatus: 'n/a',
       reviewStatus: 'n/a',
+      workingAgreements,
       invariants,
       activeGuardrails,
       contextHint,
@@ -339,6 +345,7 @@ export function buildHandoffSummary(
     redStatus,
     probeStatus,
     reviewStatus,
+    workingAgreements,
     invariants,
     activeGuardrails,
     contextHint,
@@ -375,6 +382,18 @@ export function renderHandoffMarkdown(
     `- **${isZh ? '建议下一步' : 'Next Step'}**: ${summary.nextStep}`,
     `- **${isZh ? '上下文雷达命令' : 'Context Radar'}**: ${formatMarkdownCodeSpan(summary.contextHint)}`
   );
+
+  if (summary.workingAgreements.length > 0) {
+    lines.push(
+      '',
+      isZh
+        ? '## 用户硬约定与工作纪律（跨压缩必守）'
+        : '## Working Agreements (MUST Survive Compaction)'
+    );
+    for (const wa of summary.workingAgreements) {
+      lines.push(`- ${wa}`);
+    }
+  }
 
   if (summary.activeGuardrails.length > 0) {
     lines.push('', isZh ? '## 生效中的活规范护栏' : '## Active Living-Spec Guardrails');
