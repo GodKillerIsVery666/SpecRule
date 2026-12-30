@@ -104,6 +104,18 @@ export function boundCapabilityAliases(
  * Distinguishes genuinely deleted/renamed capability paths from cross-language illustrative
  * backtick paths mentioned in spec prose (e.g. `src/FakeController.java` in a TS repo).
  */
+export function filterLegacyCapabilityAliases(
+  existingAliases: readonly string[],
+  livePaths: readonly string[]
+): string[] {
+  const liveExts = new Set(livePaths.map((lp) => path.posix.extname(lp).toLowerCase()).filter(Boolean));
+  if (liveExts.size === 0) return [...existingAliases];
+  return existingAliases.filter((a) => {
+    const ext = path.posix.extname(a).toLowerCase();
+    return !ext || liveExts.has(ext);
+  });
+}
+
 export function isPlausibleRetiredPath(
   projectRoot: string,
   relPath: string,
@@ -232,7 +244,7 @@ export function updateSpecIndex(
     );
     const mergedAliases = boundCapabilityAliases(
       [...gitTouched.aliases, ...prunedAliases],
-      existing?.aliases ?? []
+      filterLegacyCapabilityAliases(existing?.aliases ?? [], mergedPaths)
     );
     const { invariants, keywords: activeKeywords, guardrailScopes } =
       computeCanonicalCapabilityFields(projectRoot, cap, markdown, mergedPaths, mergedAliases);

@@ -14,7 +14,7 @@ import { loadConfig } from '../config.js';
 import { SpecRuleError } from '../errors.js';
 import { computeArtifactsFingerprint, computeWorkspaceFingerprint } from '../fingerprint.js';
 import { captureChangeBaselineAnchor, deleteChangeBaselineAnchor, resolveGitProjectContext } from '../git-commits.js';
-import { stripHtmlCommentsOutsideCode } from '../markdown-fence.js';
+import { maskMarkdownFencedCodeBlocks, stripHtmlCommentsOutsideCode } from '../markdown-fence.js';
 import {
   CHANGE_META_FILE,
   getArchiveDir,
@@ -569,7 +569,7 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
     deltaSpecs.some((cap) => {
       try {
         const raw = fs.readFileSync(path.join(changeDir, 'specs', cap, 'spec.md'), 'utf8');
-        return /(?:Example Capability Behavior|示例能力需求|<!--\s*本能力不可破坏的核心不变量|<!--\s*Non-negotiable invariant preserved across future changes)/i.test(raw);
+        return /(?:Example Capability Behavior|示例能力需求|<!--\s*本能力不可破坏的核心不变量|<!--\s*Non-negotiable invariant preserved across future changes)/i.test(maskMarkdownFencedCodeBlocks(raw));
       } catch { return false; }
     });
   const hasRedReceipt = fs.existsSync(path.join(changeDir, '.red-receipt.json')) || Boolean(meta.redEvidence);
@@ -596,7 +596,12 @@ function inferPhaseAndNextStep(input: {
   requireTdd: boolean; tasksTotal: number; tasksCompleted: number;
   evidenceStatus: EvidenceStatus; requireTwoStageReview: boolean; reviewPassed: boolean;
 }): { phase: ChangePhase; next: string } {
-  if (input.mode === 'full' && (!input.proposal || input.deltaSpecsCount === 0 || (input.tasksTotal === 0 && input.hasPlaceholderSpec))) {
+  if (
+    input.mode === 'full' &&
+    (!input.proposal ||
+      input.deltaSpecsCount === 0 ||
+      (input.tasksTotal === 0 && input.hasPlaceholderSpec && input.evidenceStatus === 'missing' && !input.hasRedReceipt))
+  ) {
     return { phase: 'propose', next: `Author proposal.md (<=15 lines) and delta specs (/sr:propose ${input.changeId})` };
   }
   if (input.tasksTotal > 0 && input.tasksCompleted < input.tasksTotal) {

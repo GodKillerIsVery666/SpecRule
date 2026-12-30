@@ -35,7 +35,7 @@ export const DEFAULT_QUICK_FORBIDDEN_GLOBS = [
 
 export const NON_PRODUCTION_PATTERNS: RegExp[] = [
   /(?:^|\/)specrule\//i,
-  /(?:^|\/)\.probes\//i,
+  /(?:^|\/)\.probes\/(?:.*\/)?(?:__sr_probe|test_sr_probe_|sr_probe_[^/]*_test\.|SrProbe[^/]*Tests?\.|receipt\.json$|\.probe-|\.vitest\.probe\.config\.mjs$)/i,
   /(?:^|\/)\.(?:agents|claude|codex|cursor|windsurf|cline|roo|kilocode|trae|zcode|continue|augment|opencode|qoder|codebuddy|lingma|amazonq|gemini|github|husky)\//i,
   /^docs\//i,
   /^(?:dist|build|out|coverage|node_modules|obj|target)\//i,

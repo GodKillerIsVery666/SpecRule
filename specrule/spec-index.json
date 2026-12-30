@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T06:28:25.939Z",
+  "updatedAt": "2026-12-30T06:58:49.161Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -552,6 +552,8 @@
         "src/core/paths.ts",
         "src/core/phase-brief.ts",
         "src/core/probe-runner/cargo-workspace-advisor.ts",
+        "src/core/probe-runner/jvm-cmd-inspect.ts",
+        "src/core/probe-runner/module-mismatch.ts",
         "src/core/probe-runner/mount-helpers.ts",
         "src/core/probe-runner/multimodule-advisor.ts",
         "src/core/probe-runner/receipt-store.ts",
@@ -623,19 +625,10 @@
         "packages/admin-api/src/reporting.ts",
         "packages/alpha/src/index.mjs",
         "packages/auth/src/index.ts",
-        "packages/ledger/dist/bundle.js",
         "packages/ledger/src/dist/helper.ts",
         "packages/other/src/auth.ts",
-        "src/AuthController.java",
-        "src/AuthenticationService.java",
-        "src/AuthorService.java",
         "src/ClockService.ts",
-        "src/JWTVerifier.java",
-        "src/OAuth2Client.java",
-        "src/PaymentService.cs",
         "src/Restore.ts",
-        "src/Secretary.java",
-        "src/SecurityFilter.java",
         "src/Syntax.ts",
         "src/Tokenizer.ts",
         "src/auth/file-guard.mjs",
@@ -645,7 +638,6 @@
         "src/authentic.ts",
         "src/billing/calc.ts",
         "src/cache/tokenCache.ts",
-        "src/calc.py",
         "src/dist/helper.ts",
         "src/mod-a/a.ts",
         "src/mod-b/b.ts",
@@ -659,12 +651,15 @@
         "always() 绝不弱化人工取消与真实失败防线",
         "Lossless Living-Spec Split Conservation and Zero-Regression Post-Compaction Enforcement",
         "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。",
-        "索引规范化、基线审计补齐与噪声收紧绝不得削弱 `.html`/`.js` 安全扫描、不得在 `delta-merger`/`spec-split` 引入模糊不变量删除、且不得自动删除用户仓根 `.probes/` 文件。"
+        "索引规范化、基线审计补齐与噪声收紧绝不得削弱 `.html`/`.js` 安全扫描、不得在 `delta-merger`/`spec-split` 引入模糊不变量删除、且不得自动删除用户仓根 `.probes/` 文件。",
+        "严禁因 `.probes/` 目录名豁免任意非 SpecRule 保留命名的生产源码文件（防止绕过 `plan-engine`、`spec-guardrails` 与 `.review-brief.md`）。",
+        "`jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。"
       ],
       "keywords": [
         "actionable",
         "active",
         "adapter",
+        "alias",
         "aligned",
         "artifacts",
         "bilingual",
@@ -680,6 +675,7 @@
         "deferrals",
         "delta",
         "destructive",
+        "detection",
         "deterministic",
         "diagnostics",
         "diff",
@@ -690,17 +686,12 @@
         "escalation",
         "escape",
         "facade",
-        "fast",
-        "fingerprinting",
-        "finish",
-        "first",
-        "follow",
-        "full",
-        "gate",
-        "gates",
+        "src/core/change-manager/lifecycle.ts",
         "src/core/delta-merger.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
+        "src/core/probe-runner/jvm-cmd-inspect.ts",
+        "src/core/review-planner/risk-rules.ts",
         "src/core/spec-index.ts",
         "src/core/spec-parser.ts",
         "src/core/traceability.ts",
@@ -730,6 +721,11 @@
         {
           "file": "tests/v0140-rt-index-audit-and-hygiene.test.ts",
           "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-rt-round2-hold-closure.test.ts",
+          "baselineTestCount": 3,
           "counterVersion": 2
         },
         {
@@ -775,6 +771,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-rt-round2-hold-closure",
+          "summary": "v0.14.0 Round 2 HOLD Closure: Probes Narrowing, Fenced Placeholder & Gradle Plural Guard",
+          "updatedAt": "2026-12-30T06:58:49.161Z"
+        },
+        {
           "changeId": "v0140-rt-index-audit-and-hygiene",
           "summary": "V0140 Rt Index Audit And Hygiene",
           "updatedAt": "2026-12-30T06:19:05.221Z"
@@ -783,14 +784,9 @@
           "changeId": "v0131-w8-longrun-ux-precision",
           "summary": "V0131 W8 Longrun Ux Precision",
           "updatedAt": "2026-12-28T10:59:46.203Z"
-        },
-        {
-          "changeId": "v0131-w7-longrun-perf-precision-polyglot-fixes",
-          "summary": "V0131 W7 Longrun Perf Precision Polyglot Fixes",
-          "updatedAt": "2026-12-28T09:47:17.847Z"
         }
       ],
-      "updatedAt": "2026-12-30T06:19:05.221Z"
+      "updatedAt": "2026-12-30T06:58:49.161Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

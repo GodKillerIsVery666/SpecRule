@@ -1,0 +1,31 @@
+id: v0140-rt-round2-hold-closure
+title: "v0.14.0 Round 2 HOLD Closure: Probes Narrowing, Fenced Placeholder &
+  Gradle Plural Guard"
+mode: full
+phase: archive
+createdAt: 2026-12-30T06:49:32.781Z
+updatedAt: 2026-12-30T06:58:49.158Z
+baseSha: ebc6b45f1623804b6c73aff3ea5a6bcd5cd6fb63
+baseTree: 92898520bc808d4dd4b1827730d1345465340c7e
+verifiedAt: 2026-12-30T06:58:42.940Z
+verifiedFingerprint: 3285801003ba2366
+verifiedArtifactsFingerprint: c2c48552556b609f
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T06:52:06.636Z
+  prodFingerprintAtRed: af4a9dcf997626f4
+  testFiles:
+    - tests/v0140-rt-round2-hold-closure.test.ts
+  failedCount: 3
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 3285801003ba2366
+  artifactsFingerprint: c2c48552556b609f
+  updatedAt: 2026-12-30T06:58:46.517Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 7 prod file(s), 3
+    scenario(s) mapped, 3 test(s) added."

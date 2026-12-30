@@ -19,6 +19,7 @@ import {
   boundCapabilityAliases,
   buildStoreIndexEntries,
   computeCanonicalCapabilityFields,
+  filterLegacyCapabilityAliases,
   isPlausibleRetiredPath,
   MAX_ALIASES_PER_CAPABILITY
 } from '../core/spec-index/store-sync.js';
@@ -310,7 +311,11 @@ export function inspectSpecIndexHealth(
       const absP = path.join(projectRoot, ...p.split('/'));
       return fs.existsSync(absP) && !hasUnsafeSymlinkPath(projectRoot, absP);
     });
-    const existingAliases = Array.isArray(existing.aliases) ? existing.aliases : [];
+    const existingAliases = boundCapabilityAliases(
+      [],
+      Array.isArray(existing.aliases) ? existing.aliases : [],
+      MAX_ALIASES_PER_CAPABILITY
+    );
     const { invariants, keywords, guardrailScopes } = computeCanonicalCapabilityFields(
       projectRoot,
       cap,
@@ -466,7 +471,7 @@ export function repairSpecIndexSafely(
     );
     const mergedAliases = boundCapabilityAliases(
       prunedAliases,
-      Array.isArray(existing?.aliases) ? existing.aliases : [],
+      filterLegacyCapabilityAliases(Array.isArray(existing?.aliases) ? existing.aliases : [], livePaths),
       MAX_ALIASES_PER_CAPABILITY
     );
     const { invariants, keywords, guardrailScopes } = computeCanonicalCapabilityFields(

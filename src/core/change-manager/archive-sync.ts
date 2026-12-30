@@ -675,6 +675,8 @@ export function syncChangeSpecs(
         summary: meta.title,
         explicitPaths: meta.affects,
         changeDir,
+        baseSha: meta.baseSha,
+        baseTree: meta.baseTree,
         mergedCommits: meta.mergedCommits
       });
     } catch {

@@ -283,6 +283,27 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 - **WHEN** 调用 `detectBehaviorDomains`、`computeReviewPlan` 与 `renderDeltaSpecTemplate`
 - **THEN** 纯 HTTP/Rust 不误报 CSV 或支付并发检查项，真实 CSV/并发原语正常命中；`.css` 不抬高 `changedProductionLines` 而 `.html` 留在 `productionFiles`；Delta 模板包含不变量防重复提示
 
+### Requirement: Reserved-Only `.probes/` Non-Production Filtering
+`NON_PRODUCTION_PATTERNS` in `src/core/review-planner/risk-rules.ts` MUST only exclude SpecRule's reserved probe artifact filenames inside `.probes/` (e.g. `__sr_probe*`, `test_sr_probe_*`, `sr_probe_*_test.*`, `SrProbe*Test*.*`, `receipt.json`, `.probe-*`, `.vitest.probe.config.mjs`) while `specrule/changes/<id>/.probes/` remains excluded via `specrule/`. Arbitrary source files placed inside `src/.probes/` MUST remain production files subject to review-tier escalation and guardrails.
+
+#### Scenario [S1]: Blocks `src/.probes/helper.ts` bypass while excluding reserved probe artifacts
+- **WHEN** an arbitrary source file `src/.probes/helper.ts` containing `eval(userInput)` is added alongside a reserved stray probe `.probes/__sr_probe_stray.rs`
+- **THEN** `isProductionSourcePath('src/.probes/helper.ts')` is `true` and `computeReviewPlan` escalates to `strict`, while `.probes/__sr_probe_stray.rs` remains non-production
+
+### Requirement: Fenced-Safe Placeholder Detection and Phase Precedence
+`getChangeSummary` / `inferPhaseAndNextStep` in `src/core/change-manager/lifecycle.ts` MUST mask Markdown fenced code blocks (`maskMarkdownFencedCodeBlocks`) before checking placeholder markers and MUST only keep a `full --no-tasks` change in `propose` when `evidenceStatus === 'missing' && !hasRedReceipt`.
+
+#### Scenario [S2]: Ignores placeholder markers inside fenced code blocks and never regresses recorded RED/evidence
+- **WHEN** a `full --no-tasks` delta spec cites template placeholder markers inside a fenced code block, or already has a `.red-receipt.json`
+- **THEN** `getChangeSummary` does NOT trap the change in `propose`
+
+### Requirement: Gradle Plural `*Tests` Guard Parity and Legacy Alias Hygiene
+`inspectConfiguredJvmCommand` in `src/core/probe-runner/jvm-cmd-inspect.ts` MUST recognize plural Gradle `*Tests` tasks (`:service-a:allTests`) identically to `module-mismatch.ts` so `-q`, `-m`, and `-x`/`--exclude-task` are blocked consistently. `doctor-spec-index.ts` MUST bound `existingAliases` before checking drift and prune foreign-extension legacy prose aliases during safe repair without dropping same-language renamed aliases.
+
+#### Scenario [S3]: Enforces Gradle plural `*Tests` flags in `inspectConfiguredJvmCommand` and prunes foreign-extension legacy aliases
+- **WHEN** `inspectConfiguredJvmCommand` inspects `./gradlew :service-a:allTests` with `-m`, `-q`, or `-x :service-a:allTests`, or `repairSpecIndexSafely` repairs an index containing `src/FakeController.java` alongside live `.ts` paths
+- **THEN** `isGradleTest` and the corresponding violation flags are `true`, and foreign-extension legacy aliases are pruned while same-language aliases are retained
+
 ### Invariant: 确定性安全门禁与用户正文不可逆保护
 
 ### Invariant: 任何 Delta 合并绝不得静默删减活规范 `Invariant`，任何 Windows 长路径 Worktree 清理兜底绝不得删除主树、未登记目录或符号链接目标，任何 RED 诊断优化绝不得放松 `v0.7.1` 外链 `node_modules` 安全拦截，且 `finish` 绝不得静默覆写同指纹有效审查结论。
@@ -299,3 +320,7 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 ### Invariant: Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。
 
 ### Invariant: 索引规范化、基线审计补齐与噪声收紧绝不得削弱 `.html`/`.js` 安全扫描、不得在 `delta-merger`/`spec-split` 引入模糊不变量删除、且不得自动删除用户仓根 `.probes/` 文件。
+
+### Invariant: 严禁因 `.probes/` 目录名豁免任意非 SpecRule 保留命名的生产源码文件（防止绕过 `plan-engine`、`spec-guardrails` 与 `.review-brief.md`）。
+
+### Invariant: `jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。

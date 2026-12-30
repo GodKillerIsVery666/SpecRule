@@ -189,8 +189,8 @@ export function inspectConfiguredJvmCommand(command: string): ConfiguredJvmComma
         if (tok === '-x' || tok === '--exclude-task') {
           const excluded = tokens[i + 1] ?? '';
           if (
-            /^(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:test|check|build)$/i.test(excluded) ||
-            /^(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:[a-z][A-Za-z0-9_]*Test|test[A-Z][A-Za-z0-9_]*)$/.test(
+            /^(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:tests?|check|build)$/i.test(excluded) ||
+            /^(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:[a-z][A-Za-z0-9_]*Tests?|tests?[A-Z][A-Za-z0-9_]*)$/.test(
               excluded
             )
           ) {
@@ -200,8 +200,8 @@ export function inspectConfiguredJvmCommand(command: string): ConfiguredJvmComma
           continue;
         }
         if (
-          /^--exclude-task=(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:test|check|build)$/i.test(tok) ||
-          /^--exclude-task=(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:[a-z][A-Za-z0-9_]*Test|test[A-Z][A-Za-z0-9_]*)$/.test(
+          /^--exclude-task=(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:tests?|check|build)$/i.test(tok) ||
+          /^--exclude-task=(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:[a-z][A-Za-z0-9_]*Tests?|tests?[A-Z][A-Za-z0-9_]*)$/.test(
             tok
           )
         ) {
@@ -220,11 +220,11 @@ export function inspectConfiguredJvmCommand(command: string): ConfiguredJvmComma
         }
         if (tok.startsWith('-')) continue;
         if (
-          /^(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:test|check|build)$/i.test(tok) ||
-          /^(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:[a-z][A-Za-z0-9_]*Test|test[A-Z][A-Za-z0-9_]*)$/.test(tok)
+          /^(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:tests?|check|build)$/i.test(tok) ||
+          /^(?:(?::?[A-Za-z0-9_.-]+:)+|:?)(?:[a-z][A-Za-z0-9_]*Tests?|tests?[A-Z][A-Za-z0-9_]*)$/.test(tok)
         ) {
           hasTask = true;
-          if (/^:?(?:test|check|build)$/i.test(tok)) hasRootTask = true;
+          if (/^:?(?:tests?|check|build)$/i.test(tok)) hasRootTask = true;
         }
       }
       if (hasTask) {

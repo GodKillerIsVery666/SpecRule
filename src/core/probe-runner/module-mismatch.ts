@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { SpecRuleError } from '../errors.js';
 import { parseShellSubcommands } from './jvm-cmd-inspect.js';
@@ -322,7 +323,13 @@ function extractGradleScopedPrefixes(tokens: readonly string[]): {
 }
 
 function normalizeAbsPosix(raw: string): string {
-  const norm = path.posix.normalize(raw.trim().replace(/\\/g, '/')).replace(/\/+$/, '') || '/';
+  let target = raw.trim();
+  try {
+    if (fs.existsSync(target)) target = fs.realpathSync.native(target);
+  } catch {
+    // Keep lexical path when non-existent
+  }
+  const norm = path.posix.normalize(target.replace(/\\/g, '/')).replace(/\/+$/, '') || '/';
   return process.platform === 'win32' || process.platform === 'darwin' ? norm.toLowerCase() : norm;
 }
 
