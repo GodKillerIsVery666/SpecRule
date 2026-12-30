@@ -35,6 +35,7 @@ export const DEFAULT_QUICK_FORBIDDEN_GLOBS = [
 
 export const NON_PRODUCTION_PATTERNS: RegExp[] = [
   /(?:^|\/)specrule\//i,
+  /(?:^|\/)\.probes\//i,
   /(?:^|\/)\.(?:agents|claude|codex|cursor|windsurf|cline|roo|kilocode|trae|zcode|continue|augment|opencode|qoder|codebuddy|lingma|amazonq|gemini|github|husky)\//i,
   /^docs\//i,
   /^(?:dist|build|out|coverage|node_modules|obj|target)\//i,
@@ -335,16 +336,22 @@ export const STANDARD_CONTENT_REGEX =
   /\b(?:Math\.round|toFixed|Intl\.NumberFormat|currency|exchangeRate|idempoten\w*|transaction)\b/i;
 
 const PARSING_BOUNDARY_PATH_REGEX =
-  /(?:^|\/)(?:csv|tsv|ini|toml|yaml|yml|json|xml|url|uri|regex|lexer|token|tokenizer|codec|decode|decoder|encode|encoder|parse|parser|format|formatter|normalize|validator|validate|template|cron|semver)(?:[./_-]|$)/i;
+  /(?:^|\/)(?:csv|tsv|ini|toml|yaml|yml|xml|lexer|token|tokenizer|codec|decode|decoder|encode|encoder|parse|parser|cron|semver)(?:[./_-]|$)/i;
 
 const PARSING_BOUNDARY_CONTENT_REGEX =
-  /\b(?:delimiter|separator|unescape|escapeQuote|parseCsv|stringifyCsv|JSON\.parse)\b|\\r\\n|\\uFEFF|\.(?:split|matchAll)\(/i;
+  /\b(?:parseCsv|stringifyCsv|csvParse|tsvParse|rfc4180|escapeQuote|unescapeQuote|quotedField|csvDelimiter)\b|\\uFEFF/i;
 
-const NUMERIC_DOMAIN_REGEX =
-  /\b(?:currency|money|price|tax|discount|round|decimal|cents|rate|prorate|banker|Math\.round|toFixed|MAX_SAFE_INTEGER)\b/i;
+const NUMERIC_DOMAIN_PATH_REGEX =
+  /(?:^|\/)(?:currency|money|price|pricing|tax|discount|billing|invoice|ledger|prorate|exchange[-_]?rate)(?:[./_-]|$)/i;
 
-const CONCURRENCY_DOMAIN_REGEX =
-  /\b(?:lock|mutex|queue|semaphore|idempoten\w*|transaction|Promise\.all|atomic|rollback|refund|payment|store)\b/i;
+const NUMERIC_DOMAIN_CONTENT_REGEX =
+  /\b(?:currency|cents|minorUnits?|prorate|banker|half[-_ ]?even|exchange[_ ]?rate|Math\.round|toFixed|Intl\.NumberFormat|MAX_SAFE_INTEGER)\b/i;
+
+const CONCURRENCY_DOMAIN_PATH_REGEX =
+  /(?:^|\/)(?:lock|mutex|queue|semaphore|idempoten\w*|transaction|refund|payment|billing|wallet|ledger)(?:[./_-]|$)/i;
+
+const CONCURRENCY_DOMAIN_CONTENT_REGEX =
+  /\b(?:Mutex|RwLock|Semaphore|Atomic(?:Bool|Usize|Isize|U\d+|I\d+)|compare_exchange|tokio::sync|thread::spawn|Promise\.all|idempotencyKey|idempotent|rollback|BEGIN\s+TRANSACTION)\b/;
 
 export const DOMAIN_FAILURE_CLASSES: Record<BehaviorDomain, string[]> = {
   'parsing-boundary': [
@@ -378,12 +385,13 @@ export function detectBehaviorDomains(
 ): { behaviorDomains: BehaviorDomain[]; failureClassChecklist: string[] } {
   const domains = new Set<BehaviorDomain>();
   for (const rel of productionFiles) {
+    if (isStylesheetAssetPath(rel)) continue;
     const rawAdded = addedTextByFile.get(rel) ?? '';
     const added = rawAdded ? stripCommentsForRiskScan(rawAdded, rel) : '';
     if (PARSING_BOUNDARY_PATH_REGEX.test(rel) || (added && PARSING_BOUNDARY_CONTENT_REGEX.test(added))) {
       domains.add('parsing-boundary');
     }
-    if (NUMERIC_DOMAIN_REGEX.test(rel) || (added && NUMERIC_DOMAIN_REGEX.test(added))) {
+    if (NUMERIC_DOMAIN_PATH_REGEX.test(rel) || (added && NUMERIC_DOMAIN_CONTENT_REGEX.test(added))) {
       domains.add('numeric');
     }
     if (isHardStrictPath(rel) && !/(?:^|\/)migrations?(?:[./_-]|$)/i.test(rel.replace(/\\/g, '/'))) {
@@ -391,7 +399,7 @@ export function detectBehaviorDomains(
     } else if (added && /\b(?:timingSafeEqual|createHmac|verifyAuth|jwt\.verify|UNAUTHORIZED|FORBIDDEN)\b/i.test(added)) {
       domains.add('auth');
     }
-    if (CONCURRENCY_DOMAIN_REGEX.test(rel) || (added && CONCURRENCY_DOMAIN_REGEX.test(added))) {
+    if (CONCURRENCY_DOMAIN_PATH_REGEX.test(rel) || (added && CONCURRENCY_DOMAIN_CONTENT_REGEX.test(added))) {
       domains.add('concurrency');
     }
   }
@@ -436,6 +444,10 @@ export function matchesSimpleGlob(relPosixPath: string, pattern: string): boolea
   }
   regexStr += '$';
   return new RegExp(regexStr, 'i').test(normalizedPath);
+}
+
+export function isStylesheetAssetPath(relPosixPath: string): boolean {
+  return /\.(?:css|scss|sass|less)$/i.test(relPosixPath.replace(/\\/g, '/'));
 }
 
 export function isProductionSourcePath(relPosixPath: string): boolean {

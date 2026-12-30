@@ -446,7 +446,7 @@ export function planRustProbeRunner(
 
     const activeOverride = explicitCustomCmd ?? selectedTrustedCfg;
     if (activeOverride) {
-      assertProbeCommandNotReusingOrdinaryTestCmd(config, activeOverride.command, rsProbes, tempFiles.length);
+      assertProbeCommandNotReusingOrdinaryTestCmd(config, activeOverride.command, rsProbes, tempFiles.length, changeId);
       const expectCargo = tempFiles.length > 0 && isCargoTestCommand(activeOverride.command);
       return {
         command: activeOverride.command,

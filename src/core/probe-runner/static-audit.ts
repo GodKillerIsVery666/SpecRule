@@ -197,17 +197,19 @@ export function assertProbeCommandNotReusingOrdinaryTestCmd(
   config: SpecRuleConfig,
   command: string,
   probeRelPaths: string[],
-  mountedCount: number
+  mountedCount: number,
+  changeId?: string
 ): void {
   if (mountedCount > 0) return;
   const trimmed = stripUnquotedShellComments(command.trim());
   const subcommands = splitTopLevelShellSubcommands(trimmed);
   const effectiveSubcommands = subcommands.filter((sc) => !DECOY_NOOP_CMD_RE.test(sc));
   const targetSubcommands = effectiveSubcommands.length > 0 ? effectiveSubcommands : [trimmed];
+  const probeDirRe = changeId
+    ? new RegExp(`specrule[/\\\\]changes[/\\\\]${changeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[/\\\\]\\.probes(?:$|[\\s"'=/\\\\])`, 'i')
+    : /(?:^|[\s"'=/\\])\.probes(?:$|[\s"'=/\\])/i;
   const referencesProbe = targetSubcommands.some(
-    (sc) =>
-      /(?:^|[\s"'=/\\])\.probes(?:$|[\s"'=/\\])/i.test(sc) ||
-      probeRelPaths.some((p) => sc.includes(path.basename(p)))
+    (sc) => probeDirRe.test(sc) || probeRelPaths.some((p) => sc.includes(path.basename(p)))
   );
   if (referencesProbe) return;
   const ordinaryCmds = [
@@ -237,24 +239,17 @@ function countEffectiveCodeLines(normalized: string, relPath: string): number {
   return count;
 }
 
-export function probeFileHint(lang: ProbeHintLang): string {
+export function probeFileHint(lang: ProbeHintLang, changeId?: string): string {
+  const prefix = changeId ? `specrule/changes/${changeId}/` : '';
   switch (lang) {
-    case 'python':
-      return '.probes/__sr_probe_adversarial.py (unittest.TestCase)';
-    case 'go':
-      return '.probes/sr_probe_adversarial_test.go';
-    case 'rust':
-      return '.probes/__sr_probe_adversarial.rs';
-    case 'csharp':
-      return '.probes/SrProbeAdversarialTests.cs';
-    case 'java':
-      return '.probes/SrProbeAdversarialTest.java';
-    case 'kotlin':
-      return '.probes/SrProbeAdversarialTest.kt';
-    case 'cpp':
-      return '.probes/__sr_probe_adversarial.cpp';
-    default:
-      return '.probes/__sr_probe_adversarial.test.ts';
+    case 'python': return `${prefix}.probes/__sr_probe_adversarial.py (unittest.TestCase)`;
+    case 'go': return `${prefix}.probes/sr_probe_adversarial_test.go`;
+    case 'rust': return `${prefix}.probes/__sr_probe_adversarial.rs`;
+    case 'csharp': return `${prefix}.probes/SrProbeAdversarialTests.cs`;
+    case 'java': return `${prefix}.probes/SrProbeAdversarialTest.java`;
+    case 'kotlin': return `${prefix}.probes/SrProbeAdversarialTest.kt`;
+    case 'cpp': return `${prefix}.probes/__sr_probe_adversarial.cpp`;
+    default: return `${prefix}.probes/__sr_probe_adversarial.test.ts`;
   }
 }
 
@@ -492,11 +487,16 @@ export function staticAuditProbeFiles(
   changeDir: string,
   probeRelPaths: string[]
 ): { probeHash: string; specHash: string; caseCount: number; assertionCount: number } {
-  const expectedHint = probeFileHint(detectProjectProbeLang(projectRoot));
+  const changeId = path.basename(changeDir);
+  const expectedHint = probeFileHint(detectProjectProbeLang(projectRoot), changeId);
   if (probeRelPaths.length === 0) {
+    const strayRootProbes = fs.existsSync(path.join(projectRoot, '.probes'));
+    const strayNote = strayRootProbes
+      ? ` Detected stray repo-root \`.probes/\` — move your probe file into \`specrule/changes/${changeId}/.probes/\` and delete the repo-root \`.probes/\`.`
+      : '';
     throw new SpecRuleError(
       'PROBE_INVALID',
-      `PROBE_INVALID: No probe files found under specrule/changes/<id>/.probes/ (expected ${expectedHint}).`
+      `PROBE_INVALID: No probe files found under specrule/changes/${changeId}/.probes/ (expected ${expectedHint}).${strayNote}`
     );
   }
 

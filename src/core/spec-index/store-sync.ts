@@ -40,7 +40,8 @@ import type {
 
 export const MAX_ALIASES_PER_CAPABILITY = 32;
 
-const DEAD_PATH_KEYWORD_RE = /^(?:src|lib|app|packages?|server|client|api)\//;
+const DEAD_PATH_KEYWORD_RE =
+  /^(?:src|lib|libs|app|apps|packages?|crates?|services?|server|client|api|cmd|internal)\//;
 
 function isSafeRepoRelativePath(rel: string): boolean {
   if (!rel || rel.startsWith('/') || rel.includes('\\') || rel.includes('\0')) return false;
@@ -50,7 +51,7 @@ function isSafeRepoRelativePath(rel: string): boolean {
   return norm === rel && !norm.startsWith('..') && !path.posix.isAbsolute(norm);
 }
 
-function filterActiveKeywords(
+export function filterActiveKeywords(
   projectRoot: string,
   keywords: readonly string[],
   livePaths: readonly string[],
@@ -72,7 +73,7 @@ function filterActiveKeywords(
   });
 }
 
-function extractCompiledGuardrailScopes(source: string, markdown: string): string[] {
+export function extractCompiledGuardrailScopes(source: string, markdown: string): string[] {
   const scopes = new Set<string>();
   for (const rule of extractGuardrailRulesFromMarkdown(source, markdown)) {
     if (!rule.regex) continue;
@@ -81,6 +82,62 @@ function extractCompiledGuardrailScopes(source: string, markdown: string): strin
     }
   }
   return Array.from(scopes).sort();
+}
+
+export function boundCapabilityAliases(
+  newestAliases: readonly string[],
+  existingAliases: readonly string[] = [],
+  maxAliases = MAX_ALIASES_PER_CAPABILITY
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const alias of [...newestAliases, ...existingAliases]) {
+    if (!alias || seen.has(alias)) continue;
+    seen.add(alias);
+    out.push(alias);
+    if (out.length >= maxAliases) break;
+  }
+  return out;
+}
+
+/**
+ * Distinguishes genuinely deleted/renamed capability paths from cross-language illustrative
+ * backtick paths mentioned in spec prose (e.g. `src/FakeController.java` in a TS repo).
+ */
+export function isPlausibleRetiredPath(
+  projectRoot: string,
+  relPath: string,
+  livePaths: readonly string[],
+  priorRealPaths: ReadonlySet<string>
+): boolean {
+  if (priorRealPaths.has(relPath)) return true;
+  if (!isSafeRepoRelativePath(relPath)) return false;
+  const parentRel = path.posix.dirname(relPath);
+  if (!parentRel || parentRel === '.') return false;
+  if (!fs.existsSync(path.join(projectRoot, ...parentRel.split('/')))) return false;
+  const ext = path.posix.extname(relPath).toLowerCase();
+  if (!ext) return false;
+  return livePaths.some((lp) => path.posix.extname(lp).toLowerCase() === ext);
+}
+
+/**
+ * Single source of truth for canonical capability `invariants`, `keywords`, and `guardrailScopes`
+ * shared by `updateSpecIndex`, `inspectSpecIndexHealth`, `repairSpecIndexSafely`,
+ * `executeSpecSplit`, and `buildEffectiveEntries`.
+ */
+export function computeCanonicalCapabilityFields(
+  projectRoot: string,
+  capability: string,
+  markdown: string,
+  livePaths: readonly string[],
+  aliases: readonly string[] = []
+): { invariants: string[]; keywords: string[]; guardrailScopes: string[] } {
+  const { invariants, keywords } = extractInvariantsAndKeywords(capability, markdown);
+  return {
+    invariants,
+    keywords: filterActiveKeywords(projectRoot, keywords, livePaths, aliases),
+    guardrailScopes: extractCompiledGuardrailScopes(`spec:${capability}`, markdown)
+  };
 }
 
 /**
@@ -95,11 +152,14 @@ export function updateSpecIndex(
 ): SpecIndexFile {
   const index = loadSpecIndex(projectRoot);
   const now = new Date().toISOString();
-  const gitTouched = collectGitTouchedFiles(projectRoot, options.mergedCommits);
+  const gitTouched = collectGitTouchedFiles(projectRoot, options.mergedCommits, {
+    changeId: options.changeId,
+    baseSha: options.baseSha,
+    baseTree: options.baseTree
+  });
 
   const docPaths: string[] = [];
   const priorityTestFiles: string[] = [];
-  const fallbackTracedTestFiles: string[] = [];
   if (options.changeDir && fs.existsSync(options.changeDir)) {
     for (const doc of ['proposal.md', 'tasks.md', 'design.md', 'spec.md']) {
       const abs = path.join(options.changeDir, doc);
@@ -116,14 +176,6 @@ export function updateSpecIndex(
       const trace = scanScenarioTraceability(projectRoot, options.changeId);
       for (const pf of trace.priorityMappedFiles) {
         priorityTestFiles.push(pf);
-      }
-      for (const m of trace.mapped) {
-        if (!m.skipped && m.file && !m.fromPriority) {
-          const norm = toPosixPath(m.file).replace(/^\.\//, '');
-          if (norm && !norm.startsWith('..') && !path.isAbsolute(norm) && isTestSourcePath(norm)) {
-            fallbackTracedTestFiles.push(norm);
-          }
-        }
       }
     } catch {
       // Non-fatal fallback
@@ -152,36 +204,38 @@ export function updateSpecIndex(
     if (!fs.existsSync(livingPath)) continue;
 
     const markdown = fs.readFileSync(livingPath, 'utf8');
-    const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
     const specMentioned = extractMentionedPathsFromText(markdown);
     const declaredContracts = extractDeclaredContractsFromSpec(markdown);
-    const guardrailScopes = extractCompiledGuardrailScopes(`spec:${cap}`, markdown);
 
     const existing = index.capabilities[cap];
+    const priorRealPaths = new Set<string>([
+      ...(existing?.paths ?? []),
+      ...gitTouched.paths,
+      ...(options.explicitPaths ?? []).map(toPosixPath).filter(isProductionSourcePath)
+    ]);
     const rawMergedPaths = Array.from(
-      new Set([...(existing?.paths ?? []), ...combinedPaths, ...specMentioned])
+      new Set([...priorRealPaths, ...docPaths, ...specMentioned])
     ).sort();
-    // Prune physically deleted production paths into aliases so dead paths never linger as zombies
+    // Only genuinely retired paths (previously indexed/touched OR existing parent dir + matching live ext)
+    // are archived into aliases — cross-language illustrative prose paths never pollute aliases.
     const mergedPaths: string[] = [];
-    const prunedAliases: string[] = [];
+    const missingCandidates: string[] = [];
     for (const p of rawMergedPaths) {
       if (fs.existsSync(path.join(projectRoot, ...p.split('/')))) {
         mergedPaths.push(p);
       } else {
-        prunedAliases.push(p);
+        missingCandidates.push(p);
       }
     }
-    // Preserve newest aliases first and bound per-capability aliases to prevent unbounded index bloat
-    const recentFirstAliases: string[] = [];
-    const seenAlias = new Set<string>();
-    for (const alias of [...gitTouched.aliases, ...prunedAliases, ...(existing?.aliases ?? [])]) {
-      if (!alias || seenAlias.has(alias)) continue;
-      seenAlias.add(alias);
-      recentFirstAliases.push(alias);
-      if (recentFirstAliases.length >= MAX_ALIASES_PER_CAPABILITY) break;
-    }
-    const mergedAliases = recentFirstAliases;
-    const activeKeywords = filterActiveKeywords(projectRoot, keywords, mergedPaths, prunedAliases);
+    const prunedAliases = missingCandidates.filter((p) =>
+      isPlausibleRetiredPath(projectRoot, p, mergedPaths, priorRealPaths)
+    );
+    const mergedAliases = boundCapabilityAliases(
+      [...gitTouched.aliases, ...prunedAliases],
+      existing?.aliases ?? []
+    );
+    const { invariants, keywords: activeKeywords, guardrailScopes } =
+      computeCanonicalCapabilityFields(projectRoot, cap, markdown, mergedPaths, mergedAliases);
     const dirPrefixes = computeDirPrefixes(mergedPaths);
 
     // Apply audited migrations & retirements for this capability
@@ -397,33 +451,37 @@ export function buildEffectiveEntries(projectRoot: string): {
         const liveExistingPaths = Array.from(
           new Set([...(existing.paths ?? []), ...specMentioned])
         ).filter((p) => isSafeRepoRelativePath(p) && fs.existsSync(path.join(projectRoot, ...p.split('/'))));
+        const boundedAliases = boundCapabilityAliases([], existing.aliases ?? []);
+        const canonical = computeCanonicalCapabilityFields(
+          projectRoot,
+          cap,
+          markdown,
+          liveExistingPaths,
+          boundedAliases
+        );
         const { guardrailScopes: _staleScopes, ...existingWithoutScopes } = existing;
         map.set(cap, {
           ...existingWithoutScopes,
-          aliases: (existing.aliases ?? []).slice(0, MAX_ALIASES_PER_CAPABILITY),
-          invariants: invariants.length > 0 ? invariants : existing.invariants,
-          keywords: filterActiveKeywords(
-            projectRoot,
-            Array.from(new Set([...(existing.keywords ?? []), ...keywords])).sort(),
-            liveExistingPaths,
-            existing.aliases ?? []
-          ),
-          ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
+          aliases: boundedAliases,
+          invariants: canonical.invariants,
+          keywords: canonical.keywords,
+          ...(canonical.guardrailScopes.length > 0 ? { guardrailScopes: canonical.guardrailScopes } : {}),
           contractTests: Array.from(mergedContracts.values())
         });
       } else {
         const liveMentioned = specMentioned.filter(
           (p) => isSafeRepoRelativePath(p) && fs.existsSync(path.join(projectRoot, ...p.split('/')))
         );
+        const canonical = computeCanonicalCapabilityFields(projectRoot, cap, markdown, liveMentioned, []);
         map.set(cap, {
           capability: cap,
           specPath: `specrule/specs/${cap}/spec.md`,
-          paths: specMentioned,
-          dirPrefixes: computeDirPrefixes(specMentioned),
+          paths: liveMentioned,
+          dirPrefixes: computeDirPrefixes(liveMentioned),
           aliases: [],
-          invariants,
-          keywords: filterActiveKeywords(projectRoot, keywords, liveMentioned),
-          ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
+          invariants: canonical.invariants,
+          keywords: canonical.keywords,
+          ...(canonical.guardrailScopes.length > 0 ? { guardrailScopes: canonical.guardrailScopes } : {}),
           contractTests: declaredContracts,
           recentDecisions: [],
           updatedAt: new Date(fs.lstatSync(abs).mtimeMs).toISOString()

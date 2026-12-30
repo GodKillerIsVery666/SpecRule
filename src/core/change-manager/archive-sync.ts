@@ -475,6 +475,9 @@ export function archiveChange(
     const { snapshots, backupRoot } = writeOutcome;
     const metaFilePath = path.join(changeDir, CHANGE_META_FILE);
     const prevMetaRaw = fs.existsSync(metaFilePath) ? fs.readFileSync(metaFilePath, 'utf8') : null;
+    const specIndexAbs = path.join(getSpecRuleRoot(projectRoot), 'spec-index.json');
+    const prevSpecIndexExisted = fs.existsSync(specIndexAbs);
+    const prevSpecIndexRaw = prevSpecIndexExisted ? fs.readFileSync(specIndexAbs, 'utf8') : null;
 
     try {
       const archiveNow = new Date().toISOString();
@@ -513,7 +516,6 @@ export function archiveChange(
       meta.updatedAt = new Date().toISOString();
       writeFileAtomically(metaFilePath, YAML.stringify(meta, { indent: 2 }));
 
-      // Update active living-spec radar index (`specrule/spec-index.json`) before moving changeDir
       if (plannedWrites.length > 0) {
         try {
           updateSpecIndex(projectRoot, {
@@ -522,6 +524,8 @@ export function archiveChange(
             summary: meta.title,
             explicitPaths: meta.affects,
             changeDir,
+            baseSha: meta.baseSha,
+            baseTree: meta.baseTree,
             mergedCommits: meta.mergedCommits
           });
         } catch {
@@ -552,8 +556,13 @@ export function archiveChange(
         }
       }
     } catch (err) {
-      // Automatically roll back living spec updates & meta.phase if rename/move fails (e.g. Windows EBUSY)
+      // Automatically roll back living spec updates, spec-index.json & meta.phase if rename/move fails
       const rolledBack = rollbackSpecWrites(snapshots);
+      if (prevSpecIndexRaw !== null) {
+        try { writeFileAtomically(specIndexAbs, prevSpecIndexRaw); } catch {}
+      } else if (!prevSpecIndexExisted && fs.existsSync(specIndexAbs)) {
+        try { fs.rmSync(specIndexAbs, { force: true }); } catch {}
+      }
       if (prevMetaRaw !== null && fs.existsSync(changeDir)) {
         try {
           writeFileAtomically(metaFilePath, prevMetaRaw);

@@ -22,6 +22,7 @@ import {
   isProductionSourcePath,
   isSoftStrictPath,
   isStandardRiskPath,
+  isStylesheetAssetPath,
   matchesSimpleGlob,
   stripCommentsForRiskScan
 } from './risk-rules.js';
@@ -91,11 +92,14 @@ export function computeReviewPlanWithPaths(
   for (const rel of allChangedFiles) {
     if (!isProductionSourcePath(rel)) continue;
     productionFiles.push(rel);
+    const skipSize = isStylesheetAssetPath(rel);
     if (untrackedSet.has(rel)) {
       untrackedProductionFiles.push(rel);
-      const abs = snapshot.untrackedAbsPathByRel.get(rel) ?? path.join(projectRoot, ...rel.split('/'));
-      changedProductionLines += countFileLines(abs);
-    } else {
+      if (!skipSize) {
+        const abs = snapshot.untrackedAbsPathByRel.get(rel) ?? path.join(projectRoot, ...rel.split('/'));
+        changedProductionLines += countFileLines(abs);
+      }
+    } else if (!skipSize) {
       changedProductionLines += snapshot.trackedChangedLines.get(rel) ?? 0;
     }
   }

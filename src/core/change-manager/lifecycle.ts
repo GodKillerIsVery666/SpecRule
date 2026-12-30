@@ -564,67 +564,46 @@ export function getChangeSummary(projectRoot: string, changeId: string): ChangeS
     ? evaluateReviewStatus(meta, currentFingerprint, currentArtifactsFingerprint)
     : { passed: false, stale: false, degraded: false };
 
+  const hasPlaceholderSpec =
+    meta.mode === 'full' &&
+    deltaSpecs.some((cap) => {
+      try {
+        const raw = fs.readFileSync(path.join(changeDir, 'specs', cap, 'spec.md'), 'utf8');
+        return /(?:Example Capability Behavior|示例能力需求|<!--\s*本能力不可破坏的核心不变量|<!--\s*Non-negotiable invariant preserved across future changes)/i.test(raw);
+      } catch { return false; }
+    });
+  const hasRedReceipt = fs.existsSync(path.join(changeDir, '.red-receipt.json')) || Boolean(meta.redEvidence);
   const derived = inferPhaseAndNextStep({
-    changeId,
-    mode: meta.mode,
-    proposal,
-    design,
-    deltaSpecsCount: deltaSpecs.length,
-    tasksTotal: tasks.total,
-    tasksCompleted: tasks.completed,
-    evidenceStatus,
-    requireTwoStageReview: config.workflow.requireTwoStageReview,
-    reviewPassed: reviewEval.passed
+    changeId, mode: meta.mode, proposal, design, deltaSpecsCount: deltaSpecs.length,
+    hasPlaceholderSpec, hasRedReceipt, requireTdd: config.workflow.requireTdd !== false,
+    tasksTotal: tasks.total, tasksCompleted: tasks.completed, evidenceStatus,
+    requireTwoStageReview: config.workflow.requireTwoStageReview, reviewPassed: reviewEval.passed
   });
 
   return {
-    id: changeId,
-    title: meta.title,
-    mode: meta.mode,
-    phase: derived.phase,
-    createdAt: meta.createdAt,
-    updatedAt: meta.updatedAt,
-    artifacts: {
-      proposal,
-      design,
-      tasks: tasksExists,
-      evidence: evidenceExists,
-      deltaSpecs
-    },
-    tasks,
-    evidenceStatus,
-    hasVerificationEvidence,
-    reviewPassed: reviewEval.passed,
+    id: changeId, title: meta.title, mode: meta.mode, phase: derived.phase,
+    createdAt: meta.createdAt, updatedAt: meta.updatedAt,
+    artifacts: { proposal, design, tasks: tasksExists, evidence: evidenceExists, deltaSpecs },
+    tasks, evidenceStatus, hasVerificationEvidence, reviewPassed: reviewEval.passed,
     ...(reviewEval.degraded ? { reviewDegraded: true } : {}),
     recommendedNext: derived.next
   };
 }
 
 function inferPhaseAndNextStep(input: {
-  changeId: string;
-  mode: WorkflowMode;
-  proposal: boolean;
-  design: boolean;
-  deltaSpecsCount: number;
-  tasksTotal: number;
-  tasksCompleted: number;
-  evidenceStatus: EvidenceStatus;
-  requireTwoStageReview: boolean;
-  reviewPassed: boolean;
+  changeId: string; mode: WorkflowMode; proposal: boolean; design: boolean;
+  deltaSpecsCount: number; hasPlaceholderSpec: boolean; hasRedReceipt: boolean;
+  requireTdd: boolean; tasksTotal: number; tasksCompleted: number;
+  evidenceStatus: EvidenceStatus; requireTwoStageReview: boolean; reviewPassed: boolean;
 }): { phase: ChangePhase; next: string } {
-  if (input.mode === 'full') {
-    if (!input.proposal || input.deltaSpecsCount === 0) {
-      return {
-        phase: 'propose',
-        next: `Author proposal.md (<=15 lines) and delta specs (/sr:propose ${input.changeId})`
-      };
-    }
+  if (input.mode === 'full' && (!input.proposal || input.deltaSpecsCount === 0 || (input.tasksTotal === 0 && input.hasPlaceholderSpec))) {
+    return { phase: 'propose', next: `Author proposal.md (<=15 lines) and delta specs (/sr:propose ${input.changeId})` };
   }
   if (input.tasksTotal > 0 && input.tasksCompleted < input.tasksTotal) {
-    return {
-      phase: 'execute',
-      next: `Execute remaining ${input.tasksTotal - input.tasksCompleted} task(s) with TDD (/sr:execute ${input.changeId})`
-    };
+    return { phase: 'execute', next: `Execute remaining ${input.tasksTotal - input.tasksCompleted} task(s) with TDD (/sr:execute ${input.changeId})` };
+  }
+  if (input.mode === 'full' && input.tasksTotal === 0 && input.requireTdd && !input.hasRedReceipt && input.evidenceStatus === 'missing') {
+    return { phase: 'execute', next: `Write failing [S1]/[S2] tests, run \`specrule verify ${input.changeId} --red --test "<cmd>"\`, implement, then \`specrule finish ${input.changeId}\`` };
   }
   if (input.evidenceStatus === 'failed') {
     return {

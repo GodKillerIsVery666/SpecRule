@@ -6,7 +6,9 @@ import {
   parseGitDiffNameStatusZ,
   parseGitStatusPorcelainZ,
   resolveGitProjectContext,
+  resolveMergedCommitDirectGaps,
   resolveValidMergedCommits,
+  resolveVerifiedBaselineDiffRange,
   toProjectRelPath
 } from '../git-commits.js';
 import { detectCommentStyle, stripCommentsAndStrings, stripCommentsPreservingLiterals } from '../lexer.js';
@@ -53,16 +55,35 @@ function extractExportedSymbols(code: string, strippedRustCode = ''): string[] {
   return Array.from(syms).sort();
 }
 
+export interface DiffToTestAuditOptions {
+  changeId?: string;
+  baseSha?: string;
+  baseTree?: string;
+  mergedCommits?: readonly MergedCommitRecord[];
+}
+
+function parseCommittedRangeEnds(diffArgs: readonly string[]): { baseRef: string; endRef: string } {
+  if (diffArgs.length === 1 && diffArgs[0]!.includes('..')) {
+    const [left, right] = diffArgs[0]!.split('..');
+    return { baseRef: left || 'HEAD', endRef: right || 'HEAD' };
+  }
+  return { baseRef: diffArgs[0] || 'HEAD', endRef: diffArgs[1] || 'HEAD' };
+}
+
 /**
  * Deterministic 3-line Diff-to-Test X-Ray:
  * 1. Exported symbols in changed prod files vs test references;
  * 2. Added throw/error guard lines vs negative test assertions;
- * 3. Test file additions, deletions, and shrunk test counts vs HEAD.
+ * 3. Test file additions, deletions, and shrunk test counts vs change baseline / HEAD.
  */
 export function computeDiffToTestAudit(
   projectRoot: string,
-  mergedCommits?: readonly MergedCommitRecord[]
+  mergedCommitsOrOptions?: readonly MergedCommitRecord[] | DiffToTestAuditOptions
 ): DiffToTestAudit {
+  const auditOpts: DiffToTestAuditOptions = Array.isArray(mergedCommitsOrOptions)
+    ? { mergedCommits: mergedCommitsOrOptions }
+    : ((mergedCommitsOrOptions as DiffToTestAuditOptions | undefined) ?? {});
+  const mergedCommits = auditOpts.mergedCommits;
   const changedProdSet = new Set<string>();
   const changedTestSet = new Set<string>();
   const deletedTestSet = new Set<string>();
@@ -95,9 +116,50 @@ export function computeDiffToTestAudit(
 
   if (isGit) {
     const validMergedCommits = resolveValidMergedCommits(projectRoot, mergedCommits);
+    const committedRanges: Array<{ diffArgs: string[]; baseRef: string; endRef: string }> = [];
+    let baselineRange: ReturnType<typeof resolveVerifiedBaselineDiffRange> = { diffArgs: null };
+    if (auditOpts.changeId || auditOpts.baseSha || auditOpts.baseTree) {
+      try {
+        baselineRange = resolveVerifiedBaselineDiffRange(projectRoot, auditOpts.changeId, {
+          baseSha: auditOpts.baseSha,
+          baseTree: auditOpts.baseTree,
+          hasMergedCommits: validMergedCommits.length > 0,
+          gitCtx
+        });
+      } catch {
+        baselineRange = { diffArgs: null };
+      }
+    }
+    if (validMergedCommits.length > 0) {
+      const gaps = resolveMergedCommitDirectGaps(projectRoot, baselineRange, validMergedCommits);
+      if (gaps.preMergeDiffArgs) {
+        committedRanges.push({
+          diffArgs: gaps.preMergeDiffArgs,
+          ...parseCommittedRangeEnds(gaps.preMergeDiffArgs)
+        });
+      }
+      for (const mc of validMergedCommits) {
+        committedRanges.push({
+          diffArgs: [`${mc.baseSha}..${mc.mergeSha}`],
+          baseRef: mc.baseSha,
+          endRef: mc.mergeSha
+        });
+      }
+      if (gaps.postMergeDiffArgs) {
+        committedRanges.push({
+          diffArgs: gaps.postMergeDiffArgs,
+          ...parseCommittedRangeEnds(gaps.postMergeDiffArgs)
+        });
+      }
+    } else if (baselineRange.diffArgs) {
+      committedRanges.push({
+        diffArgs: baselineRange.diffArgs,
+        ...parseCommittedRangeEnds(baselineRange.diffArgs)
+      });
+    }
 
-    // 1. Include exact merged worktree commit ranges first so post-merge baseline is preserved
-    for (const mc of validMergedCommits) {
+    // 1. Include baseline, pre-merge, merged worktree slices & post-merge ranges (excluding interleaved main commits)
+    for (const range of committedRanges) {
       try {
         const nsRaw = execFileSync(
           'git',
@@ -108,7 +170,7 @@ export function computeDiffToTestAudit(
             '--name-status',
             '-M25%',
             '-z',
-            `${mc.baseSha}..${mc.mergeSha}`
+            ...range.diffArgs
           ],
           { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 5 * 1024 * 1024 }
         );
@@ -137,11 +199,11 @@ export function computeDiffToTestAudit(
                 ((oldRel && isTestSourcePath(oldRel)) || isTestSourcePath(entry.oldPath)) &&
                 !renameOriginByTestFile.has(rel)
               ) {
-                renameOriginByTestFile.set(rel, { baseSha: mc.baseSha, origGitPath: entry.oldPath });
+                renameOriginByTestFile.set(rel, { baseSha: range.baseRef, origGitPath: entry.oldPath });
               }
             } else {
               if (!firstMergedBaseByTestFile.has(rel)) {
-                firstMergedBaseByTestFile.set(rel, mc.baseSha);
+                firstMergedBaseByTestFile.set(rel, range.baseRef);
                 if (entry.status.startsWith('A')) {
                   newlyAddedTestFiles.add(rel);
                 }
@@ -165,7 +227,7 @@ export function computeDiffToTestAudit(
       try {
         const rawMergedDiff = execFileSync(
           'git',
-          ['-c', 'core.quotepath=false', 'diff', '-U0', `${mc.baseSha}..${mc.mergeSha}`],
+          ['-c', 'core.quotepath=false', 'diff', '-U0', ...range.diffArgs],
           { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 10 * 1024 * 1024 }
         );
         let currentFile: string | null = null;
@@ -221,7 +283,7 @@ export function computeDiffToTestAudit(
         // Extract full-file comment/string-stripped lines at the merged commit snapshot
         for (const [rel, rec] of mergedLinesInCommit.entries()) {
           try {
-            const fullAtMerge = execFileSync('git', ['show', `${mc.mergeSha}:${rec.gitPath}`], {
+            const fullAtMerge = execFileSync('git', ['show', `${range.endRef}:${rec.gitPath}`], {
               cwd: gitCtx.repoRoot,
               encoding: 'utf8',
               stdio: ['ignore', 'pipe', 'ignore'],
@@ -236,7 +298,7 @@ export function computeDiffToTestAudit(
         }
         for (const [, rec] of mergedRustLinesInCommit.entries()) {
           try {
-            const fullAtMerge = execFileSync('git', ['show', `${mc.mergeSha}:${rec.gitPath}`], {
+            const fullAtMerge = execFileSync('git', ['show', `${range.endRef}:${rec.gitPath}`], {
               cwd: gitCtx.repoRoot,
               encoding: 'utf8',
               stdio: ['ignore', 'pipe', 'ignore'],
@@ -505,7 +567,11 @@ export function computeDiffToTestAudit(
       }
     } catch {}
   }
-  const negEntries = addedTestText.trim() ? addedTestStrippedEntries : allTestStrippedEntries;
+  const negEntries = addedTestText.trim()
+    ? addedTestStrippedEntries
+    : !isGit
+      ? allTestStrippedEntries
+      : [];
   let addedNegativeAssertions = 0;
   for (const entry of negEntries) {
     const baseMatches = entry.text.match(new RegExp(NEGATIVE_ASSERT_REGEX.source, 'g'));

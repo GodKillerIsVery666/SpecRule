@@ -1,0 +1,45 @@
+id: v0140-rt-index-audit-and-hygiene
+title: V0140 Rt Index Audit And Hygiene
+mode: full
+phase: archive
+createdAt: 2026-12-30T05:55:41.207Z
+updatedAt: 2026-12-30T06:19:05.209Z
+baseSha: 0150adce2c851b7440f7255b42b440d65a832dfc
+baseTree: 187c6df6e51a486e050095616b278591f1e185d6
+verifiedAt: 2026-12-30T06:15:58.960Z
+verifiedFingerprint: 196dbb9477152bee
+verifiedArtifactsFingerprint: 0f76745e1fcc6d24
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T06:07:38.342Z
+  prodFingerprintAtRed: be29807143be67f8
+  testFiles:
+    - tests/v0140-rt-index-audit-and-hygiene.test.ts
+  failedCount: 5
+probe:
+  probeHash: 9b32c4f2e665ba4e
+  codeFingerprint: 196dbb9477152bee
+  specHash: 931b86dde5ad0cc6
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 11
+  durationMs: 5663
+  attempts: 2
+  updatedAt: 2026-12-30T06:18:30.484Z
+  probeFiles:
+    - specrule/changes/v0140-rt-index-audit-and-hygiene/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0140-rt-index-audit-and-hygiene/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 196dbb9477152bee
+  artifactsFingerprint: 0f76745e1fcc6d24
+  updatedAt: 2026-12-30T06:18:56.495Z
+  notes: Helium blind probe PASS (4 cases, 11 assertions, exit 0, Probe Hash
+    9b32c4f2e665ba4e); STAGE1+STAGE2 PASS

@@ -278,7 +278,12 @@ export async function runVerifyCommand(
     // Deterministic SDD + TDD Quality X-Ray signals
     const metaForAudit = readChangeMetadata(changeDir, changeId);
     const plan = computeReviewPlan(projectRoot, changeId);
-    const diffAudit = computeDiffToTestAudit(projectRoot, metaForAudit.mergedCommits);
+    const diffAudit = computeDiffToTestAudit(projectRoot, {
+      changeId,
+      baseSha: metaForAudit.baseSha,
+      baseTree: metaForAudit.baseTree,
+      mergedCommits: metaForAudit.mergedCommits
+    });
     const traceability = scanScenarioTraceability(projectRoot, changeId);
     const redCheck = verifyRedReceiptAtGreen(projectRoot, changeId);
     const contractIntegrity = checkLivingContractIntegrity(projectRoot, plan.productionFiles, {
@@ -607,7 +612,7 @@ export async function runVerifyCommand(
       console.warn(ansi.yellow(`  ! ${warn}`));
     }
     const reviewerFlag = plan.computedTier === 'strict' ? 'subagent' : 'host';
-    const probeHint = probeFileHint(detectProjectProbeLang(projectRoot));
+    const probeHint = probeFileHint(detectProjectProbeLang(projectRoot), changeId);
     const nextReviewCmd =
       plan.mode === 'quick' && plan.computedTier === 'light'
         ? `specrule verify ${changeId} --close --notes "<verified boundaries>"`

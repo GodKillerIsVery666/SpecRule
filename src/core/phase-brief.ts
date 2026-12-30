@@ -350,7 +350,8 @@ function formatPhaseCardText(
     lines.push(`- ${rule}`);
   }
 
-  lines.push(`${isZh ? '下一步' : 'Next'}: ${card.nextCommands.join('  |  ')}`);
-
-  return lines.slice(0, 12).join('\n');
+  const nextLine = `${isZh ? '下一步' : 'Next'}: ${card.nextCommands.join('  |  ')}`;
+  lines.push(nextLine);
+  if (lines.length <= 12) return lines.join('\n');
+  return [...lines.slice(0, 11), nextLine].join('\n');
 }

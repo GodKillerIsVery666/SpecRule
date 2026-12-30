@@ -115,7 +115,7 @@ export function detectProbeRunnerCommand(
         ? resolveTrustedProbeCommand(projectRoot, changeId, config)
         : null;
     if (cfgCmd) {
-      assertProbeCommandNotReusingOrdinaryTestCmd(config, cfgCmd.command, pyProbes, 0);
+      assertProbeCommandNotReusingOrdinaryTestCmd(config, cfgCmd.command, pyProbes, 0, changeId);
       return {
         command: cfgCmd.command,
         runnerKind: cfgCmd.runnerKind,
@@ -190,7 +190,7 @@ export function detectProbeRunnerCommand(
       (explicitOrCfgCmd!.command.includes('.probes') ||
         goProbes.some((p) => explicitOrCfgCmd!.command.includes(path.basename(p))));
     if (explicitOrCfgCmd && !hasExplicitMount && cmdTargetsProbesDirectly) {
-      assertProbeCommandNotReusingOrdinaryTestCmd(config, explicitOrCfgCmd.command, goProbes, 0);
+      assertProbeCommandNotReusingOrdinaryTestCmd(config, explicitOrCfgCmd.command, goProbes, 0, changeId);
       return {
         command: explicitOrCfgCmd.command,
         runnerKind: explicitOrCfgCmd.runnerKind,
@@ -445,7 +445,8 @@ export function detectProbeRunnerCommand(
       config,
       explicitOrCfgCmd.command,
       compiledProbes,
-      tempFiles.length
+      tempFiles.length,
+      changeId
     );
 
     return {
@@ -479,7 +480,7 @@ export function detectProbeRunnerCommand(
       ? resolveTrustedProbeCommand(projectRoot, changeId, config)
       : null;
   if (cfgCmd) {
-    assertProbeCommandNotReusingOrdinaryTestCmd(config, cfgCmd.command, probeRelPaths, 0);
+    assertProbeCommandNotReusingOrdinaryTestCmd(config, cfgCmd.command, probeRelPaths, 0, changeId);
     return {
       command: cfgCmd.command,
       runnerKind: cfgCmd.runnerKind,

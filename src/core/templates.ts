@@ -167,7 +167,7 @@ export function renderDeltaSpecTemplate(
   const existingRef = options.existingLivingSpecRel;
   if (lang === 'zh-CN') {
     const refNote = existingRef
-      ? `\n> 增量引用模式：仅记录相对 \`${existingRef}\` 的新增/修改条款与场景，禁止全文复制未变规则。\n`
+      ? `\n> 增量引用模式：仅记录相对 \`${existingRef}\` 的新增/修改条款与场景，禁止全文复制未变规则；未变化的既有不变量无需重复抄写。\n`
       : '';
     return `# ${capability} 增量规范（Delta Spec）
 ${refNote}
@@ -191,7 +191,7 @@ ${refNote}
   }
 
   const refNote = existingRef
-    ? `\n> Delta-only reference: document ONLY changes relative to \`${existingRef}\` — do NOT copy unchanged living-spec rules verbatim.\n`
+    ? `\n> Delta-only reference: document ONLY changes relative to \`${existingRef}\` — do NOT copy unchanged living-spec rules or restate unchanged invariants.\n`
     : '';
   return `# ${capability} Delta Specification
 ${refNote}

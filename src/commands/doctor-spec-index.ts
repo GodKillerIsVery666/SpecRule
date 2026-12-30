@@ -15,7 +15,13 @@ import {
   extractMentionedPathsFromText,
   getSpecIndexPath
 } from '../core/spec-index/helpers.js';
-import { buildStoreIndexEntries } from '../core/spec-index/store-sync.js';
+import {
+  boundCapabilityAliases,
+  buildStoreIndexEntries,
+  computeCanonicalCapabilityFields,
+  isPlausibleRetiredPath,
+  MAX_ALIASES_PER_CAPABILITY
+} from '../core/spec-index/store-sync.js';
 import { extractInvariantsFromMarkdown, normalizeInvariantKey } from '../core/traceability/spec-tags.js';
 import type {
   ContractTestBaseline,
@@ -290,6 +296,7 @@ export function inspectSpecIndexHealth(
 
   const driftedInvariants: string[] = [];
   const driftedKeywords: string[] = [];
+  const driftedGuardrailScopes: string[] = [];
   const missingPaths: string[] = [];
   const missingContracts: string[] = [];
   const duplicateContracts: string[] = [];
@@ -299,12 +306,27 @@ export function inspectSpecIndexHealth(
     if (!existing) continue;
     const specFile = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');
     const markdown = fs.readFileSync(specFile, 'utf8');
-    const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
+    const existingLivePaths = (Array.isArray(existing.paths) ? existing.paths : []).filter((p) => {
+      const absP = path.join(projectRoot, ...p.split('/'));
+      return fs.existsSync(absP) && !hasUnsafeSymlinkPath(projectRoot, absP);
+    });
+    const existingAliases = Array.isArray(existing.aliases) ? existing.aliases : [];
+    const { invariants, keywords, guardrailScopes } = computeCanonicalCapabilityFields(
+      projectRoot,
+      cap,
+      markdown,
+      existingLivePaths,
+      existingAliases
+    );
     if (JSON.stringify(Array.isArray(existing.invariants) ? existing.invariants : []) !== JSON.stringify(invariants)) {
       driftedInvariants.push(cap);
     }
     if (JSON.stringify(Array.isArray(existing.keywords) ? existing.keywords : []) !== JSON.stringify(keywords)) {
       driftedKeywords.push(cap);
+    }
+    const existingScopes = Array.isArray(existing.guardrailScopes) ? existing.guardrailScopes : [];
+    if (JSON.stringify(existingScopes) !== JSON.stringify(guardrailScopes)) {
+      driftedGuardrailScopes.push(cap);
     }
 
     const existingPathSet = new Set(
@@ -347,6 +369,7 @@ export function inspectSpecIndexHealth(
 
   if (driftedInvariants.length > 0) reasons.push(`invariants drifted: ${driftedInvariants.join(', ')}`);
   if (driftedKeywords.length > 0) reasons.push(`keywords drifted: ${driftedKeywords.join(', ')}`);
+  if (driftedGuardrailScopes.length > 0) reasons.push(`guardrailScopes drifted: ${driftedGuardrailScopes.join(', ')}`);
   if (missingPaths.length > 0) reasons.push(`unindexed path(s): ${missingPaths.slice(0, 3).join(', ')}`);
   if (duplicateContracts.length > 0) reasons.push(`duplicate contractTests keys: ${duplicateContracts.join(', ')}`);
   if (missingContracts.length > 0) reasons.push(`unindexed declared contract(s): ${missingContracts.join(', ')}`);
@@ -422,25 +445,37 @@ export function repairSpecIndexSafely(
     const specFile = path.join(getLivingSpecsDir(projectRoot), cap, 'spec.md');
     const markdown = fs.readFileSync(specFile, 'utf8');
     const existing = prevCaps[cap];
-    const { invariants, keywords } = extractInvariantsAndKeywords(cap, markdown);
     const mentioned = extractMentionedPathsFromText(markdown);
     const declaredContracts = extractDeclaredContractsFromSpec(markdown);
 
     const existingPaths = Array.isArray(existing?.paths) ? existing.paths : [];
+    const existingPathSet = new Set(existingPaths);
     const candidatePaths = Array.from(new Set([...existingPaths, ...mentioned])).sort();
     const livePaths: string[] = [];
-    const prunedAliases: string[] = [];
+    const missingCandidates: string[] = [];
     for (const p of candidatePaths) {
       const absP = path.join(projectRoot, ...p.split('/'));
       if (fs.existsSync(absP) && !hasUnsafeSymlinkPath(projectRoot, absP)) {
         livePaths.push(p);
       } else {
-        prunedAliases.push(p);
+        missingCandidates.push(p);
       }
     }
-    const mergedAliases = Array.from(
-      new Set([...(Array.isArray(existing?.aliases) ? existing.aliases : []), ...prunedAliases])
-    ).sort();
+    const prunedAliases = missingCandidates.filter((p) =>
+      isPlausibleRetiredPath(projectRoot, p, livePaths, existingPathSet)
+    );
+    const mergedAliases = boundCapabilityAliases(
+      prunedAliases,
+      Array.isArray(existing?.aliases) ? existing.aliases : [],
+      MAX_ALIASES_PER_CAPABILITY
+    );
+    const { invariants, keywords, guardrailScopes } = computeCanonicalCapabilityFields(
+      projectRoot,
+      cap,
+      markdown,
+      livePaths,
+      mergedAliases
+    );
 
     const contractMap = new Map<string, ContractTestBaseline>();
     for (const c of existing?.contractTests ?? []) {
@@ -483,6 +518,7 @@ export function repairSpecIndexSafely(
       aliases: mergedAliases,
       invariants,
       keywords,
+      ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
       contractTests: Array.from(contractMap.values()).sort((a, b) => a.file.localeCompare(b.file)),
       recentDecisions: Array.isArray(existing?.recentDecisions) ? existing.recentDecisions : [],
       updatedAt: existing?.updatedAt || now

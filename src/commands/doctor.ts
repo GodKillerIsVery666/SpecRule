@@ -357,6 +357,16 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
         : `${conflicts.length} conflict(s): ${conflicts.map((c) => `${c.capability}::${c.requirement} (${c.changeIds.join(' vs ')})`).join('; ')}`
   });
 
+  const strayRootProbesDir = path.join(projectRoot, '.probes');
+  if (fs.existsSync(strayRootProbesDir)) {
+    checks.push({
+      name: 'Stray probe directory (.probes)',
+      status: 'warn',
+      detail:
+        'Found `.probes/` at repository root — adversarial probes must live under `specrule/changes/<id>/.probes/`. Move or delete the stray root `.probes/` directory.'
+    });
+  }
+
   const competing = auditCompetingPlanDirs(projectRoot);
   checks.push({
     name: 'Single Source of Truth (competing plan dirs)',

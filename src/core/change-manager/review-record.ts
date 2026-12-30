@@ -290,7 +290,7 @@ export function recordChangeReview(
           : '';
       throw new SpecRuleError(
         'PROBE_EVIDENCE_REQUIRED',
-        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing 2-4 probe cases under ${probeFileHint(probeLang)}).${pyNote}`
+        `PROBE_EVIDENCE_REQUIRED: Strict-tier change "${changeId}" requires a fresh passing adversarial probe receipt matching code fingerprint \`${fingerprint}\` (run \`specrule probe ${changeId}\` after writing 2-4 probe cases under ${probeFileHint(probeLang, changeId)}).${pyNote}`
       );
     }
     if (probeAdjudicatedSpecGap) {

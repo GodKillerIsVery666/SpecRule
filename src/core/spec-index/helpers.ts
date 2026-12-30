@@ -5,7 +5,9 @@ import type { MergedCommitRecord } from '../../types.js';
 import {
   parseGitDiffNameStatusZ,
   resolveGitProjectContext,
+  resolveMergedCommitDirectGaps,
   resolveValidMergedCommits,
+  resolveVerifiedBaselineDiffRange,
   toProjectRelPath
 } from '../git-commits.js';
 import { getSpecRuleRoot, toPosixPath } from '../paths.js';
@@ -255,7 +257,8 @@ export function extractMentionedPathsFromText(text: string): string[] {
 
 export function collectGitTouchedFiles(
   projectRoot: string,
-  mergedCommits?: readonly MergedCommitRecord[]
+  mergedCommits?: readonly MergedCommitRecord[],
+  baselineOptions?: { changeId?: string; baseSha?: string; baseTree?: string }
 ): {
   paths: string[];
   aliases: string[];
@@ -278,6 +281,29 @@ export function collectGitTouchedFiles(
         ['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', '-z'],
         ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-status', '-M', '-z']
       ];
+  if (baselineOptions && (baselineOptions.changeId || baselineOptions.baseSha || baselineOptions.baseTree)) {
+    try {
+      const baseline = resolveVerifiedBaselineDiffRange(projectRoot, baselineOptions.changeId, {
+        baseSha: baselineOptions.baseSha,
+        baseTree: baselineOptions.baseTree,
+        hasMergedCommits: validMergedCommits.length > 0,
+        gitCtx
+      });
+      if (validMergedCommits.length > 0) {
+        const gaps = resolveMergedCommitDirectGaps(projectRoot, baseline, validMergedCommits);
+        for (const extra of [
+          ...(gaps.preMergeDiffArgs ? [gaps.preMergeDiffArgs] : []),
+          ...(gaps.postMergeDiffArgs ? [gaps.postMergeDiffArgs] : [])
+        ]) {
+          diffArgSets.push(['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', '-z', ...extra]);
+        }
+      } else if (baseline.diffArgs) {
+        diffArgSets.push(['-c', 'core.quotepath=false', 'diff', '--name-status', '-M', '-z', ...baseline.diffArgs]);
+      }
+    } catch {
+      // Non-fatal fallback for unanchored or degraded baseline
+    }
+  }
   for (const mc of validMergedCommits) {
     diffArgSets.push([
       '-c',

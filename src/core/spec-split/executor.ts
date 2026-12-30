@@ -11,10 +11,13 @@ import {
 import {
   computeDirPrefixes,
   countTestsInFile,
-  extractInvariantsAndKeywords,
   extractMentionedPathsFromText,
   getSpecIndexPath
 } from '../spec-index/helpers.js';
+import {
+  boundCapabilityAliases,
+  computeCanonicalCapabilityFields
+} from '../spec-index/store-sync.js';
 import type { ContractTestBaseline, SpecIndexEntry } from '../spec-index/types.js';
 import { normalizeRequirementKey } from '../spec-parser.js';
 import {
@@ -405,9 +408,22 @@ export function executeSpecSplit(
       }
     }
 
-    const { invariants: indexedInvariants, keywords } = extractInvariantsAndKeywords(
+    const targetAliases = boundCapabilityAliases(
+      [],
+      target.capability === cap
+        ? (existingSourceEntry?.aliases ?? [])
+        : (existingTargetEntry?.aliases ?? [])
+    );
+    const {
+      invariants: indexedInvariants,
+      keywords,
+      guardrailScopes
+    } = computeCanonicalCapabilityFields(
+      projectRoot,
       target.capability,
-      renderedMarkdown
+      renderedMarkdown,
+      livePaths,
+      targetAliases
     );
     const recentDecisions =
       target.capability === cap
@@ -433,12 +449,10 @@ export function executeSpecSplit(
         specPath: `specrule/specs/${target.capability}/spec.md`,
         paths: livePaths,
         dirPrefixes: computeDirPrefixes(livePaths),
-        aliases:
-          target.capability === cap
-            ? (existingSourceEntry?.aliases ?? [])
-            : (existingTargetEntry?.aliases ?? []),
+        aliases: targetAliases,
         invariants: indexedInvariants,
         keywords,
+        ...(guardrailScopes.length > 0 ? { guardrailScopes } : {}),
         contractTests: contractList,
         recentDecisions,
         updatedAt: now
@@ -471,6 +485,14 @@ export function executeSpecSplit(
     const sortedRetained = Array.from(retained).sort();
     sourcePrepared.indexEntry.paths = sortedRetained;
     sourcePrepared.indexEntry.dirPrefixes = computeDirPrefixes(sortedRetained);
+    const refreshed = computeCanonicalCapabilityFields(
+      projectRoot,
+      sourcePrepared.capability,
+      sourcePrepared.renderedMarkdown,
+      sortedRetained,
+      sourcePrepared.indexEntry.aliases
+    );
+    sourcePrepared.indexEntry.keywords = refreshed.keywords;
     sourcePrepared.report.pathCount = sortedRetained.length;
   }
 

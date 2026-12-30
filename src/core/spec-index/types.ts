@@ -104,6 +104,8 @@ export interface UpdateSpecIndexOptions {
   summary: string;
   explicitPaths?: string[];
   changeDir?: string;
+  baseSha?: string;
+  baseTree?: string;
   mergedCommits?: readonly MergedCommitRecord[];
 }
 
