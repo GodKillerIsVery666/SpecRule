@@ -78,6 +78,9 @@ export function isHttp4xx5xxValue(raw: string): boolean {
 export function isHttpStatusContextExpr(raw: string): boolean {
   const s = stripRustCastSuffix(raw);
   if (!s || LITERAL_ONLY_RE.test(s) || isHttp4xx5xxValue(s)) return false;
+  if (/^\s*!|\b(?:not|and|or|if|else|match|switch)\b|\|\||&&|[?!+\-*/^%<>=;{}]|(?<=[^\s&])&/.test(s)) {
+    return false;
+  }
   return HTTP_STATUS_CONTEXT_RE.test(s);
 }
 
@@ -120,11 +123,60 @@ function isExactParamExpr(raw: string, paramName: string): boolean {
   return s === paramName;
 }
 
+function stripDeadFalseBranches(body: string): string {
+  let out = body;
+  const deadBraceRe = /\bif\s*\(?\s*false\s*\)?\s*\{/gi;
+  let m: RegExpExecArray | null;
+  while ((m = deadBraceRe.exec(out)) !== null) {
+    const openBrace = m.index + m[0].length - 1;
+    const closeBrace = findCloseBrace(out, openBrace);
+    if (closeBrace === -1) break;
+    out = out.slice(0, m.index) + out.slice(closeBrace + 1);
+    deadBraceRe.lastIndex = m.index;
+  }
+  const lines = out.split('\n');
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const pyDead = lines[i]!.match(/^([ \t]*)if\s+(?:\(\s*)?False(?:\s*\))?\s*:/);
+    if (!pyDead) {
+      kept.push(lines[i]!);
+      continue;
+    }
+    const baseIndent = pyDead[1]!.length;
+    while (i + 1 < lines.length) {
+      const nxt = lines[i + 1]!;
+      if (!nxt.trim()) { i++; continue; }
+      const ind = (nxt.match(/^[ \t]*/) ?? [''])[0]!.length;
+      if (ind <= baseIndent) break;
+      i++;
+    }
+  }
+  return kept.join('\n');
+}
+
+function isDistinctHelperStatusExpr(raw: string, paramName: string, body: string): boolean {
+  if (!isHttpStatusContextExpr(raw) || isExactParamExpr(raw, paramName)) return false;
+  const cleaned = stripRustCastSuffix(raw).replace(/^&\s*(?:mut\s+)?/, '').trim();
+  if (!cleaned.includes('.')) return false;
+  const recvMatch = cleaned.match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s*\./);
+  if (recvMatch) {
+    const recv = recvMatch[1]!;
+    if (recv === paramName) return false;
+    const dummyInitRe = new RegExp(
+      `(?:^|[;\\n])\\s*(?:let\\s+(?:mut\\s+)?|const\\s+|var\\s+)?${escapeRegExp(recv)}\\s*(?::[^=]+)?[:=]=?\\s*[^;\\n]*[({][^;\\n]*\\b${escapeRegExp(paramName)}\\b`,
+      'm'
+    );
+    if (dummyInitRe.test(body)) return false;
+  }
+  return true;
+}
+
 /**
  * Checks whether a helper function's cleaned body contains a genuine status assertion
- * comparing an HTTP status context expression against `paramName`.
+ * comparing a distinct member/method HTTP status expression against `paramName`.
  */
-function helperBodyAssertsStatusParam(body: string, paramName: string, isRust: boolean): boolean {
+function helperBodyAssertsStatusParam(rawBody: string, paramName: string, isRust: boolean): boolean {
+  const body = stripDeadFalseBranches(rawBody);
   if (!paramName || !new RegExp(`\\b${escapeRegExp(paramName)}\\b`).test(body)) return false;
 
   if (isRust) {
@@ -137,8 +189,8 @@ function helperBodyAssertsStatusParam(body: string, paramName: string, isRust: b
       const args = splitBalancedArgs(body, open, close);
       if (args.length < 2) continue;
       if (
-        (isHttpStatusContextExpr(args[0]!) && isExactParamExpr(args[1]!, paramName)) ||
-        (isHttpStatusContextExpr(args[1]!) && isExactParamExpr(args[0]!, paramName))
+        (isDistinctHelperStatusExpr(args[0]!, paramName, body) && isExactParamExpr(args[1]!, paramName)) ||
+        (isDistinctHelperStatusExpr(args[1]!, paramName, body) && isExactParamExpr(args[0]!, paramName))
       ) {
         return true;
       }
@@ -154,8 +206,8 @@ function helperBodyAssertsStatusParam(body: string, paramName: string, isRust: b
       const eqM = expr.match(/^([\s\S]+?)\s*==\s*([\s\S]+)$/);
       if (
         eqM &&
-        ((isHttpStatusContextExpr(eqM[1]!) && isExactParamExpr(eqM[2]!, paramName)) ||
-          (isHttpStatusContextExpr(eqM[2]!) && isExactParamExpr(eqM[1]!, paramName)))
+        ((isDistinctHelperStatusExpr(eqM[1]!, paramName, body) && isExactParamExpr(eqM[2]!, paramName)) ||
+          (isDistinctHelperStatusExpr(eqM[2]!, paramName, body) && isExactParamExpr(eqM[1]!, paramName)))
       ) {
         return true;
       }
@@ -171,7 +223,7 @@ function helperBodyAssertsStatusParam(body: string, paramName: string, isRust: b
     const close = findCloseParen(body, open);
     if (close === -1) continue;
     const inner = body.slice(open + 1, close);
-    if (!isHttpStatusContextExpr(inner)) continue;
+    if (!isDistinctHelperStatusExpr(inner, paramName, body)) continue;
     const after = body.slice(close + 1);
     const matcher = after.match(/^\s*\.\s*(toBe|toEqual|toStrictEqual)\s*\(/);
     if (!matcher) continue;
@@ -194,8 +246,8 @@ function helperBodyAssertsStatusParam(body: string, paramName: string, isRust: b
     const b = args[offset + 1];
     if (!a || !b) continue;
     if (
-      (isHttpStatusContextExpr(a) && isExactParamExpr(b, paramName)) ||
-      (isHttpStatusContextExpr(b) && isExactParamExpr(a, paramName))
+      (isDistinctHelperStatusExpr(a, paramName, body) && isExactParamExpr(b, paramName)) ||
+      (isDistinctHelperStatusExpr(b, paramName, body) && isExactParamExpr(a, paramName))
     ) {
       return true;
     }
@@ -205,8 +257,8 @@ function helperBodyAssertsStatusParam(body: string, paramName: string, isRust: b
   const pyRe = /\bassert\s+([^\n,;=!]+?)\s*==\s*([^\n,;:#]+)/g;
   while ((m = pyRe.exec(body)) !== null) {
     if (
-      (isHttpStatusContextExpr(m[1]!) && isExactParamExpr(m[2]!, paramName)) ||
-      (isHttpStatusContextExpr(m[2]!) && isExactParamExpr(m[1]!, paramName))
+      (isDistinctHelperStatusExpr(m[1]!, paramName, body) && isExactParamExpr(m[2]!, paramName)) ||
+      (isDistinctHelperStatusExpr(m[2]!, paramName, body) && isExactParamExpr(m[1]!, paramName))
     ) {
       return true;
     }
@@ -214,8 +266,8 @@ function helperBodyAssertsStatusParam(body: string, paramName: string, isRust: b
   const goIfRe = /\bif\s+([^\n{;=!]+?)\s*!=\s*([^\n{;]+?)\s*\{/g;
   while ((m = goIfRe.exec(body)) !== null) {
     if (
-      (isHttpStatusContextExpr(m[1]!) && isExactParamExpr(m[2]!, paramName)) ||
-      (isHttpStatusContextExpr(m[2]!) && isExactParamExpr(m[1]!, paramName))
+      (isDistinctHelperStatusExpr(m[1]!, paramName, body) && isExactParamExpr(m[2]!, paramName)) ||
+      (isDistinctHelperStatusExpr(m[2]!, paramName, body) && isExactParamExpr(m[1]!, paramName))
     ) {
       return true;
     }
@@ -349,7 +401,8 @@ export function countNonRustHttpNegativeAssertions(
   if (lower.endsWith('.rs')) return 0;
   let count = 0;
 
-  // 1. JS/TS expect(<statusCtx>).toBe/toEqual/toStrictEqual(4xx/5xx) or toBeGreaterThanOrEqual(400)
+  // 1. JS/TS expect(<statusCtx>).toBe/toEqual/toStrictEqual(4xx/5xx) or supertest .expect(4xx/5xx)
+  const isJsTs = /\.[cm]?[jt]sx?$/i.test(lower);
   const expectRe = /\bexpect\s*\(/g;
   let m: RegExpExecArray | null;
   while ((m = expectRe.exec(cleanedText)) !== null) {
@@ -358,11 +411,13 @@ export function countNonRustHttpNegativeAssertions(
     if (close === -1) continue;
     const inner = cleanedText.slice(open + 1, close);
     const prevChar = m.index > 0 ? cleanedText[m.index - 1] : '';
-    // Supertest chained `).expect(400)` — only when chained via `.expect(...)`
+    // Supertest chained `).expect(400)` — strictly JS/TS files only
     if (prevChar === '.') {
-      const args = splitBalancedArgs(cleanedText, open, close);
-      if (args.length >= 1 && isHttp4xx5xxValue(args[0]!)) {
-        count++;
+      if (isJsTs) {
+        const args = splitBalancedArgs(cleanedText, open, close);
+        if (args.length >= 1 && isHttp4xx5xxValue(args[0]!)) {
+          count++;
+        }
       }
       continue;
     }
@@ -446,7 +501,7 @@ export function countNonRustHttpNegativeAssertions(
     }
     const pyInRe = /\bassert\s+([^\n,;=!]+?)\s+in\s*[(\[{]\s*([^)\]}]+)[)\]}]/g;
     while ((m = pyInRe.exec(cleanedText)) !== null) {
-      if (!isHttpStatusContextExpr(m[1]!)) continue;
+      if (/\bnot\s*$/i.test(m[1]!) || !isHttpStatusContextExpr(m[1]!)) continue;
       const items = m[2]!.split(',').map((x) => x.trim()).filter(Boolean);
       if (items.length > 0 && items.every(isHttp4xx5xxValue)) count++;
     }
@@ -487,9 +542,9 @@ export function countVerifiedHelperHttpNegativeAssertions(
   let m: RegExpExecArray | null;
   while ((m = callRe.exec(addedCleanedText)) !== null) {
     const name = m[1]!;
-    // Skip function declarations themselves (`fn name(`, `function name(`, `def name(`, `func name(`)
-    const before = addedCleanedText.slice(Math.max(0, m.index - 20), m.index);
-    if (/\b(?:fn|function|def|func)\s+$/.test(before)) continue;
+    // Skip method calls (`.name(`) and function declarations (`fn/function/def/func name(`)
+    const before = addedCleanedText.slice(Math.max(0, m.index - 24), m.index);
+    if (/\.\s*$/.test(before) || /\b(?:fn|function|def|func)\s+$/.test(before)) continue;
     const open = m.index + m[0].length - 1;
     const close = findCloseParen(addedCleanedText, open);
     if (close === -1) continue;

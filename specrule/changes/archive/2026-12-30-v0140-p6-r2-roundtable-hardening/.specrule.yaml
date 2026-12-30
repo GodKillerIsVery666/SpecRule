@@ -1,0 +1,31 @@
+id: v0140-p6-r2-roundtable-hardening
+title: "P6 Round 2 Hardening: Cargo Doc-tests Tail-Only, Static-Audit CWD State
+  Machine, HTTP Helper Anti-Spoof & Multi-Line Skip"
+mode: full
+phase: archive
+createdAt: 2026-12-30T11:41:38.740Z
+updatedAt: 2026-12-30T11:49:58.577Z
+baseSha: 816b94e78957978955705a52731d2f0d6f3a9bb6
+baseTree: b18f5831864bbe46e0e72dd4c39c36f2d493ef08
+verifiedAt: 2026-12-30T11:49:32.821Z
+verifiedFingerprint: 39e558a8eedce181
+verifiedArtifactsFingerprint: af214b31aa39e060
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T11:43:24.325Z
+  prodFingerprintAtRed: ecdddf20242b690b
+  testFiles:
+    - tests/v0140-p6-r2-roundtable-hardening.test.ts
+  failedCount: 5
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 39e558a8eedce181
+  artifactsFingerprint: af214b31aa39e060
+  updatedAt: 2026-12-30T11:49:56.729Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 7 prod file(s), 5
+    scenario(s) mapped, 5 test(s) added."

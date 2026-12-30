@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T11:27:39.057Z",
+  "updatedAt": "2026-12-30T11:49:58.579Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -1167,6 +1167,7 @@
         "src/core/phase-brief.ts",
         "src/core/probe-runner/cargo-workspace-advisor.ts",
         "src/core/probe-runner/cli-bin-guard.ts",
+        "src/core/probe-runner/cmd-reuse-guard.ts",
         "src/core/probe-runner/csharp-mask.ts",
         "src/core/probe-runner/import-guard.ts",
         "src/core/probe-runner/multimodule-advisor.ts",
@@ -1260,7 +1261,9 @@
         "跨进程文件锁严禁降级为无锁写或覆盖他人活锁；所有词法/守恒加固必须保持既有 8 语言测试与合法局部重构零误杀。",
         "`specializeRustRed` 仅允许仓内非软链成员及非软链 `tests/` 路径；`--no-fail-fast` 永不计作过滤目标且永不在 `--` 后放行；显式 `-p`/`--package` 永不跨包回退。",
         "负向 HTTP 断言与 1-hop 辅助函数识别必须严格防伪：绝不计入裸 `400`、字面量永真式（`assert_eq!(400, 400)`/`assert_eq!(Err(1), Err(1))`）、弱反向 `!= 200` 或未在同文件函数体内真实断言状态码的空壳 helper。",
-        "Gate A 失败短路 Gate B 必须同步清除 `.specrule.yaml` 中既有 `verifiedFingerprint` 并写入 `Spec Validation: FAIL` 证据，绝不可遗留陈旧假绿凭证。"
+        "Gate A 失败短路 Gate B 必须同步清除 `.specrule.yaml` 中既有 `verifiedFingerprint` 并写入 `Spec Validation: FAIL` 证据，绝不可遗留陈旧假绿凭证。",
+        "`verifyCargoProbeExecution` 分离流兜底仅允许从严格尾部剥离 `0/0/0` `Doc-tests` 块，严禁过滤中段块或允许 0-test 探针借 doc-test 冒充通过。",
+        "`assertProbeCommandNotReusingOrdinaryTestCmd` 必须逐段校验每条普通验证命令子句及其顺序 `cwdState`，严禁借 `ls`/`cd` 回退/空白或包装器命令绕过 `.probes/` 约束。"
       ],
       "keywords": [
         "4xx",
@@ -1270,12 +1273,11 @@
         "alias",
         "alignment",
         "allow",
+        "anti",
         "assertion",
+        "attribute",
         "attribution",
         "audit",
-        "audited",
-        "auth",
-        "base",
         "src/commands/doctor-spec-index.ts",
         "src/core/lexer.ts",
         "src/core/probe-runner/rust-probe.ts",
@@ -1284,6 +1286,7 @@
         "src/core/spec-index/store-sync.ts",
         "src/core/traceability/diff-audit.ts",
         "src/core/traceability/rust-neg-assert.ts",
+        "src/core/traceability/scenario-scan.ts",
         "src/core/verifier.ts",
         "tdd",
         "verification"
@@ -1326,6 +1329,11 @@
         },
         {
           "file": "tests/v0140-p6-neg-coverage-hygiene-and-probes.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-p6-r2-roundtable-hardening.test.ts",
           "baselineTestCount": 5,
           "counterVersion": 2
         },
@@ -1422,6 +1430,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-p6-r2-roundtable-hardening",
+          "summary": "P6 Round 2 Hardening: Cargo Doc-tests Tail-Only, Static-Audit CWD State Machine, HTTP Helper Anti-Spoof & Multi-Line Skip",
+          "updatedAt": "2026-12-30T11:49:58.579Z"
+        },
+        {
           "changeId": "v0140-p6-neg-coverage-hygiene-and-probes",
           "summary": "P6 Wave 2: HTTP Negative Coverage, Hygiene, Probe & Gate A Short-Circuit",
           "updatedAt": "2026-12-30T11:27:39.057Z"
@@ -1430,14 +1443,9 @@
           "changeId": "v0140-p5-rust-workspace-red-specializer",
           "summary": "V0140 P5 Rust Workspace Red Specializer",
           "updatedAt": "2026-12-30T03:46:13.836Z"
-        },
-        {
-          "changeId": "v0131-w3-redteam-hardening",
-          "summary": "波次三深水红队加固（TDD守恒、跨进程锁、多语言词法与Quick升格能力推断）",
-          "updatedAt": "2026-12-28T02:45:30.611Z"
         }
       ],
-      "updatedAt": "2026-12-30T11:27:39.057Z"
+      "updatedAt": "2026-12-30T11:49:58.579Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

@@ -296,8 +296,12 @@ export function verifyCargoProbeExecution(
     let pendingRunning: number | null = null;
     let pendingDocTest = false;
     for (const line of cleanStdout.split('\n')) {
-      if (/^[ \t]*Doc-tests\s+/.test(line)) {
+      if (pendingRunning === null && /^[ \t]*Doc-tests\s+/.test(line)) {
         pendingDocTest = true;
+        continue;
+      }
+      if (pendingRunning === null && /^[ \t]*Running(?:\s+unittests)?\s+/.test(line)) {
+        pendingDocTest = false;
         continue;
       }
       const rm = line.match(/^running\s+(\d+)\s+tests?\b/);
@@ -347,16 +351,22 @@ export function verifyCargoProbeExecution(
     if (verifiedInline) continue;
 
     // Fallback when OS pipe buffering interleaved stderr/stdout: require strict 1:1 target-to-block alignment
-    // (dropping only stdout-only zero-test `Doc-tests` surplus blocks when stderr omits Doc-tests headers)
+    // (popping ONLY strictly trailing zero-test `Doc-tests` surplus blocks when stderr omits Doc-tests headers)
     const alignedStdoutBlocks = (() => {
       if (stderrTargets === null) return null;
       if (stderrTargets.length === stdoutBlocks.length) return stdoutBlocks;
       const stderrHasDocTests = stderrTargets.some((l) => /^[ \t]*Doc-tests\s+/.test(l));
       if (!stderrHasDocTests && stdoutBlocks.length > stderrTargets.length) {
-        const filtered = stdoutBlocks.filter(
-          (b) => !(b.isStdoutDocTest && b.running === 0 && b.passed === 0 && b.failed === 0)
-        );
-        if (filtered.length === stderrTargets.length) return filtered;
+        const aligned = [...stdoutBlocks];
+        while (aligned.length > stderrTargets.length) {
+          const tail = aligned[aligned.length - 1]!;
+          if (tail.isStdoutDocTest && tail.running === 0 && tail.passed === 0 && tail.failed === 0) {
+            aligned.pop();
+          } else {
+            break;
+          }
+        }
+        if (aligned.length === stderrTargets.length) return aligned;
       }
       return null;
     })();

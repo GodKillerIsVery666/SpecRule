@@ -555,15 +555,21 @@ export function repairSpecIndexSafely(
  * Flags living specs exceeding soft line/invariant thresholds or containing duplicate normalized
  * invariants. Advisory ONLY (`warn`); NEVER auto-mutated by `specrule doctor --fix`.
  */
+const BOILERPLATE_TRAILING_PAREN_RE =
+  /\s*[（(]([^()（）]{1,80})[）)]\s*$/;
+const BOILERPLATE_PAREN_CONTENT_RE =
+  /^(?:.*(?:沿用|既有|已有|纯\s*std|同上|不变|适用|增量|delta|inherit|legacy|existing|same\s+as|preserved|unchanged)|(?:注|说明|见|note|see|ref|v\d)\b)/i;
+
 function stripInvariantCoreForNearDup(text: string): string {
   let cur = text.normalize('NFKC').trim();
   let prev = '';
   while (cur !== prev) {
     prev = cur;
-    cur = cur
-      .replace(/[。.;；!！]+\s*$/, '')
-      .replace(/\s*[（(][^()（）]{1,80}[）)]\s*$/, '')
-      .trim();
+    cur = cur.replace(/[。.;；!！]+\s*$/, '').trim();
+    const pm = cur.match(BOILERPLATE_TRAILING_PAREN_RE);
+    if (pm && BOILERPLATE_PAREN_CONTENT_RE.test(pm[1]!.trim())) {
+      cur = cur.slice(0, pm.index).trim();
+    }
   }
   return cur.replace(/\s+/g, ' ').toLowerCase();
 }

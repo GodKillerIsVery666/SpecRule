@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SpecRuleConfig } from '../../types.js';
 import { loadConfig } from '../config.js';
 import { SpecRuleError } from '../errors.js';
+export { assertProbeCommandNotReusingOrdinaryTestCmd } from './cmd-reuse-guard.js';
 import {
   detectLexOptions,
   stripCommentsPreservingLiterals,
@@ -101,131 +101,6 @@ export function assertProbeStackMatchesRepo(projectRoot: string, probeRelPaths: 
         `PROBE_INVALID: Polyglot probe mismatch — "${rel}" targets compiled stack "${fam}", but this repository contains JS/TS/Python production code with no matching "${fam}" sources or manifests. Write a native probe matching the repository stack.`
       );
     }
-  }
-}
-
-function stripUnquotedShellComments(command: string): string {
-  let inSingle = false;
-  let inDouble = false;
-  let out = '';
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
-    if (ch === '\\' && !inSingle && i + 1 < command.length) {
-      out += ch + command[i + 1]!;
-      i++;
-      continue;
-    }
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-      out += ch;
-      continue;
-    }
-    if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-      out += ch;
-      continue;
-    }
-    // PowerShell `<# ... #>` block comment outside quotes
-    if (!inSingle && !inDouble && ch === '<' && command[i + 1] === '#') {
-      const endIdx = command.indexOf('#>', i + 2);
-      if (endIdx === -1) break;
-      i = endIdx + 1;
-      out += ' ';
-      continue;
-    }
-    if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(command[i - 1]!))) {
-      break;
-    }
-    out += ch;
-  }
-  return out.trim();
-}
-
-function splitTopLevelShellSubcommands(command: string): string[] {
-  const parts: string[] = [];
-  let cur = '';
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
-    if (ch === '\\' && !inSingle && i + 1 < command.length) {
-      cur += ch + command[i + 1]!;
-      i++;
-      continue;
-    }
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-      cur += ch;
-      continue;
-    }
-    if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-      cur += ch;
-      continue;
-    }
-    if (!inSingle && !inDouble) {
-      if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) {
-        if (cur.trim()) parts.push(cur.trim());
-        cur = '';
-        i++;
-        continue;
-      }
-      if (ch === ';' || ch === '|' || ch === '&') {
-        if (cur.trim()) parts.push(cur.trim());
-        cur = '';
-        continue;
-      }
-    }
-    cur += ch;
-  }
-  if (cur.trim()) parts.push(cur.trim());
-  return parts;
-}
-
-const DECOY_NOOP_CMD_RE =
-  /^(?:(?:echo|printf|true|rem|write-output|write-host|noop|cat|type|findstr)\b|::|:(\s|$))/i;
-
-export function assertProbeCommandNotReusingOrdinaryTestCmd(
-  config: SpecRuleConfig,
-  command: string,
-  probeRelPaths: string[],
-  mountedCount: number,
-  changeId?: string
-): void {
-  if (mountedCount > 0) return;
-  const trimmed = stripUnquotedShellComments(command.trim());
-  const subcommands = splitTopLevelShellSubcommands(trimmed);
-  const effectiveSubcommands = subcommands.filter((sc) => !DECOY_NOOP_CMD_RE.test(sc));
-  const targetSubcommands = effectiveSubcommands.length > 0 ? effectiveSubcommands : [trimmed];
-  const probeDirRe = changeId
-    ? new RegExp(`specrule[/\\\\]changes[/\\\\]${changeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[/\\\\]\\.probes(?:$|[\\s"'=/\\\\])`, 'i')
-    : /(?:^|[\s"'=/\\])\.probes(?:$|[\s"'=/\\])/i;
-  const cdProbeIdx = targetSubcommands.findIndex(
-    (sc) => /^(?:cd|chdir|pushd|set-location|sl)\s+/i.test(sc) && probeDirRe.test(sc)
-  );
-  const referencesProbe =
-    targetSubcommands.some((sc) => !/^(?:cd|chdir|pushd|set-location|sl)\s+/i.test(sc) && probeDirRe.test(sc)) ||
-    (cdProbeIdx >= 0 &&
-      targetSubcommands.slice(cdProbeIdx + 1).some((sc) =>
-        probeRelPaths.some((p) => sc.includes(path.basename(p)))
-      ));
-  if (referencesProbe) return;
-  const ordinaryCmds = [
-    config.verification.testCommand,
-    config.verification.lintCommand,
-    config.verification.buildCommand
-  ]
-    .map((c) => c?.trim())
-    .filter((c): c is string => Boolean(c));
-  const matchesOrdinary = (sc: string): boolean =>
-    ordinaryCmds.some(
-      (ord) => sc === ord || (sc.startsWith(ord) && /^[\s;|&]/.test(sc.slice(ord.length)))
-    );
-  if (matchesOrdinary(trimmed) || targetSubcommands.some(matchesOrdinary)) {
-    throw new SpecRuleError(
-      'PROBE_INVALID',
-      `PROBE_INVALID: Refusing to reuse ordinary verification command ("${trimmed}") as a probe command when no probe file was mounted and the command does not target .probes/.`
-    );
   }
 }
 

@@ -45,7 +45,7 @@ function normalizeInvariantTextKey(text: string): string {
 
 const GUARDRAIL_DIRECTIVE_RE = /<!--\s*specrule-(?:forbid|require)\b/i;
 const NEAR_MISS_REMOVED_INVARIANT_HEADING_RE =
-  /^(?:(?:removed|remove|replaced|replace|deleted|delete|deprecated|retired|retire|dropped|drop)\s+invariants?|(?:删除|移除|替换|废弃)的?不变量)$/i;
+  /^(?:(?:removed|remove|replaced|replace|deleted|delete|deprecated|retired|retire|dropped|drop)\s+invariants?|(?:删除|移除|替换|废弃)的?不变量)(?:\s*[:：])?$/i;
 
 function canonicalInvariantBlockKey(block: string): string {
   const lines = block.replace(/\r\n/g, '\n').split('\n');
@@ -83,7 +83,7 @@ function invariantBlockHasGuardrail(
     for (let j = i + 1; j < baseLines.length; j++) {
       if (mask[j]) continue;
       const t = (baseLines[j] ?? '').trim();
-      if (!t) continue;
+      if (!t) break;
       if (/^#{1,4}\s+/.test(baseLines[j] ?? '')) break;
       if (GUARDRAIL_DIRECTIVE_RE.test(t)) return true;
       if (!/^[-*+]\s+/.test(t)) break;
@@ -638,7 +638,7 @@ export function mergeDeltaSpec(
       renderLivingSpec({
         ...spec,
         requirements,
-        ...(mergedInvariants.length > 0 ? { invariants: mergedInvariants } : {})
+        invariants: mergedInvariants.length > 0 ? mergedInvariants : undefined
       })
     )
   );

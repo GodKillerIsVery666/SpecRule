@@ -20,7 +20,7 @@ export const TEST_DECL_REGEX =
   /^\s*(?:(?:it|test|describe)(?:\s*\.\s*(?:only|concurrent|sequential|fails))*(?:\s*\.\s*(?:each|for)\s*(?:<[\s\S]*>\s*)?)?(?:\(|`)|(?:async\s+)?def\s+test_[a-zA-Z0-9_]+\s*\(|func\s+Test[a-zA-Z0-9_]+\s*\(|t\.Run\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]|(?:TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO|START_TEST)\s*\(|(?:@(?!Disabled\b|Ignore\b)[A-Za-z_][A-Za-z0-9_.]*(?:\([^)]*\))?\s+)*(?:(?:public|protected|static|final|synchronized|strictfp)\s+)*void\s+test_[a-zA-Z0-9_]+\s*\((?:\s*void\s*)?\)(?![^{]*;)|\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)/;
 
 export const SKIP_DECL_REGEX =
-  /(?:\b(?:it|test|describe)(?:\s*\.\s*(?:only|concurrent|sequential|fails))*\s*\.\s*(?:skip|skipIf|todo)\b|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[ignore(?:\s*=|\s*\(|\s*\])|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
+  /(?:\b(?:it|test|describe)(?:\s*\.\s*(?:only|concurrent|sequential|fails))*\s*\.\s*(?:skip|skipIf|todo)\b|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[\s*(?:ignore(?:\s*=|\s*\(|\s*\])|cfg_attr\s*\([^)]*\bignore\b[^)]*\))|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
 
 
 export function listAllTestFiles(projectRoot: string): string[] {
@@ -563,17 +563,21 @@ export function scanScenarioTraceability(
               break;
             }
           }
-          // Catch trailing skip attributes placed AFTER #[test] / #[tokio::test] / @Test / [Fact] / [Theory] / [Test]
+          // Catch trailing skip attributes after #[test]/@Test/[Fact] (tracking multi-line []/() nesting)
           if (/^\s*(?:#\[\s*(?:[\w:]+::)?test\b|@\s*Test\b|\[\s*(?:Fact|Theory|Test|TestMethod)\b)/.test(line)) {
-            const maxFwd = Math.min(lines.length - 1, i + 6);
+            const maxFwd = Math.min(lines.length - 1, i + 16);
+            let attrDepth = 0;
             for (let fwd = i + 1; fwd <= maxFwd; fwd++) {
               const nxt = lines[fwd]!.trim();
-              if (!nxt) break;
-              if (SKIP_DECL_REGEX.test(nxt)) {
-                prevSkipped = true;
-                break;
+              if (!nxt) { if (attrDepth > 0) continue; break; }
+              if (SKIP_DECL_REGEX.test(nxt)) { prevSkipped = true; break; }
+              if (attrDepth > 0 || /^(?:#\[|@|\[|\/\/|\/\*|\*)/.test(nxt)) {
+                for (const ch of nxt) {
+                  if (ch === '[' || ch === '(') attrDepth++;
+                  else if (ch === ']' || ch === ')') attrDepth = Math.max(0, attrDepth - 1);
+                }
+                continue;
               }
-              if (/^(?:#\[|@|\[|\/\/|\/\*|\*)/.test(nxt)) continue;
               break;
             }
           }
