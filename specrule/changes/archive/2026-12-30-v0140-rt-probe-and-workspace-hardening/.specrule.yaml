@@ -1,0 +1,31 @@
+id: v0140-rt-probe-and-workspace-hardening
+title: "v0.14.0 Roundtable Wave 2: Probe Runner, Module Mismatch & Cargo
+  Workspace Hardening"
+mode: full
+phase: archive
+createdAt: 2026-12-30T06:19:46.556Z
+updatedAt: 2026-12-30T06:28:25.937Z
+baseSha: 9e828f33e462d7cca2f8c0b177cede93b74a1ee3
+baseTree: 4033e93d12fbe8ce8c0c68b54e55762c56bf0bdf
+verifiedAt: 2026-12-30T06:28:03.236Z
+verifiedFingerprint: 86dd71c081dd3c18
+verifiedArtifactsFingerprint: d4cb8c2e5f1389a7
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T06:22:49.269Z
+  prodFingerprintAtRed: 8afe91cae0cf36e2
+  testFiles:
+    - tests/v0140-rt-probe-and-workspace-hardening.test.ts
+  failedCount: 4
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 86dd71c081dd3c18
+  artifactsFingerprint: d4cb8c2e5f1389a7
+  updatedAt: 2026-12-30T06:28:23.915Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 7 prod file(s), 4
+    scenario(s) mapped, 4 test(s) added."

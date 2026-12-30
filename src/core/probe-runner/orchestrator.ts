@@ -166,7 +166,8 @@ export async function runChangeProbes(
     const cargoCheck = verifyCargoProbeExecution(
       runResult.output,
       rustExpectedStems,
-      runResult.stderr
+      runResult.stderr,
+      runResult.stdout
     );
     if (!cargoCheck.ok) {
       runResult = {

@@ -113,6 +113,31 @@ export function parseTomlStringArrayField(sectionBody: string, fieldName: string
   return items;
 }
 
+function matchCargoGlobSegment(pattern: string, text: string): boolean {
+  let pi = 0;
+  let ti = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+  while (ti < text.length) {
+    if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi] === text[ti])) {
+      pi++;
+      ti++;
+    } else if (pi < pattern.length && pattern[pi] === '*') {
+      starIdx = pi;
+      matchIdx = ti;
+      pi++;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx++;
+      ti = matchIdx;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === '*') pi++;
+  return pi === pattern.length;
+}
+
 export function matchCargoExcludePattern(rawPattern: string, relDir: string): boolean {
   const norm = (s: string) =>
     (process.platform === 'win32' || process.platform === 'darwin' ? s.toLowerCase() : s)
@@ -120,17 +145,32 @@ export function matchCargoExcludePattern(rawPattern: string, relDir: string): bo
       .replace(/^(?:\.\/)+|\/+$/g, '');
   const pat = norm(rawPattern);
   const target = norm(relDir);
-  if (!pat || pat.includes('..')) return false;
-  if (!pat.includes('*')) return target === pat;
-  const pSegs = pat.split('/');
-  const tSegs = target.split('/');
-  if (pSegs.length !== tSegs.length) return false;
-  return pSegs.every((ps, idx) => {
-    const ts = tSegs[idx]!;
-    if (!ps.includes('*')) return ps === ts;
-    const escaped = ps.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*');
-    return new RegExp(`^${escaped}$`).test(ts);
-  });
+  if (!pat || pat.includes('..') || target.includes('..')) return false;
+  if (!pat.includes('*') && !pat.includes('?')) return target === pat;
+  const pSegs = pat.split('/').filter(Boolean);
+  const tSegs = target.split('/').filter(Boolean);
+  const m = pSegs.length;
+  const n = tSegs.length;
+  let prev = new Uint8Array(n + 1);
+  prev[0] = 1;
+  for (let i = 1; i <= m; i++) {
+    const curr = new Uint8Array(n + 1);
+    const ps = pSegs[i - 1]!;
+    if (ps === '**') {
+      curr[0] = prev[0]!;
+      for (let j = 1; j <= n; j++) {
+        curr[j] = prev[j]! || curr[j - 1]! ? 1 : 0;
+      }
+    } else {
+      for (let j = 1; j <= n; j++) {
+        if (prev[j - 1] && matchCargoGlobSegment(ps, tSegs[j - 1]!)) {
+          curr[j] = 1;
+        }
+      }
+    }
+    prev = curr;
+  }
+  return prev[n] === 1;
 }
 
 function resolveContainedNonSymlinkDir(

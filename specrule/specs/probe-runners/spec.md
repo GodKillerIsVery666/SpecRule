@@ -344,6 +344,34 @@ SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility p
 - **WHEN** 执行 `specrule probe`、`verifyCargoProbeExecution`、`assertProbeDirMatchesConfiguredCommand` 与 `isProbeCommandCompatibleWithStack`
 - **THEN** 失败探针修改 `spec.md` 仍被 `PROBE_INVALID` 硬拦；空 `stderr` 伪造返回 `ok: false`；`-pl !:service-a` 拦截 `modules/service-a/src/test/java`、`-f parent/pom.xml -pl :service-a` 放行 `parent/modules/service-a/src/test/java` 且拦截 `other/service-a/src/test/java`；`node`/`deno`/`tsx`/`ruby`/`php` 在 `'rust'` 栈返回 `false`
 
+### Requirement: Cargo Workspace Single-Source Deduplication and Full Exclude Globs
+`src/core/probe-runner/cargo-workspace-advisor.ts` MUST reuse `src/core/red-receipt/cargo-workspace.ts` as the single source of truth for TOML parsing, dotted `package.name` / `workspace.*` detection, and member enumeration. `matchCargoExcludePattern` MUST support `**` (cross-segment) and `?` (single non-slash char) in linear time without backtracking, and virtual-workspace advice MUST clarify native `// specrule-probe-dir` zero-config support alongside optional manual-cmd setup.
+
+#### Scenario [S1]: Deduplicated virtual-workspace detection honors `**` and `?` excludes and dotted root package
+- **WHEN** `Cargo.toml` defines `exclude = ["crates/exp/**", "crates/tmp?"]` or dotted `package.name = "root-pkg"`
+- **THEN** both `listSafeCargoWorkspaceMembers` and `detectMultiModuleManualProbeAdvice` exclude `crates/exp/nested` and `crates/tmp1`, retain `crates/tmp12` and `crates/ok`, and dotted root `package.name` is NOT misclassified as a virtual workspace
+
+### Requirement: Multi-Module Scope Mismatch Guard Precision
+`assertProbeDirMatchesConfiguredCommand` in `src/core/probe-runner/module-mismatch.ts` MUST reject POSIX absolute `.csproj` mismatches, avoid letting optional `-tl`/`--tl`/`--terminal-logger` flags swallow positional `.csproj` targets, recognize plural Gradle `*Tests` tasks (`:app:allTests`), and stop Maven `:artifact` segment matching once entering `src`/`test`/`tests`/`java`/`kotlin`/`main`.
+
+#### Scenario [S2]: Rejects POSIX `.csproj`, `--tl` flag swallow, Gradle `*Tests`, and Maven `src/test/java` package decoys
+- **WHEN** configured `probeCommand` targets another module via `/abs/repo/Other.Tests/Other.Tests.csproj`, `dotnet test --tl Other.Tests/Other.Tests.csproj`, `./gradlew :service-a:allTests`, or `mvn -pl :service-b test` against `service-a/src/test/java/service-b`
+- **THEN** `assertProbeDirMatchesConfiguredCommand` throws `PROBE_INVALID` on every cross-module mismatch and accepts matching targets cleanly
+
+### Requirement: Rust Native Probe Fail-Closed Binary, Incompatible Filter Fallback, and Stream-Safe Verification
+`planRustProbeRunner` MUST fail closed with `PROBE_RUNNER_REQUIRED` when no out-of-repo system `cargo` binary exists on `PATH`, and MUST NOT select a configured same-crate `probeCommand` carrying incompatible target filters (`--lib`, `--bins`, `--bin`, `--doc`, `--examples`, `--example`, `--benches`, `--bench`, `--test <other>`, or `--exclude <pkg>`), falling back cleanly to native `cargo test [-p <pkg>] --test <stem>`. `execCommandWithTimeout` and `verifyCargoProbeExecution` MUST preserve head+tail on large output and verify probe execution accurately from separated `stderr` + `stdout` even when OS pipe chunks interleave out of order, while remaining spoof-proof and zero-test-proof.
+
+#### Scenario [S3]: Enforces cargo fail-closed, incompatible filter fallback, and pipe-interleaving-safe verification
+- **WHEN** `PATH` has no system `cargo`, or same-crate `probeCommand` contains `--lib`/`--doc`/`--test other`/`--exclude <pkg>`, or `stdout` flushes before `stderr` in `verifyCargoProbeExecution`
+- **THEN** missing `cargo` throws `PROBE_RUNNER_REQUIRED`, incompatible `probeCommand` falls back to native `--test <stem>`, interleaved legitimate output passes with separated `stderr`/`stdout`, and spoofed or 0-test outputs fail closed
+
+### Requirement: Symmetric Attached `-p<pkg>` and `-p=<pkg>` Rust RED Specialization
+`specializeRustRed` in `src/core/red-receipt/driver-specializers.ts` MUST parse `-p <pkg>`, `--package <pkg>`, `--package=<pkg>`, `-p=<pkg>`, and `-p<pkg>` identically across both `baseTokens` and `appended` arguments with identical workspace containment and conflict checks.
+
+#### Scenario [S4]: Accepts valid attached `-p<pkg>`/`-p=<pkg>` and rejects invalid or conflicting packages
+- **WHEN** `specializeRustRed` receives `-p<pkg>` or `-p=<pkg>` in `baseTokens` or `appended`
+- **THEN** valid workspace members match cleanly while unknown, malformed, or conflicting package filters are rejected
+
 ### Invariant: Python `unittest` 点号白名单绝不得放行任意标准库/内置/非测试模块执行、软链或仓外路径逃逸及危险 CLI 参数注入，且纯 Java 计数与负向覆盖补齐绝不得破坏既有 8 语言单测与 `CONTRACT_TEST_SHRINK` 基线。
 
 ### Invariant: 任何编译型自动盲探针严禁修改用户构建文件（`.csproj`/`CMakeLists.txt`）或放宽 `shell: false`，遇到多测试项目歧义、类名冲突或 0 测试通过必须 fail-closed；未获真实 GUI 客户端加载证据绝不将实验性 IDE 适配器标为 `verified`。
@@ -364,3 +392,7 @@ SpecRule SHALL formalize its permanent `0.n.x` rolling-milestone compatibility p
 ### Invariant: 原生精准 Cargo 探针优先策略绝不得破坏显式 `--cmd`（`runnerKind === 'custom'`）既有挂载测试行为，不得将异构栈 `probeCommand` 喂给 `.rs` 探针，不得对未限定子模块的根级 Maven/Gradle/C# 命令误报模块错配，且不得改变 Rust `pub(crate)`/`pub(super)` 私有边界。
 
 ### Invariant: 失败探针（`exitCode !== 0`）的 `MAX_PROBE_ATTEMPTS` 上限严禁因 `spec.md` 改动而重置；仅 `exitCode === 0` 且 `specHash` 真实变化时允许重绑。
+
+### Invariant: `matchCargoExcludePattern` 与 `assertProbeDirMatchesConfiguredCommand` 必须保持线性时间无回溯且 fail-closed，不得因参数变体放行跨模块或被排除 crate。
+
+### Invariant: `verifyCargoProbeExecution` 仅以 `stderr` 中的 `Running tests/<stem>.rs (...)` 为执行权威，严禁被 `stdout` 伪造或 `0 passed` 旁路。

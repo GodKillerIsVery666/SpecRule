@@ -325,7 +325,8 @@ export function detectProbeRunnerCommand(
           assertProbeDirMatchesConfiguredCommand(
             explicitOrCfgCmd.command,
             item.relTargetDir,
-            item.ext
+            item.ext,
+            projectRoot
           );
         }
       }
@@ -608,7 +609,8 @@ export function execCommandWithTimeout(
 
     const appendBounded = (buf: string, chunk: string): string => {
       const next = buf + chunk;
-      return next.length > 128 * 1024 ? next.slice(-64 * 1024) : next;
+      if (next.length <= 192 * 1024) return next;
+      return `${next.slice(0, 48 * 1024)}\n...[truncated]...\n${next.slice(-128 * 1024)}`;
     };
     child.stdout?.on('data', (c: Buffer | string) => {
       const text = typeof c === 'string' ? c : c.toString('utf8');

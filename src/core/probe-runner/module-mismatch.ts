@@ -24,8 +24,11 @@ const DOTNET_TEST_VALUE_FLAGS = new Set([
   '--blame-hang-dumptype', '--blame-crash-dumptype', '--diag', '-d',
   '--environment', '-e', '--roll-forward', '--fx-version', '--runtimeconfig',
   '--depsfile', '--additionalprobingpath', '--additional-deps', '--source',
-  '--configfile', '--property', '-p', '--tl', '--terminal-logger', '-tl'
+  '--configfile', '--property', '-p'
 ]);
+
+const DOTNET_OPTIONAL_TL_FLAGS = new Set(['-tl', '--tl', '--terminal-logger']);
+const DOTNET_OPTIONAL_TL_VALUES = new Set(['auto', 'on', 'off']);
 
 const SHELL_WRAPPERS = new Set(['sh', 'bash', 'zsh', 'cmd', 'powershell', 'pwsh']);
 const MVN_TEST_GOAL_RE =
@@ -98,7 +101,12 @@ function matchesArtifactSelector(relDirPosix: string, selector: MavenArtifactSel
   if (isRelPathUnderPrefix(scopedRel, art)) return true;
   const segs = scopedRel.split('/').filter(Boolean);
   const nonModuleLeaf = new Set(['src', 'test', 'tests', 'java', 'kotlin', 'main']);
-  return segs.some((seg, idx) => seg === art && (idx === 0 || !nonModuleLeaf.has(seg)));
+  for (let idx = 0; idx < segs.length; idx++) {
+    const seg = segs[idx]!;
+    if (seg === art) return true;
+    if (nonModuleLeaf.has(seg)) break;
+  }
+  return false;
 }
 
 function extractMavenScopedPrefixes(tokens: readonly string[]): {
@@ -267,7 +275,7 @@ function extractGradleScopedPrefixes(tokens: readonly string[]): {
   let hasUnscopedRootTask = false;
   let projectDir = '';
   const taskModules: string[] = [];
-  const taskLeafRe = '(?:test|check|build|[a-z][A-Za-z0-9_]*Test|test[A-Z][A-Za-z0-9_]*)';
+  const taskLeafRe = '(?:tests?|check|build|[a-z][A-Za-z0-9_]*Tests?|tests?[A-Z][A-Za-z0-9_]*)';
   const rootTaskRe = new RegExp(`^:?${taskLeafRe}$`);
   const subTaskRe = new RegExp(`^((?::?[A-Za-z0-9_.-]+)+):${taskLeafRe}$`);
 
@@ -313,10 +321,32 @@ function extractGradleScopedPrefixes(tokens: readonly string[]): {
     : { isGradleTest: true, unscoped: true, prefixes: [] };
 }
 
-function extractDotnetScopedPrefixes(tokens: readonly string[]): {
+function normalizeAbsPosix(raw: string): string {
+  const norm = path.posix.normalize(raw.trim().replace(/\\/g, '/')).replace(/\/+$/, '') || '/';
+  return process.platform === 'win32' || process.platform === 'darwin' ? norm.toLowerCase() : norm;
+}
+
+function isAbsPrefixMatchingRelDir(absDir: string, relTargetDir: string): boolean {
+  const abs = normalizeAbsPosix(absDir);
+  const rel = normalizeRelPrefix(relTargetDir);
+  if (!rel) return true;
+  const relSegs = rel.split('/').filter(Boolean);
+  for (let len = 1; len <= relSegs.length; len++) {
+    const sub = relSegs.slice(0, len).join('/');
+    if (abs.endsWith(`/${sub}`)) return true;
+  }
+  return false;
+}
+
+function extractDotnetScopedPrefixes(
+  tokens: readonly string[],
+  projectRoot?: string
+): {
   isDotnetTest: boolean;
   unscoped: boolean;
   prefixes: string[];
+  absPrefixes: string[];
+  externalMismatch: boolean;
 } {
   let subIdx = 1;
   while (subIdx < tokens.length && tokens[subIdx]!.startsWith('-')) {
@@ -324,24 +354,59 @@ function extractDotnetScopedPrefixes(tokens: readonly string[]): {
     subIdx++;
     if (DOTNET_TEST_VALUE_FLAGS.has(flag) && subIdx < tokens.length) {
       subIdx++;
+    } else if (
+      DOTNET_OPTIONAL_TL_FLAGS.has(flag) &&
+      subIdx < tokens.length &&
+      DOTNET_OPTIONAL_TL_VALUES.has(tokens[subIdx]!.toLowerCase())
+    ) {
+      subIdx++;
     }
   }
   if ((tokens[subIdx] ?? '').toLowerCase() !== 'test') {
-    return { isDotnetTest: false, unscoped: false, prefixes: [] };
+    return { isDotnetTest: false, unscoped: false, prefixes: [], absPrefixes: [], externalMismatch: false };
   }
   const prefixes: string[] = [];
+  const absPrefixes: string[] = [];
+  let externalMismatch = false;
   let hasNonProjectTarget = false;
+  const normRoot = projectRoot ? normalizeAbsPosix(projectRoot) : null;
 
   for (let i = subIdx + 1; i < tokens.length; i++) {
     const tok = tokens[i]!;
-    if (DOTNET_TEST_VALUE_FLAGS.has(tok.toLowerCase())) {
+    const lowTok = tok.toLowerCase();
+    if (DOTNET_TEST_VALUE_FLAGS.has(lowTok)) {
       i++;
       continue;
     }
-    if (tok.startsWith('-') || tok.startsWith('/')) continue;
+    if (DOTNET_OPTIONAL_TL_FLAGS.has(lowTok)) {
+      if (i + 1 < tokens.length && DOTNET_OPTIONAL_TL_VALUES.has(tokens[i + 1]!.toLowerCase())) {
+        i++;
+      }
+      continue;
+    }
+    const isPosixFsPath =
+      tok.startsWith('/') &&
+      (/\.(?:cs|fs|vb)proj$/i.test(tok) ||
+        /\.(?:sln|slnx|dll|exe)$/i.test(tok) ||
+        (tok.slice(1).includes('/') && !/^\/[^/]*:/.test(tok)));
+    if (tok.startsWith('-') || (tok.startsWith('/') && !isPosixFsPath)) continue;
     const posix = tok.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
     if (/\.(?:sln|slnx|dll|exe)$/i.test(posix)) {
       hasNonProjectTarget = true;
+    } else if (isPosixFsPath || /^[A-Za-z]:\//.test(posix)) {
+      const absDir = normalizeAbsPosix(/\.(?:cs|fs|vb)proj$/i.test(posix) ? path.posix.dirname(posix) : posix);
+      if (normRoot) {
+        if (absDir === normRoot) {
+          hasNonProjectTarget = true;
+        } else if (absDir.startsWith(`${normRoot}/`)) {
+          prefixes.push(normalizeRelPrefix(absDir.slice(normRoot.length + 1)));
+        } else {
+          externalMismatch = true;
+          absPrefixes.push(absDir);
+        }
+      } else {
+        absPrefixes.push(absDir);
+      }
     } else if (/\.(?:cs|fs|vb)proj$/i.test(posix)) {
       const dir = normalizeRelPrefix(path.posix.dirname(posix));
       if (!dir) {
@@ -359,10 +424,10 @@ function extractDotnetScopedPrefixes(tokens: readonly string[]): {
     }
   }
 
-  if (hasNonProjectTarget || prefixes.length === 0) {
-    return { isDotnetTest: true, unscoped: true, prefixes: [] };
+  if (hasNonProjectTarget || (prefixes.length === 0 && absPrefixes.length === 0)) {
+    return { isDotnetTest: true, unscoped: true, prefixes: [], absPrefixes: [], externalMismatch: false };
   }
-  return { isDotnetTest: true, unscoped: false, prefixes };
+  return { isDotnetTest: true, unscoped: false, prefixes, absPrefixes, externalMismatch };
 }
 
 /**
@@ -373,7 +438,8 @@ function extractDotnetScopedPrefixes(tokens: readonly string[]): {
 export function assertProbeDirMatchesConfiguredCommand(
   command: string,
   relTargetDir: string,
-  ext: string
+  ext: string,
+  projectRoot?: string
 ): void {
   const lowExt = ext.toLowerCase();
   const isJvm = lowExt === '.java' || lowExt === '.kt';
@@ -382,10 +448,12 @@ export function assertProbeDirMatchesConfiguredCommand(
 
   const subcommands = collectUnwrappedSubcommands(command);
   const collectedPrefixes: string[] = [];
+  const collectedAbsPrefixes: string[] = [];
   const collectedArtifacts: MavenArtifactSelector[] = [];
   const excludedPrefixes: string[] = [];
   const excludedArtifacts: MavenArtifactSelector[] = [];
   let hasUnscopedRunner = false;
+  let hasExternalMismatch = false;
   let stackLabel = '';
 
   for (const tokens of subcommands) {
@@ -410,11 +478,15 @@ export function assertProbeDirMatchesConfiguredCommand(
         else collectedPrefixes.push(...gr.prefixes);
       }
     } else if (isCs && /^dotnet(?:\.exe)?$/.test(exeBase)) {
-      const dn = extractDotnetScopedPrefixes(tokens);
+      const dn = extractDotnetScopedPrefixes(tokens, projectRoot);
       if (dn.isDotnetTest) {
         stackLabel = stackLabel || 'dotnet test';
         if (dn.unscoped) hasUnscopedRunner = true;
-        else collectedPrefixes.push(...dn.prefixes);
+        else {
+          collectedPrefixes.push(...dn.prefixes);
+          collectedAbsPrefixes.push(...dn.absPrefixes);
+          if (dn.externalMismatch) hasExternalMismatch = true;
+        }
       }
     }
   }
@@ -432,12 +504,21 @@ export function assertProbeDirMatchesConfiguredCommand(
       `PROBE_INVALID: Probe target dir "${relTargetDir}" is explicitly excluded by configured ${stackLabel || 'Maven'} probeCommand (${excludedList.join(', ')}).`
     );
   }
-  if (hasUnscopedRunner || (collectedPrefixes.length === 0 && collectedArtifacts.length === 0)) return;
+  if (
+    hasUnscopedRunner ||
+    (collectedPrefixes.length === 0 && collectedAbsPrefixes.length === 0 && collectedArtifacts.length === 0)
+  ) {
+    return;
+  }
   const matchedPrefix = collectedPrefixes.some((prefix) => isRelPathUnderPrefix(relTargetDir, prefix));
+  const matchedAbsPrefix =
+    !hasExternalMismatch &&
+    collectedAbsPrefixes.some((abs) => isAbsPrefixMatchingRelDir(abs, relTargetDir));
   const matchedArtifact = collectedArtifacts.some((art) => matchesArtifactSelector(relTargetDir, art));
-  if (!matchedPrefix && !matchedArtifact) {
+  if (!matchedPrefix && !matchedAbsPrefix && !matchedArtifact) {
     const expected = [
       ...collectedPrefixes,
+      ...collectedAbsPrefixes,
       ...collectedArtifacts.map((a) => (a.rootPrefix ? `${a.rootPrefix}/:${a.artifact}` : `:${a.artifact}`))
     ];
     throw new SpecRuleError(

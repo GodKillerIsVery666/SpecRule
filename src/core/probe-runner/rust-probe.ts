@@ -43,7 +43,10 @@ function resolveSafeCargoExecutable(projectRoot: string, canonicalRoot: string):
       if (err instanceof SpecRuleError) throw err;
     }
   }
-  return 'cargo';
+  throw new SpecRuleError(
+    'PROBE_RUNNER_REQUIRED',
+    'PROBE_RUNNER_REQUIRED: System cargo executable was not found outside the repository on PATH. Install Rust/Cargo on PATH before running native Rust probes.'
+  );
 }
 
 const SHELL_WRAPPERS = new Set(['sh', 'bash', 'zsh', 'cmd', 'powershell', 'pwsh']);
@@ -207,6 +210,34 @@ function extractCargoConfiguredPackages(command: string): {
   return { packages, hasWorkspaceFlag };
 }
 
+function hasIncompatibleCargoTargetFilter(command: string, expectedPkg: string | null): boolean {
+  const incompatibleFlags = new Set([
+    '--lib', '--bins', '--bin', '--doc', '--examples', '--example', '--benches', '--bench', '--test'
+  ]);
+  for (const inv of extractCargoTestInvocations(command)) {
+    for (let i = 0; i < inv.subArgs.length; i++) {
+      const tok = inv.subArgs[i]!;
+      if (tok === '--') break;
+      if (
+        incompatibleFlags.has(tok) ||
+        /^--(?:bin|example|bench|test)=/.test(tok)
+      ) {
+        return true;
+      }
+      if (tok === '--exclude' && i + 1 < inv.subArgs.length) {
+        const excluded = inv.subArgs[++i]!;
+        if (!expectedPkg || excluded === expectedPkg) return true;
+        continue;
+      }
+      if (tok.startsWith('--exclude=')) {
+        const excluded = tok.slice('--exclude='.length);
+        if (!expectedPkg || excluded === expectedPkg) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function readRootCargoPackageName(projectRoot: string): string | null {
   try {
     const raw = stripTomlComments(fs.readFileSync(path.join(projectRoot, 'Cargo.toml'), 'utf8'));
@@ -222,39 +253,65 @@ function readRootCargoPackageName(projectRoot: string): string | null {
 /**
  * Verifies per-target Cargo output sections so another test binary (e.g. `smoke.rs` passing 1 test),
  * spoofed stdout prints, or an empty/ignored probe (`0 passed`) cannot mask an unexecuted probe.
+ * Also supports separated `stderr` + `stdout` correlation when OS pipe buffering interleaves streams.
  */
 export function verifyCargoProbeExecution(
   output: string,
   expectedStems: readonly string[],
-  stderrOutput?: string
+  stderrOutput?: string,
+  stdoutOutput?: string
 ): { ok: boolean; reason?: string } {
-  const clean = output.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r\n?/g, '\n');
-  if (/^test result:\s*FAILED\./m.test(clean)) {
+  const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r\n?/g, '\n');
+  const clean = stripAnsi(output);
+  const cleanStderr = stderrOutput !== undefined ? stripAnsi(stderrOutput) : null;
+  const cleanStdout = stdoutOutput !== undefined ? stripAnsi(stdoutOutput) : null;
+  if (/^test result:\s*FAILED\./m.test(clean) || (cleanStdout !== null && /^test result:\s*FAILED\./m.test(cleanStdout))) {
     return {
       ok: false,
       reason: 'Cargo reported at least one FAILED test result.'
     };
   }
-  const cleanStderr =
-    stderrOutput !== undefined
-      ? stderrOutput.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r\n?/g, '\n')
-      : null;
 
   const sections: Array<{ header: string; body: string }> = [];
   let current: { header: string; bodyLines: string[] } | null = null;
-
   for (const line of clean.split('\n')) {
     if (/^[ \t]*(?:Running(?:\s+unittests)?\s+|Doc-tests\s+)/.test(line)) {
-      if (current) {
-        sections.push({ header: current.header, body: current.bodyLines.join('\n') });
-      }
+      if (current) sections.push({ header: current.header, body: current.bodyLines.join('\n') });
       current = { header: line, bodyLines: [] };
     } else if (current) {
       current.bodyLines.push(line);
     }
   }
-  if (current) {
-    sections.push({ header: current.header, body: current.bodyLines.join('\n') });
+  if (current) sections.push({ header: current.header, body: current.bodyLines.join('\n') });
+
+  // Pre-parse separated stderr Running targets & stdout libtest summary blocks for interleaving immunity
+  const stderrTargets =
+    cleanStderr !== null
+      ? cleanStderr
+          .split('\n')
+          .filter((l) => /^[ \t]*(?:Running(?:\s+unittests)?\s+|Doc-tests\s+)/.test(l))
+      : null;
+  const stdoutBlocks: Array<{ running: number; passed: number; failed: number }> = [];
+  if (cleanStdout !== null) {
+    let pendingRunning: number | null = null;
+    for (const line of cleanStdout.split('\n')) {
+      const rm = line.match(/^running\s+(\d+)\s+tests?\b/);
+      if (rm) {
+        pendingRunning = Number.parseInt(rm[1]!, 10);
+        continue;
+      }
+      const tm = line.match(
+        /^test result:\s*ok\.\s*(\d+)\s+passed;\s*(\d+)\s+failed;\s*\d+\s+ignored;\s*\d+\s+measured;\s*\d+\s+filtered out\b/
+      );
+      if (tm && pendingRunning !== null) {
+        stdoutBlocks.push({
+          running: pendingRunning,
+          passed: Number.parseInt(tm[1]!, 10),
+          failed: Number.parseInt(tm[2]!, 10)
+        });
+        pendingRunning = null;
+      }
+    }
   }
 
   for (const stem of expectedStems) {
@@ -269,7 +326,7 @@ export function verifyCargoProbeExecution(
       };
     }
     const matchingSections = sections.filter((sec) => headerRe.test(sec.header));
-    const verified =
+    const verifiedInline =
       matchingSections.length > 0 &&
       matchingSections.every((sec) => {
         if (/^test result:\s*FAILED\./m.test(sec.body)) return false;
@@ -280,7 +337,27 @@ export function verifyCargoProbeExecution(
         );
         return Boolean(resMatch);
       });
-    if (!verified) {
+    if (verifiedInline) continue;
+
+    // Fallback when OS pipe buffering interleaved stderr/stdout: require strict 1:1 target-to-block alignment
+    const verifiedSeparated =
+      stderrTargets !== null &&
+      cleanStdout !== null &&
+      stderrTargets.length > 0 &&
+      stderrTargets.length === stdoutBlocks.length &&
+      (() => {
+        const matchedIndices = stderrTargets
+          .map((hdr, idx) => (headerRe.test(hdr) ? idx : -1))
+          .filter((idx) => idx >= 0);
+        return (
+          matchedIndices.length > 0 &&
+          matchedIndices.every((idx) => {
+            const blk = stdoutBlocks[idx]!;
+            return blk.running >= 1 && blk.passed >= 1 && blk.failed === 0;
+          })
+        );
+      })();
+    if (!verifiedSeparated) {
       return {
         ok: false,
         reason: `Cargo did not execute mounted probe "${stem}.rs" with >=1 passing test (possible cross-module probeCommand mismatch or 0-test probe).`
@@ -406,7 +483,9 @@ export function planRustProbeRunner(
       const expectedPkg = mountedInRootTests ? readRootCargoPackageName(projectRoot) : workspaceMemberPkg;
       const pointsToDifferentCrate =
         canRunNative && packages.some((p) => !expectedPkg || p !== expectedPkg);
-      if (!pointsToDifferentCrate) {
+      const incompatibleFilter =
+        canRunNative && hasIncompatibleCargoTargetFilter(cfgProbeRaw, expectedPkg);
+      if (!pointsToDifferentCrate && !incompatibleFilter) {
         if (hasCargoQuietFlag(cfgProbeRaw)) {
           throw new SpecRuleError(
             'PROBE_INVALID',

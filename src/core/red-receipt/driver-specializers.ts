@@ -253,6 +253,29 @@ export function specializeJsRed(ctx: RedCommandSpecializationContext): RedDriver
   return { applicable: true, matched: false, reasonCode: 'BINARY_NOT_FOUND', reason: 'Local in-repo node_modules/vitest/vitest.mjs not found.' };
 }
 
+function parseCargoPackageFlag(
+  tokens: readonly string[],
+  idx: number
+): { matched: true; pkg: string | null; advance: number; flag: string } | { matched: false } {
+  const tok = tokens[idx]!;
+  if (tok === '-p' || tok === '--package') {
+    if (idx + 1 >= tokens.length || tokens[idx + 1] === '--') {
+      return { matched: true, pkg: null, advance: 0, flag: tok };
+    }
+    return { matched: true, pkg: tokens[idx + 1]!, advance: 1, flag: tok };
+  }
+  if (tok.startsWith('--package=')) {
+    return { matched: true, pkg: tok.slice('--package='.length), advance: 0, flag: '--package=' };
+  }
+  if (tok.startsWith('-p=')) {
+    return { matched: true, pkg: tok.slice(3), advance: 0, flag: '-p=' };
+  }
+  if (tok.startsWith('-p') && tok.length > 2) {
+    return { matched: true, pkg: tok.slice(2), advance: 0, flag: '-p' };
+  }
+  return { matched: false };
+}
+
 /** 2. Rust (`cargo test`) */
 export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriverAttemptResult {
   const { projectRoot, canonicalRoot, baseTokens, scopedTokens, baseHead, scopedHead } = ctx;
@@ -292,19 +315,13 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
       if (bi + 1 < baseTokens.length && baseTokens[bi + 1] !== '--') bi++;
       continue;
     }
-    let basePkg: string | null = null;
-    if (bt === '-p' || bt === '--package') {
-      if (bi + 1 >= baseTokens.length || baseTokens[bi + 1] === '--') {
+    const parsedBase = parseCargoPackageFlag(baseTokens, bi);
+    if (parsedBase.matched) {
+      if (parsedBase.pkg === null) {
         return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: 'Missing cargo package name in base command.' };
       }
-      basePkg = baseTokens[bi + 1]!;
-      bi++;
-    } else if (bt.startsWith('--package=')) {
-      basePkg = bt.slice('--package='.length);
-    } else if (bt.startsWith('-p') && bt.length > 2) {
-      basePkg = bt.slice(2);
-    }
-    if (basePkg !== null) {
+      bi += parsedBase.advance;
+      const basePkg = parsedBase.pkg;
       if (!basePkg || !SAFE_CARGO_PKG_NAME_RE.test(basePkg)) {
         return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Invalid cargo package name "${sanitizeTokenForDiag(basePkg)}".` };
       }
@@ -318,8 +335,8 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
   if (activePkgName) {
     activePkgDir = resolveCargoWorkspacePackageDir(projectRoot, canonicalRoot, activePkgName);
   }
-  // Pre-scan appended args before `--` for `-p`/`--package` so `--test <stem> -p <pkg>` enforces
-  // the exact same strict package boundary and conflict detection as `-p <pkg> --test <stem>`.
+  // Pre-scan appended args before `--` for `-p`/`--package`/`-p=`/`-p<pkg>` so `--test <stem> -p<pkg>`
+  // enforces the exact same strict package boundary and conflict detection as `-p <pkg> --test <stem>`.
   if (!seenDoubleDash) {
     for (let pi = 0; pi < appended.length; pi++) {
       const arg = appended[pi]!;
@@ -328,13 +345,12 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
         if (pi + 1 < appended.length && appended[pi + 1] !== '--') pi++;
         continue;
       }
-      if (arg === '-p' || arg === '--package') {
-        if (pi + 1 >= appended.length || appended[pi + 1] === '--') {
-          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Missing value for cargo flag "${arg}".` };
+      const parsedApp = parseCargoPackageFlag(appended, pi);
+      if (parsedApp.matched) {
+        if (parsedApp.pkg === null) {
+          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Missing value for cargo flag "${parsedApp.flag}".` };
         }
-      }
-      if (((arg === '-p' || arg === '--package') && pi + 1 < appended.length) || arg.startsWith('--package=')) {
-        const pkgName = arg.startsWith('--package=') ? arg.slice('--package='.length) : appended[pi + 1]!;
+        const pkgName = parsedApp.pkg;
         if (!pkgName || !SAFE_CARGO_PKG_NAME_RE.test(pkgName)) {
           return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Invalid cargo package name "${sanitizeTokenForDiag(pkgName)}".` };
         }
@@ -347,7 +363,7 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
         }
         activePkgName = pkgName;
         activePkgDir = resolvedMember;
-        if (!arg.startsWith('--package=')) pi++;
+        pi += parsedApp.advance;
       }
     }
   }
@@ -400,8 +416,9 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
       continue;
     }
     if (!seenDoubleDash) {
-      if (((arg === '-p' || arg === '--package') && i + 1 < appended.length) || arg.startsWith('--package=')) {
-        if (!arg.startsWith('--package=')) i++;
+      const parsedPkg = parseCargoPackageFlag(appended, i);
+      if (parsedPkg.matched) {
+        i += parsedPkg.advance;
         continue;
       }
       if (arg === '--no-fail-fast') {

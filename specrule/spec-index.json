@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T06:19:25.223Z",
+  "updatedAt": "2026-12-30T06:28:25.939Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -252,6 +252,7 @@
         "src/core/probe-runner/types.ts",
         "src/core/red-receipt/base-unwrap.ts",
         "src/core/red-receipt/cargo-workspace.ts",
+        "src/core/red-receipt/driver-specializers.ts",
         "src/core/red-receipt/js-python-specializers.ts",
         "src/core/red-receipt/output-classifier.ts",
         "src/core/red-receipt/python-decorators.ts",
@@ -297,30 +298,23 @@
         "Wave 9 Python 引擎修复绝不得放松标准库防遮蔽、软链防逃逸与 RED 装饰器防跳过红线: 严禁向 `PYTHONPATH` 注入全仓盲扫结果、仓外软链或含标准库撞名文件的目录；严禁吸收任何 RED 既有测试块装饰器或含 `skip`/`lambda`/`eval`/`builtins` 的装饰器；`specrule-forbid` 保持原文 fail-closed 扫描。",
         "多模块探针配置向导绝不得在非交互/`--yes`/`--module` 路径下静默猜选模块或自动授信命令，绝不得破坏既有 `specrule/config.yaml` 注释、跟随软链或覆盖既有受信任验证命令集，且不得增加顶层 CLI 子命令数量。",
         "原生精准 Cargo 探针优先策略绝不得破坏显式 `--cmd`（`runnerKind === 'custom'`）既有挂载测试行为，不得将异构栈 `probeCommand` 喂给 `.rs` 探针，不得对未限定子模块的根级 Maven/Gradle/C# 命令误报模块错配，且不得改变 Rust `pub(crate)`/`pub(super)` 私有边界。",
-        "失败探针（`exitCode !== 0`）的 `MAX_PROBE_ATTEMPTS` 上限严禁因 `spec.md` 改动而重置；仅 `exitCode === 0` 且 `specHash` 真实变化时允许重绑。"
+        "失败探针（`exitCode !== 0`）的 `MAX_PROBE_ATTEMPTS` 上限严禁因 `spec.md` 改动而重置；仅 `exitCode === 0` 且 `specHash` 真实变化时允许重绑。",
+        "`matchCargoExcludePattern` 与 `assertProbeDirMatchesConfiguredCommand` 必须保持线性时间无回溯且 fail-closed，不得因参数变体放行跨模块或被排除 crate。",
+        "`verifyCargoProbeExecution` 仅以 `stderr` 中的 `Running tests/<stem>.rs (...)` 为执行权威，严禁被 `stdout` 伪造或 `0 passed` 旁路。"
       ],
       "keywords": [
         "actionable",
         "anti",
         "assertion",
         "assertionerror",
+        "attached",
         "auto",
+        "binary",
         "cargo",
         "cli",
+        "closed",
         "comment",
         "compatibility",
-        "concurrency",
-        "consistency",
-        "contract",
-        "counting",
-        "coverage",
-        "dependency",
-        "detection",
-        "deterministic",
-        "discover",
-        "dotted",
-        "error",
-        "explicit",
         "probe",
         "runners",
         "src/adapters/registry.ts",
@@ -329,10 +323,14 @@
         "src/commands/probe.ts",
         "src/core/lexer.ts",
         "src/core/probe-runner.ts",
+        "src/core/probe-runner/cargo-workspace-advisor.ts",
+        "src/core/probe-runner/module-mismatch.ts",
         "src/core/probe-runner/orchestrator.ts",
         "src/core/probe-runner/probe-hint.ts",
         "src/core/probe-runner/runner-detect.ts",
         "src/core/probe-runner/rust-probe.ts",
+        "src/core/red-receipt/cargo-workspace.ts",
+        "src/core/red-receipt/driver-specializers.ts",
         "src/core/traceability/diff-audit.ts"
       ],
       "contractTests": [
@@ -437,6 +435,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0140-rt-probe-and-workspace-hardening.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v061-live-fixes.test.ts",
           "baselineTestCount": 4,
           "counterVersion": 2
@@ -459,6 +462,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-rt-probe-and-workspace-hardening",
+          "summary": "v0.14.0 Roundtable Wave 2: Probe Runner, Module Mismatch & Cargo Workspace Hardening",
+          "updatedAt": "2026-12-30T06:28:25.939Z"
+        },
+        {
           "changeId": "v0140-p2-probe-spechash-deadlock",
           "summary": "修复STRICT探针specHash变更死锁与跨模块边界加固",
           "updatedAt": "2026-12-30T01:19:24.613Z"
@@ -467,14 +475,9 @@
           "changeId": "v0140-p0-probe-multimodule-guard",
           "summary": "修复多模块探针假绿与Rust导出识别",
           "updatedAt": "2026-12-29T13:26:10.739Z"
-        },
-        {
-          "changeId": "v0140-multimodule-probe-wizard",
-          "summary": "企业多模块交互式探针配置向导",
-          "updatedAt": "2026-12-29T10:10:38.249Z"
         }
       ],
-      "updatedAt": "2026-12-30T01:19:24.613Z"
+      "updatedAt": "2026-12-30T06:28:25.939Z"
     },
     "spec-engine": {
       "capability": "spec-engine",
