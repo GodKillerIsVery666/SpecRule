@@ -226,6 +226,21 @@ export function computeReviewPlanWithPaths(
     }
   }
 
+  // Any delta removing a living invariant ALWAYS escalates to STRICT review
+  for (const cap of listDeltaSpecCapabilities(changeDir)) {
+    const specPath = path.join(changeDir, 'specs', cap, 'spec.md');
+    if (!fs.existsSync(specPath)) continue;
+    const parsed = parseDeltaSpec(fs.readFileSync(specPath, 'utf8'));
+    if (parsed.removedInvariants && parsed.removedInvariants.length > 0) {
+      riskFloor = maxReviewTier(riskFloor, 'strict');
+      riskHits.push({
+        file: `specrule/changes/${changeId}/specs/${cap}/spec.md`,
+        level: 'strict',
+        reason: `removes ${parsed.removedInvariants.length} living invariant(s) (requires STRICT review)`
+      });
+    }
+  }
+
   // Evaluate sizeFloor (v0.5.1: size alone caps at standard; never forces strict blind subagent without risk signals!)
   let sizeFloor: ReviewTier = 'light';
   const tierReasons: string[] = [];

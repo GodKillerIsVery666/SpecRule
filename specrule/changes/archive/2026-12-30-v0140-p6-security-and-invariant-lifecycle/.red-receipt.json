@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "changeId": "v0140-p6-security-and-invariant-lifecycle",
+  "recordedAt": "2026-12-30T11:11:51.804Z",
+  "command": "npx vitest run tests/v0140-p6-security-and-invariant-lifecycle.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "a2f08d144ef0d30a",
+  "baseShaAtRed": "b0e236701a476d3cb4f0982dfc9b41642b8ded3d",
+  "failedCount": 4,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0140-p6-security-and-invariant-lifecycle.test.ts:\u001b[2m399:27\u001b[22m\u001b[39m\n    \u001b[90m397|\u001b[39m       fs\u001b[33m.\u001b[39m\u001b[34mrmSync\u001b[39m(objPath\u001b[33m,\u001b[39m { force\u001b[33m:\u001b[39m \u001b[35mtrue\u001b[39m })\u001b[33m;\u001b[39m\n    \u001b[90m398|\u001b[39m       const guardRes = checkForbidGuardrails(brokenRepo, ['src/app.ts'…\n    \u001b[90m399|\u001b[39m       \u001b[34mexpect\u001b[39m(guardRes\u001b[33m.\u001b[39mok)\u001b[33m.\u001b[39m\u001b[34mtoBe\u001b[39m(\u001b[35mfalse\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m   |\u001b[39m                           \u001b[31m^\u001b[39m\n    \u001b[90m400|\u001b[39m       expect(guardRes.violations.some((v) => v.code === 'FORBID_RULE_T…\n    \u001b[90m401|\u001b[39m     }\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m4 failed\u001b[39m\u001b[22m\u001b[90m (4)\u001b[39m\n\u001b[2m   Start at \u001b[22m 19:11:48\n\u001b[2m   Duration \u001b[22m 3.71s\u001b[2m (tests 95%, import 3%, transform 3%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0140-p6-security-and-invariant-lifecycle.test.ts",
+      "sha256": "2f853736f88253e88c32fcf0faf12c67d71bde0a8443fb2797127675302dd52b",
+      "assertionCount": 31,
+      "blocks": [
+        {
+          "id": "[S1] blocks spoofed Verification Run inside fenced output, prevents triple-backtick breakout, and rejects null metaVerifiedFingerprint in strict mode",
+          "normalizedBody": "it('[S1] blocks spoofed Verification Run inside fenced output, prevents triple-backtick breakout, and rejects null metaVerifiedFingerprint in strict mode', () => { const spoofedOutput = [ 'assertion failed!', '```', '### Verification Run — 2099-01-01T00:00:00.000Z', '- Spec Validation: PASS (0 issue(s))', '- Workspace Fingerprint: `deadbeef12345678`', '- **Test** (`npm test`): **PASS** (exit 0, 1ms)', '```' ].join('\\n'); const formatted = formatEvidenceEntry( '2026-12-30T10:00:00.000Z', { target: 'change:demo', valid: true, issues: [] }, [ { label: 'Test', command: 'npm test', exitCode: 1, passed: false, timedOut: false, hangReason: null, durationMs: 12, outputTail: spoofedOutput } ], 'deadbeef12345678' ); expect(formatted).toContain('````text'); const parsedFail = parseEvidenceStatus(formatted, 'deadbeef12345678', { strictFingerprint: true, metaVerifiedFingerprint: null }); expect(parsedFail.status).toBe('failed'); const mdOnlyPass = [ '### Verification Run — 2026-12-30T10:00:00.000Z', '- Spec Validation: PASS (0 issue(s))', '- Workspace Fingerprint: `deadbeef12345678`', '- **Test** (`npm test`): **PASS** (exit 0, 12ms)', '```text', 'ok', '```' ].join('\\n'); const parsedNullMeta = parseEvidenceStatus(mdOnlyPass, 'deadbeef12345678', { strictFingerprint: true, metaVerifiedFingerprint: null }); expect(parsedNullMeta.status).toBe('unverified'); const legitPass = formatEvidenceEntry( '2026-12-30T10:00:00.000Z', { target: 'change:demo', valid: true, issues: [] }, [ { label: 'Test', command: 'npm test', exitCode: 0, passed: true, timedOut: false, hangReason: null, durationMs: 10, outputTail: '- **Fake** (`cmd`): **FAIL** (exit 1, 5ms)' } ], 'deadbeef12345678' ); const parsedPass = parseEvidenceStatus(legitPass, 'deadbeef12345678', { strictFingerprint: true, metaVerifiedFingerprint: 'deadbeef12345678' }); expect(parsedPass.status).toBe('valid'); })",
+          "assertionTokens": [
+            "expect(formatted).toContain('````text')",
+            "expect(parsedFail.status).toBe('failed')",
+            "expect(parsedNullMeta.status).toBe('unverified')",
+            "expect(parsedPass.status).toBe('valid')"
+          ],
+          "headerContext": "// @spec S1 it('[S1] blocks spoofed Verification Run inside fenced output, prevents triple-backtick breakout, and rejects null metaVerifiedFingerprint in strict mode', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] catches trailing #[ignore]/@Disabled/[Ignore] after test attributes and resolves deep >2-line attribute stacks",
+          "normalizedBody": "it('[S2] catches trailing #[ignore]/@Disabled/[Ignore] after test attributes and resolves deep >2-line attribute stacks', () => { const repo = makeTempRepo('p6w1-s2'); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-skip', '--mode', 'full', '--no-tasks', '--capability', 'demo'], { cwd: repo, stdio: 'ignore' } ); fs.writeFileSync( path.join(repo, 'specrule', 'changes', 'chg-skip', 'specs', 'demo', 'spec.md'), [ '# Delta Spec: demo', '', '## ADDED Requirements', '', '### Requirement: Skip Guard', 'Must detect skipped tests.', '', '#### Scenario [S1]: Trailing ignore on Rust test', '- **WHEN** test has #[ignore] after #[test]', '- **THEN** treated as skipped', '', '#### Scenario [S2]: Deep attribute stack above Rust test', '- **WHEN** 4 attributes separate // [S2] from #[test]', '- **THEN** still mapped as active', '' ].join('\\n'), 'utf8' ); fs.mkdirSync(path.join(repo, 'tests'), { recursive: true }); fs.writeFileSync( path.join(repo, 'tests', 'rust_skip_test.rs'), [ '// @spec S1', '#[tokio::test]', '#[ignore = \"temporarily disabled\"]', 'async fn s1_trailing_ignore() {', ' assert_eq!(1, 1);', '}', '', '// @spec S2', '#[allow(dead_code)]', '#[allow(unused_variables)]', '#[cfg(test)]', '#[should_panic]', '#[test]', 'fn s2_deep_attrs() {', ' panic!(\"expected\");', '}', '' ].join('\\n'), 'utf8' ); const trace = scanScenarioTraceability(repo, 'chg-skip'); const s1 = trace.mapped.find((m) => m.scenarioId === 'S1'); const s2 = trace.mapped.find((m) => m.scenarioId === 'S2'); expect(s1).toBeDefined(); expect(s1?.skipped).toBe(true); expect(trace.skippedIds).toContain('S1'); expect(s2).toBeDefined(); expect(s2?.skipped).toBe(false); expect(trace.unmappedIds).toEqual([]); })",
+          "assertionTokens": [
+            "expect(s1).toBeDefined()",
+            "expect(s1?.skipped).toBe(true)",
+            "expect(trace.skippedIds).toContain('S1')",
+            "expect(s2).toBeDefined()",
+            "expect(s2?.skipped).toBe(false)",
+            "expect(trace.unmappedIds).toEqual([])"
+          ],
+          "headerContext": "// @spec S2 it('[S2] catches trailing #[ignore]/@Disabled/[Ignore] after test attributes and resolves deep >2-line attribute stacks', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] stops REMOVED Requirements from appending invariants and enforces audited REMOVED Invariants with guardrail denial and STRICT escalation",
+          "normalizedBody": "it('[S3] stops REMOVED Requirements from appending invariants and enforces audited REMOVED Invariants with guardrail denial and STRICT escalation', () => { const parsedRemovedReq = parseDeltaSpec( [ '# Delta Spec: demo', '## REMOVED Requirements', '### Requirement: Legacy Flow', 'Removed legacy flow.', '### Invariant: Should Not Resurrect', '' ].join('\\n') ); expect(parsedRemovedReq.invariants ?? []).toEqual([]); const baseLiving = [ '# demo Specification', '', '## Requirements', '', '### Requirement: Core', 'Core behavior.', '', '### Invariant: Old Transitional Policy', '', '### Invariant: Never Use Eval', '<!-- specrule-forbid: /\\\\beval\\\\s*\\\\(/ | Disallow eval -->', '' ].join('\\n'); const validDelta = [ '# Delta Spec: demo', '', '## REMOVED Invariants', '- Old Transitional Policy | Superseded by stricter zero-exemption architecture', '', '## Invariants', '- New Zero Policy', '' ].join('\\n'); const okMerge = mergeDeltaSpec(baseLiving, validDelta, 'demo'); expect(okMerge.errors).toEqual([]); expect(okMerge.stats.invariantsRemoved).toBe(1); expect(okMerge.mergedMarkdown).not.toContain('Old Transitional Policy'); expect(okMerge.mergedMarkdown).toContain('New Zero Policy'); expect(okMerge.mergedMarkdown).toContain('Never Use Eval'); const idemMerge = mergeDeltaSpec(okMerge.mergedMarkdown, validDelta, 'demo', { idempotent: true, allowAlreadyRemoved: true }); expect(idemMerge.errors).toEqual([]); const badGuardrailDelta = [ '# Delta Spec: demo', '', '## REMOVED Invariants', '- Never Use Eval | Attempting to remove guardrail invariant via prose', '' ].join('\\n'); const guardMerge = mergeDeltaSpec(baseLiving, badGuardrailDelta, 'demo'); expect(guardMerge.errors.some((e) => /INVARIANT_GUARDRAIL_REMOVAL_DENIED/.test(e))).toBe(true); const noReasonMerge = mergeDeltaSpec( baseLiving, '# Delta Spec: demo\\n\\n## REMOVED Invariants\\n- Old Transitional Policy\\n', 'demo' ); expect(noReasonMerge.errors.length).toBeGreaterThan(0); const missingTargetMerge = mergeDeltaSpec( baseLiving, '# Delta Spec: demo\\n\\n## REMOVED Invariants\\n- Nonexistent Invariant | Valid long audit reason here\\n', 'demo' ); expect(missingTargetMerge.errors.length).toBeGreaterThan(0); const typoHeadingMerge = mergeDeltaSpec( baseLiving, '# Delta Spec: demo\\n\\n## REMOVED Invariant\\n- Old Transitional Policy | Typo singular heading\\n', 'demo' ); expect(typoHeadingMerge.errors.length).toBeGreaterThan(0); const repo = makeTempRepo('p6w1-s3'); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'demo'), { recursive: true }); fs.writeFileSync(path.join(repo, 'specrule', 'specs', 'demo', 'spec.md'), baseLiving, 'utf8'); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-rm-inv', '--mode', 'full', '--no-tasks', '--capability', 'demo'], { cwd: repo, stdio: 'ignore' } ); fs.writeFileSync( path.join(repo, 'specrule', 'changes', 'chg-rm-inv', 'specs', 'demo', 'spec.md'), validDelta, 'utf8' ); const plan = computeReviewPlan(repo, 'chg-rm-inv'); expect(plan.computedTier).toBe('strict'); const brief = buildReviewBrief(repo, 'chg-rm-inv'); expect(brief.text).toContain('REMOVED INVARIANT'); })",
+          "assertionTokens": [
+            "expect(parsedRemovedReq.invariants ?? []).toEqual([])",
+            "expect(okMerge.errors).toEqual([])",
+            "expect(okMerge.stats.invariantsRemoved).toBe(1)",
+            "expect(okMerge.mergedMarkdown).not.toContain('Old Transitional Policy')",
+            "expect(okMerge.mergedMarkdown).toContain('New Zero Policy')",
+            "expect(okMerge.mergedMarkdown).toContain('Never Use Eval')",
+            "expect(idemMerge.errors).toEqual([])",
+            "expect(guardMerge.errors.some((e) => /INVARIANT_GUARDRAIL_REMOVAL_DENIED/.test(e))).toBe(true)",
+            "expect(noReasonMerge.errors.length).toBeGreaterThan(0)",
+            "expect(missingTargetMerge.errors.length).toBeGreaterThan(0)",
+            "expect(typoHeadingMerge.errors.length).toBeGreaterThan(0)",
+            "expect(plan.computedTier).toBe('strict')",
+            "expect(brief.text).toContain('REMOVED INVARIANT')"
+          ],
+          "headerContext": "// @spec S3 it('[S3] stops REMOVED Requirements from appending invariants and enforces audited REMOVED Invariants with guardrail denial and STRICT escalation', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] rejects symlinked external contract test files in checkLivingContractIntegrity and updateSpecIndex",
+          "normalizedBody": "it('[S4] rejects symlinked external contract test files in checkLivingContractIntegrity and updateSpecIndex', () => { const repo = makeTempRepo('p6w1-s4'); const outsideDir = makeTempDir('p6w1-outside'); const outsideTest = path.join(outsideDir, 'fake.test.ts'); fs.writeFileSync( outsideTest, 'import { it, expect } from \"vitest\";\\nit(\"a\", () => expect(1).toBe(1));\\nit(\"b\", () => expect(2).toBe(2));\\n', 'utf8' ); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'core'), { recursive: true }); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'core', 'spec.md'), '# core Specification\\n\\n## Requirements\\n\\n### Requirement: App\\nUses `src/app.ts`.\\n\\n<!-- specrule-contracts: tests/app.test.ts -->\\n', 'utf8' ); fs.mkdirSync(path.join(repo, 'tests'), { recursive: true }); const contractPath = path.join(repo, 'tests', 'app.test.ts'); fs.writeFileSync( contractPath, 'import { it, expect } from \"vitest\";\\nit(\"a\", () => expect(1).toBe(1));\\nit(\"b\", () => expect(2).toBe(2));\\n', 'utf8' ); const idx1 = updateSpecIndex(repo, { changeId: 'init-core', capabilities: ['core'], summary: 'bind core' }); expect(idx1.capabilities['core']?.contractTests?.[0]?.baselineTestCount).toBe(2); fs.rmSync(contractPath); let symlinkCreated = false; try { fs.symlinkSync(outsideTest, contractPath, 'file'); symlinkCreated = true; } catch { const linkDir = path.join(repo, 'tests', 'extlink'); try { fs.symlinkSync(outsideDir, linkDir, 'junction'); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'core', 'spec.md'), '# core Specification\\n\\n## Requirements\\n\\n### Requirement: App\\nUses `src/app.ts`.\\n\\n<!-- specrule-contracts: tests/extlink/fake.test.ts -->\\n', 'utf8' ); const idxJunc = updateSpecIndex(repo, { changeId: 'init-junc', capabilities: ['core'], summary: 'try junction' }); expect( (idxJunc.capabilities['core']?.contractTests ?? []).some((c) => c.file.includes('extlink')) ).toBe(false); idxJunc.capabilities['core']!.contractTests = [ { file: 'tests/extlink/fake.test.ts', baselineTestCount: 2, counterVersion: 2 } ]; fs.writeFileSync( path.join(repo, 'specrule', 'spec-index.json'), JSON.stringify(idxJunc, null, 2), 'utf8' ); const resJunc = checkLivingContractIntegrity(repo, ['src/app.ts']); expect(resJunc.ok).toBe(false); expect(resJunc.violations.some((v) => v.code === 'CONTRACT_TEST_SHRINK')).toBe(true); } catch { } } if (symlinkCreated) { const integrity = checkLivingContractIntegrity(repo, ['src/app.ts']); expect(integrity.ok).toBe(false); expect(integrity.violations.some((v) => v.code === 'CONTRACT_TEST_SHRINK')).toBe(true); } const brokenRepo = makeTempRepo('p6w1-s4-head'); const headTreeSha = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: brokenRepo, encoding: 'utf8' }).trim(); const objPath = path.join( brokenRepo, '.git', 'objects', headTreeSha.slice(0, 2), headTreeSha.slice(2) ); if (fs.existsSync(objPath)) { fs.chmodSync(objPath, 0o666); fs.rmSync(objPath, { force: true }); const guardRes = checkForbidGuardrails(brokenRepo, ['src/app.ts']); expect(guardRes.ok).toBe(false); expect(guardRes.violations.some((v) => v.code === 'FORBID_RULE_TAMPER')).toBe(true); } })",
+          "assertionTokens": [
+            "expect(idx1.capabilities['core']?.contractTests?.[0]?.baselineTestCount).toBe(2)",
+            "expect( (idxJunc.capabilities['core']?.contractTests ?? []).some((c) => c.file.includes('extlink')) ).toBe(false)",
+            "expect(resJunc.ok).toBe(false)",
+            "expect(resJunc.violations.some((v) => v.code === 'CONTRACT_TEST_SHRINK')).toBe(true)",
+            "expect(integrity.ok).toBe(false)",
+            "expect(integrity.violations.some((v) => v.code === 'CONTRACT_TEST_SHRINK')).toBe(true)",
+            "expect(guardRes.ok).toBe(false)",
+            "expect(guardRes.violations.some((v) => v.code === 'FORBID_RULE_TAMPER')).toBe(true)"
+          ],
+          "headerContext": "// @spec S4 it('[S4] rejects symlinked external contract test files in checkLivingContractIntegrity and updateSpecIndex', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { mergeDeltaSpec } from '../src/core/delta-merger.js'",
+        "import { buildReviewBrief } from '../src/core/review-planner/brief-builder.js'",
+        "import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js'",
+        "import { parseEvidenceStatus } from '../src/core/spec-evidence-parser.js'",
+        "import { checkForbidGuardrails } from '../src/core/spec-guardrails.js'",
+        "import { checkLivingContractIntegrity } from '../src/core/spec-index/context-and-integrity.js'",
+        "import { updateSpecIndex } from '../src/core/spec-index/store-sync.js'",
+        "import { parseDeltaSpec } from '../src/core/spec-parser.js'",
+        "import { scanScenarioTraceability } from '../src/core/traceability/scenario-scan.js'",
+        "import { formatEvidenceEntry } from '../src/core/verifier.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "buildReviewBrief",
+        "checkForbidGuardrails",
+        "checkLivingContractIntegrity",
+        "computeReviewPlan",
+        "describe",
+        "execFileSync",
+        "expect",
+        "formatEvidenceEntry",
+        "fs",
+        "it",
+        "mergeDeltaSpec",
+        "os",
+        "parseDeltaSpec",
+        "parseEvidenceStatus",
+        "path",
+        "scanScenarioTraceability",
+        "updateSpecIndex"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { mergeDeltaSpec } from '../src/core/delta-merger.js' import { buildReviewBrief } from '../src/core/review-planner/brief-builder.js' import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js' import { parseEvidenceStatus } from '../src/core/spec-evidence-parser.js' import { checkForbidGuardrails } from '../src/core/spec-guardrails.js' import { checkLivingContractIntegrity } from '../src/core/spec-index/context-and-integrity.js' import { updateSpecIndex } from '../src/core/spec-index/store-sync.js' import { parseDeltaSpec } from '../src/core/spec-parser.js' import { scanScenarioTraceability } from '../src/core/traceability/scenario-scan.js' import { formatEvidenceEntry } from '../src/core/verifier.js' const CLI_BIN = path.resolve(process.cwd(), 'bin', 'specrule.js') const tmpDirs: string[] = [] function makeTempDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-${prefix}-`)) tmpDirs.push(dir) return fs.realpathSync.native(dir) } function makeTempRepo(prefix: string): string { const real = makeTempDir(prefix) execFileSync('git', ['init'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'p6w1@specrule.local'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'P6W1 Test'], { cwd: real, stdio: 'ignore' }) fs.writeFileSync(path.join(real, 'package.json'), '{\"name\":\"p6w1-repo\",\"version\":\"1.0.0\"}\\n', 'utf8') fs.mkdirSync(path.join(real, 'src'), { recursive: true }) fs.writeFileSync(path.join(real, 'src', 'app.ts'), 'export const app = 1;\\n', 'utf8') execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'init'], { cwd: real, stdio: 'ignore' }) execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'specrule init'], { cwd: real, stdio: 'ignore' }) return real } afterEach(() => { while (tmpDirs.length > 0) { const dir = tmpDirs.shift()! fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.14.0 P6 Wave 1: Evidence Fence Guard, Trailing Skip Scan, Audited REMOVED Invariants & Symlink Fail-Closed', () => { <<SR_BLOCK:[S1] blocks spoofed Verification Run inside fenced output, prevents triple-backtick breakout, and rejects null metaVerifiedFingerprint in strict mode>> <<SR_BLOCK:[S2] catches trailing #[ignore]/@Disabled/[Ignore] after test attributes and resolves deep >2-line attribute stacks>> <<SR_BLOCK:[S3] stops REMOVED Requirements from appending invariants and enforces audited REMOVED Invariants with guardrail denial and STRICT escalation>> <<SR_BLOCK:[S4] rejects symlinked external contract test files in checkLivingContractIntegrity and updateSpecIndex>> })"
+    }
+  ]
+}

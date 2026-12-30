@@ -1,5 +1,5 @@
 import type { EvidenceStatus, TaskItem, TaskSummary } from '../types.js';
-import { computeFencedLineMask } from './markdown-fence.js';
+import { computeBlockCodeLineMask, computeFencedLineMask } from './markdown-fence.js';
 
 const TASK_CHECKBOX = /^\s*[-*]\s+\[([ xX])\]\s+(.+?)\s*$/;
 
@@ -43,26 +43,73 @@ export interface ParseEvidenceOptions {
   metaVerifiedFingerprint?: string | null;
 }
 
+function buildUnmaskedEvidenceLines(markdown: string): string[] {
+  const rawLines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const codeMask = computeBlockCodeLineMask(rawLines);
+  const lines: string[] = [];
+  let inComment = false;
+  for (let i = 0; i < rawLines.length; i++) {
+    if (codeMask[i]) {
+      lines.push('');
+      continue;
+    }
+    let line = rawLines[i] ?? '';
+    while (true) {
+      if (inComment) {
+        const endIdx = line.indexOf('-->');
+        if (endIdx === -1) {
+          line = '';
+          break;
+        }
+        line = line.slice(endIdx + 3);
+        inComment = false;
+        continue;
+      }
+      const startIdx = line.indexOf('<!--');
+      if (startIdx === -1) break;
+      const endIdx = line.indexOf('-->', startIdx + 4);
+      if (endIdx === -1) {
+        line = line.slice(0, startIdx);
+        inComment = true;
+        break;
+      }
+      line = line.slice(0, startIdx) + line.slice(endIdx + 3);
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
 export function parseEvidenceStatus(
   markdown: string,
   currentFingerprint?: string | null,
   options: ParseEvidenceOptions = {}
 ): ParsedEvidenceResult {
-  const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, '');
+  const cleanLines = buildUnmaskedEvidenceLines(markdown);
   const metaFp = options.metaVerifiedFingerprint?.trim() || null;
 
-  const runHeaderRegex = /^###\s+Verification Run\b.*$/gm;
-  const matches = Array.from(withoutComments.matchAll(runHeaderRegex));
-  if (matches.length > 0) {
-    const lastMatch = matches[matches.length - 1]!;
-    const startIdx = lastMatch.index ?? 0;
-    const latestRun = withoutComments.slice(startIdx);
+  const runHeaderIndices: number[] = [];
+  for (let i = 0; i < cleanLines.length; i++) {
+    if (/^###\s+Verification Run\b/.test(cleanLines[i]!)) {
+      runHeaderIndices.push(i);
+    }
+  }
+  if (runHeaderIndices.length > 0) {
+    const lastIdx = runHeaderIndices[runHeaderIndices.length - 1]!;
+    let endIdx = cleanLines.length;
+    for (let i = lastIdx + 1; i < cleanLines.length; i++) {
+      if (/^#{1,3}\s+/.test(cleanLines[i]!)) {
+        endIdx = i;
+        break;
+      }
+    }
+    const latestRun = cleanLines.slice(lastIdx, endIdx).join('\n');
 
     const fpMatch = latestRun.match(
       /^-\s*(?:Workspace|Git) Fingerprint:\s*`?([a-zA-Z0-9._-]+)`?/m
     );
     const mdFp = fpMatch?.[1] ?? null;
-    const recordedFingerprint = metaFp ?? mdFp;
+    const recordedFingerprint = options.strictFingerprint ? metaFp : (metaFp ?? mdFp);
 
     const specValMatch = latestRun.match(/^-\s*Spec Validation:\s*(PASS|FAIL)\b/m);
     if (specValMatch && specValMatch[1] === 'FAIL') {
@@ -77,6 +124,10 @@ export function parseEvidenceStatus(
     }
     if (cmdMatches.some((m) => m[1] === 'FAIL')) {
       return { status: 'failed', recordedFingerprint };
+    }
+
+    if (options.strictFingerprint && !metaFp) {
+      return { status: 'unverified', recordedFingerprint: null };
     }
 
     if (currentFingerprint) {
@@ -94,6 +145,7 @@ export function parseEvidenceStatus(
     return { status: 'valid', recordedFingerprint };
   }
 
+  const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, '');
   const contentLines = withoutComments
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -154,20 +206,16 @@ export function hasTwoStageReviewMarkers(markdown: string): {
   stage1Passed: boolean;
   stage2Passed: boolean;
 } {
-  const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, '');
+  const unmasked = buildUnmaskedEvidenceLines(markdown).join('\n');
   const stage1Passed =
-    /Stage\s*1[^:\n]*[:：]\s*\*{0,2}(?:PASS|PASSED|APPROVED|通过)\*{0,2}/i.test(
-      withoutComments
-    ) ||
+    /Stage\s*1[^:\n]*[:：]\s*\*{0,2}(?:PASS|PASSED|APPROVED|通过)\*{0,2}/i.test(unmasked) ||
     /###\s*Stage\s*1[\s\S]{0,160}?(?:Status|状态)\s*[:：]\s*\*{0,2}(?:PASS|PASSED|APPROVED|通过)\*{0,2}/i.test(
-      withoutComments
+      unmasked
     );
   const stage2Passed =
-    /Stage\s*2[^:\n]*[:：]\s*\*{0,2}(?:PASS|PASSED|APPROVED|通过)\*{0,2}/i.test(
-      withoutComments
-    ) ||
+    /Stage\s*2[^:\n]*[:：]\s*\*{0,2}(?:PASS|PASSED|APPROVED|通过)\*{0,2}/i.test(unmasked) ||
     /###\s*Stage\s*2[\s\S]{0,160}?(?:Status|状态)\s*[:：]\s*\*{0,2}(?:PASS|PASSED|APPROVED|通过)\*{0,2}/i.test(
-      withoutComments
+      unmasked
     );
   return { stage1Passed, stage2Passed };
 }

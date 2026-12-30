@@ -4,6 +4,7 @@ import type { SpecRuleConfig } from '../../types.js';
 import { writeFileAtomically } from '../atomic-fs.js';
 import { loadConfig } from '../config.js';
 import { getLivingSpecsDir, getSpecRuleRoot, toPosixPath } from '../paths.js';
+import { assertSafeProjectPath } from '../safe-path.js';
 import { isProductionSourcePath, isTestSourcePath } from '../review-planner/risk-rules.js';
 import { readSafeLivingSpecMarkdown } from '../spec-guardrails-migration.js';
 import { extractGuardrailRulesFromMarkdown } from '../spec-guardrails-parser.js';
@@ -278,6 +279,11 @@ export function updateSpecIndex(
       if (!cleanRel || cleanRel.startsWith('..') || path.isAbsolute(cleanRel)) continue;
       if (retiredOrMigratedOld.has(normalizeContractDirectiveRel(cleanRel))) continue;
       const absTest = path.join(projectRoot, ...cleanRel.split('/'));
+      try {
+        assertSafeProjectPath(projectRoot, absTest);
+      } catch {
+        continue;
+      }
       if (!fs.existsSync(absTest)) continue;
       const count = countTestsInFile(absTest);
       if (count > 0) {
@@ -434,7 +440,15 @@ export function buildEffectiveEntries(projectRoot: string): {
       const specMentioned = extractMentionedPathsFromText(markdown);
       const guardrailScopes = extractCompiledGuardrailScopes(`spec:${cap}`, markdown);
       const declaredContracts: ContractTestBaseline[] = extractDeclaredContractsFromSpec(markdown)
-        .filter((f) => fs.existsSync(path.join(projectRoot, ...f.split('/'))))
+        .filter((f) => {
+          const absTest = path.join(projectRoot, ...f.split('/'));
+          try {
+            assertSafeProjectPath(projectRoot, absTest);
+          } catch {
+            return false;
+          }
+          return fs.existsSync(absTest);
+        })
         .map((file) => ({
           file,
           baselineTestCount: countTestsInFile(path.join(projectRoot, ...file.split('/'))),

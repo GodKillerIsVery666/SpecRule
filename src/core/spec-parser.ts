@@ -1,5 +1,5 @@
 import type {
-  DeltaRename,
+  DeltaRemovedInvariant,
   DeltaRenameError,
   DeltaSectionType,
   ParsedDeltaSpec,
@@ -8,6 +8,12 @@ import type {
   SpecScenario
 } from '../types.js';
 import { computeFencedLineMask } from './markdown-fence.js';
+import {
+  consumeInvariantBlock,
+  INVARIANT_HEADING,
+  parseRemovedInvariantsSection,
+  parseRenamePairsDetailed
+} from './spec-delta-helpers.js';
 export {
   hasRealEvidence,
   hasTwoStageReviewMarkers,
@@ -19,16 +25,15 @@ export {
 
 const LIVING_REQUIREMENTS_HEADING = /^##\s+(?:Requirements|需求规范|需求)\s*$/i;
 const REQUIREMENT_HEADING = /^###\s+(?:Requirement|需求)\s*[:：]\s*(.+?)\s*$/i;
-const INVARIANT_HEADING = /^###\s+(?:Invariants?|不变量)(?:\s*[:：]\s*(.*)|\s*)$/i;
 const SCENARIO_HEADING =
   /^####\s+(?:Scenario|场景)\s*(?:(\[[A-Za-z][A-Za-z0-9_-]*\])\s*)?[:：]\s*(.+?)\s*$/i;
 const ANY_H3_HEADING = /^###\s+/;
 const DELTA_SECTION_HEADING =
   /^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+(?:Requirements|需求)\s*$/i;
+const DELTA_REMOVED_INVARIANTS_HEADING =
+  /^##\s+(?:REMOVED\s+Invariants|删除的不变量|移除的不变量)\s*$/i;
 const DELTA_INVARIANTS_HEADING = /^##\s+(?:Invariants?|不变量)\s*$/i;
 const ANY_H2_HEADING = /^##\s+(.+?)\s*$/;
-const RENAME_FROM = /^\s*(?:[-*+]\s+)?(?:\*\*)?FROM(?:\*\*)?\s*[:：](?:\*\*)?\s*(.*)$/i;
-const RENAME_TO = /^\s*(?:[-*+]\s+)?(?:\*\*)?TO(?:\*\*)?\s*[:：](?:\*\*)?\s*(.*)$/i;
 
 function stripUtf8Bom(text: string): string {
   return text.startsWith('\uFEFF') ? text.slice(1) : text;
@@ -89,68 +94,6 @@ export function parseScenarios(body: string, startLine: number): SpecScenario[] 
   }
 
   return scenarios;
-}
-
-function consumeInvariantBlock(
-  lines: string[],
-  mask: boolean[],
-  startIdx: number
-): { block: string; endIdx: number } {
-  const headLine = lines[startIdx] ?? '';
-  const match = headLine.match(INVARIANT_HEADING);
-  const inlineTitle = (match?.[1] ?? '').trim();
-  const blockLines: string[] = [headLine.trimEnd()];
-  let endIdx = startIdx;
-  let sawBody = false;
-
-  const nextNonBlankIsBullet = (fromIdx: number): boolean => {
-    for (let k = fromIdx; k < lines.length; k++) {
-      if (mask[k]) return false;
-      const raw = lines[k] ?? '';
-      const trimmed = raw.trim();
-      if (!trimmed) continue;
-      if (/^#{1,4}\s+/.test(raw)) return false;
-      return /^[-*+]\s+/.test(trimmed);
-    }
-    return false;
-  };
-
-  for (let j = startIdx + 1; j < lines.length; j++) {
-    const nextRaw = lines[j] ?? '';
-    if (mask[j]) {
-      sawBody = true;
-      blockLines.push(nextRaw.trimEnd());
-      endIdx = j;
-      continue;
-    }
-    const nextTrim = nextRaw.trim();
-    if (/^#{1,4}\s+/.test(nextRaw)) break;
-    if (!nextTrim) {
-      if (!inlineTitle && !sawBody) {
-        blockLines.push(nextRaw);
-        endIdx = j;
-        continue;
-      }
-      if (sawBody && nextNonBlankIsBullet(j + 1)) {
-        blockLines.push(nextRaw);
-        endIdx = j;
-        continue;
-      }
-      break;
-    }
-    if (!inlineTitle || /^[-*+]\s+/.test(nextTrim)) {
-      sawBody = true;
-      blockLines.push(nextRaw.trimEnd());
-      endIdx = j;
-      continue;
-    }
-    break;
-  }
-
-  return {
-    block: blockLines.join('\n').trimEnd(),
-    endIdx
-  };
 }
 
 function extractRequirementsAndInvariants(
@@ -310,29 +253,6 @@ function parseInvariantsSection(sectionLines: string[]): string[] {
   return invariants;
 }
 
-function unwrapRenameTarget(raw: string): string {
-  let val = raw.trim();
-  const stripMatchingWrap = (s: string): string => {
-    if (s.length >= 2) {
-      const first = s[0]!;
-      const last = s[s.length - 1]!;
-      if (
-        (first === '`' && last === '`') ||
-        (first === '"' && last === '"') ||
-        (first === "'" && last === "'") ||
-        (first === '“' && last === '”')
-      ) {
-        return s.slice(1, -1).trim();
-      }
-    }
-    return s;
-  };
-  val = stripMatchingWrap(val);
-  val = val.replace(/^###\s+(?:Requirement|需求)\s*[:：]\s*/i, '').trim();
-  val = stripMatchingWrap(val);
-  return val;
-}
-
 export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
   const lines = stripUtf8Bom(markdown).split(/\r?\n/);
   const { mask } = computeFencedLineMask(lines);
@@ -344,6 +264,8 @@ export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
     unknownSections: []
   };
   const collectedInvariants: string[] = [];
+  const collectedRemovedInvariants: DeltaRemovedInvariant[] = [];
+  const collectedRemovedInvErrors: DeltaRenameError[] = [];
   const collectedRenameErrors: DeltaRenameError[] = [];
 
   interface RawSection {
@@ -368,6 +290,17 @@ export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
       const sectionType = (deltaMatch[1] ?? '').toUpperCase() as DeltaSectionType;
       current = {
         type: sectionType,
+        heading: line.trim(),
+        startLine: i + 2,
+        lines: []
+      };
+      continue;
+    }
+
+    if (DELTA_REMOVED_INVARIANTS_HEADING.test(line)) {
+      if (current) sections.push(current);
+      current = {
+        type: 'REMOVED_INVARIANTS',
         heading: line.trim(),
         startLine: i + 2,
         lines: []
@@ -422,7 +355,7 @@ export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
     } else if (section.type === 'REMOVED') {
       const extracted = extractRequirementsAndInvariants(body, section.startLine);
       result.removed.push(...extracted.requirements);
-      collectedInvariants.push(...extracted.invariants);
+      // Do NOT collect invariants inside ## REMOVED Requirements into delta.invariants
     } else if (section.type === 'RENAMED') {
       const renameParsed = parseRenamePairsDetailed(section.lines, section.startLine);
       result.renamed.push(...renameParsed.pairs);
@@ -430,6 +363,10 @@ export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
       collectedRenameErrors.push(...renameParsed.errors);
     } else if (section.type === 'INVARIANTS') {
       collectedInvariants.push(...parseInvariantsSection(section.lines));
+    } else if (section.type === 'REMOVED_INVARIANTS') {
+      const removedParsed = parseRemovedInvariantsSection(section.lines, section.startLine);
+      collectedRemovedInvariants.push(...removedParsed.items);
+      collectedRemovedInvErrors.push(...removedParsed.errors);
     } else {
       result.unknownSections.push(section.heading);
     }
@@ -438,109 +375,17 @@ export function parseDeltaSpec(markdown: string): ParsedDeltaSpec {
   if (collectedInvariants.length > 0) {
     result.invariants = collectedInvariants;
   }
+  if (collectedRemovedInvariants.length > 0) {
+    result.removedInvariants = collectedRemovedInvariants;
+  }
+  if (collectedRemovedInvErrors.length > 0) {
+    result.removedInvariantErrors = collectedRemovedInvErrors;
+  }
   if (collectedRenameErrors.length > 0) {
     result.renameErrors = collectedRenameErrors;
   }
 
   return result;
-}
-
-function parseRenamePairsDetailed(
-  lines: string[],
-  startLine: number
-): { pairs: DeltaRename[]; invariants: string[]; errors: DeltaRenameError[] } {
-  const { mask } = computeFencedLineMask(lines);
-  const pairs: DeltaRename[] = [];
-  const invariants: string[] = [];
-  const errors: DeltaRenameError[] = [];
-  const unparsedLines: Array<{ line: number; text: string }> = [];
-  let pendingFrom: { value: string; line: number } | null = null;
-  let inHtmlComment = false;
-
-  for (let i = 0; i < lines.length; i++) {
-    if (mask[i]) continue;
-    const rawLine = lines[i] ?? '';
-    const lineNum = startLine + i;
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (inHtmlComment) {
-      if (line.includes('-->')) inHtmlComment = false;
-      continue;
-    }
-    if (line.startsWith('<!--')) {
-      if (!line.includes('-->')) inHtmlComment = true;
-      continue;
-    }
-    if (INVARIANT_HEADING.test(rawLine)) {
-      const { block, endIdx } = consumeInvariantBlock(lines, mask, i);
-      if (block) invariants.push(block);
-      i = endIdx;
-      continue;
-    }
-
-    const fromMatch = line.match(RENAME_FROM);
-    if (fromMatch) {
-      if (pendingFrom) {
-        errors.push({
-          line: pendingFrom.line,
-          message: `Dangling RENAMED FROM entry "${pendingFrom.value}" at line ${pendingFrom.line} has no matching TO line.`
-        });
-      }
-      const cleanedFrom = unwrapRenameTarget(fromMatch[1] ?? '');
-      if (!cleanedFrom) {
-        errors.push({
-          line: lineNum,
-          message: `Empty RENAMED FROM target at line ${lineNum}.`
-        });
-        pendingFrom = null;
-      } else {
-        pendingFrom = { value: cleanedFrom, line: lineNum };
-      }
-      continue;
-    }
-    const toMatch = line.match(RENAME_TO);
-    if (toMatch) {
-      const cleanedTo = unwrapRenameTarget(toMatch[1] ?? '');
-      if (!pendingFrom) {
-        errors.push({
-          line: lineNum,
-          message: `Unexpected RENAMED TO entry "${cleanedTo}" at line ${lineNum} without a preceding FROM line.`
-        });
-      } else if (!cleanedTo) {
-        errors.push({
-          line: lineNum,
-          message: `Empty RENAMED TO target at line ${lineNum} for FROM "${pendingFrom.value}".`
-        });
-        pendingFrom = null;
-      } else {
-        pairs.push({
-          from: pendingFrom.value,
-          to: cleanedTo,
-          line: pendingFrom.line
-        });
-        pendingFrom = null;
-      }
-      continue;
-    }
-
-    unparsedLines.push({ line: lineNum, text: line });
-  }
-
-  if (pendingFrom) {
-    errors.push({
-      line: pendingFrom.line,
-      message: `Dangling RENAMED FROM entry "${pendingFrom.value}" at line ${pendingFrom.line} has no matching TO line.`
-    });
-  }
-
-  for (const bad of unparsedLines) {
-    errors.push({
-      line: bad.line,
-      message: `RENAMED Requirements section contains unparseable content at line ${bad.line}: "${bad.text.slice(0, 80)}". Expected "- FROM: <old name>" followed by "- TO: <new name>" (e.g. "- FROM: ### Requirement: Old Name" / "- TO: ### Requirement: New Name"; do not put requirement headings, body text, or "#### Scenario:" inside RENAMED — place body updates under "## MODIFIED Requirements").`
-    });
-  }
-
-  return { pairs, invariants, errors };
 }
 
 export function renderRequirement(req: SpecRequirement): string {

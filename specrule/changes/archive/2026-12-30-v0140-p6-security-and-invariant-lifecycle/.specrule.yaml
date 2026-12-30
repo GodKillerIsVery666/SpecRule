@@ -1,0 +1,49 @@
+id: v0140-p6-security-and-invariant-lifecycle
+title: "v0.14.0 P6 Wave 1: Evidence Fence Guard, Trailing Skip Scan, Audited
+  REMOVED Invariants & Symlink/HEAD Fail-Closed"
+mode: full
+phase: archive
+createdAt: 2026-12-30T11:03:15.717Z
+updatedAt: 2026-12-30T11:19:54.923Z
+baseSha: b0e236701a476d3cb4f0982dfc9b41642b8ded3d
+baseTree: 2b9eb697e20b60074b9505551801bc1509876064
+verifiedAt: 2026-12-30T11:17:28.001Z
+verifiedFingerprint: 734c5e391a81bbd8
+verifiedArtifactsFingerprint: 63edf255c5d1cef6
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T11:11:51.804Z
+  prodFingerprintAtRed: a2f08d144ef0d30a
+  testFiles:
+    - tests/v0140-p6-security-and-invariant-lifecycle.test.ts
+  failedCount: 4
+probe:
+  probeHash: cb8c51d68ac2fe69
+  codeFingerprint: 734c5e391a81bbd8
+  specHash: e30ae14390665174
+  exitCode: 0
+  caseCount: 4
+  assertionCount: 12
+  durationMs: 2295
+  attempts: 1
+  updatedAt: 2026-12-30T11:19:24.806Z
+  probeFiles:
+    - specrule/changes/v0140-p6-security-and-invariant-lifecycle/.probes/__sr_probe_adversarial.test.ts
+  command: npx vitest run --config
+    "specrule/changes/v0140-p6-security-and-invariant-lifecycle/.probes/.vitest.probe.config.mjs"
+  runnerKind: native
+review:
+  stage1: pass
+  stage2: pass
+  tier: strict
+  computedTier: strict
+  reviewer: subagent
+  fingerprint: 734c5e391a81bbd8
+  artifactsFingerprint: 63edf255c5d1cef6
+  updatedAt: 2026-12-30T11:19:33.614Z
+  notes: 盲探针4/4用例(12断言)通过(Hash
+    cb8c51d68ac2fe69)。[S1]围栏防逃逸/HTML注释/null指纹拦截符合规格；[S2]尾置ignore/Disabled/Ignore及多层属性栈@spec解析符合规格；[S3]REMOVED不变量防复活/护栏拒删/短理由及近似标题拦截并升strict符合规格；[S4]仓外/软链契约路径与HEAD基线失败fail-closed符合规格。非阻断建议：1)
+    delta-merger.invariantBlockHasGuardrail遇散文隔行提前break(护栏本身仍被baseGuardrails保底保留)；2)
+    updateSpecIndex读living spec.md可改用readSafeLivingSpecMarkdown；3)
+    scenario-scan尾置跳过扫描可兼容多行注解参数。

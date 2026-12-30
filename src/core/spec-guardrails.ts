@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MergedCommitRecord } from '../types.js';
@@ -330,7 +330,24 @@ export function checkForbidGuardrails(
   const normalizeRuleKey = normalizeGuardrailRuleKey;
   const liveWorkingSnapshot = collectLiveWorkingSpecGuardrails(projectRoot);
 
-  if (gitCtx.isGit && gitCtx.hasHead) {
+  if (gitCtx.isGit && !gitCtx.hasHead) {
+    // Distinguish a legitimate unborn repo (no HEAD commit yet) from a corrupt HEAD whose commit/tree cannot be read
+    const headRefCheck = spawnSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], {
+      cwd: gitCtx.repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    if (!headRefCheck.error && headRefCheck.status === 0) {
+      violations.push({
+        code: 'FORBID_RULE_TAMPER',
+        source: 'git:HEAD',
+        rule: 'HEAD living-spec guardrail baseline',
+        reason: 'HEAD ref exists but commit/tree object could not be resolved',
+        message:
+          'FORBID_RULE_TAMPER (git:HEAD): HEAD ref exists but HEAD^{tree} could not be resolved (fail-closed).'
+      });
+    }
+  } else if (gitCtx.isGit && gitCtx.hasHead) {
     const livingRel = gitCtx.relPrefix ? `${gitCtx.relPrefix}specrule/specs` : 'specrule/specs';
     const revsToCheck: string[] = [];
     const anchorRev =
@@ -413,8 +430,18 @@ export function checkForbidGuardrails(
             pushRuleOrInvalid(wr);
           }
         }
-      } catch {
-        // Fall through to filesystem scan below
+      } catch (err) {
+        if (rev === 'HEAD') {
+          const detail = err instanceof Error ? err.message : String(err);
+          violations.push({
+            code: 'FORBID_RULE_TAMPER',
+            source: 'git:HEAD',
+            rule: 'HEAD living-spec guardrail baseline',
+            reason: `Failed to read HEAD living-spec guardrail baseline: ${detail}`,
+            message: `FORBID_RULE_TAMPER (git:HEAD): Failed to inspect HEAD living-spec guardrails (fail-closed): ${detail}`
+          });
+        }
+        // Non-HEAD anchor failures fall through to HEAD & filesystem scan below
       }
     }
   }

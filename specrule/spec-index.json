@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T08:43:46.558Z",
+  "updatedAt": "2026-12-30T11:19:54.928Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -559,10 +559,12 @@
         "src/core/red-receipt/output-classifier.ts",
         "src/core/red-receipt/skeleton-guard.ts",
         "src/core/red-receipt/types.ts",
+        "src/core/review-planner/brief-builder.ts",
         "src/core/review-planner/plan-engine.ts",
         "src/core/review-planner/risk-rules.ts",
         "src/core/review-planner/workspace-diff.ts",
         "src/core/safe-path.ts",
+        "src/core/spec-delta-helpers.ts",
         "src/core/spec-evidence-parser.ts",
         "src/core/spec-guardrails-migration.ts",
         "src/core/spec-guardrails-parser.ts",
@@ -589,6 +591,7 @@
         "src/core/validator/change-validator.ts",
         "src/core/validator/conflicts.ts",
         "src/core/validator/metadata.ts",
+        "src/core/verifier.ts",
         "src/i18n/index.ts",
         "src/types.ts",
         "vitest.config.ts"
@@ -646,7 +649,9 @@
         "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。",
         "索引规范化、基线审计补齐与噪声收紧绝不得削弱 `.html`/`.js` 安全扫描、不得在 `delta-merger`/`spec-split` 引入模糊不变量删除、且不得自动删除用户仓根 `.probes/` 文件。",
         "`jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。",
-        "除规范目录 `specrule/changes/<id>/.probes/` 外，严禁因 `.probes/` 目录名豁免任何非测试源码文件的生产审计、`STRICT` 风险分档与 `specrule-forbid` 护栏扫描。"
+        "除规范目录 `specrule/changes/<id>/.probes/` 外，严禁因 `.probes/` 目录名豁免任何非测试源码文件的生产审计、`STRICT` 风险分档与 `specrule-forbid` 护栏扫描。",
+        "`parseEvidenceStatus` 必须始终先屏蔽围栏代码块再解析验证头与结果，严禁测试输出通过 stdout 伪造 `Verification Run` 或 `PASS`。",
+        "`## REMOVED Invariants` 严禁删除任何包含 `specrule-forbid`/`specrule-require` 机械护栏的不变量块，且必须精确匹配、附带审计理由并强制升级 `strict` 审查。"
       ],
       "keywords": [
         "actionable",
@@ -654,41 +659,41 @@
         "adapter",
         "alias",
         "aligned",
+        "anti",
         "artifacts",
+        "attribute",
+        "audited",
+        "baseline",
         "bilingual",
         "bounded",
+        "breakout",
         "capability",
         "cards",
         "change",
         "classification",
+        "closed",
         "closure",
         "command",
         "continuity",
+        "contract",
         "deep",
         "deferrals",
         "delta",
         "destructive",
-        "detection",
-        "deterministic",
-        "diagnostics",
-        "diff",
-        "dotnet",
-        "dual",
-        "duplicate",
-        "effect",
         "engine",
-        "escalation",
-        "escape",
         "src/core/change-manager/lifecycle.ts",
         "src/core/delta-merger.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
         "src/core/probe-runner/jvm-cmd-inspect.ts",
         "src/core/probe-runner/module-mismatch.ts",
+        "src/core/spec-evidence-parser.ts",
         "src/core/spec-index.ts",
         "src/core/spec-parser.ts",
         "src/core/traceability.ts",
-        "src/core/validator.ts"
+        "src/core/traceability/scenario-scan.ts",
+        "src/core/validator.ts",
+        "src/core/verifier.ts"
       ],
       "contractTests": [
         {
@@ -709,6 +714,11 @@
         {
           "file": "tests/v0125-crucible-hardening.test.ts",
           "baselineTestCount": 9,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-p6-security-and-invariant-lifecycle.test.ts",
+          "baselineTestCount": 4,
           "counterVersion": 2
         },
         {
@@ -774,6 +784,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-p6-security-and-invariant-lifecycle",
+          "summary": "v0.14.0 P6 Wave 1: Evidence Fence Guard, Trailing Skip Scan, Audited REMOVED Invariants & Symlink/HEAD Fail-Closed",
+          "updatedAt": "2026-12-30T11:19:54.928Z"
+        },
+        {
           "changeId": "v0140-rt-round4-zero-probes-bypass",
           "summary": "v0.14.0 Round 4 Final Closure: Eliminate Stray .probes Production Exemption",
           "updatedAt": "2026-12-30T08:40:32.097Z"
@@ -782,14 +797,9 @@
           "changeId": "v0140-rt-round3-probes-closure",
           "summary": "v0.14.0 Round 3 Closure: Strict Anchored Stray Probe Filter & Win32 Path Normalization",
           "updatedAt": "2026-12-30T08:21:55.621Z"
-        },
-        {
-          "changeId": "v0140-rt-round2-hold-closure",
-          "summary": "v0.14.0 Round 2 HOLD Closure: Probes Narrowing, Fenced Placeholder & Gradle Plural Guard",
-          "updatedAt": "2026-12-30T06:58:49.161Z"
         }
       ],
-      "updatedAt": "2026-12-30T08:40:32.097Z"
+      "updatedAt": "2026-12-30T11:19:54.928Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

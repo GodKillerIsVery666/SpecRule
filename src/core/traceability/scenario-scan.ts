@@ -20,7 +20,7 @@ export const TEST_DECL_REGEX =
   /^\s*(?:(?:it|test|describe)(?:\s*\.\s*(?:only|concurrent|sequential|fails))*(?:\s*\.\s*(?:each|for)\s*(?:<[\s\S]*>\s*)?)?(?:\(|`)|(?:async\s+)?def\s+test_[a-zA-Z0-9_]+\s*\(|func\s+Test[a-zA-Z0-9_]+\s*\(|t\.Run\s*\(|#\[(?:[\w:]+::)?test(?:\([^)]*\))?\]|(?:TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO|START_TEST)\s*\(|(?:@(?!Disabled\b|Ignore\b)[A-Za-z_][A-Za-z0-9_.]*(?:\([^)]*\))?\s+)*(?:(?:public|protected|static|final|synchronized|strictfp)\s+)*void\s+test_[a-zA-Z0-9_]+\s*\((?:\s*void\s*)?\)(?![^{]*;)|\[(?:Fact|Theory|Test|TestMethod)(?:\([^)]*\))?\]|@Test(?:\([^)]*\))?)/;
 
 export const SKIP_DECL_REGEX =
-  /(?:\b(?:it|test|describe)(?:\s*\.\s*(?:only|concurrent|sequential|fails))*\s*\.\s*(?:skip|skipIf|todo)\b|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[ignore\]|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
+  /(?:\b(?:it|test|describe)(?:\s*\.\s*(?:only|concurrent|sequential|fails))*\s*\.\s*(?:skip|skipIf|todo)\b|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.Skip\s*\(|#\[ignore(?:\s*=|\s*\(|\s*\])|\bDISABLED_[a-zA-Z0-9_]+|\[(?:Fact|Theory)\s*\([^)]*Skip\s*=|\[Ignore\b|@Disabled\b|@Ignore\b)/;
 
 
 export function listAllTestFiles(projectRoot: string): string[] {
@@ -426,17 +426,44 @@ export function scanScenarioTraceability(
 
         // Universal fallback: explicit `@spec <ID>` on ANY comment line inside a recognized test file
         // works across all languages (including Lua, Zig, Swift, Ruby, PHP, etc.) without false blocking.
+        // If a recognized test/skip declaration follows within contiguous comment/attribute lines, defer
+        // attribution to that declaration so backward/forward skip scanning is never bypassed.
         const isCommentLine = /^\s*(?:\/\/|#|\/\*|\*|--)/.test(line);
         if (!isDecl) {
           if (isCommentLine && /@spec\s+[A-Za-z][A-Za-z0-9_-]{0,15}\b/i.test(line)) {
+            const maxAhead = rel.toLowerCase().endsWith('.py') ? 24 : 12;
+            let deferToFollowingDecl = false;
+            let aheadSkipped = false;
+            for (let fwd = 1; fwd <= maxAhead && i + fwd < lines.length; fwd++) {
+              const nxt = lines[i + fwd]!;
+              const nxtTrim = nxt.trim();
+              if (!nxtTrim) break;
+              const nxtJsChain =
+                /^\s*(?:it|test)\s*$/.test(nxt) &&
+                i + fwd + 1 < lines.length &&
+                /^\s*\.\s*(?:only|concurrent|sequential|fails|skip|skipIf|each|for)\b/.test(
+                  lines[i + fwd + 1]!
+                );
+              const nxtSkip =
+                SKIP_DECL_REGEX.test(nxt) ||
+                (nxtJsChain && SKIP_DECL_REGEX.test(`${nxtTrim}${lines[i + fwd + 1]!.trim()}`));
+              if (nxtSkip) aheadSkipped = true;
+              if (TEST_DECL_REGEX.test(nxt) || nxtSkip || nxtJsChain) {
+                deferToFollowingDecl = true;
+                break;
+              }
+              if (/^(?:\/\/|#|\/\*|\*|--|\[|@)/.test(nxtTrim)) continue;
+              break;
+            }
+            if (deferToFollowingDecl) continue;
+
             const fallbackRe = /@spec\s+([A-Za-z][A-Za-z0-9_-]{0,15})\b/gi;
             let fm: RegExpExecArray | null;
             while ((fm = fallbackRe.exec(line)) !== null) {
               const tag = fm[1]!.toUpperCase();
               if (!/^[A-Z]+-?\d+$/.test(tag)) continue;
               seenAnyTag.add(tag);
-              const nextLine = lines[i + 1] ?? '';
-              const nextSkipped = SKIP_DECL_REGEX.test(nextLine);
+              const nextSkipped = aheadSkipped;
               if (fromPriority && !nextSkipped) priorityMatchedFilesSet.add(rel);
               const existing = tagMap.get(tag);
               const shouldReplace =
@@ -526,13 +553,27 @@ export function scanScenarioTraceability(
             break;
           }
         } else {
-          for (let back = 1; back <= 2 && i - back >= 0; back++) {
+          for (let back = 1; back <= 12 && i - back >= 0; back++) {
             const prev = lines[i - back]!.trim();
             if (!prev) break;
             if (SKIP_DECL_REGEX.test(prev)) prevSkipped = true;
             if (/^(?:\/\/|#|\/\*|\*|--|\[|@)/.test(prev)) {
               precedingTags.push(...extractTags(prev));
             } else {
+              break;
+            }
+          }
+          // Catch trailing skip attributes placed AFTER #[test] / #[tokio::test] / @Test / [Fact] / [Theory] / [Test]
+          if (/^\s*(?:#\[\s*(?:[\w:]+::)?test\b|@\s*Test\b|\[\s*(?:Fact|Theory|Test|TestMethod)\b)/.test(line)) {
+            const maxFwd = Math.min(lines.length - 1, i + 6);
+            for (let fwd = i + 1; fwd <= maxFwd; fwd++) {
+              const nxt = lines[fwd]!.trim();
+              if (!nxt) break;
+              if (SKIP_DECL_REGEX.test(nxt)) {
+                prevSkipped = true;
+                break;
+              }
+              if (/^(?:#\[|@|\[|\/\/|\/\*|\*)/.test(nxt)) continue;
               break;
             }
           }

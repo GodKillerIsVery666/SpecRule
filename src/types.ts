@@ -197,7 +197,13 @@ export interface ParsedLivingSpec {
   trailing: string;
 }
 
-export type DeltaSectionType = 'ADDED' | 'MODIFIED' | 'REMOVED' | 'RENAMED' | 'INVARIANTS';
+export type DeltaSectionType =
+  | 'ADDED'
+  | 'MODIFIED'
+  | 'REMOVED'
+  | 'RENAMED'
+  | 'INVARIANTS'
+  | 'REMOVED_INVARIANTS';
 
 export interface DeltaRename {
   from: string;
@@ -210,12 +216,20 @@ export interface DeltaRenameError {
   message: string;
 }
 
+export interface DeltaRemovedInvariant {
+  target: string;
+  reason: string;
+  line: number;
+}
+
 export interface ParsedDeltaSpec {
   added: SpecRequirement[];
   modified: SpecRequirement[];
   removed: SpecRequirement[];
   renamed: DeltaRename[];
   invariants?: string[];
+  removedInvariants?: DeltaRemovedInvariant[];
+  removedInvariantErrors?: DeltaRenameError[];
   renameErrors?: DeltaRenameError[];
   unknownSections: string[];
 }
@@ -226,6 +240,7 @@ export interface MergeDeltaStats {
   removed: number;
   renamed: number;
   unchanged?: number;
+  invariantsRemoved?: number;
 }
 
 export interface MergeDeltaResult {

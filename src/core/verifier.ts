@@ -384,9 +384,12 @@ export function formatEvidenceEntry(
     if (cmd.diagnosticHint) {
       lines.push(`  - Diagnostic: ${cmd.diagnosticHint}`);
     }
-    lines.push('```text');
+    const backtickRuns = cmd.outputTail.match(/`{3,}/g);
+    const maxTicks = backtickRuns ? Math.max(...backtickRuns.map((s) => s.length)) : 2;
+    const fence = '`'.repeat(Math.max(3, maxTicks + 1));
+    lines.push(`${fence}text`);
     lines.push(cmd.outputTail);
-    lines.push('```');
+    lines.push(fence);
   }
 
   return `${lines.join('\n')}\n`;

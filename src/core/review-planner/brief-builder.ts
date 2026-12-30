@@ -303,6 +303,9 @@ function collectDeltaSpecOutline(changeDir: string): string[] {
     for (const ren of parsed.renamed) {
       outline.push(`    > RENAMED: ${ren.from} -> ${ren.to}`);
     }
+    for (const rmInv of parsed.removedInvariants ?? []) {
+      outline.push(`    - REMOVED INVARIANT: ${rmInv.target} (reason: ${rmInv.reason})`);
+    }
   }
   return outline;
 }

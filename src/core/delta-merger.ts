@@ -43,6 +43,55 @@ function normalizeInvariantTextKey(text: string): string {
   return text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+const GUARDRAIL_DIRECTIVE_RE = /<!--\s*specrule-(?:forbid|require)\b/i;
+const NEAR_MISS_REMOVED_INVARIANT_HEADING_RE =
+  /^(?:(?:removed|remove|replaced|replace|deleted|delete|deprecated|retired|retire|dropped|drop)\s+invariants?|(?:删除|移除|替换|废弃)的?不变量)$/i;
+
+function canonicalInvariantBlockKey(block: string): string {
+  const lines = block.replace(/\r\n/g, '\n').split('\n');
+  const first = lines[0] ?? '';
+  const m = first.match(/^###\s+(?:Invariants?|不变量)(?:\s*[:：]\s*(.*)|\s*)$/i);
+  const inlineTitle = (m?.[1] ?? '').trim();
+  const cleanInline = inlineTitle.startsWith('<!--') ? '' : inlineTitle;
+  const details: string[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const trimmed = (lines[i] ?? '').trim().replace(/^[-*+]\s+/, '').trim();
+    if (!trimmed || trimmed.startsWith('<!--')) continue;
+    details.push(trimmed);
+  }
+  const cleanDetail = details.join(' | ');
+  const combined =
+    cleanInline && cleanDetail ? `${cleanInline}: ${cleanDetail}` : cleanInline || cleanDetail;
+  return combined ? normalizeInvariantTextKey(combined) : '';
+}
+
+function invariantBlockHasGuardrail(
+  block: string,
+  capabilityName: string,
+  baseMarkdown: string | null
+): boolean {
+  if (GUARDRAIL_DIRECTIVE_RE.test(block)) return true;
+  if (extractGuardrailRulesFromMarkdown(capabilityName, block).length > 0) return true;
+  if (!baseMarkdown) return false;
+  const targetHead = (block.replace(/\r\n/g, '\n').split('\n')[0] ?? '').trim();
+  if (!targetHead) return false;
+  const baseLines = baseMarkdown.replace(/\r\n/g, '\n').split('\n');
+  const { mask } = computeFencedLineMask(baseLines);
+  for (let i = 0; i < baseLines.length; i++) {
+    if (mask[i]) continue;
+    if ((baseLines[i] ?? '').trim() !== targetHead) continue;
+    for (let j = i + 1; j < baseLines.length; j++) {
+      if (mask[j]) continue;
+      const t = (baseLines[j] ?? '').trim();
+      if (!t) continue;
+      if (/^#{1,4}\s+/.test(baseLines[j] ?? '')) break;
+      if (GUARDRAIL_DIRECTIVE_RE.test(t)) return true;
+      if (!/^[-*+]\s+/.test(t)) break;
+    }
+  }
+  return false;
+}
+
 /**
  * Order-preserving NFKC deduplication for both single-line (`### Invariant: ...`) and multi-line
  * (`### Invariant:\n- ...`) invariant blocks across merged living specs so repeated delta-spec
@@ -79,9 +128,10 @@ function deduplicateInvariantHeadings(markdown: string): string {
       }
       return false;
     };
-    // Consume multi-line invariant body lines (including fenced code blocks, aligned with spec-parser.ts)
+    // Consume multi-line invariant body lines (including fenced code blocks & attached guardrails)
     let sawBody = false;
     let sawFencedInInv = false;
+    let inGuardrailComment = false;
     for (let j = i + 1; j < lines.length; j++) {
       const nextRaw = lines[j]!;
       if (mask[j]) {
@@ -94,6 +144,20 @@ function deduplicateInvariantHeadings(markdown: string): string {
         continue;
       }
       const nextTrim = nextRaw.trim();
+      if (inGuardrailComment) {
+        sawBody = true;
+        blockLines.push(nextRaw);
+        endIdx = j;
+        if (nextTrim.includes('-->')) inGuardrailComment = false;
+        continue;
+      }
+      if (GUARDRAIL_DIRECTIVE_RE.test(nextTrim)) {
+        sawBody = true;
+        blockLines.push(nextRaw);
+        endIdx = j;
+        if (!nextTrim.includes('-->')) inGuardrailComment = true;
+        continue;
+      }
       if (/^#{1,4}\s+/.test(nextRaw)) break;
       if (!nextTrim) {
         if (!inlineTitle && !sawBody) {
@@ -318,22 +382,43 @@ export function mergeDeltaSpec(
     renamed: 0
   };
   let unchanged = 0;
+  let invariantsRemoved = 0;
 
   if (delta.renameErrors && delta.renameErrors.length > 0) {
     for (const re of delta.renameErrors) {
       errors.push(re.message);
     }
   }
+  if (delta.removedInvariantErrors && delta.removedInvariantErrors.length > 0) {
+    for (const re of delta.removedInvariantErrors) {
+      errors.push(re.message);
+    }
+  }
+  const nearMissInvHeadings = delta.unknownSections.filter((h) =>
+    NEAR_MISS_REMOVED_INVARIANT_HEADING_RE.test(h.trim())
+  );
+  for (const h of nearMissInvHeadings) {
+    errors.push(
+      `Unrecognized invariant-removal heading "## ${h}" in delta spec "${capabilityName}". Use exact "## REMOVED Invariants" (or "## 删除的不变量") with "- <exact invariant> | <audit reason>".`
+    );
+  }
 
+  const hasReqOps =
+    delta.added.length > 0 ||
+    delta.modified.length > 0 ||
+    delta.removed.length > 0 ||
+    delta.renamed.length > 0;
+  const hasInvOps =
+    (delta.invariants?.length ?? 0) > 0 || (delta.removedInvariants?.length ?? 0) > 0;
   if (
-    delta.added.length === 0 &&
-    delta.modified.length === 0 &&
-    delta.removed.length === 0 &&
-    delta.renamed.length === 0 &&
-    (!delta.renameErrors || delta.renameErrors.length === 0)
+    !hasReqOps &&
+    !hasInvOps &&
+    (!delta.renameErrors || delta.renameErrors.length === 0) &&
+    (!delta.removedInvariantErrors || delta.removedInvariantErrors.length === 0) &&
+    nearMissInvHeadings.length === 0
   ) {
     errors.push(
-      `Delta spec for "${capabilityName}" contains no ADDED, MODIFIED, REMOVED, or RENAMED requirements.`
+      `Delta spec for "${capabilityName}" contains no ADDED, MODIFIED, REMOVED, RENAMED requirements, or Invariants updates.`
     );
   }
 
@@ -464,9 +549,12 @@ export function mergeDeltaSpec(
     stats.added++;
   }
 
-  if (delta.unknownSections.length > 0) {
+  const otherUnknownSections = delta.unknownSections.filter(
+    (h) => !NEAR_MISS_REMOVED_INVARIANT_HEADING_RE.test(h.trim())
+  );
+  if (otherUnknownSections.length > 0) {
     warnings.push(
-      `Delta spec "${capabilityName}" has unrecognized H2 sections ignored by merger: ${delta.unknownSections.join(', ')}`
+      `Delta spec "${capabilityName}" has unrecognized H2 sections ignored by merger: ${otherUnknownSections.join(', ')}`
     );
   }
 
@@ -485,13 +573,65 @@ export function mergeDeltaSpec(
   if (hasInvalidDeltaGuardrail) {
     return {
       mergedMarkdown: baseMarkdown ?? '',
-      stats: unchanged > 0 ? { ...stats, unchanged } : stats,
+      stats: {
+        ...stats,
+        ...(unchanged > 0 ? { unchanged } : {}),
+        ...(invariantsRemoved > 0 ? { invariantsRemoved } : {})
+      },
       warnings,
       errors
     };
   }
 
-  const mergedInvariants = [...(spec.invariants ?? []), ...(delta.invariants ?? [])];
+  // 5. REMOVED Invariants (applied strictly BEFORE appending delta.invariants; exact NFKC match;
+  //    NEVER removes any invariant containing/adjacent to specrule-forbid/specrule-require guardrails)
+  const livingInvariants = [...(spec.invariants ?? [])];
+  for (const remInv of delta.removedInvariants ?? []) {
+    if (baseMarkdown === null) {
+      if (idempotent && allowAlreadyRemoved) {
+        unchanged++;
+        continue;
+      }
+      errors.push(
+        `Cannot REMOVE invariant "${remInv.target}": living spec "${capabilityName}" does not exist yet.`
+      );
+      continue;
+    }
+    const targetKey = normalizeInvariantTextKey(remInv.target);
+    const matchedIndices: number[] = [];
+    for (let idx = 0; idx < livingInvariants.length; idx++) {
+      if (canonicalInvariantBlockKey(livingInvariants[idx]!) === targetKey) {
+        matchedIndices.push(idx);
+      }
+    }
+    if (matchedIndices.length === 0) {
+      if (idempotent && allowAlreadyRemoved) {
+        unchanged++;
+        continue;
+      }
+      errors.push(
+        `Cannot REMOVE invariant "${remInv.target}": exact NFKC match not found in living spec "${capabilityName}".`
+      );
+      continue;
+    }
+    if (matchedIndices.length > 1) {
+      errors.push(
+        `Cannot REMOVE invariant "${remInv.target}": ambiguous (${matchedIndices.length} matching invariant blocks in living spec "${capabilityName}").`
+      );
+      continue;
+    }
+    const hitIdx = matchedIndices[0]!;
+    if (invariantBlockHasGuardrail(livingInvariants[hitIdx]!, capabilityName, baseMarkdown)) {
+      errors.push(
+        `INVARIANT_GUARDRAIL_REMOVAL_DENIED: Cannot remove invariant "${remInv.target}" in "${capabilityName}" via ## REMOVED Invariants because it carries a specrule-forbid/specrule-require guardrail.`
+      );
+      continue;
+    }
+    livingInvariants.splice(hitIdx, 1);
+    invariantsRemoved++;
+  }
+
+  const mergedInvariants = [...livingInvariants, ...(delta.invariants ?? [])];
 
   let mergedMarkdown = stripTransientContractDirectivesOutsideFences(
     deduplicateInvariantHeadings(
@@ -547,7 +687,11 @@ export function mergeDeltaSpec(
 
   return {
     mergedMarkdown,
-    stats: unchanged > 0 ? { ...stats, unchanged } : stats,
+    stats: {
+      ...stats,
+      ...(unchanged > 0 ? { unchanged } : {}),
+      ...(invariantsRemoved > 0 ? { invariantsRemoved } : {})
+    },
     warnings,
     errors
   };

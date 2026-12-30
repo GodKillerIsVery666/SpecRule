@@ -5,6 +5,7 @@ import type { ResolvedLanguage } from '../../types.js';
 import { loadConfig } from '../config.js';
 import { resolveGitProjectContext, toProjectRelPath } from '../git-commits.js';
 import { getChangeDir, getChangesDir, getLivingSpecsDir, toPosixPath } from '../paths.js';
+import { assertSafeProjectPath } from '../safe-path.js';
 import { countAssertionsInTestContent } from '../red-receipt/assertion-scan.js';
 import { isProductionSourcePath, isTestSourcePath } from '../review-planner/risk-rules.js';
 import {
@@ -361,15 +362,36 @@ export function checkLivingContractIntegrity(
         `\`<!-- specrule-retire-contract: ${contract.file} | <reason> -->\`.`;
 
       let abs = path.join(projectRoot, ...contract.file.split('/'));
-      if (!fs.existsSync(abs) && gitCtx.isGit && gitCtx.relPrefix) {
+      let unsafePathReason: string | null = null;
+      const isSafePath = (candidate: string): boolean => {
+        try {
+          assertSafeProjectPath(projectRoot, candidate);
+          return true;
+        } catch (err) {
+          unsafePathReason = err instanceof Error ? err.message : String(err);
+          return false;
+        }
+      };
+      const primarySafe = isSafePath(abs);
+      if (primarySafe && !fs.existsSync(abs) && gitCtx.isGit && gitCtx.relPrefix) {
         // Backward compatibility for legacy repo-root-prefixed contractTests in Monorepo subdirs
         const stripped = toProjectRelPath(contract.file, gitCtx.relPrefix);
         if (stripped) {
           const fallbackAbs = path.join(projectRoot, ...stripped.split('/'));
-          if (fs.existsSync(fallbackAbs)) {
+          if (isSafePath(fallbackAbs) && fs.existsSync(fallbackAbs)) {
             abs = fallbackAbs;
+            unsafePathReason = null;
           }
         }
+      }
+      if (!primarySafe || unsafePathReason) {
+        violations.push({
+          capability: spec.capability,
+          file: contract.file,
+          code: 'CONTRACT_TEST_SHRINK',
+          message: `Living-spec contract test "${contract.file}" bound to "${spec.capability}" was rejected as symlink/out-of-repo path (${unsafePathReason ?? 'unsafe path'}).${migrateHint}`
+        });
+        continue;
       }
       if (!fs.existsSync(abs)) {
         violations.push({
