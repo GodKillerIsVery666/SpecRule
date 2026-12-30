@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "changeId": "v0140-p5-rust-workspace-red-specializer",
+  "recordedAt": "2026-12-30T03:38:30.220Z",
+  "command": "npx vitest run tests/v0140-p5-rust-workspace-red-specializer.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "6aea901385029e96",
+  "baseShaAtRed": "dd9bbb545e1c7a1d1aecd4e4342db8f2e459052d",
+  "failedCount": 2,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0140-p5-rust-workspace-red-specializer.test.ts:\u001b[2m181:22\u001b[22m\u001b[39m\n    \u001b[90m179|\u001b[39m     // 1. Standalone --no-fail-fast with NO test target MUST NOT count…\n    \u001b[90m180|\u001b[39m     const bareFlag = runSpecializer(ws, ['cargo', 'test', '--no-fail-f…\n    \u001b[90m181|\u001b[39m     expect(bareFlag).toMatchObject({ applicable: true, matched: false,…\n    \u001b[90m   |\u001b[39m                      \u001b[31m^\u001b[39m\n    \u001b[90m182|\u001b[39m\n    \u001b[90m183|\u001b[39m     \u001b[90m// 2. --no-fail-fast AFTER `--` is invalid for Rust libtest harness\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m2 failed\u001b[39m\u001b[22m\u001b[90m (2)\u001b[39m\n\u001b[2m   Start at \u001b[22m 11:38:28\n\u001b[2m   Duration \u001b[22m 1.35s\u001b[2m (transform 76%, import 12%, tests 9%, worker 3%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0140-p5-rust-workspace-red-specializer.test.ts",
+      "sha256": "9c8175c3deb0011e1bf9b63edb135c511ca6fcca996fb31d85539682b9b4712e",
+      "assertionCount": 15,
+      "blocks": [
+        {
+          "id": "[S1] accepts workspace-wide --test <stem>, --test=<stem>, nested tests/<stem>/main.rs, --no-fail-fast, and trailing -p <pkg>",
+          "normalizedBody": "it('[S1] accepts workspace-wide --test <stem>, --test=<stem>, nested tests/<stem>/main.rs, --no-fail-fast, and trailing -p <pkg>', () => { const { ws } = makeFakeCargoFixture(); const multi = runSpecializer(ws, [ 'cargo', 'test', '--no-fail-fast', '--test', 'alpha_tests', '--test=beta_sub' ]); expect(multi.applicable).toBe(true); if (multi.applicable) { expect(multi.matched).toBe(true); if (multi.matched) { expect(multi.result.args).toEqual([ 'test', '--no-fail-fast', '--test', 'alpha_tests', '--test=beta_sub' ]); } } const trailingPkg = runSpecializer(ws, [ 'cargo', 'test', '--test', 'alpha_tests', '-p', 'pkg-alpha' ]); expect(trailingPkg.applicable).toBe(true); if (trailingPkg.applicable) { expect(trailingPkg.matched).toBe(true); } })",
+          "assertionTokens": [
+            "expect(multi.applicable).toBe(true)",
+            "expect(multi.matched).toBe(true)",
+            "expect(multi.result.args).toEqual([ 'test', '--no-fail-fast', '--test', 'alpha_tests', '--test=beta_sub' ])",
+            "expect(trailingPkg.applicable).toBe(true)",
+            "expect(trailingPkg.matched).toBe(true)"
+          ],
+          "headerContext": "// @spec S1 it('[S1] accepts workspace-wide --test <stem>, --test=<stem>, nested tests/<stem>/main.rs, --no-fail-fast, and trailing -p <pkg>', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] fail-closes standalone --no-fail-fast, post-dash --no-fail-fast, --workspace, excluded/symlinked targets, and cross-package -p mismatches",
+          "normalizedBody": "it('[S2] fail-closes standalone --no-fail-fast, post-dash --no-fail-fast, --workspace, excluded/symlinked targets, and cross-package -p mismatches', () => { const { ws } = makeFakeCargoFixture(); const bareFlag = runSpecializer(ws, ['cargo', 'test', '--no-fail-fast']); expect(bareFlag).toMatchObject({ applicable: true, matched: false, reasonCode: 'MISSING_FILTER_TARGET' }); const postDash = runSpecializer(ws, ['cargo', 'test', '--test', 'alpha_tests', '--', '--no-fail-fast']); expect(postDash).toMatchObject({ applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG' }); const wsFlag = runSpecializer(ws, ['cargo', 'test', '--workspace', '--test', 'alpha_tests']); expect(wsFlag).toMatchObject({ applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG' }); const excluded = runSpecializer(ws, ['cargo', 'test', '--test', 'excluded_test']); expect(excluded).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' }); const escaped = runSpecializer(ws, ['cargo', 'test', '--test', 'escaped_test']); expect(escaped).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' }); const intraSym = runSpecializer(ws, ['cargo', 'test', '-p', 'pkg-intra-sym', '--test', 'alpha_tests']); expect(intraSym).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' }); const crossBefore = runSpecializer(ws, ['cargo', 'test', '-p', 'pkg-alpha', '--test', 'beta_sub']); expect(crossBefore).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' }); const crossAfter = runSpecializer(ws, ['cargo', 'test', '--test', 'beta_sub', '-p', 'pkg-alpha']); expect(crossAfter).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' }); const conflictPkg = runSpecializer(ws, [ 'cargo', 'test', '-p', 'pkg-alpha', '--test', 'alpha_tests', '-p', 'pkg-beta' ]); expect(conflictPkg).toMatchObject({ applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG' }); const emptyEq = runSpecializer(ws, ['cargo', 'test', '--test=']); expect(emptyEq).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' }); })",
+          "assertionTokens": [
+            "expect(bareFlag).toMatchObject({ applicable: true, matched: false, reasonCode: 'MISSING_FILTER_TARGET' })",
+            "expect(postDash).toMatchObject({ applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG' })",
+            "expect(wsFlag).toMatchObject({ applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG' })",
+            "expect(excluded).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' })",
+            "expect(escaped).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' })",
+            "expect(intraSym).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' })",
+            "expect(crossBefore).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' })",
+            "expect(crossAfter).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' })",
+            "expect(conflictPkg).toMatchObject({ applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG' })",
+            "expect(emptyEq).toMatchObject({ applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET' })"
+          ],
+          "headerContext": "// @spec S2 it('[S2] fail-closes standalone --no-fail-fast, post-dash --no-fail-fast, --workspace, excluded/symlinked targets, and cross-package -p mismatches', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { specializeRustRed } from '../src/core/red-receipt/driver-specializers.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "describe",
+        "expect",
+        "fs",
+        "it",
+        "os",
+        "path",
+        "specializeRustRed"
+      ],
+      "outsideSkeleton": "import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { specializeRustRed } from '../src/core/red-receipt/driver-specializers.js' const tmpDirs: string[] = [] function makeTempDir(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-${prefix}-`)) tmpDirs.push(dir) return fs.realpathSync.native(dir) } function makeFakeCargoFixture(): { ws: string; outside: string } { const ws = makeTempDir('f008-ws') const outside = makeTempDir('f008-out') fs.mkdirSync(path.join(ws, 'crates', 'alpha', 'src'), { recursive: true }) fs.mkdirSync(path.join(ws, 'crates', 'alpha', 'tests'), { recursive: true }) fs.mkdirSync(path.join(ws, 'crates', 'beta', 'src'), { recursive: true }) fs.mkdirSync(path.join(ws, 'crates', 'beta', 'tests', 'beta_sub'), { recursive: true }) fs.mkdirSync(path.join(ws, 'crates', 'bench-skip', 'src'), { recursive: true }) fs.mkdirSync(path.join(ws, 'crates', 'bench-skip', 'tests'), { recursive: true }) fs.mkdirSync(path.join(ws, 'crates', 'sym-tests-pkg', 'src'), { recursive: true }) fs.mkdirSync(path.join(outside, 'src'), { recursive: true }) fs.mkdirSync(path.join(outside, 'tests'), { recursive: true }) fs.writeFileSync( path.join(ws, 'Cargo.toml'), [ '[workspace]', 'resolver = \"2\"', 'members = [\"crates/*\"]', 'exclude = [\"crates/bench-*\"]', '' ].join('\\n'), 'utf8' ) fs.writeFileSync( path.join(ws, 'crates', 'alpha', 'Cargo.toml'), '[package]\\nname = \"pkg-alpha\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n', 'utf8' ) fs.writeFileSync(path.join(ws, 'crates', 'alpha', 'src', 'lib.rs'), 'pub fn a() -> i32 { 1 }\\n', 'utf8') fs.writeFileSync( path.join(ws, 'crates', 'alpha', 'tests', 'alpha_tests.rs'), '#[test] fn t() { assert_eq!(1, 1); }\\n', 'utf8' ) fs.writeFileSync( path.join(ws, 'crates', 'beta', 'Cargo.toml'), '[package]\\nname = \"pkg-beta\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n', 'utf8' ) fs.writeFileSync(path.join(ws, 'crates', 'beta', 'src', 'lib.rs'), 'pub fn b() -> i32 { 2 }\\n', 'utf8') fs.writeFileSync( path.join(ws, 'crates', 'beta', 'tests', 'beta_sub', 'main.rs'), '#[test] fn t() { assert_eq!(2, 2); }\\n', 'utf8' ) fs.writeFileSync( path.join(ws, 'crates', 'bench-skip', 'Cargo.toml'), '[package]\\nname = \"pkg-excluded\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n', 'utf8' ) fs.writeFileSync(path.join(ws, 'crates', 'bench-skip', 'src', 'lib.rs'), '', 'utf8') fs.writeFileSync( path.join(ws, 'crates', 'bench-skip', 'tests', 'excluded_test.rs'), '#[test] fn t() { assert_eq!(1, 1); }\\n', 'utf8' ) fs.writeFileSync( path.join(ws, 'crates', 'sym-tests-pkg', 'Cargo.toml'), '[package]\\nname = \"pkg-sym-tests\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n', 'utf8' ) fs.writeFileSync(path.join(ws, 'crates', 'sym-tests-pkg', 'src', 'lib.rs'), '', 'utf8') fs.writeFileSync( path.join(outside, 'Cargo.toml'), '[package]\\nname = \"pkg-outside\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n', 'utf8' ) fs.writeFileSync(path.join(outside, 'src', 'lib.rs'), '', 'utf8') fs.writeFileSync( path.join(outside, 'tests', 'escaped_test.rs'), '#[test] fn t() { assert_eq!(1, 1); }\\n', 'utf8' ) const dirLinkType = process.platform === 'win32' ? 'junction' : 'dir' fs.symlinkSync(outside, path.join(ws, 'crates', 'evil-link'), dirLinkType) fs.symlinkSync(path.join(outside, 'tests'), path.join(ws, 'crates', 'sym-tests-pkg', 'tests'), dirLinkType) fs.mkdirSync(path.join(ws, 'crates', 'intra-sym-pkg', 'src'), { recursive: true }) fs.writeFileSync( path.join(ws, 'crates', 'intra-sym-pkg', 'Cargo.toml'), '[package]\\nname = \"pkg-intra-sym\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n', 'utf8' ) fs.writeFileSync(path.join(ws, 'crates', 'intra-sym-pkg', 'src', 'lib.rs'), '', 'utf8') fs.symlinkSync( path.join(ws, 'crates', 'alpha', 'tests'), path.join(ws, 'crates', 'intra-sym-pkg', 'tests'), dirLinkType ) return { ws, outside } } function runSpecializer(ws: string, scopedTokens: string[], baseTokens: string[] = ['cargo', 'test']) { return specializeRustRed({ projectRoot: ws, canonicalRoot: ws, baseTokens, scopedTokens, baseHead: baseTokens.map((t) => t.toLowerCase()), scopedHead: scopedTokens.map((t) => t.toLowerCase()) }) } afterEach(() => { while (tmpDirs.length > 0) { const dir = tmpDirs.shift()! fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.14.0 F-008: Rust virtual workspace RED specialization & --no-fail-fast', () => { <<SR_BLOCK:[S1] accepts workspace-wide --test <stem>, --test=<stem>, nested tests/<stem>/main.rs, --no-fail-fast, and trailing -p <pkg>>> <<SR_BLOCK:[S2] fail-closes standalone --no-fail-fast, post-dash --no-fail-fast, --workspace, excluded/symlinked targets, and cross-package -p mismatches>> })"
+    }
+  ]
+}

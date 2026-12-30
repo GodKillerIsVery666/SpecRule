@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T01:19:47.419Z",
+  "updatedAt": "2026-12-30T03:46:27.287Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -1233,7 +1233,8 @@
         "src/core/traceability/test-counter.ts",
         "src/core/traceability/types.ts",
         "src/core/trust.ts",
-        "src/core/verifier.ts"
+        "src/core/verifier.ts",
+        "src/index.ts"
       ],
       "dirPrefixes": [
         "src/commands/",
@@ -1281,7 +1282,8 @@
         "参数化测试提取与计数 MUST 保守且绝不放水（禁止将 `describe.each`/`skip`/`todo` 计为有效测试）；多模块 `manual-cmd` 建议器与活规范膨胀提醒 MUST 严格只读（绝不自动写入 `config.yaml`、绝不替用户选择模块、绝不删改任何活规范 `Invariant` 或 `contractTests` 基线）。",
         "`classifyRedOutput` 绝不得被测试名称中的伪造失败字样欺骗，对 0 测试执行、语法错误与显式期望 TODO/not implemented 的占位作弊必须保持 fail-closed 拦截。",
         "任何防误报豁免（`helper-strip.ts`、`NON_PRODUCTION_PATTERNS`、CLI 摘要折叠）MUST NOT 削弱 RED 守恒防篡改语义、`--refresh-review` 敏感文件保护、Husky L1 真实拦截校验或非双 TTY fail-closed 信任门禁。",
-        "跨进程文件锁严禁降级为无锁写或覆盖他人活锁；所有词法/守恒加固必须保持既有 8 语言测试与合法局部重构零误杀。"
+        "跨进程文件锁严禁降级为无锁写或覆盖他人活锁；所有词法/守恒加固必须保持既有 8 语言测试与合法局部重构零误杀。",
+        "`specializeRustRed` 仅允许仓内非软链成员及非软链 `tests/` 路径；`--no-fail-fast` 永不计作过滤目标且永不在 `--` 后放行；显式 `-p`/`--package` 永不跨包回退。"
       ],
       "keywords": [
         "additive",
@@ -1305,10 +1307,10 @@
         "contract",
         "counting",
         "coverage",
+        "crates/a",
+        "crates/b",
         "cross",
         "declaration",
-        "destructuring",
-        "diff",
         "src/authcontroller.java",
         "src/authentic.ts",
         "src/authenticationservice.java",
@@ -1362,6 +1364,11 @@
         {
           "file": "tests/v0131-w3-redteam-hardening.test.ts",
           "baselineTestCount": 5,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-p5-rust-workspace-red-specializer.test.ts",
+          "baselineTestCount": 3,
           "counterVersion": 2
         },
         {
@@ -1457,6 +1464,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-p5-rust-workspace-red-specializer",
+          "summary": "V0140 P5 Rust Workspace Red Specializer",
+          "updatedAt": "2026-12-30T03:46:13.836Z"
+        },
+        {
           "changeId": "v0131-w3-redteam-hardening",
           "summary": "波次三深水红队加固（TDD守恒、跨进程锁、多语言词法与Quick升格能力推断）",
           "updatedAt": "2026-12-28T02:45:30.611Z"
@@ -1465,14 +1477,9 @@
           "changeId": "v0130-c0-conservation-probe-fixes",
           "summary": "Wave 0 conservation false-positive, CLI probe import guard & MCP config symlink parity",
           "updatedAt": "2026-12-25T06:31:01.459Z"
-        },
-        {
-          "changeId": "v0125-deepwater-fixes",
-          "summary": "V0125 Deepwater Fixes",
-          "updatedAt": "2026-12-25T03:41:02.878Z"
         }
       ],
-      "updatedAt": "2026-12-28T02:45:30.611Z"
+      "updatedAt": "2026-12-30T03:46:13.836Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",

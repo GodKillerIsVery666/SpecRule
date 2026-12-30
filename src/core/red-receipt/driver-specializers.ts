@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveGitProjectContext } from '../git-commits.js';
+import { listSafeCargoWorkspaceMembers } from './cargo-workspace.js';
 import { isContainedInRoot } from './test-discovery.js';
 import {
   consumeAllowedPytestReadOnlyFlag,
@@ -45,6 +46,41 @@ export {
 } from './compiled-specializers.js';
 
 const SAFE_RUST_OR_TEST_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_:-]{0,120}$/;
+const SAFE_RUST_TEST_TARGET_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,120}$/;
+
+function checkRustIntegrationTestInDir(
+  baseDir: string,
+  canonicalRoot: string,
+  targetName: string
+): boolean {
+  const testsDir = path.join(baseDir, 'tests');
+  try {
+    const testsLst = fs.lstatSync(testsDir);
+    if (testsLst.isSymbolicLink() || !testsLst.isDirectory()) return false;
+    if (!isContainedInRoot(fs.realpathSync.native(testsDir), canonicalRoot)) return false;
+  } catch {
+    return false;
+  }
+  const checkFile = (p: string): boolean => {
+    try {
+      const lst = fs.lstatSync(p);
+      if (lst.isSymbolicLink() || !lst.isFile()) return false;
+      return isContainedInRoot(fs.realpathSync.native(p), canonicalRoot);
+    } catch {
+      return false;
+    }
+  };
+  if (checkFile(path.join(testsDir, `${targetName}.rs`))) return true;
+  const subDir = path.join(testsDir, targetName);
+  try {
+    const subLst = fs.lstatSync(subDir);
+    if (subLst.isSymbolicLink() || !subLst.isDirectory()) return false;
+    if (!isContainedInRoot(fs.realpathSync.native(subDir), canonicalRoot)) return false;
+  } catch {
+    return false;
+  }
+  return checkFile(path.join(subDir, 'main.rs'));
+}
 
 /** 1. JS / TS (`npx vitest run`, `vitest run`, `npx jest`, `jest`, or `node --test`) */
 export function specializeJsRed(ctx: RedCommandSpecializationContext): RedDriverAttemptResult {
@@ -252,17 +288,107 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
   for (let bi = 2; bi < baseTokens.length; bi++) {
     const bt = baseTokens[bi]!;
     if (bt === '--') break;
-    if ((bt === '-p' || bt === '--package') && bi + 1 < baseTokens.length) {
-      activePkgName = baseTokens[bi + 1]!;
+    if (bt === '--test') {
+      if (bi + 1 < baseTokens.length && baseTokens[bi + 1] !== '--') bi++;
+      continue;
+    }
+    let basePkg: string | null = null;
+    if (bt === '-p' || bt === '--package') {
+      if (bi + 1 >= baseTokens.length || baseTokens[bi + 1] === '--') {
+        return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: 'Missing cargo package name in base command.' };
+      }
+      basePkg = baseTokens[bi + 1]!;
       bi++;
     } else if (bt.startsWith('--package=')) {
-      activePkgName = bt.slice('--package='.length);
+      basePkg = bt.slice('--package='.length);
+    } else if (bt.startsWith('-p') && bt.length > 2) {
+      basePkg = bt.slice(2);
+    }
+    if (basePkg !== null) {
+      if (!basePkg || !SAFE_CARGO_PKG_NAME_RE.test(basePkg)) {
+        return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Invalid cargo package name "${sanitizeTokenForDiag(basePkg)}".` };
+      }
+      if (activePkgName && activePkgName !== basePkg) {
+        return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Conflicting cargo package filter "${sanitizeTokenForDiag(basePkg)}".` };
+      }
+      activePkgName = basePkg;
     }
   }
   let activePkgDir: string | null = null;
   if (activePkgName) {
     activePkgDir = resolveCargoWorkspacePackageDir(projectRoot, canonicalRoot, activePkgName);
   }
+  // Pre-scan appended args before `--` for `-p`/`--package` so `--test <stem> -p <pkg>` enforces
+  // the exact same strict package boundary and conflict detection as `-p <pkg> --test <stem>`.
+  if (!seenDoubleDash) {
+    for (let pi = 0; pi < appended.length; pi++) {
+      const arg = appended[pi]!;
+      if (arg === '--') break;
+      if (arg === '--test') {
+        if (pi + 1 < appended.length && appended[pi + 1] !== '--') pi++;
+        continue;
+      }
+      if (arg === '-p' || arg === '--package') {
+        if (pi + 1 >= appended.length || appended[pi + 1] === '--') {
+          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Missing value for cargo flag "${arg}".` };
+        }
+      }
+      if (((arg === '-p' || arg === '--package') && pi + 1 < appended.length) || arg.startsWith('--package=')) {
+        const pkgName = arg.startsWith('--package=') ? arg.slice('--package='.length) : appended[pi + 1]!;
+        if (!pkgName || !SAFE_CARGO_PKG_NAME_RE.test(pkgName)) {
+          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Invalid cargo package name "${sanitizeTokenForDiag(pkgName)}".` };
+        }
+        if (activePkgName && activePkgName !== pkgName) {
+          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Conflicting cargo package filter "${sanitizeTokenForDiag(pkgName)}".` };
+        }
+        const resolvedMember = resolveCargoWorkspacePackageDir(projectRoot, canonicalRoot, pkgName);
+        if (!resolvedMember) {
+          return { applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET', reason: `Cargo workspace package "${sanitizeTokenForDiag(pkgName)}" not found inside repository.` };
+        }
+        activePkgName = pkgName;
+        activePkgDir = resolvedMember;
+        if (!arg.startsWith('--package=')) pi++;
+      }
+    }
+  }
+  let workspaceSearchRoots: string[] | null = null;
+  const getSearchRoots = (): string[] => {
+    if (activePkgName) return activePkgDir ? [activePkgDir] : [];
+    if (workspaceSearchRoots) return workspaceSearchRoots;
+    const seen = new Set<string>();
+    const norm = (p: string) => {
+      const stripped = path.resolve(p).replace(/^\\\\\?\\/, '');
+      return process.platform === 'win32' || process.platform === 'darwin'
+        ? stripped.toLowerCase()
+        : stripped;
+    };
+    const rootManifestPath = path.join(projectRoot, 'Cargo.toml');
+    let rootManifestMissing = false;
+    try {
+      fs.lstatSync(rootManifestPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        rootManifestMissing = true;
+      } else {
+        workspaceSearchRoots = [];
+        return [];
+      }
+    }
+    if (rootManifestMissing) {
+      workspaceSearchRoots = [canonicalRoot];
+      return workspaceSearchRoots;
+    }
+    const roots: string[] = [];
+    for (const member of listSafeCargoWorkspaceMembers(projectRoot, canonicalRoot)) {
+      const k = norm(member.dirReal);
+      if (!seen.has(k)) {
+        seen.add(k);
+        roots.push(member.dirReal);
+      }
+    }
+    workspaceSearchRoots = roots;
+    return roots;
+  };
   let targetCount = 0;
   for (let i = 0; i < appended.length; i++) {
     const arg = appended[i]!;
@@ -275,47 +401,26 @@ export function specializeRustRed(ctx: RedCommandSpecializationContext): RedDriv
     }
     if (!seenDoubleDash) {
       if (((arg === '-p' || arg === '--package') && i + 1 < appended.length) || arg.startsWith('--package=')) {
-        const pkgName = arg.startsWith('--package=') ? arg.slice('--package='.length) : appended[i + 1]!;
-        if (!SAFE_CARGO_PKG_NAME_RE.test(pkgName)) {
-          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Invalid cargo package name "${sanitizeTokenForDiag(pkgName)}".` };
-        }
-        if (activePkgName && activePkgName !== pkgName) {
-          return { applicable: true, matched: false, reasonCode: 'DISALLOWED_FLAG', reason: `Conflicting cargo package filter "${sanitizeTokenForDiag(pkgName)}".` };
-        }
-        const resolvedMember = resolveCargoWorkspacePackageDir(projectRoot, canonicalRoot, pkgName);
-        if (!resolvedMember) {
-          return { applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET', reason: `Cargo workspace package "${sanitizeTokenForDiag(pkgName)}" not found inside repository.` };
-        }
-        activePkgName = pkgName;
-        activePkgDir = resolvedMember;
         if (!arg.startsWith('--package=')) i++;
         continue;
       }
-      if (arg === '--test' && i + 1 < appended.length) {
-        const targetName = appended[i + 1]!;
-        if (!SAFE_RUST_OR_TEST_IDENT_RE.test(targetName)) {
+      if (arg === '--no-fail-fast') {
+        continue;
+      }
+      if ((arg === '--test' && i + 1 < appended.length && appended[i + 1] !== '--') || arg.startsWith('--test=')) {
+        const isEq = arg.startsWith('--test=');
+        const targetName = isEq ? arg.slice('--test='.length) : appended[i + 1]!;
+        if (!SAFE_RUST_TEST_TARGET_RE.test(targetName)) {
           return { applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET', reason: `Invalid cargo --test target "${sanitizeTokenForDiag(targetName)}".` };
         }
-        const checkFileInRepo = (p: string): boolean => {
-          try {
-            const lst = fs.lstatSync(p);
-            if (lst.isSymbolicLink() || !lst.isFile()) return false;
-            return isContainedInRoot(fs.realpathSync.native(p), canonicalRoot);
-          } catch {
-            return false;
-          }
-        };
-        const searchRoots = activePkgDir ? [activePkgDir, projectRoot] : [projectRoot];
-        const foundTest = searchRoots.some(
-          (baseDir) =>
-            checkFileInRepo(path.join(baseDir, 'tests', `${targetName}.rs`)) ||
-            checkFileInRepo(path.join(baseDir, 'tests', targetName, 'main.rs'))
+        const foundTest = getSearchRoots().some((baseDir) =>
+          checkRustIntegrationTestInDir(baseDir, canonicalRoot, targetName)
         );
         if (!foundTest) {
           return { applicable: true, matched: false, reasonCode: 'INVALID_TEST_TARGET', reason: `Rust integration test "${sanitizeTokenForDiag(targetName)}" not found in tests/.` };
         }
         targetCount++;
-        i++;
+        if (!isEq) i++;
         continue;
       }
       if (arg === '--lib' || arg === '--bins') {

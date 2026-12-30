@@ -1,0 +1,30 @@
+id: v0140-p5-rust-workspace-red-specializer
+title: V0140 P5 Rust Workspace Red Specializer
+mode: full
+phase: archive
+createdAt: 2026-12-30T03:37:23.487Z
+updatedAt: 2026-12-30T03:46:13.832Z
+baseSha: dd9bbb545e1c7a1d1aecd4e4342db8f2e459052d
+baseTree: 2ffa5813dc42e91e35de1d0ae57576b19629f5f9
+verifiedAt: 2026-12-30T03:45:54.622Z
+verifiedFingerprint: 8852781ac44b927b
+verifiedArtifactsFingerprint: d04437207aed3ae1
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-30T03:38:30.220Z
+  prodFingerprintAtRed: 6aea901385029e96
+  testFiles:
+    - tests/v0140-p5-rust-workspace-red-specializer.test.ts
+  failedCount: 2
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: subagent
+  fingerprint: 8852781ac44b927b
+  artifactsFingerprint: d04437207aed3ae1
+  updatedAt: 2026-12-30T03:46:09.240Z
+  notes: Helium R1->R2+R2.1 independent red-team audit GO; 112/112 suites green;
+    lint:size & lint:cycles pass

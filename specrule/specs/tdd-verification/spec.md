@@ -358,6 +358,19 @@
 - **WHEN** 命中已归档 `ledger-core` 活规范的 `src/ledger.mjs` 触发 `quick` 自动升格，且变更 ID 为 `2026-12-28-calc-bonus`
 - **THEN** 升格创建的增量规范路径为 `specs/ledger-core/spec.md`（而非 `specs/2026-12-28-calc-bonus/spec.md`），归档目录名为 `2026-12-28-calc-bonus`（而非 `2026-12-28-2026-12-28-calc-bonus`）且 `findArchivedChangeDir` 可准确反查
 
+### Requirement: Rust 虚拟工作区免审 RED 专项白名单与只读 `--no-fail-fast`
+`specializeRustRed` MUST 在省略 `-p`/`--package` 时通过 `listSafeCargoWorkspaceMembers` 验证位于仓内非软链 Cargo 工作区成员 `tests/<stem>.rs` 或 `tests/<stem>/main.rs` 下的 `--test <stem>` / `--test=<stem>` 目标，并允许 `--` 之前的只读 `--no-fail-fast` 标志（不计入目标数量）；当 `-p`/`--package` 出现（无论在 `--test` 之前或之后）时，MUST 严格限定在该包目录内校验且不得与另一 `-p` 冲突。
+
+#### Scenario [S1]: 虚拟工作区多成员 `--test` 与 `--no-fail-fast` 正向放行
+- **GIVEN** 一个无根 `[package]`、含多个非软链成员 crate（`crates/a`、`crates/b`）的 Rust 虚拟工作区，基线命令为 `cargo test`
+- **WHEN** 调用 `specializeRustRed` 校验 `cargo test --no-fail-fast --test alpha_tests --test=beta_sub` 与 `cargo test --test alpha_tests -p pkg-a`
+- **THEN** 均返回 `matched: true` 且保留原参数透传给仓外系统 `cargo`
+
+#### Scenario [S2]: 软链、排除成员、跨包错配、孤立 `--no-fail-fast` 与非法参数 fail-closed 拦截
+- **GIVEN** 同一工作区另含 `exclude` 成员、仓外软链成员、软链 `tests/` 目录与软链测试文件
+- **WHEN** 提交 `cargo test --no-fail-fast`（无目标）、`cargo test --test alpha_tests -- --no-fail-fast`、`cargo test --workspace --test alpha_tests`、`cargo test --test excluded_test`、`cargo test --test symlinked_test`、`cargo test --test beta_sub -p pkg-a`、`cargo test -p pkg-a --test beta_sub`、`cargo test -p pkg-a --test alpha_tests -p pkg-b`、`cargo test --test=`
+- **THEN** 全部返回 `matched: false`（分别命中 `MISSING_FILTER_TARGET`/`DISALLOWED_FLAG`/`INVALID_TEST_TARGET`），绝不放行越界或软链逃逸
+
 ### Invariant: 确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。
 
 ### Invariant: 零外部原生/WASM 依赖，词法与多语言增强绝不得破坏既有 JS/TS/Python 全部 91 项单测与既有 RED 守恒/契约防删/探针硬上限门禁。
@@ -383,3 +396,5 @@
 ### Invariant: 任何防误报豁免（`helper-strip.ts`、`NON_PRODUCTION_PATTERNS`、CLI 摘要折叠）MUST NOT 削弱 RED 守恒防篡改语义、`--refresh-review` 敏感文件保护、Husky L1 真实拦截校验或非双 TTY fail-closed 信任门禁。
 
 ### Invariant: 跨进程文件锁严禁降级为无锁写或覆盖他人活锁；所有词法/守恒加固必须保持既有 8 语言测试与合法局部重构零误杀。
+
+### Invariant: `specializeRustRed` 仅允许仓内非软链成员及非软链 `tests/` 路径；`--no-fail-fast` 永不计作过滤目标且永不在 `--` 后放行；显式 `-p`/`--package` 永不跨包回退。
