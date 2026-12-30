@@ -304,6 +304,20 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 - **WHEN** `inspectConfiguredJvmCommand` inspects `./gradlew :service-a:allTests` with `-m`, `-q`, or `-x :service-a:allTests`, or `repairSpecIndexSafely` repairs an index containing `src/FakeController.java` alongside live `.ts` paths
 - **THEN** `isGradleTest` and the corresponding violation flags are `true`, and foreign-extension legacy aliases are pruned while same-language aliases are retained
 
+### Requirement: Single-Source Anchored Stray `.probes/` Production Guard
+`isProductionSourcePath` in `src/core/review-planner/risk-rules.ts` MUST reuse `PROBE_FILE_REGEX` and `PROBE_RECEIPT_FILE` from `src/core/probe-runner/types.ts` (plus exact `.vitest.probe.config.mjs`) via `isStrayReservedProbeArtifactPath`, ONLY excluding direct children of `.probes/` outside source-root segments (`src`, `lib`, `libs`, `cmd`, `internal`). Any file inside `src/.probes/` (including `__sr_probe_evil.ts`, `__sr_probe_evil.rs`, `.probe-anything.ts`, `SrProbeAuth.ts`) or any non-probe source file inside root `.probes/` MUST remain a production file subject to review-tier escalation and guardrails.
+
+#### Scenario [S1]: Keeps `src/.probes/__sr_probe_evil.*` and non-probe `.probes/*.ts` as production files while excluding canonical stray probe artifacts
+- **WHEN** `isProductionSourcePath` evaluates `src/.probes/__sr_probe_evil.ts`, `src/.probes/__sr_probe_evil.rs`, `src/.probes/.probe-anything.ts`, `.probes/__sr_probe_evil.ts`, `.probes/receipt.json.ts`, `.probes/__sr_probe_stray.rs`, and `packages/app/.probes/__sr_probe_stray.rs`
+- **THEN** all `src/.probes/*` and non-probe `.ts` variants return `true` (and escalate `computeReviewPlan` to `strict` when containing `eval`), while `.probes/__sr_probe_stray.rs`, `packages/app/.probes/__sr_probe_stray.rs`, `.probes/receipt.json`, and `specrule/changes/<id>/.probes/*` return `false`
+
+### Requirement: Win32 Extended-Length and UNC Dotnet Path Normalization
+`normalizeAbsPosix` and `extractDotnetScopedPrefixes` in `src/core/probe-runner/module-mismatch.ts` MUST strip Win32 `\\?\` / `\\?\UNC\` extended-length prefixes before path comparison and recognize backslash-rooted / UNC `.csproj` paths as absolute filesystem targets.
+
+#### Scenario [S2]: Strips Win32 `\\?\` prefixes and rejects mismatched backslash-rooted/UNC `.csproj` targets
+- **WHEN** `assertProbeDirMatchesConfiguredCommand` receives `dotnet test \\?\C:\repo\Other.Tests\Other.Tests.csproj` or `dotnet test \\server\share\Other.Tests\Other.Tests.csproj` against `Core.Tests`
+- **THEN** cross-module mismatches throw `PROBE_INVALID` and matching `\\?\` paths under `projectRoot` pass cleanly
+
 ### Invariant: 确定性安全门禁与用户正文不可逆保护
 
 ### Invariant: 任何 Delta 合并绝不得静默删减活规范 `Invariant`，任何 Windows 长路径 Worktree 清理兜底绝不得删除主树、未登记目录或符号链接目标，任何 RED 诊断优化绝不得放松 `v0.7.1` 外链 `node_modules` 安全拦截，且 `finish` 绝不得静默覆写同指纹有效审查结论。
@@ -324,3 +338,5 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 ### Invariant: 严禁因 `.probes/` 目录名豁免任意非 SpecRule 保留命名的生产源码文件（防止绕过 `plan-engine`、`spec-guardrails` 与 `.review-brief.md`）。
 
 ### Invariant: `jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。
+
+### Invariant: `risk-rules.ts` 对游离 `.probes/` 的非生产豁免必须严格复用 `PROBE_FILE_REGEX` 终结符锚定契约，严禁在 `src`/`lib`/`libs`/`cmd`/`internal` 目录下豁免任何 `.probes/` 源码文件。

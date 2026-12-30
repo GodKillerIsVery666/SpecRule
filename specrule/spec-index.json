@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T06:58:49.161Z",
+  "updatedAt": "2026-12-30T08:21:55.621Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -560,6 +560,7 @@
         "src/core/probe-runner/runner-detect.ts",
         "src/core/probe-runner/rust-probe.ts",
         "src/core/probe-runner/static-audit.ts",
+        "src/core/probe-runner/types.ts",
         "src/core/protocol.ts",
         "src/core/red-receipt/assertion-scan.ts",
         "src/core/red-receipt/conservation.ts",
@@ -653,7 +654,8 @@
         "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。",
         "索引规范化、基线审计补齐与噪声收紧绝不得削弱 `.html`/`.js` 安全扫描、不得在 `delta-merger`/`spec-split` 引入模糊不变量删除、且不得自动删除用户仓根 `.probes/` 文件。",
         "严禁因 `.probes/` 目录名豁免任意非 SpecRule 保留命名的生产源码文件（防止绕过 `plan-engine`、`spec-guardrails` 与 `.review-brief.md`）。",
-        "`jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。"
+        "`jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。",
+        "`risk-rules.ts` 对游离 `.probes/` 的非生产豁免必须严格复用 `PROBE_FILE_REGEX` 终结符锚定契约，严禁在 `src`/`lib`/`libs`/`cmd`/`internal` 目录下豁免任何 `.probes/` 源码文件。"
       ],
       "keywords": [
         "actionable",
@@ -661,6 +663,7 @@
         "adapter",
         "alias",
         "aligned",
+        "anchored",
         "artifacts",
         "bilingual",
         "bounded",
@@ -678,19 +681,14 @@
         "detection",
         "deterministic",
         "diagnostics",
-        "diff",
-        "dual",
-        "duplicate",
-        "effect",
         "engine",
-        "escalation",
-        "escape",
-        "facade",
         "src/core/change-manager/lifecycle.ts",
         "src/core/delta-merger.ts",
         "src/core/managed-block.ts",
         "src/core/markdown-fence.ts",
         "src/core/probe-runner/jvm-cmd-inspect.ts",
+        "src/core/probe-runner/module-mismatch.ts",
+        "src/core/probe-runner/types.ts",
         "src/core/review-planner/risk-rules.ts",
         "src/core/spec-index.ts",
         "src/core/spec-parser.ts",
@@ -726,6 +724,11 @@
         {
           "file": "tests/v0140-rt-round2-hold-closure.test.ts",
           "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-rt-round3-probes-closure.test.ts",
+          "baselineTestCount": 2,
           "counterVersion": 2
         },
         {
@@ -771,6 +774,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-rt-round3-probes-closure",
+          "summary": "v0.14.0 Round 3 Closure: Strict Anchored Stray Probe Filter & Win32 Path Normalization",
+          "updatedAt": "2026-12-30T08:21:55.621Z"
+        },
+        {
           "changeId": "v0140-rt-round2-hold-closure",
           "summary": "v0.14.0 Round 2 HOLD Closure: Probes Narrowing, Fenced Placeholder & Gradle Plural Guard",
           "updatedAt": "2026-12-30T06:58:49.161Z"
@@ -779,14 +787,9 @@
           "changeId": "v0140-rt-index-audit-and-hygiene",
           "summary": "V0140 Rt Index Audit And Hygiene",
           "updatedAt": "2026-12-30T06:19:05.221Z"
-        },
-        {
-          "changeId": "v0131-w8-longrun-ux-precision",
-          "summary": "V0131 W8 Longrun Ux Precision",
-          "updatedAt": "2026-12-28T10:59:46.203Z"
         }
       ],
-      "updatedAt": "2026-12-30T06:58:49.161Z"
+      "updatedAt": "2026-12-30T08:21:55.621Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

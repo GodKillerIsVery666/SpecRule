@@ -329,7 +329,13 @@ function normalizeAbsPosix(raw: string): string {
   } catch {
     // Keep lexical path when non-existent
   }
-  const norm = path.posix.normalize(target.replace(/\\/g, '/')).replace(/\/+$/, '') || '/';
+  let posix = target.replace(/\\/g, '/');
+  if (/^\/{1,2}\?\/UNC\//i.test(posix)) {
+    posix = `//${posix.replace(/^\/{1,2}\?\/UNC\//i, '')}`;
+  } else if (/^\/{1,2}\?\/[A-Za-z]:\//.test(posix)) {
+    posix = posix.replace(/^\/{1,2}\?\//, '');
+  }
+  const norm = path.posix.normalize(posix).replace(/\/+$/, '') || '/';
   return process.platform === 'win32' || process.platform === 'darwin' ? norm.toLowerCase() : norm;
 }
 
@@ -396,11 +402,12 @@ function extractDotnetScopedPrefixes(
       (/\.(?:cs|fs|vb)proj$/i.test(tok) ||
         /\.(?:sln|slnx|dll|exe)$/i.test(tok) ||
         (tok.slice(1).includes('/') && !/^\/[^/]*:/.test(tok)));
+    const isWinRootOrUnc = tok.startsWith('\\');
     if (tok.startsWith('-') || (tok.startsWith('/') && !isPosixFsPath)) continue;
     const posix = tok.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
     if (/\.(?:sln|slnx|dll|exe)$/i.test(posix)) {
       hasNonProjectTarget = true;
-    } else if (isPosixFsPath || /^[A-Za-z]:\//.test(posix)) {
+    } else if (isPosixFsPath || isWinRootOrUnc || /^[A-Za-z]:\//.test(posix)) {
       const absDir = normalizeAbsPosix(/\.(?:cs|fs|vb)proj$/i.test(posix) ? path.posix.dirname(posix) : posix);
       if (normRoot) {
         if (absDir === normRoot) {
