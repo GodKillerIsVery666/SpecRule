@@ -46,6 +46,8 @@ describe('v0.14.0 Round 4 Final Closure: Zero Stray .probes Production Exemption
     expect(isProductionSourcePath('packages/app/.probes/__sr_probe_evil.rs')).toBe(true);
     expect(isProductionSourcePath('pkg/.probes/__sr_probe_evil.go')).toBe(true);
     expect(isProductionSourcePath('src/.probes/__sr_probe_evil.ts')).toBe(true);
+    expect(isProductionSourcePath('.probes/receipt.json')).toBe(true);
+    expect(isProductionSourcePath('.probes/.vitest.probe.config.mjs')).toBe(true);
     expect(isProductionSourcePath('specrule/changes/chg-1/.probes/__sr_probe_adversarial.rs')).toBe(false);
     expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false);
 

@@ -326,10 +326,6 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 
 ### Invariant: 索引规范化、基线审计补齐与噪声收紧绝不得削弱 `.html`/`.js` 安全扫描、不得在 `delta-merger`/`spec-split` 引入模糊不变量删除、且不得自动删除用户仓根 `.probes/` 文件。
 
-### Invariant: 严禁因 `.probes/` 目录名豁免任意非 SpecRule 保留命名的生产源码文件（防止绕过 `plan-engine`、`spec-guardrails` 与 `.review-brief.md`）。
-
 ### Invariant: `jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。
-
-### Invariant: `risk-rules.ts` 对游离 `.probes/` 的非生产豁免必须严格复用 `PROBE_FILE_REGEX` 终结符锚定契约，严禁在 `src`/`lib`/`libs`/`cmd`/`internal` 目录下豁免任何 `.probes/` 源码文件。
 
 ### Invariant: 除规范目录 `specrule/changes/<id>/.probes/` 外，严禁因 `.probes/` 目录名豁免任何非测试源码文件的生产审计、`STRICT` 风险分档与 `specrule-forbid` 护栏扫描。

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T08:40:32.097Z",
+  "updatedAt": "2026-12-30T08:43:46.558Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -110,9 +110,7 @@
         "apps/web/main.ts",
         "packages/admin-api/src/auth.ts",
         "packages/admin-api/src/reporting.ts",
-        "packages/alpha/src/index.mjs",
-        "packages/auth/src/index.ts",
-        "src/calc.py"
+        "packages/auth/src/index.ts"
       ],
       "invariants": [
         "`specrule mcp` MUST 严禁引入新运行时依赖、严禁修改 `src/index.ts` 冻结门面导出、严禁向 `stdout` 输出任何非 JSON-RPC 帧字节、严禁通过 MCP 暴露或透传任何特权豁免/命令注入开关或放行 `projectRoot`/已登记 worktree 之外的 `cwd` 路径。",
@@ -278,15 +276,9 @@
         "src/core/traceability/"
       ],
       "aliases": [
-        "crates/core/Cargo.toml",
         "packages/billing/calc.ts",
-        "services/recon-api/recon_api/journal.py",
         "src/auth-oauth/handler.ts",
-        "src/auth/file-guard.mjs",
-        "src/auth/login.ts",
-        "src/domain-07/service.mjs",
-        "src/domain-XX/service.mjs",
-        "src/my_pkg/__init__.py"
+        "src/auth/login.ts"
       ],
       "invariants": [
         "Python `unittest` 点号白名单绝不得放行任意标准库/内置/非测试模块执行、软链或仓外路径逃逸及危险 CLI 参数注入，且纯 Java 计数与负向覆盖补齐绝不得破坏既有 8 语言单测与 `CONTRACT_TEST_SHRINK` 基线。",
@@ -653,9 +645,7 @@
         "Lossless Living-Spec Split Conservation and Zero-Regression Post-Compaction Enforcement",
         "Delta 护栏合并 MUST 复用 `spec-guardrails-parser.ts` 且 fail-closed 绝不静默削弱或丢弃既有护栏，备份迁移绝不向仓库内写入 `.backup/` 或引入符号链接逃逸。",
         "索引规范化、基线审计补齐与噪声收紧绝不得削弱 `.html`/`.js` 安全扫描、不得在 `delta-merger`/`spec-split` 引入模糊不变量删除、且不得自动删除用户仓根 `.probes/` 文件。",
-        "严禁因 `.probes/` 目录名豁免任意非 SpecRule 保留命名的生产源码文件（防止绕过 `plan-engine`、`spec-guardrails` 与 `.review-brief.md`）。",
         "`jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。",
-        "`risk-rules.ts` 对游离 `.probes/` 的非生产豁免必须严格复用 `PROBE_FILE_REGEX` 终结符锚定契约，严禁在 `src`/`lib`/`libs`/`cmd`/`internal` 目录下豁免任何 `.probes/` 源码文件。",
         "除规范目录 `specrule/changes/<id>/.probes/` 外，严禁因 `.probes/` 目录名豁免任何非测试源码文件的生产审计、`STRICT` 风险分档与 `specrule-forbid` 护栏扫描。"
       ],
       "keywords": [
@@ -925,8 +915,6 @@
       ],
       "aliases": [
         "src/ok.ts",
-        "cmd/server/main.go",
-        "src/app.py",
         "src/auth/login.ts",
         "src/billing/refund.ts",
         "src/discount.mjs",
@@ -1234,20 +1222,8 @@
         "src/Syntax.ts",
         "src/Tokenizer.ts",
         "src/authentic.ts",
-        "src/AuthController.java",
-        "src/AuthenticationService.java",
-        "src/AuthorService.java",
-        "src/JWTVerifier.java",
-        "src/OAuth2Client.java",
-        "src/PaymentService.cs",
-        "src/Secretary.java",
-        "src/SecurityFilter.java",
-        "src/ledger.mjs",
-        "src/lib.rs",
-        "src/orders.mjs",
         "src/payments/calc.ts",
-        "src/payments/checkout.ts",
-        "src/reconcile/LedgerPager.java"
+        "src/payments/checkout.ts"
       ],
       "invariants": [
         "确定性验证与指纹缓存绝不可因快速改写、异常配置或前置失败产生假通过或静默状态污染，且全链路 SDD×TDD 既有契约必须 100% 保持兼容。",
@@ -1745,7 +1721,6 @@
         "src/core/worktree-manager/"
       ],
       "aliases": [
-        "packages/ledger/dist/bundle.js",
         "packages/ledger/src/dist/helper.ts",
         "packages/other/src/auth.ts",
         "src/auth/jwt.ts",
