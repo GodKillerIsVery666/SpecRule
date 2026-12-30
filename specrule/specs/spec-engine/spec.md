@@ -260,12 +260,17 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 - **THEN** 前置 RED 测试文件被完整计入 `changedTestFiles` 与 `addedTestCases`（并可检出前置测试删减），纯生产改动返回 `addedNegativeAssertions === 0`
 
 ### Requirement: 盲探针变更级路径提示与仓根 `.probes/` 隔离巡检（LEAD-6 / H-7）
-`probeFileHint(lang, changeId?)` 在传入 `changeId` 时 MUST 返回完整路径 `specrule/changes/<changeId>/.probes/<file>`；当变更 `.probes/` 为空但仓库根目录存在 `.probes/` 时 `staticAuditProbeFiles` MUST 给出精准目录错位提示；`NON_PRODUCTION_PATTERNS` MUST 排除 `.probes/`（防探针文件拉高生产行数），且 `doctor` MUST 对仓根残留 `.probes/` 发出只读 `warn` 告警（绝不自动删除）。
+`probeFileHint(lang, changeId?)` 在传入 `changeId` 时 MUST 返回完整路径 `specrule/changes/<changeId>/.probes/<file>`；当变更 `.probes/` 为空但仓库根目录存在 `.probes/` 时 `staticAuditProbeFiles` MUST 给出精准目录错位提示；`doctor` MUST 对仓根残留 `.probes/` 发出只读 `warn` 告警（绝不自动删除）；`isProductionSourcePath` MUST 仅通过 `specrule/` 排除规范目录 `specrule/changes/<id>/.probes/*`，严禁对 `specrule/` 之外的任意游离 `.probes/`（如仓根 `.probes/__sr_probe_evil.rs`、`app/.probes/__sr_probe_evil.py`、`src/.probes/*`）豁免生产审计与 `specrule-forbid` 护栏（已由测试路径规则纳管的 `.test.*`/`.spec.*` 除外）。
 
-#### Scenario [S3]: 完整路径提示、错位诊断与 `doctor` 仓根 `.probes/` 告警
+#### Scenario [S1]: 仓根与子目录游离 `.probes/` 非测试源码绝不绕过生产审计与 `specrule-forbid`，仅规范 `specrule/changes/<id>/.probes/*` 豁免
+- **GIVEN** 仓根 `.probes/__sr_probe_evil.rs`、`app/.probes/__sr_probe_evil.py`、`packages/app/.probes/__sr_probe_evil.rs` 与规范 `specrule/changes/chg-1/.probes/__sr_probe_adversarial.rs`
+- **WHEN** 调用 `isProductionSourcePath`、`computeReviewPlan` 与 `checkForbidGuardrails`
+- **THEN** 所有 `specrule/` 之外的非测试 `.probes/*` 文件均返回 `isProductionSourcePath === true`，触发 `STRICT` 升级与 `specrule-forbid` 拦截；仅 `specrule/changes/<id>/.probes/*` 返回 `false`
+
+#### Scenario [S2]: 完整路径提示、错位诊断与 `doctor` 仓根 `.probes/` 告警持续生效
 - **GIVEN** 仓库根目录误建 `.probes/__sr_probe_stray.rs` 且变更目录 `.probes/` 为空
-- **WHEN** 调用 `probeFileHint('rust', 'chg-1')`、`isProductionSourcePath('.probes/__sr_probe_stray.rs')`、`staticAuditProbeFiles` 与 `specrule doctor`
-- **THEN** `probeFileHint` 含 `specrule/changes/chg-1/.probes/`，`isProductionSourcePath` 返回 `false`，`staticAuditProbeFiles` 报错明确提示移出仓根 `.probes/`，`doctor` 报出 `warn`
+- **WHEN** 调用 `probeFileHint('rust', 'chg-1')`、`staticAuditProbeFiles` 与 `specrule doctor`
+- **THEN** `probeFileHint` 含 `specrule/changes/chg-1/.probes/`，`staticAuditProbeFiles` 报错明确提示移出仓根 `.probes/`，`doctor` 报出 `warn`
 
 ### Requirement: 空脚手架阶段推断与阶段卡底行保活（LEAD-3 / H-4）
 `getChangeSummary` / `inferPhaseAndNextStep` 对 `full` 模式仍含模板占位符的变更 MUST 停留在 `propose` 阶段，对已填规范但 `--no-tasks` 且 `requireTdd !== false` 尚无 RED 凭证与有效验证取证的变更 MUST 停留在 `execute` 阶段（不再误标 `Execute ✔`）；`renderPhaseBrief` 在 12 行上限裁剪时 MUST 优先保留尾行 `Next:`。
@@ -283,13 +288,6 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 - **WHEN** 调用 `detectBehaviorDomains`、`computeReviewPlan` 与 `renderDeltaSpecTemplate`
 - **THEN** 纯 HTTP/Rust 不误报 CSV 或支付并发检查项，真实 CSV/并发原语正常命中；`.css` 不抬高 `changedProductionLines` 而 `.html` 留在 `productionFiles`；Delta 模板包含不变量防重复提示
 
-### Requirement: Reserved-Only `.probes/` Non-Production Filtering
-`NON_PRODUCTION_PATTERNS` in `src/core/review-planner/risk-rules.ts` MUST only exclude SpecRule's reserved probe artifact filenames inside `.probes/` (e.g. `__sr_probe*`, `test_sr_probe_*`, `sr_probe_*_test.*`, `SrProbe*Test*.*`, `receipt.json`, `.probe-*`, `.vitest.probe.config.mjs`) while `specrule/changes/<id>/.probes/` remains excluded via `specrule/`. Arbitrary source files placed inside `src/.probes/` MUST remain production files subject to review-tier escalation and guardrails.
-
-#### Scenario [S1]: Blocks `src/.probes/helper.ts` bypass while excluding reserved probe artifacts
-- **WHEN** an arbitrary source file `src/.probes/helper.ts` containing `eval(userInput)` is added alongside a reserved stray probe `.probes/__sr_probe_stray.rs`
-- **THEN** `isProductionSourcePath('src/.probes/helper.ts')` is `true` and `computeReviewPlan` escalates to `strict`, while `.probes/__sr_probe_stray.rs` remains non-production
-
 ### Requirement: Fenced-Safe Placeholder Detection and Phase Precedence
 `getChangeSummary` / `inferPhaseAndNextStep` in `src/core/change-manager/lifecycle.ts` MUST mask Markdown fenced code blocks (`maskMarkdownFencedCodeBlocks`) before checking placeholder markers and MUST only keep a `full --no-tasks` change in `propose` when `evidenceStatus === 'missing' && !hasRedReceipt`.
 
@@ -303,13 +301,6 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 #### Scenario [S3]: Enforces Gradle plural `*Tests` flags in `inspectConfiguredJvmCommand` and prunes foreign-extension legacy aliases
 - **WHEN** `inspectConfiguredJvmCommand` inspects `./gradlew :service-a:allTests` with `-m`, `-q`, or `-x :service-a:allTests`, or `repairSpecIndexSafely` repairs an index containing `src/FakeController.java` alongside live `.ts` paths
 - **THEN** `isGradleTest` and the corresponding violation flags are `true`, and foreign-extension legacy aliases are pruned while same-language aliases are retained
-
-### Requirement: Single-Source Anchored Stray `.probes/` Production Guard
-`isProductionSourcePath` in `src/core/review-planner/risk-rules.ts` MUST reuse `PROBE_FILE_REGEX` and `PROBE_RECEIPT_FILE` from `src/core/probe-runner/types.ts` (plus exact `.vitest.probe.config.mjs`) via `isStrayReservedProbeArtifactPath`, ONLY excluding direct children of `.probes/` outside source-root segments (`src`, `lib`, `libs`, `cmd`, `internal`). Any file inside `src/.probes/` (including `__sr_probe_evil.ts`, `__sr_probe_evil.rs`, `.probe-anything.ts`, `SrProbeAuth.ts`) or any non-probe source file inside root `.probes/` MUST remain a production file subject to review-tier escalation and guardrails.
-
-#### Scenario [S1]: Keeps `src/.probes/__sr_probe_evil.*` and non-probe `.probes/*.ts` as production files while excluding canonical stray probe artifacts
-- **WHEN** `isProductionSourcePath` evaluates `src/.probes/__sr_probe_evil.ts`, `src/.probes/__sr_probe_evil.rs`, `src/.probes/.probe-anything.ts`, `.probes/__sr_probe_evil.ts`, `.probes/receipt.json.ts`, `.probes/__sr_probe_stray.rs`, and `packages/app/.probes/__sr_probe_stray.rs`
-- **THEN** all `src/.probes/*` and non-probe `.ts` variants return `true` (and escalate `computeReviewPlan` to `strict` when containing `eval`), while `.probes/__sr_probe_stray.rs`, `packages/app/.probes/__sr_probe_stray.rs`, `.probes/receipt.json`, and `specrule/changes/<id>/.probes/*` return `false`
 
 ### Requirement: Win32 Extended-Length and UNC Dotnet Path Normalization
 `normalizeAbsPosix` and `extractDotnetScopedPrefixes` in `src/core/probe-runner/module-mismatch.ts` MUST strip Win32 `\\?\` / `\\?\UNC\` extended-length prefixes before path comparison and recognize backslash-rooted / UNC `.csproj` paths as absolute filesystem targets.
@@ -340,3 +331,5 @@ SpecRule SHALL parse non-fenced and non-indented `### Invariant:` / `### 不变�
 ### Invariant: `jvm-cmd-inspect.ts` 与 `module-mismatch.ts` 对 Gradle 测试任务的识别模式必须保持单复数完全一致。
 
 ### Invariant: `risk-rules.ts` 对游离 `.probes/` 的非生产豁免必须严格复用 `PROBE_FILE_REGEX` 终结符锚定契约，严禁在 `src`/`lib`/`libs`/`cmd`/`internal` 目录下豁免任何 `.probes/` 源码文件。
+
+### Invariant: 除规范目录 `specrule/changes/<id>/.probes/` 外，严禁因 `.probes/` 目录名豁免任何非测试源码文件的生产审计、`STRICT` 风险分档与 `specrule-forbid` 护栏扫描。

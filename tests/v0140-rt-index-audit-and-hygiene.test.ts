@@ -251,8 +251,8 @@ describe('v0.14.0 Roundtable Wave 1: Index Parity, Baseline Diff-Audit, Probes H
     expect(probeFileHint('rust', 'chg-probes')).toBe(
       'specrule/changes/chg-probes/.probes/__sr_probe_adversarial.rs'
     );
-    expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(false);
-    expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(false);
+    expect(isProductionSourcePath('specrule/changes/chg-probes/.probes/__sr_probe_adversarial.rs')).toBe(false);
+    expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true);
 
     // Create stray repo-root `.probes/` and empty change `.probes/`
     fs.mkdirSync(path.join(repo, '.probes'), { recursive: true });

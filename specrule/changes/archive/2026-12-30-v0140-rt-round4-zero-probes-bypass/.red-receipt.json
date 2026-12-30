@@ -1,0 +1,357 @@
+{
+  "version": 1,
+  "changeId": "v0140-rt-round4-zero-probes-bypass",
+  "recordedAt": "2026-12-30T08:37:16.113Z",
+  "command": "npx vitest run tests/v0140-rt-round4-zero-probes-bypass.test.ts",
+  "exitCode": 1,
+  "quality": "strong",
+  "classificationReason": "Real behavioral assertion failure confirmed.",
+  "prodFingerprintAtRed": "1b77faab43f6dc20",
+  "baseShaAtRed": "2b0ca13f257a587efeaf36dda1abf12a08c9bdce",
+  "failedCount": 1,
+  "outputTail": "\u001b[36m \u001b[2m❯\u001b[22m tests/v0140-rt-round4-zero-probes-bypass.test.ts:\u001b[2m44:66\u001b[22m\u001b[39m\n    \u001b[90m 42|\u001b[39m   \u001b[90m// @spec S1\u001b[39m\n    \u001b[90m 43|\u001b[39m   it('[S1] audits stray root/app/package .probes non-test source files…\n    \u001b[90m 44|\u001b[39m     expect(isProductionSourcePath('.probes/__sr_probe_evil.rs')).toBe(…\n    \u001b[90m   |\u001b[39m                                                                  \u001b[31m^\u001b[39m\n    \u001b[90m 45|\u001b[39m     expect(isProductionSourcePath('app/.probes/__sr_probe_evil.py')).t…\n    \u001b[90m 46|\u001b[39m     expect(isProductionSourcePath('packages/app/.probes/__sr_probe_evi…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\u001b[22m\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (2)\u001b[39m\n\u001b[2m   Start at \u001b[22m 16:37:14\n\u001b[2m   Duration \u001b[22m 1.69s\u001b[2m (tests 89%, transform 5%, import 5%)\u001b[22m",
+  "testFiles": [
+    {
+      "relPath": "tests/v0140-rt-index-audit-and-hygiene.test.ts",
+      "sha256": "0a818055af7abf98a4855e741626c5a2285acce369c41763f8fdbeee9be4936f",
+      "assertionCount": 41,
+      "blocks": [
+        {
+          "id": "[S1] unifies spec-index keywords/guardrailScopes/aliases across updateSpecIndex, doctor, doctor --fix, executeSpecSplit, and buildEffectiveEntries",
+          "normalizedBody": "it('[S1] unifies spec-index keywords/guardrailScopes/aliases across updateSpecIndex, doctor, doctor --fix, executeSpecSplit, and buildEffectiveEntries', () => { const repo = makeTempRepo('rt-s1'); const cfg = loadConfig(repo); const specDir = path.join(repo, 'specrule', 'specs', 'core-auth'); fs.mkdirSync(specDir, { recursive: true }); const specMd = [ '# core-auth Specification', '', '## Requirements', '', '### Requirement: Token Verification', 'Touches `src/live.ts`, plus illustrative examples `src/FakeController.java` and `crates/fake_crate/lib.rs`.', '', '#### Scenario [S1]: Valid token', '- **WHEN** token is verified', '- **THEN** returns user', '', '### Requirement: Session Guard', 'Enforces strict rules on `src/live.ts`.', '', '#### Scenario [S2]: Rejected token', '- **WHEN** invalid token arrives', '- **THEN** rejects cleanly', '', '### Invariant: Zero eval allowed', '<!-- specrule-forbid: /\\\\beval\\\\s*\\\\(/ in src/** | Never call eval -->', '' ].join('\\n'); fs.writeFileSync(path.join(specDir, 'spec.md'), specMd, 'utf8'); const idxAfterUpdate = updateSpecIndex(repo, { changeId: 'chg-s1', capabilities: ['core-auth'], summary: 'initial sync' }); const entry1 = idxAfterUpdate.capabilities['core-auth']!; expect(entry1.guardrailScopes).toEqual(['src/**']); expect(entry1.keywords).not.toContain('src/fakecontroller.java'); expect(entry1.keywords).not.toContain('crates/fake_crate/lib.rs'); expect(entry1.aliases).not.toContain('src/FakeController.java'); expect(entry1.aliases).not.toContain('crates/fake_crate/lib.rs'); const healthAfterUpdate = inspectSpecIndexHealth(repo, cfg); expect(healthAfterUpdate.status).toBe('ok'); expect(healthAfterUpdate.drifted).toBe(false); repairSpecIndexSafely(repo, cfg); const repaired = JSON.parse( fs.readFileSync(path.join(repo, 'specrule', 'spec-index.json'), 'utf8') ); expect(repaired.capabilities['core-auth'].keywords).toEqual(entry1.keywords); expect(repaired.capabilities['core-auth'].guardrailScopes).toEqual(['src/**']); expect(inspectSpecIndexHealth(repo, cfg).status).toBe('ok'); const planJson = JSON.parse( execFileSync(process.execPath, [CLI_BIN, 'sync', '--split-plan', 'core-auth', '--json'], { cwd: repo, encoding: 'utf8' }) ); const allInvs = planJson.targets.flatMap((t: { invariants?: string[] }) => t.invariants ?? []); const allGuardrails = planJson.targets.flatMap((t: { guardrails?: string[] }) => t.guardrails ?? []); executeSpecSplit(repo, 'core-auth', { planVersion: 1, source: 'core-auth', sourceDigest: planJson.sourceDigest, targets: [ { capability: 'core-auth', requirements: ['Token Verification'], invariants: allInvs, ...(allGuardrails.length > 0 ? { guardrails: allGuardrails } : {}) }, { capability: 'core-auth-session', requirements: ['Session Guard'], invariants: [] } ] }); const afterSplit = JSON.parse( fs.readFileSync(path.join(repo, 'specrule', 'spec-index.json'), 'utf8') ); expect(afterSplit.capabilities['core-auth'].guardrailScopes).toEqual(['src/**']); expect(afterSplit.capabilities['core-auth'].keywords).not.toContain('src/fakecontroller.java'); expect(afterSplit.capabilities['core-auth'].keywords).not.toContain('crates/fake_crate/lib.rs'); expect(inspectSpecIndexHealth(repo, cfg).status).toBe('ok'); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'core-auth-session', 'spec.md'), '# core-auth-session Specification\\n\\n## Requirements\\n', 'utf8' ); const eff = buildEffectiveEntries(repo).entries.find((e) => e.capability === 'core-auth-session')!; expect(eff.invariants).toEqual([]); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'core-auth', 'spec.md'), '# core-auth Specification\\n\\n## Requirements\\n', 'utf8' ); const effAuth = buildEffectiveEntries(repo).entries.find((e) => e.capability === 'core-auth')!; expect(effAuth.invariants).toEqual([]); expect(effAuth.keywords).not.toContain('verification'); })",
+          "assertionTokens": [
+            "expect(entry1.guardrailScopes).toEqual(['src/**'])",
+            "expect(entry1.keywords).not.toContain('src/fakecontroller.java')",
+            "expect(entry1.keywords).not.toContain('crates/fake_crate/lib.rs')",
+            "expect(entry1.aliases).not.toContain('src/FakeController.java')",
+            "expect(entry1.aliases).not.toContain('crates/fake_crate/lib.rs')",
+            "expect(healthAfterUpdate.status).toBe('ok')",
+            "expect(healthAfterUpdate.drifted).toBe(false)",
+            "expect(repaired.capabilities['core-auth'].keywords).toEqual(entry1.keywords)",
+            "expect(repaired.capabilities['core-auth'].guardrailScopes).toEqual(['src/**'])",
+            "expect(inspectSpecIndexHealth(repo, cfg).status).toBe('ok')",
+            "expect(afterSplit.capabilities['core-auth'].guardrailScopes).toEqual(['src/**'])",
+            "expect(afterSplit.capabilities['core-auth'].keywords).not.toContain('src/fakecontroller.java')",
+            "expect(afterSplit.capabilities['core-auth'].keywords).not.toContain('crates/fake_crate/lib.rs')",
+            "expect(inspectSpecIndexHealth(repo, cfg).status).toBe('ok')",
+            "expect(eff.invariants).toEqual([])",
+            "expect(effAuth.invariants).toEqual([])",
+            "expect(effAuth.keywords).not.toContain('verification')"
+          ],
+          "headerContext": "// @spec S1 it('[S1] unifies spec-index keywords/guardrailScopes/aliases across updateSpecIndex, doctor, doctor --fix, executeSpecSplit, and buildEffectiveEntries', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] counts pre-slice RED test commits in baseline-aware computeDiffToTestAudit and never falls back to whole-repo negative assertions",
+          "normalizedBody": "it('[S2] counts pre-slice RED test commits in baseline-aware computeDiffToTestAudit and never falls back to whole-repo negative assertions', () => { const repo = makeTempRepo('rt-s2'); fs.mkdirSync(path.join(repo, 'tests'), { recursive: true }); fs.writeFileSync( path.join(repo, 'tests', 'legacy.test.ts'), [ 'import { it, expect } from \"vitest\";', 'it(\"legacy\", () => {', ' expect(() => { throw new Error(\"old\"); }).toThrow();', ' expect(() => { throw new Error(\"old2\"); }).toThrow();', ' expect(() => { throw new Error(\"old3\"); }).toThrow();', '});' ].join('\\n'), 'utf8' ); execFileSync('git', ['add', '.'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'add legacy test'], { cwd: repo, stdio: 'ignore' }); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-wt-s2', '--mode', 'full', '--no-tasks', '--capability', 'demo'], { cwd: repo, stdio: 'ignore' } ); const changeDir = path.join(repo, 'specrule', 'changes', 'chg-wt-s2'); const metaBefore = readChangeMetadata(changeDir, 'chg-wt-s2'); fs.writeFileSync( path.join(repo, 'tests', 'feature_red.test.ts'), [ 'import { it, expect } from \"vitest\";', 'it(\"case1\", () => { expect(1).toBe(1); });', 'it(\"case2\", () => { expect(() => { throw new Error(\"bad\"); }).toThrow(); });' ].join('\\n'), 'utf8' ); execFileSync('git', ['add', 'tests/feature_red.test.ts'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'test: pre-slice RED tests'], { cwd: repo, stdio: 'ignore' }); const sliceBaseSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(); fs.writeFileSync( path.join(repo, 'src', 'feature.ts'), 'export function runFeature(x: number) { if (x < 0) throw new Error(\"neg\"); return x; }\\n', 'utf8' ); execFileSync('git', ['add', 'src/feature.ts'], { cwd: repo, stdio: 'ignore' }); execFileSync('git', ['commit', '-m', 'feat: slice prod impl'], { cwd: repo, stdio: 'ignore' }); const sliceMergeSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(); const audit = computeDiffToTestAudit(repo, { changeId: 'chg-wt-s2', baseSha: metaBefore.baseSha, baseTree: metaBefore.baseTree, mergedCommits: [ { branch: 'specrule/chg-wt-s2-s1', slice: 's1', baseSha: sliceBaseSha, mergeSha: sliceMergeSha, mergedAt: new Date().toISOString() } ] }); expect(audit.changedTestFiles).toContain('tests/feature_red.test.ts'); expect(audit.addedTestCases).toBe(2); expect(audit.addedThrowOrGuardLines).toBeGreaterThanOrEqual(1); expect(audit.addedNegativeAssertions).toBeGreaterThanOrEqual(1); fs.writeFileSync( path.join(repo, 'src', 'prod_only.ts'), 'export function failOnly() { throw new Error(\"boom\"); }\\n', 'utf8' ); const prodOnlyAudit = computeDiffToTestAudit(repo); expect(prodOnlyAudit.changedTestFiles).toEqual([]); expect(prodOnlyAudit.addedNegativeAssertions).toBe(0); })",
+          "assertionTokens": [
+            "expect(audit.changedTestFiles).toContain('tests/feature_red.test.ts')",
+            "expect(audit.addedTestCases).toBe(2)",
+            "expect(audit.addedThrowOrGuardLines).toBeGreaterThanOrEqual(1)",
+            "expect(audit.addedNegativeAssertions).toBeGreaterThanOrEqual(1)",
+            "expect(prodOnlyAudit.changedTestFiles).toEqual([])",
+            "expect(prodOnlyAudit.addedNegativeAssertions).toBe(0)"
+          ],
+          "headerContext": "// @spec S2 it('[S2] counts pre-slice RED test commits in baseline-aware computeDiffToTestAudit and never falls back to whole-repo negative assertions', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] emits change-scoped probeFileHint, excludes .probes/ from production paths, diagnoses stray root .probes/ in staticAudit & doctor, and anchors probe command check",
+          "normalizedBody": "it('[S3] emits change-scoped probeFileHint, excludes .probes/ from production paths, diagnoses stray root .probes/ in staticAudit & doctor, and anchors probe command check', () => { const repo = makeTempRepo('rt-s3'); expect(probeFileHint('rust', 'chg-probes')).toBe( 'specrule/changes/chg-probes/.probes/__sr_probe_adversarial.rs' ); expect(isProductionSourcePath('specrule/changes/chg-probes/.probes/__sr_probe_adversarial.rs')).toBe(false); expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true); fs.mkdirSync(path.join(repo, '.probes'), { recursive: true }); fs.writeFileSync(path.join(repo, '.probes', '__sr_probe_stray.rs'), '#[test] fn a() {}\\n', 'utf8'); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-probes', '--mode', 'full', '--no-tasks', '--capability', 'demo'], { cwd: repo, stdio: 'ignore' } ); const changeDir = path.join(repo, 'specrule', 'changes', 'chg-probes'); expect(() => staticAuditProbeFiles(repo, changeDir, [])).toThrow(/specrule\\/changes\\/chg-probes\\/\\.probes\\/|repo root|根目录/i); const cfg = loadConfig(repo); cfg.verification.testCommand = 'npm test'; expect(() => assertProbeCommandNotReusingOrdinaryTestCmd( cfg, 'npm test && ls .probes/foo.rs', ['specrule/changes/chg-probes/.probes/__sr_probe_adversarial.test.ts'], 0, 'chg-probes' ) ).toThrow(/PROBE_INVALID/); const docOut = execFileSync(process.execPath, [CLI_BIN, 'doctor', '--json'], { cwd: repo, encoding: 'utf8' }); const docJson = JSON.parse(docOut); const strayCheck = (docJson.checks as Array<{ name: string; status: string; detail: string }>).find((c) => /\\.probes|stray probe/i.test(`${c.name} ${c.detail}`) ); expect(strayCheck?.status).toBe('warn'); })",
+          "assertionTokens": [
+            "expect(probeFileHint('rust', 'chg-probes')).toBe( 'specrule/changes/chg-probes/.probes/__sr_probe_adversarial.rs' )",
+            "expect(isProductionSourcePath('specrule/changes/chg-probes/.probes/__sr_probe_adversarial.rs')).toBe(false)",
+            "expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true)",
+            "expect(() => staticAuditProbeFiles(repo, changeDir, [])).toThrow(/specrule\\/changes\\/chg-probes\\/\\.probes\\/|repo root|根目录/i)",
+            "expect(() => assertProbeCommandNotReusingOrdinaryTestCmd( cfg, 'npm test && ls .probes/foo.rs', ['specrule/changes/chg-probes/.probes/__sr_probe_adversarial.test.ts'], 0, 'chg-probes' ) ).toThrow(/PROBE_INVALID/)",
+            "expect(strayCheck?.status).toBe('warn')"
+          ],
+          "headerContext": "// @spec S3 it('[S3] emits change-scoped probeFileHint, excludes .probes/ from production paths, diagnoses stray root .probes/ in staticAudit & doctor, and anchors probe command check', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S4] keeps empty full --no-tasks scaffold in propose, unfilled-RED in execute, and never drops Next: from phase card",
+          "normalizedBody": "it('[S4] keeps empty full --no-tasks scaffold in propose, unfilled-RED in execute, and never drops Next: from phase card', () => { const repo = makeTempRepo('rt-s4'); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-f001', '--mode', 'full', '--no-tasks', '--capability', 'demo'], { cwd: repo, stdio: 'ignore' } ); const emptySummary = getChangeSummary(repo, 'chg-f001'); expect(emptySummary.phase).toBe('propose'); const changeDir = path.join(repo, 'specrule', 'changes', 'chg-f001'); fs.writeFileSync( path.join(changeDir, 'proposal.md'), '# Real Proposal\\n- In Scope: add greet()\\n', 'utf8' ); fs.writeFileSync( path.join(changeDir, 'specs', 'demo', 'spec.md'), [ '# demo Delta', '## ADDED Requirements', '### Requirement: Greeting output', 'The system SHALL return a greeting.', '#### Scenario [S1]: Happy', '- **WHEN** called with name', '- **THEN** returns greeting', '#### Scenario [S2]: Empty', '- **WHEN** called with empty', '- **THEN** rejects', '### Invariant: Never returns empty string' ].join('\\n'), 'utf8' ); const filledSummary = getChangeSummary(repo, 'chg-f001'); expect(filledSummary.phase).toBe('execute'); })",
+          "assertionTokens": [
+            "expect(emptySummary.phase).toBe('propose')",
+            "expect(filledSummary.phase).toBe('execute')"
+          ],
+          "headerContext": "// @spec S4 it('[S4] keeps empty full --no-tasks scaffold in propose, unfilled-RED in execute, and never drops Next: from phase card', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S5] eliminates CSV/payment failure-class false positives on HTTP/store code, keeps .html reviewable while making .css size-neutral, and strengthens delta template",
+          "normalizedBody": "it('[S5] eliminates CSV/payment failure-class false positives on HTTP/store code, keeps .html reviewable while making .css size-neutral, and strengthens delta template', () => { const repo = makeTempRepo('rt-s5'); const httpMap = new Map<string, string>([ [ 'crates/app-server/src/server.rs', 'let lines: Vec<&str> = req.split(\"\\\\r\\\\n\").collect();\\nlet store = JournalStore::new();\\nlet rate = 1;\\n' ] ]); const httpDomains = detectBehaviorDomains(['crates/app-server/src/server.rs'], httpMap); expect(httpDomains.behaviorDomains).not.toContain('parsing-boundary'); expect(httpDomains.behaviorDomains).not.toContain('concurrency'); expect(httpDomains.behaviorDomains).not.toContain('numeric'); const realMap = new Map<string, string>([ ['src/import.ts', 'export function parseCsv(s: string) { return s.replace(\"\\\\uFEFF\", \"\"); }\\n'], ['src/worker.rs', 'let guard = Arc::new(Mutex::new(0));\\n'], ['src/money.ts', 'export function fmt(cents: number) { return Math.round(cents); }\\n'] ]); const realDomains = detectBehaviorDomains(['src/import.ts', 'src/worker.rs', 'src/money.ts'], realMap); expect(realDomains.behaviorDomains).toContain('parsing-boundary'); expect(realDomains.behaviorDomains).toContain('concurrency'); expect(realDomains.behaviorDomains).toContain('numeric'); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-f003', '--mode', 'full', '--no-tasks', '--capability', 'web'], { cwd: repo, stdio: 'ignore' } ); fs.mkdirSync(path.join(repo, 'web'), { recursive: true }); fs.writeFileSync( path.join(repo, 'web', 'styles.css'), Array.from({ length: 220 }, (_, i) => `.c${i} { color: #111; }`).join('\\n') + '\\n', 'utf8' ); fs.writeFileSync(path.join(repo, 'web', 'index.html'), '<div>Hello</div>\\n', 'utf8'); const plan = computeReviewPlan(repo, 'chg-f003'); expect(plan.productionFiles).toContain('web/index.html'); expect(plan.changedProductionLines).toBeLessThan(20); const zhTpl = renderDeltaSpecTemplate('app-server', 'zh-CN', { existingLivingSpecRel: 'specrule/specs/app-server/spec.md' }); const enTpl = renderDeltaSpecTemplate('app-server', 'en', { existingLivingSpecRel: 'specrule/specs/app-server/spec.md' }); expect(zhTpl).toMatch(/不变量/); expect(enTpl).toMatch(/invariant/i); })",
+          "assertionTokens": [
+            "expect(httpDomains.behaviorDomains).not.toContain('parsing-boundary')",
+            "expect(httpDomains.behaviorDomains).not.toContain('concurrency')",
+            "expect(httpDomains.behaviorDomains).not.toContain('numeric')",
+            "expect(realDomains.behaviorDomains).toContain('parsing-boundary')",
+            "expect(realDomains.behaviorDomains).toContain('concurrency')",
+            "expect(realDomains.behaviorDomains).toContain('numeric')",
+            "expect(plan.productionFiles).toContain('web/index.html')",
+            "expect(plan.changedProductionLines).toBeLessThan(20)",
+            "expect(zhTpl).toMatch(/不变量/)",
+            "expect(enTpl).toMatch(/invariant/i)"
+          ],
+          "headerContext": "// @spec S5 it('[S5] eliminates CSV/payment failure-class false positives on HTTP/store code, keeps .html reviewable while making .css size-neutral, and strengthens delta template', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { inspectSpecIndexHealth, repairSpecIndexSafely } from '../src/commands/doctor-spec-index.js'",
+        "import { getChangeSummary } from '../src/core/change-manager/lifecycle.js'",
+        "import { loadConfig } from '../src/core/config.js'",
+        "import { assertProbeCommandNotReusingOrdinaryTestCmd, probeFileHint, staticAuditProbeFiles } from '../src/core/probe-runner/static-audit.js'",
+        "import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js'",
+        "import { detectBehaviorDomains, isProductionSourcePath } from '../src/core/review-planner/risk-rules.js'",
+        "import { buildEffectiveEntries, updateSpecIndex } from '../src/core/spec-index/store-sync.js'",
+        "import { executeSpecSplit } from '../src/core/spec-split/executor.js'",
+        "import { renderDeltaSpecTemplate } from '../src/core/templates.js'",
+        "import { computeDiffToTestAudit } from '../src/core/traceability/diff-audit.js'",
+        "import { readChangeMetadata } from '../src/core/validator.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "assertProbeCommandNotReusingOrdinaryTestCmd",
+        "buildEffectiveEntries",
+        "computeDiffToTestAudit",
+        "computeReviewPlan",
+        "describe",
+        "detectBehaviorDomains",
+        "execFileSync",
+        "executeSpecSplit",
+        "expect",
+        "fs",
+        "getChangeSummary",
+        "inspectSpecIndexHealth",
+        "isProductionSourcePath",
+        "it",
+        "loadConfig",
+        "os",
+        "path",
+        "probeFileHint",
+        "readChangeMetadata",
+        "renderDeltaSpecTemplate",
+        "repairSpecIndexSafely",
+        "staticAuditProbeFiles",
+        "updateSpecIndex"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { inspectSpecIndexHealth, repairSpecIndexSafely } from '../src/commands/doctor-spec-index.js' import { getChangeSummary } from '../src/core/change-manager/lifecycle.js' import { loadConfig } from '../src/core/config.js' import { assertProbeCommandNotReusingOrdinaryTestCmd, probeFileHint, staticAuditProbeFiles } from '../src/core/probe-runner/static-audit.js' import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js' import { detectBehaviorDomains, isProductionSourcePath } from '../src/core/review-planner/risk-rules.js' import { buildEffectiveEntries, updateSpecIndex } from '../src/core/spec-index/store-sync.js' import { executeSpecSplit } from '../src/core/spec-split/executor.js' import { renderDeltaSpecTemplate } from '../src/core/templates.js' import { computeDiffToTestAudit } from '../src/core/traceability/diff-audit.js' import { readChangeMetadata } from '../src/core/validator.js' const CLI_BIN = path.resolve(process.cwd(), 'bin', 'specrule.js') const tmpDirs: string[] = [] function makeTempRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-${prefix}-`)) tmpDirs.push(dir) const real = fs.realpathSync.native(dir) execFileSync('git', ['init'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'rt@specrule.local'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'RT Test'], { cwd: real, stdio: 'ignore' }) fs.writeFileSync(path.join(real, 'package.json'), '{\"name\":\"rt-repo\",\"version\":\"1.0.0\"}\\n', 'utf8') fs.mkdirSync(path.join(real, 'src'), { recursive: true }) fs.writeFileSync(path.join(real, 'src', 'live.ts'), 'export function live() { return 1; }\\n', 'utf8') execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'init'], { cwd: real, stdio: 'ignore' }) execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'specrule init'], { cwd: real, stdio: 'ignore' }) return real } afterEach(() => { while (tmpDirs.length > 0) { const dir = tmpDirs.shift()! fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.14.0 Roundtable Wave 1: Index Parity, Baseline Diff-Audit, Probes Hygiene & Risk Precision', () => { <<SR_BLOCK:[S1] unifies spec-index keywords/guardrailScopes/aliases across updateSpecIndex, doctor, doctor --fix, executeSpecSplit, and buildEffectiveEntries>> <<SR_BLOCK:[S2] counts pre-slice RED test commits in baseline-aware computeDiffToTestAudit and never falls back to whole-repo negative assertions>> <<SR_BLOCK:[S3] emits change-scoped probeFileHint, excludes .probes/ from production paths, diagnoses stray root .probes/ in staticAudit & doctor, and anchors probe command check>> <<SR_BLOCK:[S4] keeps empty full --no-tasks scaffold in propose, unfilled-RED in execute, and never drops Next: from phase card>> <<SR_BLOCK:[S5] eliminates CSV/payment failure-class false positives on HTTP/store code, keeps .html reviewable while making .css size-neutral, and strengthens delta template>> })"
+    },
+    {
+      "relPath": "tests/v0140-rt-round2-hold-closure.test.ts",
+      "sha256": "673020b9f484871bb2f08864e8fc8ba42b53e4854faf16199e094a41595ec1a1",
+      "assertionCount": 21,
+      "blocks": [
+        {
+          "id": "[S1] treats arbitrary files under src/.probes/ as production code while excluding reserved SpecRule probe artifacts",
+          "normalizedBody": "it('[S1] treats arbitrary files under src/.probes/ as production code while excluding reserved SpecRule probe artifacts', () => { expect(isProductionSourcePath('src/.probes/helper.ts')).toBe(true); expect(isProductionSourcePath('src/core/.probes/bypass.js')).toBe(true); expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true); expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(true); expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false); const repo = makeTempRepo('rt3-s1'); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-probes-sec', '--mode', 'full', '--no-tasks', '--capability', 'demo'], { cwd: repo, stdio: 'ignore' } ); fs.mkdirSync(path.join(repo, 'src', '.probes'), { recursive: true }); fs.writeFileSync( path.join(repo, 'src', '.probes', 'helper.ts'), 'export function run(x: string) { return eval(x); }\\n', 'utf8' ); const plan = computeReviewPlan(repo, 'chg-probes-sec'); expect(plan.productionFiles).toContain('src/.probes/helper.ts'); expect(plan.computedTier).toBe('strict'); })",
+          "assertionTokens": [
+            "expect(isProductionSourcePath('src/.probes/helper.ts')).toBe(true)",
+            "expect(isProductionSourcePath('src/core/.probes/bypass.js')).toBe(true)",
+            "expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true)",
+            "expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(true)",
+            "expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false)",
+            "expect(plan.productionFiles).toContain('src/.probes/helper.ts')",
+            "expect(plan.computedTier).toBe('strict')"
+          ],
+          "headerContext": "// @spec S1 it('[S1] treats arbitrary files under src/.probes/ as production code while excluding reserved SpecRule probe artifacts', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] masks fenced code blocks in hasPlaceholderSpec and never regresses a change with RED receipt back to propose",
+          "normalizedBody": "it('[S2] masks fenced code blocks in hasPlaceholderSpec and never regresses a change with RED receipt back to propose', () => { const repo = makeTempRepo('rt3-s2'); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-fenced', '--mode', 'full', '--no-tasks', '--capability', 'demo'], { cwd: repo, stdio: 'ignore' } ); const specPath = path.join(repo, 'specrule', 'changes', 'chg-fenced', 'specs', 'demo', 'spec.md'); fs.writeFileSync( specPath, [ '# Delta Spec: demo', '', '## ADDED Requirements', '', '### Requirement: Validator Rejects Placeholders', 'Example fixture inside fenced block:', '```markdown', '### Requirement: Example Capability Behavior', '示例能力需求', '```', '', '#### Scenario [S1]: Rejects placeholder', '- **WHEN** validator scans prose', '- **THEN** ignores fenced code blocks', '' ].join('\\n'), 'utf8' ); expect(getChangeSummary(repo, 'chg-fenced').phase).toBe('execute'); fs.writeFileSync( specPath, '# Delta Spec: demo\\n\\n## ADDED Requirements\\n\\n### Requirement: Example Capability Behavior\\n', 'utf8' ); fs.writeFileSync( path.join(repo, 'specrule', 'changes', 'chg-fenced', '.red-receipt.json'), JSON.stringify({ version: 1, changeId: 'chg-fenced', quality: 'strong' }), 'utf8' ); expect(getChangeSummary(repo, 'chg-fenced').phase).not.toBe('propose'); })",
+          "assertionTokens": [
+            "expect(getChangeSummary(repo, 'chg-fenced').phase).toBe('execute')",
+            "expect(getChangeSummary(repo, 'chg-fenced').phase).not.toBe('propose')"
+          ],
+          "headerContext": "// @spec S2 it('[S2] masks fenced code blocks in hasPlaceholderSpec and never regresses a change with RED receipt back to propose', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S3] recognizes plural Gradle *Tests in inspectConfiguredJvmCommand and prunes foreign-extension legacy aliases during doctor --fix",
+          "normalizedBody": "it('[S3] recognizes plural Gradle *Tests in inspectConfiguredJvmCommand and prunes foreign-extension legacy aliases during doctor --fix', () => { const dry = inspectConfiguredJvmCommand('./gradlew :service-a:allTests -m'); expect(dry.isGradleTest).toBe(true); expect(dry.gradleDryRun).toBe(true); const quiet = inspectConfiguredJvmCommand('./gradlew :service-a:allTests -q'); expect(quiet.isGradleTest).toBe(true); expect(quiet.gradleQuiet).toBe(true); const ex1 = inspectConfiguredJvmCommand('./gradlew :service-a:allTests -x :service-a:allTests'); expect(ex1.isGradleTest).toBe(true); expect(ex1.gradleExcludedTest).toBe(true); const ex2 = inspectConfiguredJvmCommand('./gradlew :service-a:allTests --exclude-task=:service-a:allTests'); expect(ex2.isGradleTest).toBe(true); expect(ex2.gradleExcludedTest).toBe(true); const repo = makeTempRepo('rt3-s3'); const cfg = loadConfig(repo); const specDir = path.join(repo, 'specrule', 'specs', 'core-ts'); fs.mkdirSync(specDir, { recursive: true }); fs.writeFileSync( path.join(specDir, 'spec.md'), '# core-ts Specification\\n\\n## Requirements\\n\\n### Requirement: Live TS\\nUses `src/live.ts`.\\n', 'utf8' ); fs.writeFileSync( path.join(repo, 'specrule', 'spec-index.json'), JSON.stringify( { version: 1, updatedAt: new Date().toISOString(), capabilities: { 'core-ts': { capability: 'core-ts', specPath: 'specrule/specs/core-ts/spec.md', paths: ['src/live.ts'], dirPrefixes: [], aliases: ['src/old-dir/deleted.ts', 'src/FakeController.java', 'crates/fake/lib.rs'], invariants: [], keywords: [], contractTests: [], recentDecisions: [], updatedAt: new Date().toISOString() } } }, null, 2 ), 'utf8' ); repairSpecIndexSafely(repo, cfg); const repaired = JSON.parse( fs.readFileSync(path.join(repo, 'specrule', 'spec-index.json'), 'utf8') ); expect(repaired.capabilities['core-ts'].aliases).toContain('src/old-dir/deleted.ts'); expect(repaired.capabilities['core-ts'].aliases).not.toContain('src/FakeController.java'); expect(repaired.capabilities['core-ts'].aliases).not.toContain('crates/fake/lib.rs'); expect(inspectSpecIndexHealth(repo, cfg).status).toBe('ok'); })",
+          "assertionTokens": [
+            "expect(dry.isGradleTest).toBe(true)",
+            "expect(dry.gradleDryRun).toBe(true)",
+            "expect(quiet.isGradleTest).toBe(true)",
+            "expect(quiet.gradleQuiet).toBe(true)",
+            "expect(ex1.isGradleTest).toBe(true)",
+            "expect(ex1.gradleExcludedTest).toBe(true)",
+            "expect(ex2.isGradleTest).toBe(true)",
+            "expect(ex2.gradleExcludedTest).toBe(true)",
+            "expect(repaired.capabilities['core-ts'].aliases).toContain('src/old-dir/deleted.ts')",
+            "expect(repaired.capabilities['core-ts'].aliases).not.toContain('src/FakeController.java')",
+            "expect(repaired.capabilities['core-ts'].aliases).not.toContain('crates/fake/lib.rs')",
+            "expect(inspectSpecIndexHealth(repo, cfg).status).toBe('ok')"
+          ],
+          "headerContext": "// @spec S3 it('[S3] recognizes plural Gradle *Tests in inspectConfiguredJvmCommand and prunes foreign-extension legacy aliases during doctor --fix', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { inspectSpecIndexHealth, repairSpecIndexSafely } from '../src/commands/doctor-spec-index.js'",
+        "import { getChangeSummary } from '../src/core/change-manager/lifecycle.js'",
+        "import { loadConfig } from '../src/core/config.js'",
+        "import { inspectConfiguredJvmCommand } from '../src/core/probe-runner/jvm-cmd-inspect.js'",
+        "import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js'",
+        "import { isProductionSourcePath } from '../src/core/review-planner/risk-rules.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "computeReviewPlan",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "getChangeSummary",
+        "inspectConfiguredJvmCommand",
+        "inspectSpecIndexHealth",
+        "isProductionSourcePath",
+        "it",
+        "loadConfig",
+        "os",
+        "path",
+        "repairSpecIndexSafely"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { inspectSpecIndexHealth, repairSpecIndexSafely } from '../src/commands/doctor-spec-index.js' import { getChangeSummary } from '../src/core/change-manager/lifecycle.js' import { loadConfig } from '../src/core/config.js' import { inspectConfiguredJvmCommand } from '../src/core/probe-runner/jvm-cmd-inspect.js' import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js' import { isProductionSourcePath } from '../src/core/review-planner/risk-rules.js' const CLI_BIN = path.resolve(process.cwd(), 'bin', 'specrule.js') const tmpDirs: string[] = [] function makeTempRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-${prefix}-`)) tmpDirs.push(dir) const real = fs.realpathSync.native(dir) execFileSync('git', ['init'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'rt3@specrule.local'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'RT3 Test'], { cwd: real, stdio: 'ignore' }) fs.writeFileSync(path.join(real, 'package.json'), '{\"name\":\"rt3-repo\",\"version\":\"1.0.0\"}\\n', 'utf8') fs.mkdirSync(path.join(real, 'src'), { recursive: true }) fs.writeFileSync(path.join(real, 'src', 'live.ts'), 'export const live = 1;\\n', 'utf8') execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'init'], { cwd: real, stdio: 'ignore' }) execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'specrule init'], { cwd: real, stdio: 'ignore' }) return real } afterEach(() => { while (tmpDirs.length > 0) { const dir = tmpDirs.shift()! fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.14.0 Round 2 HOLD Closure: Probes Narrowing, Fenced Placeholder & Gradle Plural Guard', () => { <<SR_BLOCK:[S1] treats arbitrary files under src/.probes/ as production code while excluding reserved SpecRule probe artifacts>> <<SR_BLOCK:[S2] masks fenced code blocks in hasPlaceholderSpec and never regresses a change with RED receipt back to propose>> <<SR_BLOCK:[S3] recognizes plural Gradle *Tests in inspectConfiguredJvmCommand and prunes foreign-extension legacy aliases during doctor --fix>> })"
+    },
+    {
+      "relPath": "tests/v0140-rt-round3-probes-closure.test.ts",
+      "sha256": "9a9730184a865d47bf6e263258af1dd3de3481ec897a5aee44ea9eafdbd251b5",
+      "assertionCount": 19,
+      "blocks": [
+        {
+          "id": "[S1] treats unanchored or source-tree .probes files as production code while excluding canonical stray probe artifacts",
+          "normalizedBody": "it('[S1] treats unanchored or source-tree .probes files as production code while excluding canonical stray probe artifacts', () => { expect(isProductionSourcePath('src/.probes/__sr_probe_evil.ts')).toBe(true); expect(isProductionSourcePath('src/.probes/__sr_probe_evil.rs')).toBe(true); expect(isProductionSourcePath('crates/core/src/.probes/__sr_probe_evil.rs')).toBe(true); expect(isProductionSourcePath('src/.probes/.probe-anything.ts')).toBe(true); expect(isProductionSourcePath('src/.probes/SrProbeAuth.ts')).toBe(true); expect(isProductionSourcePath('src/.probes/receipt.json.ts')).toBe(true); expect(isProductionSourcePath('.probes/__sr_probe_evil.ts')).toBe(true); expect(isProductionSourcePath('.probes/.probe-anything.ts')).toBe(true); expect(isProductionSourcePath('.probes/receipt.json.ts')).toBe(true); expect(isProductionSourcePath('.probes/nested/__sr_probe_stray.rs')).toBe(true); expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true); expect(isProductionSourcePath('.probes/__sr_probe_stray.test.ts')).toBe(false); expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(true); expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false); const repo = makeTempRepo('rt4-s1'); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-probe-anchor', '--mode', 'full', '--no-tasks', '--capability', 'demo'], { cwd: repo, stdio: 'ignore' } ); fs.mkdirSync(path.join(repo, 'src', '.probes'), { recursive: true }); fs.writeFileSync( path.join(repo, 'src', '.probes', '__sr_probe_evil.ts'), 'export function run(x: string) { return eval(x); }\\n', 'utf8' ); const plan = computeReviewPlan(repo, 'chg-probe-anchor'); expect(plan.productionFiles).toContain('src/.probes/__sr_probe_evil.ts'); expect(plan.computedTier).toBe('strict'); })",
+          "assertionTokens": [
+            "expect(isProductionSourcePath('src/.probes/__sr_probe_evil.ts')).toBe(true)",
+            "expect(isProductionSourcePath('src/.probes/__sr_probe_evil.rs')).toBe(true)",
+            "expect(isProductionSourcePath('crates/core/src/.probes/__sr_probe_evil.rs')).toBe(true)",
+            "expect(isProductionSourcePath('src/.probes/.probe-anything.ts')).toBe(true)",
+            "expect(isProductionSourcePath('src/.probes/SrProbeAuth.ts')).toBe(true)",
+            "expect(isProductionSourcePath('src/.probes/receipt.json.ts')).toBe(true)",
+            "expect(isProductionSourcePath('.probes/__sr_probe_evil.ts')).toBe(true)",
+            "expect(isProductionSourcePath('.probes/.probe-anything.ts')).toBe(true)",
+            "expect(isProductionSourcePath('.probes/receipt.json.ts')).toBe(true)",
+            "expect(isProductionSourcePath('.probes/nested/__sr_probe_stray.rs')).toBe(true)",
+            "expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true)",
+            "expect(isProductionSourcePath('.probes/__sr_probe_stray.test.ts')).toBe(false)",
+            "expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(true)",
+            "expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false)",
+            "expect(plan.productionFiles).toContain('src/.probes/__sr_probe_evil.ts')",
+            "expect(plan.computedTier).toBe('strict')"
+          ],
+          "headerContext": "// @spec S1 it('[S1] treats unanchored or source-tree .probes files as production code while excluding canonical stray probe artifacts', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] strips Win32 extended-length prefixes and catches mismatched backslash-rooted/UNC .csproj targets",
+          "normalizedBody": "it('[S2] strips Win32 extended-length prefixes and catches mismatched backslash-rooted/UNC .csproj targets', () => { expect(() => assertProbeDirMatchesConfiguredCommand( 'dotnet test \\\\\\\\server\\\\share\\\\Other.Tests\\\\Other.Tests.csproj', 'Core.Tests', '.cs', 'C:\\\\repo' ) ).toThrow(/PROBE_INVALID/); expect(() => assertProbeDirMatchesConfiguredCommand( 'dotnet test \\\\\\\\?\\\\C:\\\\repo\\\\Other.Tests\\\\Other.Tests.csproj', 'Core.Tests', '.cs', 'C:\\\\repo' ) ).toThrow(/PROBE_INVALID/); expect(() => assertProbeDirMatchesConfiguredCommand( 'dotnet test \\\\\\\\?\\\\C:\\\\repo\\\\Core.Tests\\\\Core.Tests.csproj', 'Core.Tests', '.cs', 'C:\\\\repo' ) ).not.toThrow(); })",
+          "assertionTokens": [
+            "expect(() => assertProbeDirMatchesConfiguredCommand( 'dotnet test \\\\\\\\server\\\\share\\\\Other.Tests\\\\Other.Tests.csproj', 'Core.Tests', '.cs', 'C:\\\\repo' ) ).toThrow(/PROBE_INVALID/)",
+            "expect(() => assertProbeDirMatchesConfiguredCommand( 'dotnet test \\\\\\\\?\\\\C:\\\\repo\\\\Other.Tests\\\\Other.Tests.csproj', 'Core.Tests', '.cs', 'C:\\\\repo' ) ).toThrow(/PROBE_INVALID/)",
+            "expect(() => assertProbeDirMatchesConfiguredCommand( 'dotnet test \\\\\\\\?\\\\C:\\\\repo\\\\Core.Tests\\\\Core.Tests.csproj', 'Core.Tests', '.cs', 'C:\\\\repo' ) ).not.toThrow()"
+          ],
+          "headerContext": "// @spec S2 it('[S2] strips Win32 extended-length prefixes and catches mismatched backslash-rooted/UNC .csproj targets', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { assertProbeDirMatchesConfiguredCommand } from '../src/core/probe-runner/module-mismatch.js'",
+        "import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js'",
+        "import { isProductionSourcePath } from '../src/core/review-planner/risk-rules.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "assertProbeDirMatchesConfiguredCommand",
+        "computeReviewPlan",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "isProductionSourcePath",
+        "it",
+        "os",
+        "path"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { assertProbeDirMatchesConfiguredCommand } from '../src/core/probe-runner/module-mismatch.js' import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js' import { isProductionSourcePath } from '../src/core/review-planner/risk-rules.js' const CLI_BIN = path.resolve(process.cwd(), 'bin', 'specrule.js') const tmpDirs: string[] = [] function makeTempRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-${prefix}-`)) tmpDirs.push(dir) const real = fs.realpathSync.native(dir) execFileSync('git', ['init'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'rt4@specrule.local'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'RT4 Test'], { cwd: real, stdio: 'ignore' }) fs.writeFileSync(path.join(real, 'package.json'), '{\"name\":\"rt4-repo\",\"version\":\"1.0.0\"}\\n', 'utf8') fs.mkdirSync(path.join(real, 'src'), { recursive: true }) fs.writeFileSync(path.join(real, 'src', 'live.ts'), 'export const live = 1;\\n', 'utf8') execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'init'], { cwd: real, stdio: 'ignore' }) execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'specrule init'], { cwd: real, stdio: 'ignore' }) return real } afterEach(() => { while (tmpDirs.length > 0) { const dir = tmpDirs.shift()! fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.14.0 Round 3 Closure: Strict Anchored Stray Probe Filter & Win32 Path Normalization', () => { <<SR_BLOCK:[S1] treats unanchored or source-tree .probes files as production code while excluding canonical stray probe artifacts>> <<SR_BLOCK:[S2] strips Win32 extended-length prefixes and catches mismatched backslash-rooted/UNC .csproj targets>> })"
+    },
+    {
+      "relPath": "tests/v0140-rt-round4-zero-probes-bypass.test.ts",
+      "sha256": "21526a8408fc07e518aee9dc9d61d66a117901153f2ef87c9544a788cc112443",
+      "assertionCount": 13,
+      "blocks": [
+        {
+          "id": "[S1] audits stray root/app/package .probes non-test source files under STRICT plan and specrule-forbid while keeping specrule/changes/<id>/.probes excluded",
+          "normalizedBody": "it('[S1] audits stray root/app/package .probes non-test source files under STRICT plan and specrule-forbid while keeping specrule/changes/<id>/.probes excluded', () => { expect(isProductionSourcePath('.probes/__sr_probe_evil.rs')).toBe(true); expect(isProductionSourcePath('app/.probes/__sr_probe_evil.py')).toBe(true); expect(isProductionSourcePath('packages/app/.probes/__sr_probe_evil.rs')).toBe(true); expect(isProductionSourcePath('pkg/.probes/__sr_probe_evil.go')).toBe(true); expect(isProductionSourcePath('src/.probes/__sr_probe_evil.ts')).toBe(true); expect(isProductionSourcePath('specrule/changes/chg-1/.probes/__sr_probe_adversarial.rs')).toBe(false); expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false); const repo = makeTempRepo('rt5-s1'); fs.mkdirSync(path.join(repo, 'specrule', 'specs', 'sec'), { recursive: true }); fs.writeFileSync( path.join(repo, 'specrule', 'specs', 'sec', 'spec.md'), [ '# sec Specification', '', '## Requirements', '', '### Requirement: No raw shell command', 'Forbid Command::new outside audited wrappers.', '', '### Invariant: Zero raw shell execution', '<!-- specrule-forbid: /Command::new\\\\s*\\\\(/ | Disallow raw Command::new -->', '' ].join('\\n'), 'utf8' ); execFileSync( process.execPath, [CLI_BIN, 'new', 'chg-zero-bypass', '--mode', 'full', '--no-tasks', '--capability', 'sec'], { cwd: repo, stdio: 'ignore' } ); fs.mkdirSync(path.join(repo, '.probes'), { recursive: true }); fs.writeFileSync( path.join(repo, '.probes', '__sr_probe_evil.rs'), 'pub fn run() { std::process::Command::new(\"sh\").spawn().unwrap(); }\\n', 'utf8' ); fs.mkdirSync(path.join(repo, 'app', '.probes'), { recursive: true }); fs.writeFileSync( path.join(repo, 'app', '.probes', '__sr_probe_evil.py'), 'import subprocess\\ndef run(x): return eval(x)\\n', 'utf8' ); const plan = computeReviewPlan(repo, 'chg-zero-bypass'); expect(plan.productionFiles).toContain('.probes/__sr_probe_evil.rs'); expect(plan.productionFiles).toContain('app/.probes/__sr_probe_evil.py'); expect(plan.computedTier).toBe('strict'); const guard = checkForbidGuardrails(repo, plan.productionFiles, { changeId: 'chg-zero-bypass' }); expect(guard.ok).toBe(false); expect(guard.violations.some((v) => v.file === '.probes/__sr_probe_evil.rs')).toBe(true); })",
+          "assertionTokens": [
+            "expect(isProductionSourcePath('.probes/__sr_probe_evil.rs')).toBe(true)",
+            "expect(isProductionSourcePath('app/.probes/__sr_probe_evil.py')).toBe(true)",
+            "expect(isProductionSourcePath('packages/app/.probes/__sr_probe_evil.rs')).toBe(true)",
+            "expect(isProductionSourcePath('pkg/.probes/__sr_probe_evil.go')).toBe(true)",
+            "expect(isProductionSourcePath('src/.probes/__sr_probe_evil.ts')).toBe(true)",
+            "expect(isProductionSourcePath('specrule/changes/chg-1/.probes/__sr_probe_adversarial.rs')).toBe(false)",
+            "expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false)",
+            "expect(plan.productionFiles).toContain('.probes/__sr_probe_evil.rs')",
+            "expect(plan.productionFiles).toContain('app/.probes/__sr_probe_evil.py')",
+            "expect(plan.computedTier).toBe('strict')",
+            "expect(guard.ok).toBe(false)",
+            "expect(guard.violations.some((v) => v.file === '.probes/__sr_probe_evil.rs')).toBe(true)"
+          ],
+          "headerContext": "// @spec S1 it('[S1] audits stray root/app/package .probes non-test source files under STRICT plan and specrule-forbid while keeping specrule/changes/<id>/.probes excluded', () => {",
+          "blockKind": "js"
+        },
+        {
+          "id": "[S2] preserves doctor stray-root .probes warning even while stray .probes files stay audited as production code",
+          "normalizedBody": "it('[S2] preserves doctor stray-root .probes warning even while stray .probes files stay audited as production code', () => { const repo = makeTempRepo('rt5-s2'); fs.mkdirSync(path.join(repo, '.probes'), { recursive: true }); fs.writeFileSync(path.join(repo, '.probes', '__sr_probe_stray.rs'), '#[test] fn a() {}\\n', 'utf8'); const doc = JSON.parse( execFileSync(process.execPath, [CLI_BIN, 'doctor', '--json'], { cwd: repo, encoding: 'utf8' }) ) as { checks: Array<{ name: string; status: string; detail: string }> }; const stray = doc.checks.find((c) => /\\.probes|stray probe/i.test(`${c.name} ${c.detail}`)); expect(stray?.status).toBe('warn'); })",
+          "assertionTokens": [
+            "expect(stray?.status).toBe('warn')"
+          ],
+          "headerContext": "// @spec S2 it('[S2] preserves doctor stray-root .probes warning even while stray .probes files stay audited as production code', () => {",
+          "blockKind": "js"
+        }
+      ],
+      "importStatements": [
+        "import { execFileSync } from 'node:child_process'",
+        "import fs from 'node:fs'",
+        "import os from 'node:os'",
+        "import path from 'node:path'",
+        "import { afterEach, describe, expect, it } from 'vitest'",
+        "import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js'",
+        "import { isProductionSourcePath } from '../src/core/review-planner/risk-rules.js'",
+        "import { checkForbidGuardrails } from '../src/core/spec-guardrails.js'"
+      ],
+      "importedIdentifiers": [
+        "afterEach",
+        "checkForbidGuardrails",
+        "computeReviewPlan",
+        "describe",
+        "execFileSync",
+        "expect",
+        "fs",
+        "isProductionSourcePath",
+        "it",
+        "os",
+        "path"
+      ],
+      "outsideSkeleton": "import { execFileSync } from 'node:child_process' import fs from 'node:fs' import os from 'node:os' import path from 'node:path' import { afterEach, describe, expect, it } from 'vitest' import { computeReviewPlan } from '../src/core/review-planner/plan-engine.js' import { isProductionSourcePath } from '../src/core/review-planner/risk-rules.js' import { checkForbidGuardrails } from '../src/core/spec-guardrails.js' const CLI_BIN = path.resolve(process.cwd(), 'bin', 'specrule.js') const tmpDirs: string[] = [] function makeTempRepo(prefix: string): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `specrule-${prefix}-`)) tmpDirs.push(dir) const real = fs.realpathSync.native(dir) execFileSync('git', ['init'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.email', 'rt5@specrule.local'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['config', 'user.name', 'RT5 Test'], { cwd: real, stdio: 'ignore' }) fs.writeFileSync(path.join(real, 'package.json'), '{\"name\":\"rt5-repo\",\"version\":\"1.0.0\"}\\n', 'utf8') fs.mkdirSync(path.join(real, 'src'), { recursive: true }) fs.writeFileSync(path.join(real, 'src', 'live.ts'), 'export const live = 1;\\n', 'utf8') execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'init'], { cwd: real, stdio: 'ignore' }) execFileSync(process.execPath, [CLI_BIN, 'init', '--yes', '--tools', 'universal'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['add', '.'], { cwd: real, stdio: 'ignore' }) execFileSync('git', ['commit', '-m', 'specrule init'], { cwd: real, stdio: 'ignore' }) return real } afterEach(() => { while (tmpDirs.length > 0) { const dir = tmpDirs.shift()! fs.rmSync(dir, { recursive: true, force: true }) } }) describe('v0.14.0 Round 4 Final Closure: Zero Stray .probes Production Exemption', () => { <<SR_BLOCK:[S1] audits stray root/app/package .probes non-test source files under STRICT plan and specrule-forbid while keeping specrule/changes/<id>/.probes excluded>> <<SR_BLOCK:[S2] preserves doctor stray-root .probes warning even while stray .probes files stay audited as production code>> })"
+    }
+  ]
+}

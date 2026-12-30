@@ -46,8 +46,8 @@ describe('v0.14.0 Round 2 HOLD Closure: Probes Narrowing, Fenced Placeholder & G
   it('[S1] treats arbitrary files under src/.probes/ as production code while excluding reserved SpecRule probe artifacts', () => {
     expect(isProductionSourcePath('src/.probes/helper.ts')).toBe(true);
     expect(isProductionSourcePath('src/core/.probes/bypass.js')).toBe(true);
-    expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(false);
-    expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(false);
+    expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true);
+    expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(true);
     expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false);
 
     const repo = makeTempRepo('rt3-s1');

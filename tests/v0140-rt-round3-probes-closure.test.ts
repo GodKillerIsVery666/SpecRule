@@ -53,12 +53,10 @@ describe('v0.14.0 Round 3 Closure: Strict Anchored Stray Probe Filter & Win32 Pa
     expect(isProductionSourcePath('.probes/receipt.json.ts')).toBe(true);
     expect(isProductionSourcePath('.probes/nested/__sr_probe_stray.rs')).toBe(true);
 
-    // Canonical stray probe artifacts outside source roots remain non-production
-    expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(false);
+    // Stray non-test files outside specrule/ stay audited; only specrule/changes/<id>/.probes/* and .test.* are excluded
+    expect(isProductionSourcePath('.probes/__sr_probe_stray.rs')).toBe(true);
     expect(isProductionSourcePath('.probes/__sr_probe_stray.test.ts')).toBe(false);
-    expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(false);
-    expect(isProductionSourcePath('.probes/receipt.json')).toBe(false);
-    expect(isProductionSourcePath('.probes/.vitest.probe.config.mjs')).toBe(false);
+    expect(isProductionSourcePath('packages/app/.probes/__sr_probe_stray.rs')).toBe(true);
     expect(isProductionSourcePath('specrule/changes/chg-1/.probes/anything.ts')).toBe(false);
 
     // End-to-end STRICT escalation on src/.probes/__sr_probe_evil.ts

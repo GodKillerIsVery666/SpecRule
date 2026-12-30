@@ -7,7 +7,6 @@ import {
   stripCommentsPreservingLiterals,
   stripCommentsPreservingLiteralsChecked
 } from '../lexer.js';
-import { PROBE_FILE_REGEX, PROBE_RECEIPT_FILE } from '../probe-runner/types.js';
 
 /**
  * Strips pure code comments before risk-pattern matching while preserving all string,
@@ -450,26 +449,9 @@ export function isStylesheetAssetPath(relPosixPath: string): boolean {
   return /\.(?:css|scss|sass|less)$/i.test(relPosixPath.replace(/\\/g, '/'));
 }
 
-const STRAY_PROBE_FORBIDDEN_SOURCE_ROOTS = new Set(['src', 'lib', 'libs', 'cmd', 'internal']);
-
-function isStrayReservedProbeArtifactPath(clean: string): boolean {
-  const segs = clean.split('/');
-  if (segs.length < 2) return false;
-  if (segs[segs.length - 2]!.toLowerCase() !== '.probes') return false;
-  const parentSegs = segs.slice(0, -2);
-  if (parentSegs.some((s) => STRAY_PROBE_FORBIDDEN_SOURCE_ROOTS.has(s.toLowerCase()))) return false;
-  const fileName = segs[segs.length - 1]!;
-  return (
-    PROBE_FILE_REGEX.test(fileName) ||
-    fileName.toLowerCase() === PROBE_RECEIPT_FILE ||
-    fileName.toLowerCase() === '.vitest.probe.config.mjs'
-  );
-}
-
 export function isProductionSourcePath(relPosixPath: string): boolean {
   const clean = relPosixPath.replace(/\\/g, '/').replace(/^\.\//, '');
   if (!clean) return false;
-  if (isStrayReservedProbeArtifactPath(clean)) return false;
   return !NON_PRODUCTION_PATTERNS.some((re) => re.test(clean));
 }
 
