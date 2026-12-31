@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-31T02:45:48.494Z",
+  "updatedAt": "2026-12-31T02:51:54.248Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -495,6 +495,7 @@
         "src/commands/finish/helpers.ts",
         "src/commands/finish/orchestrator.ts",
         "src/commands/finish/strict-and-archive.ts",
+        "src/commands/handoff.ts",
         "src/commands/init.ts",
         "src/commands/list.ts",
         "src/commands/mcp.ts",
@@ -655,7 +656,8 @@
         "`parseEvidenceStatus` 必须始终先屏蔽围栏代码块再解析验证头与结果，严禁测试输出通过 stdout 伪造 `Verification Run` 或 `PASS`。",
         "`## REMOVED Invariants` 严禁删除任何包含 `specrule-forbid`/`specrule-require` 机械护栏的不变量块，且必须精确匹配、附带审计理由并强制升级 `strict` 审查。",
         "`specrule/local-rules.md` 与 `specrule/project.md` 的工作约定读取必须始终拒绝软链/仓外逃逸、屏蔽围栏代码块与 HTML 注释、并限制输出体积；修改 `specrule/local-rules.md` 绝不得污染代码指纹 `computeWorkspaceFingerprint`。",
-        "未配置任何非占位工作约定的默认初始化仓库必须保持零额外噪音输出（向后 100% 兼容既有契约）。"
+        "未配置任何非占位工作约定的默认初始化仓库必须保持零额外噪音输出（向后 100% 兼容既有契约）。",
+        "`specrule handoff --plain` 与 `--json` 互斥时必须先于任何 `--out`/`--temp` 落盘前 fail-closed 中止，且 `FORBIDDEN_HANDOFF_OUT_RE` 必须覆盖 `.agents/plugins/specrule/` 下全部插件清单、钩子与规则文件。"
       ],
       "keywords": [
         "actionable",
@@ -665,6 +667,7 @@
         "alias",
         "aligned",
         "anti",
+        "antigravity",
         "artifacts",
         "attribute",
         "audited",
@@ -682,7 +685,6 @@
         "command",
         "compaction",
         "context",
-        "continuity",
         "engine",
         "src/core/change-manager/lifecycle.ts",
         "src/core/delta-merger.ts",
@@ -718,6 +720,11 @@
         {
           "file": "tests/v0125-crucible-hardening.test.ts",
           "baselineTestCount": 9,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-handoff-plain-and-ux.test.ts",
+          "baselineTestCount": 2,
           "counterVersion": 2
         },
         {
@@ -793,6 +800,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-handoff-plain-and-ux",
+          "summary": "V0140 Handoff Plain And Ux",
+          "updatedAt": "2026-12-31T02:51:54.248Z"
+        },
+        {
           "changeId": "v0140-working-agreements-compaction-survival",
           "summary": "Working Agreements Compaction Survival (local-rules.md & project.md)",
           "updatedAt": "2026-12-30T15:12:59.224Z"
@@ -801,14 +813,9 @@
           "changeId": "v0140-p6-security-and-invariant-lifecycle",
           "summary": "v0.14.0 P6 Wave 1: Evidence Fence Guard, Trailing Skip Scan, Audited REMOVED Invariants & Symlink/HEAD Fail-Closed",
           "updatedAt": "2026-12-30T11:19:54.928Z"
-        },
-        {
-          "changeId": "v0140-rt-round4-zero-probes-bypass",
-          "summary": "v0.14.0 Round 4 Final Closure: Eliminate Stray .probes Production Exemption",
-          "updatedAt": "2026-12-30T08:40:32.097Z"
         }
       ],
-      "updatedAt": "2026-12-30T15:12:59.224Z"
+      "updatedAt": "2026-12-31T02:51:54.248Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

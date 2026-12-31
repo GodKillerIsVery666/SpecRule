@@ -453,6 +453,7 @@ export function createProgram(): Command {
     .description('Generate a strictly read-only session handoff summary (stdout, --json, or --temp outside repo)')
     .option('--temp', 'Write handoff markdown to the OS temporary directory (zero repo pollution)')
     .option('--out <file>', 'Write handoff markdown to an explicit non-protected file path')
+    .option('--plain', 'Output plain Markdown text (default; mutually exclusive with --json)')
     .option('--json', 'Output machine-readable JSON')
     .option('-l, --lang <locale>', 'CLI output language override')
     .action(async (changeId, opts) => {

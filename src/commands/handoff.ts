@@ -11,6 +11,7 @@ import { resolveLanguage } from '../i18n/index.js';
 export interface HandoffCommandOptions {
   temp?: boolean;
   out?: string;
+  plain?: boolean;
   json?: boolean;
   lang?: string;
   cwd?: string;
@@ -20,6 +21,15 @@ export function runHandoffCommand(
   changeId?: string,
   options: HandoffCommandOptions = {}
 ): void {
+  if (options.plain && options.json) {
+    console.error(
+      ansi.red(
+        '✖ [HANDOFF_CONFLICTING_FLAGS] Cannot combine --plain and --json on `specrule handoff`.'
+      )
+    );
+    process.exitCode = 1;
+    return;
+  }
   const projectRoot = resolveCommandProjectRoot(options.cwd);
   const config = loadConfig(projectRoot);
   const lang = resolveLanguage(config.language, options.lang);
@@ -38,13 +48,10 @@ export function runHandoffCommand(
       console.log(JSON.stringify({ ...summary, savedPath }, null, 2));
       return;
     }
-    console.log(
-      `${ansi.green(
-        isZh
-          ? '✔ 已写入只读交接摘要（零仓库污染）'
-          : '✔ Saved handoff summary'
-      )}: ${savedPath}`
-    );
+    const savedLabel = isZh
+      ? '✔ 已写入只读交接摘要（零仓库污染）'
+      : '✔ Saved handoff summary';
+    console.log(`${options.plain ? savedLabel : ansi.green(savedLabel)}: ${savedPath}`);
     return;
   }
 

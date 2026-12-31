@@ -44,7 +44,7 @@ export interface HandoffSummary {
 }
 
 const FORBIDDEN_HANDOFF_OUT_RE =
-  /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|spec-index\.json$|local-rules\.md$|project\.md$|specs(?:\/|$)|changes(?:\/|$))|\.claude\/(?:hooks(?:\/|$)|commands(?:\/|$)|settings(?:\.local)?\.json$)|\.agents\/plugins\/specrule\/(?:hooks|rules)(?:\/|$)|\.husky(?:\/|$)|\.github\/workflows(?:\/|$)|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
+  /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|spec-index\.json$|local-rules\.md$|project\.md$|specs(?:\/|$)|changes(?:\/|$))|\.claude\/(?:hooks(?:\/|$)|commands(?:\/|$)|settings(?:\.local)?\.json$)|\.agents\/plugins\/specrule\/(?:hooks(?:\/|$)|rules(?:\/|$)|plugin\.json$|hooks\.json$)|\.husky(?:\/|$)|\.github\/workflows(?:\/|$)|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
 
 const ANSI_AND_CTRL_RE =
   /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
