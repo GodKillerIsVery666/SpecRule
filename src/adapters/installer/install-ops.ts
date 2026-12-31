@@ -27,6 +27,7 @@ import {
   getCommandFileName,
   installAntigravityPluginSupport,
   installClaudeHookSupport,
+  planManagedHookDryRun,
   syncSkillsToDirectory,
   writeCommandsForTool
 } from './sync-helpers.js';
@@ -208,6 +209,12 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           projectRoot,
           path.join(projectRoot, '.claude', localOnly ? 'settings.local.json' : 'settings.json')
         );
+        planManagedHookDryRun(projectRoot, config, 'claude', localOnly, {
+          createdFiles,
+          updatedFiles,
+          unchangedFiles,
+          prunedPaths
+        });
       } else if (tool.pluginStyle === 'antigravity') {
         assertSafeInstallPath(
           projectRoot,
@@ -217,6 +224,12 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
           projectRoot,
           path.join(projectRoot, '.agents', 'plugins', 'specrule', 'rules')
         );
+        planManagedHookDryRun(projectRoot, config, 'antigravity', localOnly, {
+          createdFiles,
+          updatedFiles,
+          unchangedFiles,
+          prunedPaths
+        });
       }
       continue;
     }
@@ -320,11 +333,6 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     }
   }
 
-  if (!dryRun) {
-    const manifestPath = writeProtocolManifest(projectRoot, config, nextBaselineHashes);
-    writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
-  }
-
   if (dryRun) {
     resolveGitInfoExcludePath(projectRoot);
     if (!localOnly && gitignoreAdapters) {
@@ -398,6 +406,10 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
       }
     }
   }
+
+  options.onBeforeWriteProtocol?.();
+  const manifestPath = writeProtocolManifest(projectRoot, config, nextBaselineHashes);
+  writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
 
   return {
     syncedSkillDirs,

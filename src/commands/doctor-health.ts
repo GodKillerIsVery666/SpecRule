@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SkillDocument } from '../types.js';
+import type { SkillDocument, SpecRuleConfig } from '../types.js';
 import { isGitTrackedFile } from '../adapters/installer.js';
+import { renderRuleFileContent } from '../adapters/installer/fs-guards.js';
 import { getBundledHooksDir, toPosixPath } from '../core/paths.js';
 
 export interface SkillDirHealth {
@@ -226,6 +227,146 @@ export function inspectClaudeHooksAndSettings(
         }
       } catch {
         issues.push(`${settingsRel} (invalid JSON)`);
+      }
+    }
+  }
+
+  return issues;
+}
+
+function antigravityHookListContains(list: unknown, marker: string): boolean {
+  if (!Array.isArray(list)) return false;
+  return list.some((entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const obj = entry as Record<string, unknown>;
+    if (typeof obj.command === 'string' && obj.command.includes(marker)) return true;
+    const inner = obj.hooks;
+    if (!Array.isArray(inner)) return false;
+    return inner.some(
+      (h) =>
+        typeof h === 'object' &&
+        h !== null &&
+        typeof (h as Record<string, unknown>).command === 'string' &&
+        ((h as Record<string, unknown>).command as string).includes(marker)
+    );
+  });
+}
+
+export function inspectAntigravityPluginAndHooks(
+  projectRoot: string,
+  config: SpecRuleConfig,
+  localOnly: boolean
+): string[] {
+  const issues: string[] = [];
+  const bundledHooksDir = getBundledHooksDir();
+  const enableGuard = config.workflow.guardMode !== 'off';
+
+  const requiredHooks: Array<{ rel: string; src: string }> = [
+    {
+      rel: '.agents/plugins/specrule/hooks/session-start.mjs',
+      src: path.join(bundledHooksDir, 'session-start.mjs')
+    }
+  ];
+  if (enableGuard) {
+    requiredHooks.push({
+      rel: '.agents/plugins/specrule/hooks/pre-tool-guard.mjs',
+      src: path.join(bundledHooksDir, 'pre-tool-guard.mjs')
+    });
+  }
+
+  for (const hp of requiredHooks) {
+    if (localOnly && isGitTrackedFile(projectRoot, hp.rel)) continue;
+    const absHook = path.join(projectRoot, ...hp.rel.split('/'));
+    if (!fs.existsSync(absHook)) {
+      issues.push(`${hp.rel} (missing)`);
+    } else if (fs.existsSync(hp.src)) {
+      try {
+        const actualHash = sha256Normalized(fs.readFileSync(absHook, 'utf8'));
+        const expectedHash = sha256Normalized(fs.readFileSync(hp.src, 'utf8'));
+        if (actualHash !== expectedHash) {
+          issues.push(`${hp.rel} (drifted)`);
+        }
+      } catch {
+        issues.push(`${hp.rel} (unreadable)`);
+      }
+    }
+  }
+
+  if (!enableGuard) {
+    const guardRel = '.agents/plugins/specrule/hooks/pre-tool-guard.mjs';
+    if (!(localOnly && isGitTrackedFile(projectRoot, guardRel))) {
+      const absGuard = path.join(projectRoot, ...guardRel.split('/'));
+      if (fs.existsSync(absGuard)) {
+        issues.push(`${guardRel} (residual while guardMode=off)`);
+      }
+    }
+  }
+
+  const pluginJsonRel = '.agents/plugins/specrule/plugin.json';
+  if (!(localOnly && isGitTrackedFile(projectRoot, pluginJsonRel))) {
+    const pluginJsonPath = path.join(projectRoot, ...pluginJsonRel.split('/'));
+    if (!fs.existsSync(pluginJsonPath)) {
+      issues.push(`${pluginJsonRel} (missing)`);
+    } else {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(pluginJsonPath, 'utf8')) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.name !== 'specrule') {
+          issues.push(`${pluginJsonRel} (invalid manifest)`);
+        }
+      } catch {
+        issues.push(`${pluginJsonRel} (invalid JSON)`);
+      }
+    }
+  }
+
+  const hooksJsonRel = '.agents/plugins/specrule/hooks.json';
+  if (!(localOnly && isGitTrackedFile(projectRoot, hooksJsonRel))) {
+    const hooksJsonPath = path.join(projectRoot, ...hooksJsonRel.split('/'));
+    if (!fs.existsSync(hooksJsonPath)) {
+      issues.push(`${hooksJsonRel} (missing)`);
+    } else {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(hooksJsonPath, 'utf8')) as Record<string, unknown>;
+        const boot =
+          parsed &&
+          typeof parsed === 'object' &&
+          !Array.isArray(parsed) &&
+          typeof parsed['specrule-bootstrap'] === 'object' &&
+          parsed['specrule-bootstrap'] !== null &&
+          !Array.isArray(parsed['specrule-bootstrap'])
+            ? (parsed['specrule-bootstrap'] as Record<string, unknown>)
+            : null;
+        if (!boot || !antigravityHookListContains(boot.SessionStart, 'session-start.mjs')) {
+          issues.push(`${hooksJsonRel} (missing SessionStart hook)`);
+        }
+        const hasGuardReg = Boolean(
+          boot && antigravityHookListContains(boot.PreToolUse, 'pre-tool-guard.mjs')
+        );
+        if (enableGuard && !hasGuardReg) {
+          issues.push(`${hooksJsonRel} (missing PreToolUse hook)`);
+        } else if (!enableGuard && hasGuardReg) {
+          issues.push(`${hooksJsonRel} (residual PreToolUse hook while guardMode=off)`);
+        }
+      } catch {
+        issues.push(`${hooksJsonRel} (invalid JSON)`);
+      }
+    }
+  }
+
+  const ruleRel = '.agents/plugins/specrule/rules/AGENTS.md';
+  if (!(localOnly && isGitTrackedFile(projectRoot, ruleRel))) {
+    const rulePath = path.join(projectRoot, ...ruleRel.split('/'));
+    if (!fs.existsSync(rulePath)) {
+      issues.push(`${ruleRel} (missing)`);
+    } else {
+      try {
+        const actualHash = sha256Normalized(fs.readFileSync(rulePath, 'utf8'));
+        const expectedHash = sha256Normalized(renderRuleFileContent(config, 'markdown'));
+        if (actualHash !== expectedHash) {
+          issues.push(`${ruleRel} (drifted)`);
+        }
+      } catch {
+        issues.push(`${ruleRel} (unreadable)`);
       }
     }
   }

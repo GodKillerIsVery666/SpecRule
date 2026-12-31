@@ -223,6 +223,8 @@ export function runDoctorAutoFix(
         if (tool.pluginStyle === 'antigravity') {
           addWithParents('.agents/plugins/specrule/hooks');
           addWithParents('.agents/plugins/specrule/rules');
+          addWithParents('.agents/plugins/specrule/plugin.json');
+          addWithParents('.agents/plugins/specrule/hooks.json');
         }
       }
       const symlinkedManaged = Array.from(candidateManagedPaths).find((rel) =>

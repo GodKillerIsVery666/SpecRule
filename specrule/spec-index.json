@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-30T15:12:59.224Z",
+  "updatedAt": "2026-12-31T01:56:06.160Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -1478,6 +1478,8 @@
         "src/adapters/registry.ts",
         "src/cli.ts",
         "src/commands/context.ts",
+        "src/commands/doctor-fix.ts",
+        "src/commands/doctor-health.ts",
         "src/commands/doctor.ts",
         "src/commands/finish.ts",
         "src/commands/git-guard.ts",
@@ -1532,7 +1534,8 @@
         "诚实成熟度红线（仅凭真机 Level-2 证据晋升）",
         "Release 3-OS 验证门禁不可削弱",
         "向后兼容 init/doctor --fix 强修复且 update 零静默覆写用户资产",
-        "No Unverified Adapter Promotion & Fail-Closed Sandbox Integrity"
+        "No Unverified Adapter Promotion & Fail-Closed Sandbox Integrity",
+        "`specrule update` 在任何路径安全校验失败时严禁改动 `specrule/config.yaml`，成功时必须保证 `protocol.json` 仅写入一次且不早于 `config.yaml`；`doctor` 与 `update --dry-run` 对 Claude 与 Antigravity 托管钩子漂移检测保持一致且严格零写入。"
       ],
       "keywords": [
         "active",
@@ -1542,6 +1545,7 @@
         "agnostic",
         "anchoring",
         "anti",
+        "antigravity",
         "automated",
         "blocks",
         "canonical",
@@ -1577,7 +1581,6 @@
         "instruction",
         "language",
         "level",
-        "local",
         "src/adapters/registry.ts",
         "src/cli.ts",
         "tool"
@@ -1674,6 +1677,11 @@
           "counterVersion": 2
         },
         {
+          "file": "tests/v0140-update-doctor-hook-sync.test.ts",
+          "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
           "file": "tests/v056-local-mode.test.ts",
           "baselineTestCount": 6,
           "counterVersion": 1
@@ -1716,6 +1724,11 @@
       ],
       "recentDecisions": [
         {
+          "changeId": "v0140-update-doctor-hook-sync",
+          "summary": "V0140 Update Doctor Hook Sync",
+          "updatedAt": "2026-12-31T01:56:06.160Z"
+        },
+        {
           "changeId": "v0121-copilot-verified-and-harness-crlf",
           "summary": "V0121 Copilot Verified And Harness Crlf",
           "updatedAt": "2026-12-24T05:26:46.079Z"
@@ -1724,14 +1737,9 @@
           "changeId": "v0114-safe-update-npm-readme",
           "summary": "V0114 Safe Update Npm Readme",
           "updatedAt": "2026-12-24T02:05:29.554Z"
-        },
-        {
-          "changeId": "v0111-docs-lock-and-release-wait",
-          "summary": "V0111 Docs Lock And Release Wait",
-          "updatedAt": "2026-12-23T13:53:03.576Z"
         }
       ],
-      "updatedAt": "2026-12-24T05:26:46.079Z"
+      "updatedAt": "2026-12-31T01:56:06.160Z"
     },
     "worktree-git": {
       "capability": "worktree-git",

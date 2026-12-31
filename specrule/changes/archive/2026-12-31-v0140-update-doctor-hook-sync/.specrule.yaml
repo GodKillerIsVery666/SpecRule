@@ -1,0 +1,30 @@
+id: v0140-update-doctor-hook-sync
+title: V0140 Update Doctor Hook Sync
+mode: full
+phase: archive
+createdAt: 2026-12-31T01:44:59.918Z
+updatedAt: 2026-12-31T01:56:06.155Z
+baseSha: cc660a7f33c4ad55247b48780a627738657cebb0
+baseTree: c193a2f5316d824562c3eb2c4943ada9a4ebe169
+verifiedAt: 2026-12-31T01:55:55.616Z
+verifiedFingerprint: 529ab93c0026e940
+verifiedArtifactsFingerprint: 08d8f1a677063f44
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-31T01:46:11.597Z
+  prodFingerprintAtRed: 0f29352089f25a8a
+  testFiles:
+    - tests/v0140-update-doctor-hook-sync.test.ts
+  failedCount: 3
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: 529ab93c0026e940
+  artifactsFingerprint: 08d8f1a677063f44
+  updatedAt: 2026-12-31T01:56:02.312Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 7 prod file(s), 3
+    scenario(s) mapped, 3 test(s) added."

@@ -9,6 +9,7 @@ export interface InstallAdaptersOptions {
   localOnly?: boolean;
   dryRun?: boolean;
   protectUserEdits?: boolean;
+  onBeforeWriteProtocol?: () => void;
 }
 
 export interface InstallAdaptersResult {

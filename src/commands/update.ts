@@ -129,7 +129,8 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     gitignoreAdapters: Boolean(config.workflow.gitignoreAdapters),
     localOnly: Boolean(config.workflow.localOnly),
     dryRun,
-    protectUserEdits: !force
+    protectUserEdits: !force,
+    onBeforeWriteProtocol: dryRun ? undefined : () => saveConfig(projectRoot, config)
   });
 
   if (dryRun) {
@@ -181,8 +182,6 @@ export function runUpdateCommand(options: UpdateCommandOptions): void {
     }
     return;
   }
-
-  saveConfig(projectRoot, config);
 
   const storeRes = syncSpecStores(projectRoot, config);
   if (storeRes.ok) {

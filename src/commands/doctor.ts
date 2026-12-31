@@ -36,6 +36,7 @@ import {
 } from './doctor-fix.js';
 import {
   formatSkillHealthProblems,
+  inspectAntigravityPluginAndHooks,
   inspectClaudeHooksAndSettings,
   inspectSkillDirHealth
 } from './doctor-health.js';
@@ -253,6 +254,10 @@ export function runDoctorChecks(projectRoot: string): DoctorCheck[] {
     if (adapter.id === 'claude') {
       missingParts.push(
         ...inspectClaudeHooksAndSettings(projectRoot, config.workflow.guardMode, localOnly)
+      );
+    } else if (adapter.id === 'antigravity') {
+      missingParts.push(
+        ...inspectAntigravityPluginAndHooks(projectRoot, config, localOnly)
       );
     }
 

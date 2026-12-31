@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -455,6 +456,128 @@ export function installClaudeHookSupport(
   }
 }
 
+export function renderAntigravityPluginJson(): string {
+  return `${JSON.stringify(
+    {
+      name: 'specrule',
+      description:
+        'SDD (Spec-Driven Development) x TDD (Test-Driven Development) deterministic engineering framework for AI coding agents.'
+    },
+    null,
+    2
+  )}\n`;
+}
+
+export function renderAntigravityHooksJson(enableGuard: boolean): string {
+  const hookGroup: Record<string, unknown> = {
+    SessionStart: [
+      {
+        type: 'command',
+        command: 'node ./.agents/plugins/specrule/hooks/session-start.mjs --plain',
+        timeout: 5
+      }
+    ]
+  };
+  if (enableGuard) {
+    hookGroup.PreToolUse = [
+      {
+        matcher: 'write_file|edit_file|run_command',
+        hooks: [
+          {
+            type: 'command',
+            command: 'node ./.agents/plugins/specrule/hooks/pre-tool-guard.mjs --plain',
+            timeout: 5
+          }
+        ]
+      }
+    ];
+  }
+  return `${JSON.stringify({ 'specrule-bootstrap': hookGroup }, null, 2)}\n`;
+}
+
+function sha256TextNormalized(content: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(content.replace(/\r\n/g, '\n'), 'utf8')
+    .digest('hex');
+}
+
+export function planManagedHookDryRun(
+  projectRoot: string,
+  config: SpecRuleConfig,
+  pluginStyle: 'claude' | 'antigravity',
+  localOnly: boolean,
+  buckets: {
+    createdFiles: string[];
+    updatedFiles: string[];
+    unchangedFiles: string[];
+    prunedPaths: string[];
+  }
+): void {
+  const enableGuard = config.workflow.guardMode !== 'off';
+  const bundledHooksDir = getBundledHooksDir();
+
+  const classifyTarget = (relPosix: string, expectedContent: string): void => {
+    const absDest = path.join(projectRoot, ...relPosix.split('/'));
+    assertSafeInstallPath(projectRoot, absDest);
+    if (localOnly && isGitTrackedFile(projectRoot, relPosix)) return;
+    if (!fs.existsSync(absDest)) {
+      buckets.createdFiles.push(relPosix);
+      return;
+    }
+    try {
+      const stat = fs.lstatSync(absDest);
+      if (!stat.isFile()) {
+        buckets.updatedFiles.push(relPosix);
+        return;
+      }
+      const actualHash = sha256TextNormalized(fs.readFileSync(absDest, 'utf8'));
+      const desiredHash = sha256TextNormalized(expectedContent);
+      if (actualHash === desiredHash) buckets.unchangedFiles.push(relPosix);
+      else buckets.updatedFiles.push(relPosix);
+    } catch {
+      buckets.updatedFiles.push(relPosix);
+    }
+  };
+
+  const planResidualRemoval = (relPosix: string): void => {
+    const absDest = path.join(projectRoot, ...relPosix.split('/'));
+    assertSafeInstallPath(projectRoot, absDest, { allowLeafSymlinkUnlink: true });
+    if (localOnly && isGitTrackedFile(projectRoot, relPosix)) return;
+    if (fs.existsSync(absDest)) {
+      buckets.prunedPaths.push(relPosix);
+    }
+  };
+
+  const sessionContent = fs.readFileSync(path.join(bundledHooksDir, 'session-start.mjs'), 'utf8');
+  const guardContent = enableGuard
+    ? fs.readFileSync(path.join(bundledHooksDir, 'pre-tool-guard.mjs'), 'utf8')
+    : '';
+
+  if (pluginStyle === 'claude') {
+    classifyTarget('.claude/hooks/specrule-session-start.mjs', sessionContent);
+    if (enableGuard) {
+      classifyTarget('.claude/hooks/specrule-pre-tool-guard.mjs', guardContent);
+    } else {
+      planResidualRemoval('.claude/hooks/specrule-pre-tool-guard.mjs');
+    }
+    return;
+  }
+
+  classifyTarget('.agents/plugins/specrule/hooks/session-start.mjs', sessionContent);
+  if (enableGuard) {
+    classifyTarget('.agents/plugins/specrule/hooks/pre-tool-guard.mjs', guardContent);
+  } else {
+    planResidualRemoval('.agents/plugins/specrule/hooks/pre-tool-guard.mjs');
+  }
+  classifyTarget('.agents/plugins/specrule/plugin.json', renderAntigravityPluginJson());
+  classifyTarget('.agents/plugins/specrule/hooks.json', renderAntigravityHooksJson(enableGuard));
+  classifyTarget(
+    '.agents/plugins/specrule/rules/AGENTS.md',
+    renderRuleFileContent(config, 'markdown')
+  );
+}
+
 export function installAntigravityPluginSupport(
   projectRoot: string,
   config: SpecRuleConfig,
@@ -500,53 +623,14 @@ export function installAntigravityPluginSupport(
     if (localOnly && isGitTrackedFile(projectRoot, guardRel)) {
       warnings.push(`Skipped removing Git-tracked "${guardRel}" in --local mode to keep git status clean.`);
     } else {
+      assertSafeInstallPath(projectRoot, guardDest, { allowLeafSymlinkUnlink: true });
       fs.rmSync(guardDest, { force: true });
     }
   }
 
-  const pluginJsonPath = path.join(pluginRoot, 'plugin.json');
-  writeIfSafe(
-    pluginJsonPath,
-    `${JSON.stringify(
-      {
-        name: 'specrule',
-        description:
-          'SDD (Spec-Driven Development) x TDD (Test-Driven Development) deterministic engineering framework for AI coding agents.'
-      },
-      null,
-      2
-    )}\n`
-  );
-
-  const hookGroup: Record<string, unknown> = {
-    SessionStart: [
-      {
-        type: 'command',
-        command: 'node ./.agents/plugins/specrule/hooks/session-start.mjs --plain',
-        timeout: 5
-      }
-    ]
-  };
-  if (enableGuard) {
-    hookGroup.PreToolUse = [
-      {
-        matcher: 'write_file|edit_file|run_command',
-        hooks: [
-          {
-            type: 'command',
-            command: 'node ./.agents/plugins/specrule/hooks/pre-tool-guard.mjs --plain',
-            timeout: 5
-          }
-        ]
-      }
-    ];
-  }
-
-  const hooksJsonPath = path.join(pluginRoot, 'hooks.json');
-  writeIfSafe(hooksJsonPath, `${JSON.stringify({ 'specrule-bootstrap': hookGroup }, null, 2)}\n`);
-
-  const rulePath = path.join(rulesDir, 'AGENTS.md');
-  writeIfSafe(rulePath, renderRuleFileContent(config, 'markdown'));
+  writeIfSafe(path.join(pluginRoot, 'plugin.json'), renderAntigravityPluginJson());
+  writeIfSafe(path.join(pluginRoot, 'hooks.json'), renderAntigravityHooksJson(enableGuard));
+  writeIfSafe(path.join(rulesDir, 'AGENTS.md'), renderRuleFileContent(config, 'markdown'));
 }
 
 export function getCommandFileName(
