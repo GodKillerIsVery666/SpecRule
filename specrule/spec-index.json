@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-31T01:56:06.160Z",
+  "updatedAt": "2026-12-31T02:45:48.494Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -1143,11 +1143,106 @@
       ],
       "updatedAt": "2026-12-29T09:42:02.034Z"
     },
+    "tdd-traceability-and-probes": {
+      "capability": "tdd-traceability-and-probes",
+      "specPath": "specrule/specs/tdd-traceability-and-probes/spec.md",
+      "paths": [
+        "src/commands/doctor-spec-index.ts",
+        "src/core/probe-runner/rust-probe.ts",
+        "src/core/probe-runner/static-audit.ts",
+        "src/core/spec-index/store-sync.ts",
+        "src/core/traceability/diff-audit.ts",
+        "src/core/traceability/rust-neg-assert.ts",
+        "src/core/traceability/scenario-scan.ts",
+        "src/core/verifier.ts"
+      ],
+      "dirPrefixes": [
+        "src/commands/",
+        "src/core/",
+        "src/core/probe-runner/",
+        "src/core/spec-index/",
+        "src/core/traceability/"
+      ],
+      "aliases": [],
+      "invariants": [
+        "零误伤体验优化绝不降低既有安全围栏（零信任拒止、19 项 Y1 防篡改、仓内任意深度软链拦截与 STRICT 探针硬门保持 100% 生效）",
+        "跨进程文件锁严禁降级为无锁写或覆盖他人活锁；所有词法/守恒加固必须保持既有 8 语言测试与合法局部重构零误杀。",
+        "`specializeRustRed` 仅允许仓内非软链成员及非软链 `tests/` 路径；`--no-fail-fast` 永不计作过滤目标且永不在 `--` 后放行；显式 `-p`/`--package` 永不跨包回退。",
+        "负向 HTTP 断言与 1-hop 辅助函数识别必须严格防伪：绝不计入裸 `400`、字面量永真式（`assert_eq!(400, 400)`/`assert_eq!(Err(1), Err(1))`）、弱反向 `!= 200` 或未在同文件函数体内真实断言状态码的空壳 helper。",
+        "Gate A 失败短路 Gate B 必须同步清除 `.specrule.yaml` 中既有 `verifiedFingerprint` 并写入 `Spec Validation: FAIL` 证据，绝不可遗留陈旧假绿凭证。",
+        "`verifyCargoProbeExecution` 分离流兜底仅允许从严格尾部剥离 `0/0/0` `Doc-tests` 块，严禁过滤中段块或允许 0-test 探针借 doc-test 冒充通过。",
+        "`assertProbeCommandNotReusingOrdinaryTestCmd` 必须逐段校验每条普通验证命令子句及其顺序 `cwdState`，严禁借 `ls`/`cd` 回退/空白或包装器命令绕过 `.probes/` 约束。"
+      ],
+      "keywords": [
+        "4xx",
+        "5xx",
+        "advisory",
+        "alias",
+        "alignment",
+        "anti",
+        "attribute",
+        "audit",
+        "blank",
+        "boundary",
+        "bypass",
+        "cargo",
+        "check",
+        "circuit",
+        "clean",
+        "colon",
+        "command",
+        "conditional",
+        "context",
+        "coverage",
+        "cwd",
+        "detection",
+        "diff",
+        "doc",
+        "duplicate",
+        "fail",
+        "family",
+        "fast",
+        "gate",
+        "guard",
+        "guardrail",
+        "heading",
+        "probes",
+        "src/commands/doctor-spec-index.ts",
+        "src/core/probe-runner/rust-probe.ts",
+        "src/core/probe-runner/static-audit.ts",
+        "src/core/spec-index/store-sync.ts",
+        "src/core/traceability/diff-audit.ts",
+        "src/core/traceability/rust-neg-assert.ts",
+        "src/core/traceability/scenario-scan.ts",
+        "src/core/verifier.ts",
+        "tdd",
+        "traceability"
+      ],
+      "contractTests": [
+        {
+          "file": "tests/v0124-real-world-battle-fixes.test.ts",
+          "baselineTestCount": 7,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-p6-neg-coverage-hygiene-and-probes.test.ts",
+          "baselineTestCount": 5,
+          "counterVersion": 2
+        }
+      ],
+      "recentDecisions": [
+        {
+          "changeId": "split-from-tdd-verification",
+          "summary": "Lossless split from tdd-verification (11 req(s))",
+          "updatedAt": "2026-12-31T02:45:48.494Z"
+        }
+      ],
+      "updatedAt": "2026-12-31T02:45:48.494Z"
+    },
     "tdd-verification": {
       "capability": "tdd-verification",
       "specPath": "specrule/specs/tdd-verification/spec.md",
       "paths": [
-        "src/commands/doctor-spec-index.ts",
         "src/commands/doctor.ts",
         "src/commands/finish/helpers.ts",
         "src/commands/finish/orchestrator.ts",
@@ -1181,8 +1276,6 @@
         "src/core/probe-runner/import-guard.ts",
         "src/core/probe-runner/multimodule-advisor.ts",
         "src/core/probe-runner/receipt-store.ts",
-        "src/core/probe-runner/rust-probe.ts",
-        "src/core/probe-runner/static-audit.ts",
         "src/core/red-receipt.ts",
         "src/core/red-receipt/assertion-scan.ts",
         "src/core/red-receipt/block-extract.ts",
@@ -1214,19 +1307,14 @@
         "src/core/spec-guardrails-parser.ts",
         "src/core/spec-index/context-and-integrity.ts",
         "src/core/spec-index/helpers.ts",
-        "src/core/spec-index/store-sync.ts",
         "src/core/traceability.ts",
         "src/core/traceability/code-strip.ts",
-        "src/core/traceability/diff-audit.ts",
         "src/core/traceability/http-neg-assert.ts",
         "src/core/traceability/parameterized-counter.ts",
-        "src/core/traceability/rust-neg-assert.ts",
-        "src/core/traceability/scenario-scan.ts",
         "src/core/traceability/spec-tags.ts",
         "src/core/traceability/test-counter.ts",
         "src/core/traceability/types.ts",
         "src/core/trust.ts",
-        "src/core/verifier.ts",
         "src/index.ts"
       ],
       "dirPrefixes": [
@@ -1261,42 +1349,40 @@
         "`updateSpecIndex` 纳入场景追踪测试文件时绝不得绑定不存在的幽灵文件或跨越子项目边界，且 `recordRedReceipt` 在未显式传入测试文件时必须保留既有全量扫描兼容行为。",
         "任何升档、能力名归一化、Docstring 追溯、卸载清理与陈旧提示增强都绝不能静默绕过 TDD RED/STRICT 探针门禁、绝不能发生路径穿越或误删用户非受控文件",
         "全链路命令信任、TDD RED 不可逆守恒、适配器路径围栏与零跟随指纹不得在任何 CLI 入口或跨平台文件系统上退化绕过",
-        "零误伤体验优化绝不降低既有安全围栏（零信任拒止、19 项 Y1 防篡改、仓内任意深度软链拦截与 STRICT 探针硬门保持 100% 生效）",
         "零静默绕过且不破坏既有 4 语言特化与跨平台安全边界: 新增编译型 `LanguageDriver` 特化 MUST 严格限定为只读单目标过滤参数（`shell: false`、系统 PATH 仓外可执行文件解析），绝不得削弱既有 Vitest / Cargo / Pytest / Go 的信任守卫、`node_modules` 外部符号链接阻断、或跨 Windows/macOS/Linux 原生运行契约。",
         "单文件 RED 特化绝不绕过 `shell: false` 与 `realpath` 仓库边界校验，且活规范双向护栏（`forbid`/`require`）在注释剥离态执行并严禁作用域覆盖 `specrule/` 或测试文件自身。",
         "参数化测试提取与计数 MUST 保守且绝不放水（禁止将 `describe.each`/`skip`/`todo` 计为有效测试）；多模块 `manual-cmd` 建议器与活规范膨胀提醒 MUST 严格只读（绝不自动写入 `config.yaml`、绝不替用户选择模块、绝不删改任何活规范 `Invariant` 或 `contractTests` 基线）。",
         "`classifyRedOutput` 绝不得被测试名称中的伪造失败字样欺骗，对 0 测试执行、语法错误与显式期望 TODO/not implemented 的占位作弊必须保持 fail-closed 拦截。",
-        "任何防误报豁免（`helper-strip.ts`、`NON_PRODUCTION_PATTERNS`、CLI 摘要折叠）MUST NOT 削弱 RED 守恒防篡改语义、`--refresh-review` 敏感文件保护、Husky L1 真实拦截校验或非双 TTY fail-closed 信任门禁。",
-        "跨进程文件锁严禁降级为无锁写或覆盖他人活锁；所有词法/守恒加固必须保持既有 8 语言测试与合法局部重构零误杀。",
-        "`specializeRustRed` 仅允许仓内非软链成员及非软链 `tests/` 路径；`--no-fail-fast` 永不计作过滤目标且永不在 `--` 后放行；显式 `-p`/`--package` 永不跨包回退。",
-        "负向 HTTP 断言与 1-hop 辅助函数识别必须严格防伪：绝不计入裸 `400`、字面量永真式（`assert_eq!(400, 400)`/`assert_eq!(Err(1), Err(1))`）、弱反向 `!= 200` 或未在同文件函数体内真实断言状态码的空壳 helper。",
-        "Gate A 失败短路 Gate B 必须同步清除 `.specrule.yaml` 中既有 `verifiedFingerprint` 并写入 `Spec Validation: FAIL` 证据，绝不可遗留陈旧假绿凭证。",
-        "`verifyCargoProbeExecution` 分离流兜底仅允许从严格尾部剥离 `0/0/0` `Doc-tests` 块，严禁过滤中段块或允许 0-test 探针借 doc-test 冒充通过。",
-        "`assertProbeCommandNotReusingOrdinaryTestCmd` 必须逐段校验每条普通验证命令子句及其顺序 `cwdState`，严禁借 `ls`/`cd` 回退/空白或包装器命令绕过 `.probes/` 约束。"
+        "任何防误报豁免（`helper-strip.ts`、`NON_PRODUCTION_PATTERNS`、CLI 摘要折叠）MUST NOT 削弱 RED 守恒防篡改语义、`--refresh-review` 敏感文件保护、Husky L1 真实拦截校验或非双 TTY fail-closed 信任门禁。"
       ],
       "keywords": [
-        "4xx",
-        "5xx",
         "additive",
-        "advisory",
-        "alias",
-        "alignment",
         "allow",
-        "anti",
         "assertion",
-        "attribute",
         "attribution",
         "audit",
-        "src/commands/doctor-spec-index.ts",
+        "audited",
+        "auth",
+        "base",
+        "black",
+        "box",
+        "branch",
+        "case",
+        "classification",
+        "cli",
+        "closed",
+        "command",
+        "config",
+        "conservation",
+        "contract",
+        "counting",
+        "coverage",
+        "cross",
+        "declaration",
+        "destructuring",
+        "diff",
         "src/core/lexer.ts",
-        "src/core/probe-runner/rust-probe.ts",
-        "src/core/probe-runner/static-audit.ts",
         "src/core/red-receipt/language-drivers.ts",
-        "src/core/spec-index/store-sync.ts",
-        "src/core/traceability/diff-audit.ts",
-        "src/core/traceability/rust-neg-assert.ts",
-        "src/core/traceability/scenario-scan.ts",
-        "src/core/verifier.ts",
         "tdd",
         "verification"
       ],
@@ -1304,11 +1390,6 @@
         {
           "file": "tests/probe-harden-v065-escalation-i18n-trace-v065_adversarial.test.ts",
           "baselineTestCount": 4,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0124-real-world-battle-fixes.test.ts",
-          "baselineTestCount": 7,
           "counterVersion": 2
         },
         {
@@ -1334,11 +1415,6 @@
         {
           "file": "tests/v0140-p5-rust-workspace-red-specializer.test.ts",
           "baselineTestCount": 3,
-          "counterVersion": 2
-        },
-        {
-          "file": "tests/v0140-p6-neg-coverage-hygiene-and-probes.test.ts",
-          "baselineTestCount": 5,
           "counterVersion": 2
         },
         {
@@ -1454,7 +1530,7 @@
           "updatedAt": "2026-12-30T03:46:13.836Z"
         }
       ],
-      "updatedAt": "2026-12-30T11:49:58.579Z"
+      "updatedAt": "2026-12-31T02:45:48.494Z"
     },
     "tool-adapters": {
       "capability": "tool-adapters",
