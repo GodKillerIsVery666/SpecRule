@@ -50,6 +50,7 @@ SpecRule unites **SDD (Spec-Driven Development)** and **TDD (Test-Driven Develop
 specrule/
 ├── config.yaml                  # Language protocol, default mode (full|quick), guard mode, tools, verification commands
 ├── project.md                   # Shared project architecture, conventions, and verification commands
+├── local-rules.md               # Optional private working agreements (git-excluded), top-injected across compaction
 ├── spec-index.json              # Living-spec radar: mapped paths, Invariants, bound contractTests baselines & decisions
 ├── specs/                       # Durable Living Specs (system source of truth)
 │   └── <capability>/spec.md

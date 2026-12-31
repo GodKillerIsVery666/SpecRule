@@ -50,6 +50,7 @@ SpecRule 将 **SDD（Spec-Driven Development）** 与 **TDD（Test-Driven Develo
 specrule/
 ├── config.yaml                  # 语言协议、默认模式（full|quick）、守卫档位、适配工具与验证命令
 ├── project.md                   # 项目共享架构上下文、编码规范与常用验证命令
+├── local-rules.md               # 可选私有工作约定（建议加入 .git/info/exclude），跨压缩置顶注入
 ├── spec-index.json              # 活规范索引：关联路径、Invariant 不变量、contractTests 基线与近期决策
 ├── specs/                       # 主规范库（Living Specs / 系统长期事实源）
 │   └── <capability>/spec.md

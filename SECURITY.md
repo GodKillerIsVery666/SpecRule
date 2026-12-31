@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-The active `0.13.x` release line receives security and regression patches while public CLI, exit-code, hook, and `specrule/` on-disk contracts remain backward-compatible.
+The active `0.14.x` release line receives security and regression patches while public CLI, exit-code, hook, and `specrule/` on-disk contracts remain backward-compatible.
 
 | Version | Supported |
 | :--- | :---: |
-| `0.13.x` | Yes |
-| `< 0.13.0` | No |
+| `0.14.x` | Yes |
+| `< 0.14.0` | No |
 
 ## Reporting a Vulnerability
 

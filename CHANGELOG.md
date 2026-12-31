@@ -5,6 +5,33 @@ All notable changes to **SpecRule** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-31
+
+> **Breaking Changes**: None. All 26 CLI subcommands, exit codes, `specrule/` on-disk formats, MCP 8-tool schemas, and Hook protocols remain strictly backward-compatible.
+
+### Added
+- **Interactive Multi-Module Probe Setup Wizard (`specrule doctor --setup-probe` & `specrule init`, `src/commands/doctor-probe-setup*.ts`)**:
+  - Added conservative multi-module / compiled-stack discovery and an interactive wizard (plus `specrule init` TTY integration) that writes explicit `verification.probeTargetDir` & `verification.probeCommand` with opt-in local trust instead of guessing modules silently.
+- **Compaction-Resilient Working Agreements & `specrule handoff --plain` (`src/core/working-agreements.ts`, `src/core/handoff.ts`, `src/commands/handoff.ts`, `hooks/session-start.mjs`)**:
+  - Added structured extraction of `## Working Agreements` / `## 工作约定` rules from private git-excluded `specrule/local-rules.md` (highest priority) and team-shared `specrule/project.md`, auto-injected at the top of `hooks/session-start.mjs`, `specrule handoff`, `specrule new`, and `specrule context` (surviving context truncation).
+  - Hardened `local-rules.md` with fail-closed symlink rejection, isolation from `codeFingerprint`, and write protection in `handoff --out` (also covering `.agents/plugins/specrule/{plugin,hooks}.json`).
+  - Added `--plain` ANSI-free output alias to `specrule handoff` with fail-closed `--plain --json` conflict rejection (`HANDOFF_CONFLICTING_FLAGS`).
+- **Audited `## REMOVED Invariants` Lifecycle & Duplicate-Invariant Hygiene (`src/core/spec-delta-helpers.ts`, `src/core/delta-merger.ts`, `src/commands/doctor-spec-index.ts`)**:
+  - Added audited `## REMOVED Invariants` delta support requiring exact NFKC matching and a `>=8`-char reason, blocking removal of `specrule-forbid`/`specrule-require` guardrail invariants (`INVARIANT_GUARDRAIL_REMOVAL_DENIED`), and automatically escalating invariant removals to `STRICT` review.
+  - Added read-only `nearDuplicateInvariants` detection in `specrule doctor` (never auto-mutated by `--fix`), surfacing redundant prose invariants cleanly.
+- **Spoof-Resistant HTTP Negative Coverage & Rust `pub` Export Coverage (`src/core/traceability/{http-neg-assert,rust-neg-assert,diff-audit}.ts`)**:
+  - Added cross-language HTTP 4xx/5xx negative assertion recognition and verified same-file 1-hop helper resolution (blocking bare numbers, literal tautologies, weak `!= 200`, dummy objects, and dead branches), closed Rust `assert_eq!(Err(1), Err(1))` tautologies, and added comment/string-stripped Rust `pub` export coverage extraction.
+
+### Fixed & Hardened
+- **Multi-Crate Rust, Maven, Gradle & C# Probe Precision (`src/core/probe-runner/`, `src/core/red-receipt/`)**:
+  - Prioritized native per-crate `cargo test -p <member> --test <stem>` over global workspace `probeCommand` (preventing cross-crate false-green probes), added virtual-workspace `--test` stem and read-only `--no-fail-fast` Rust RED specialization, resolved the `STRICT` `specHash` rebind deadlock on passing probes, enforced strict tail-only Cargo `Doc-tests` `0/0/0` alignment, added sequential `cwdState`-tracked per-subcommand probe reuse auditing (`cmd-reuse-guard.ts`), normalized Win32 extended-length/UNC `.csproj` paths, and aligned Gradle plural `*Tests` guards.
+- **Security, Evidence & Traceability Defense-in-Depth (`src/core/spec-evidence-parser.ts`, `src/core/verifier.ts`, `src/core/review-planner/risk-rules.ts`, `src/core/traceability/scenario-scan.ts`, `src/core/spec-guardrails.ts`, `src/core/spec-index/`)**:
+  - Eliminated production exemptions for stray `.probes/` directories outside `specrule/changes/<id>/.probes/`; hardened evidence parsing with dynamic output fences and `strictFingerprint` integrity; enforced fail-closed corrupt `HEAD` guardrail baselines and symlink-safe `contractTests` path checks; added 16-line bracket-depth lookback and trailing `#[ignore]`/`#[cfg_attr(..., ignore)]`/`@Disabled`/`[Ignore]` skip scanning; ensured Gate A failures short-circuit Gate B and clear stale `verifiedFingerprint`.
+- **Adapter Sync, `doctor` Parity & Index Consistency (`src/commands/{update,doctor,doctor-health,doctor-fix}.ts`, `src/adapters/installer/`)**:
+  - Ordered `specrule update` to persist `config.yaml` before `protocol.json` (after all path-safety checks succeed), eliminating false `config.yaml was edited after protocol.json` notices while keeping failed updates zero-mutation and single-write on `protocol.json`.
+  - Added Antigravity plugin & hook SHA-256 inspection (`inspectAntigravityPluginAndHooks`) to `specrule doctor` (with `doctor --fix` auto-repair and `--local` tracked-file skips) and included Claude & Antigravity hooks/manifests in `specrule update --dry-run` planning.
+  - Unified `spec-index` parity across all read/write/audit sites, anchored `Diff-to-Test` auditing across parallel worktrees, and losslessly split SpecRule's own dogfooded `spec-engine`, `spec-governance`, and `tdd-verification` living specs (`doctor` 13/13 all-green).
+
 ## [0.13.1] - 2026-12-29
 
 > **Breaking Changes**: None. All 26 CLI subcommands, exit codes, `specrule/` on-disk formats, MCP 8-tool schemas (including `noTasks` default semantics), and Hook protocols remain strictly backward-compatible.
