@@ -2,7 +2,7 @@
 
 Core deterministic specification parsing, idempotent delta merging, unified diff preview, content-tree fingerprinting, verification evidence, two-stage review gating, and workspace visualization.
 
-<!-- specrule-contracts: tests/cli.test.ts, tests/v0120-lossless-spec-split.test.ts, tests/v0120-post-compaction-eval.test.ts, tests/v0125-crucible-hardening.test.ts, tests/v040-features.test.ts, tests/v050-features.test.ts, tests/v051-features.test.ts, tests/v052-features.test.ts, tests/v053-features.test.ts, tests/v058-hardening.test.ts, tests/v060-worktree-stores.test.ts, tests/v061-probe-mounts-subagent.test.ts -->
+<!-- specrule-contracts: tests/cli.test.ts, tests/v0120-lossless-spec-split.test.ts, tests/v0120-post-compaction-eval.test.ts, tests/v0125-crucible-hardening.test.ts, tests/v0140-handoff-plain-and-ux.test.ts, tests/v0140-p6-security-and-invariant-lifecycle.test.ts, tests/v0140-rt-index-audit-and-hygiene.test.ts, tests/v0140-rt-round2-hold-closure.test.ts, tests/v0140-rt-round3-probes-closure.test.ts, tests/v0140-rt-round4-zero-probes-bypass.test.ts, tests/v0140-working-agreements-compaction-survival.test.ts, tests/v040-features.test.ts, tests/v050-features.test.ts, tests/v051-features.test.ts, tests/v052-features.test.ts, tests/v053-features.test.ts, tests/v058-hardening.test.ts, tests/v060-worktree-stores.test.ts, tests/v061-probe-mounts-subagent.test.ts -->
 
 ## Requirements
 
@@ -358,24 +358,6 @@ Both `src/core/working-agreements.ts` and `hooks/session-start.mjs` MUST reject 
 - **WHEN** `specrule/local-rules.md` points outside the repo via symlink/junction, or `writeHandoffFileSafely` targets `specrule/local-rules.md`, or a developer edits a real in-repo `specrule/local-rules.md`
 - **THEN** symlinked files yield `[]` in both `collectWorkingAgreements` and `session-start.mjs`, `writeHandoffFileSafely` throws `INVALID_ARGUMENT`, and `computeWorkspaceFingerprint` stays identical before and after editing `specrule/local-rules.md`
 
-### Requirement: Zero-Noise Default Behavior on Unconfigured Repositories
-On a freshly initialized repository (`specrule init`) with no `specrule/local-rules.md` and untouched placeholder `specrule/project.md`, working agreements extraction MUST return `[]` and emit zero extra lines across `handoff`, `session-start.mjs`, `new`, and `context`.
-
-#### Scenario [S4]: Emits zero working-agreement lines on default initialized repo
-- **WHEN** a repo is initialized via `specrule init` without editing `specrule/project.md` or creating `specrule/local-rules.md`
-- **THEN** `collectWorkingAgreements` returns `[]`, `buildHandoffSummary().workingAgreements` is `[]`, and `hooks/session-start.mjs --plain` omits any `Working Agreements` line
-
-### Requirement: `specrule handoff --plain` 兼容选项、参数互斥与 Antigravity 插件清单写保护
-`specrule handoff` MUST 接受 `--plain` 选项作为默认纯 Markdown 输出的显式别名（与 `session-start.mjs --plain` 参数约定保持一致，含顶部 `Working Agreements` 与变更上下文），并在同时传入 `--plain` 与 `--json` 时返回非零退出码与 `[HANDOFF_CONFLICTING_FLAGS]` 错误且严格零磁盘写入；`writeHandoffFileSafely` 的受保护路径正则 `FORBIDDEN_HANDOFF_OUT_RE` MUST 同时拦截 `.agents/plugins/specrule/plugin.json` 与 `.agents/plugins/specrule/hooks.json`。
-
-#### Scenario [S1]: `specrule handoff --plain` 输出含工作约定的纯 Markdown 且与默认行为等价
-- **WHEN** 在含私有 `specrule/local-rules.md` 与活跃变更的临时仓中分别运行 `specrule handoff` 与 `specrule handoff --plain`（以及 `specrule handoff --plain --temp`）
-- **THEN** 二者均退出码 0、输出不含 ANSI 转义的纯 Markdown 摘要（包含 `Working Agreements` 条目与变更进度），`--plain --temp` 正常写入系统临时目录文件且仓库零污染
-
-#### Scenario [S2]: `--plain --json` 互斥 fail-closed 零写入且 `--out` 拒绝覆盖 Antigravity 插件清单
-- **WHEN** 运行 `specrule handoff --plain --json --out handoff-should-not-exist.md`，以及分别运行 `specrule handoff --out .agents/plugins/specrule/plugin.json` 与 `specrule handoff --out .agents/plugins/specrule/hooks.json`
-- **THEN** `--plain --json` 返回非零退出码、stderr 包含 `HANDOFF_CONFLICTING_FLAGS` 且目标文件未被创建；两个 Antigravity 插件清单目标均被拒绝覆盖并保持原内容字节不变
-
 ### Invariant: 确定性安全门禁与用户正文不可逆保护
 
 ### Invariant: 任何 Delta 合并绝不得静默删减活规范 `Invariant`，任何 Windows 长路径 Worktree 清理兜底绝不得删除主树、未登记目录或符号链接目标，任何 RED 诊断优化绝不得放松 `v0.7.1` 外链 `node_modules` 安全拦截，且 `finish` 绝不得静默覆写同指纹有效审查结论。
@@ -404,6 +386,3 @@ On a freshly initialized repository (`specrule init`) with no `specrule/local-ru
 ### Invariant: `specrule/local-rules.md` 与 `specrule/project.md` 的工作约定读取必须始终拒绝软链/仓外逃逸、屏蔽围栏代码块与 HTML 注释、并限制输出体积；修改 `specrule/local-rules.md` 绝不得污染代码指纹 `computeWorkspaceFingerprint`。
 
 ### Invariant: 未配置任何非占位工作约定的默认初始化仓库必须保持零额外噪音输出（向后 100% 兼容既有契约）。
-
-### Invariant:
-- `specrule handoff --plain` 与 `--json` 互斥时必须先于任何 `--out`/`--temp` 落盘前 fail-closed 中止，且 `FORBIDDEN_HANDOFF_OUT_RE` 必须覆盖 `.agents/plugins/specrule/` 下全部插件清单、钩子与规则文件。

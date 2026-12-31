@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-31T02:51:54.248Z",
+  "updatedAt": "2026-12-31T05:37:39.902Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -656,8 +656,7 @@
         "`parseEvidenceStatus` 必须始终先屏蔽围栏代码块再解析验证头与结果，严禁测试输出通过 stdout 伪造 `Verification Run` 或 `PASS`。",
         "`## REMOVED Invariants` 严禁删除任何包含 `specrule-forbid`/`specrule-require` 机械护栏的不变量块，且必须精确匹配、附带审计理由并强制升级 `strict` 审查。",
         "`specrule/local-rules.md` 与 `specrule/project.md` 的工作约定读取必须始终拒绝软链/仓外逃逸、屏蔽围栏代码块与 HTML 注释、并限制输出体积；修改 `specrule/local-rules.md` 绝不得污染代码指纹 `computeWorkspaceFingerprint`。",
-        "未配置任何非占位工作约定的默认初始化仓库必须保持零额外噪音输出（向后 100% 兼容既有契约）。",
-        "`specrule handoff --plain` 与 `--json` 互斥时必须先于任何 `--out`/`--temp` 落盘前 fail-closed 中止，且 `FORBIDDEN_HANDOFF_OUT_RE` 必须覆盖 `.agents/plugins/specrule/` 下全部插件清单、钩子与规则文件。"
+        "未配置任何非占位工作约定的默认初始化仓库必须保持零额外噪音输出（向后 100% 兼容既有契约）。"
       ],
       "keywords": [
         "actionable",
@@ -667,12 +666,10 @@
         "alias",
         "aligned",
         "anti",
-        "antigravity",
         "artifacts",
         "attribute",
         "audited",
         "baseline",
-        "behavior",
         "bilingual",
         "bounded",
         "breakout",
@@ -685,6 +682,8 @@
         "command",
         "compaction",
         "context",
+        "continuity",
+        "contract",
         "engine",
         "src/core/change-manager/lifecycle.ts",
         "src/core/delta-merger.ts",
@@ -815,7 +814,64 @@
           "updatedAt": "2026-12-30T11:19:54.928Z"
         }
       ],
-      "updatedAt": "2026-12-31T02:51:54.248Z"
+      "updatedAt": "2026-12-31T05:37:39.902Z"
+    },
+    "spec-engine-handoff": {
+      "capability": "spec-engine-handoff",
+      "specPath": "specrule/specs/spec-engine-handoff/spec.md",
+      "paths": [],
+      "dirPrefixes": [],
+      "aliases": [],
+      "invariants": [
+        "`specrule handoff --plain` 与 `--json` 互斥时必须先于任何 `--out`/`--temp` 落盘前 fail-closed 中止，且 `FORBIDDEN_HANDOFF_OUT_RE` 必须覆盖 `.agents/plugins/specrule/` 下全部插件清单、钩子与规则文件。"
+      ],
+      "keywords": [
+        "--json",
+        "--out",
+        "--plain",
+        ".agents/plugins/specrule/hooks.json",
+        ".agents/plugins/specrule/plugin.json",
+        "antigravity",
+        "behavior",
+        "collectworkingagreements",
+        "conflicting",
+        "context",
+        "engine",
+        "flags",
+        "forbidden",
+        "forbidden_handoff_out_re",
+        "handoff",
+        "handoff_conflicting_flags",
+        "hooks",
+        "local",
+        "noise",
+        "plain",
+        "plugin",
+        "project",
+        "repositories",
+        "rules",
+        "session",
+        "session-start.mjs",
+        "specrule",
+        "specrule/local-rules.md",
+        "specrule/project.md",
+        "start",
+        "unconfigured",
+        "writehandofffilesafely",
+        "zero",
+        "兼容选项",
+        "参数互斥与",
+        "插件清单写保护"
+      ],
+      "contractTests": [],
+      "recentDecisions": [
+        {
+          "changeId": "split-from-spec-engine",
+          "summary": "Lossless split from spec-engine (2 req(s))",
+          "updatedAt": "2026-12-31T05:37:39.902Z"
+        }
+      ],
+      "updatedAt": "2026-12-31T05:37:39.902Z"
     },
     "spec-governance": {
       "capability": "spec-governance",
