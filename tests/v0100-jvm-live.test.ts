@@ -26,15 +26,28 @@ function mkRepo(prefix: string): string {
 
 const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true';
 
-function detectMavenToolchain(): { available: boolean; viaJavaLauncher?: boolean; detail?: string } {
-  const resolved = resolveSystemJvmToolOutsideRepo('mvn', process.cwd());
-  if (!resolved) return { available: false, detail: 'resolveSystemJvmToolOutsideRepo("mvn") returned null' };
-  const res = spawnSync(resolved.exe, [...resolved.prefixArgs, '-v'], {
+function probeJvmVersionOnce(exe: string, args: string[]) {
+  let res = spawnSync(exe, args, {
     encoding: 'utf8',
     env: buildSanitizedJvmEnv(),
     stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 20_000
+    timeout: 60_000
   });
+  if ((res.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+    res = spawnSync(exe, args, {
+      encoding: 'utf8',
+      env: buildSanitizedJvmEnv(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 60_000
+    });
+  }
+  return res;
+}
+
+function detectMavenToolchain(): { available: boolean; viaJavaLauncher?: boolean; detail?: string } {
+  const resolved = resolveSystemJvmToolOutsideRepo('mvn', process.cwd());
+  if (!resolved) return { available: false, detail: 'resolveSystemJvmToolOutsideRepo("mvn") returned null' };
+  const res = probeJvmVersionOnce(resolved.exe, [...resolved.prefixArgs, '-v']);
   return {
     available: !res.error && res.status === 0,
     viaJavaLauncher: resolved.viaJavaLauncher,
@@ -45,12 +58,7 @@ function detectMavenToolchain(): { available: boolean; viaJavaLauncher?: boolean
 function detectGradleToolchain(): { available: boolean; viaJavaLauncher?: boolean; detail?: string } {
   const resolved = resolveSystemJvmToolOutsideRepo('gradle', process.cwd());
   if (!resolved) return { available: false, detail: 'resolveSystemJvmToolOutsideRepo("gradle") returned null' };
-  const res = spawnSync(resolved.exe, [...resolved.prefixArgs, '--version'], {
-    encoding: 'utf8',
-    env: buildSanitizedJvmEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 20_000
-  });
+  const res = probeJvmVersionOnce(resolved.exe, [...resolved.prefixArgs, '--version']);
   return {
     available: !res.error && res.status === 0,
     viaJavaLauncher: resolved.viaJavaLauncher,
