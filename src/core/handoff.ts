@@ -44,7 +44,7 @@ export interface HandoffSummary {
 }
 
 const FORBIDDEN_HANDOFF_OUT_RE =
-  /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|spec-index\.json$|local-rules\.md$|project\.md$|specs(?:\/|$)|changes(?:\/|$))|\.claude\/(?:hooks(?:\/|$)|commands(?:\/|$)|settings(?:\.local)?\.json$)|\.agents\/plugins\/specrule\/(?:hooks(?:\/|$)|rules(?:\/|$)|plugin\.json$|hooks\.json$)|\.husky(?:\/|$)|\.github\/workflows(?:\/|$)|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
+  /(?:^|\/)(?:\.git(?:\/|$)|specrule\/(?:\.stores(?:\/|$)|stores\.lock$|config\.yaml$|protocol\.json$|spec-index\.json$|local-rules\.md$|project\.md$|specs(?:\/|$)|changes(?:\/|$))|\.claude\/(?:hooks(?:\/|$)|commands(?:\/|$)|settings(?:\.local)?\.json$)|\.agents\/plugins\/specrule\/(?:hooks(?:\/|$)|rules(?:\/|$)|plugin\.json$|hooks\.json$)|\.husky(?:\/|$)|\.github\/workflows(?:\/|$)|(?:docs\/plans|docs\/superplans|openspec\/changes)(?:\/|$))/i;
 
 const ANSI_AND_CTRL_RE =
   /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
@@ -419,13 +419,20 @@ export function renderHandoffMarkdown(
   return `${lines.join('\n')}\n`;
 }
 
+function stripWinExtendedPrefix(p: string): string {
+  if (process.platform !== 'win32') return p;
+  if (p.startsWith('\\\\?\\UNC\\')) return `\\\\${p.slice(8)}`;
+  if (p.startsWith('\\\\?\\')) return p.slice(4);
+  return p;
+}
+
 function resolveRealThroughExistingAncestor(targetAbs: string): string {
-  const abs = path.resolve(targetAbs);
+  const abs = path.resolve(stripWinExtendedPrefix(targetAbs));
   const trailing: string[] = [];
   let cur = abs;
   while (true) {
     try {
-      const realBase = fs.realpathSync.native(cur);
+      const realBase = stripWinExtendedPrefix(fs.realpathSync.native(cur));
       return trailing.length > 0 ? path.join(realBase, ...trailing.reverse()) : realBase;
     } catch {
       const parent = path.dirname(cur);
@@ -491,8 +498,17 @@ export function writeHandoffFileSafely(
       process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p;
     const cmpRoot = cmp(realRoot);
     const cmpTarget = cmp(realTarget);
-    if (cmpTarget === cmpRoot || cmpTarget.startsWith(cmpRoot + path.sep)) {
+    if (cmpTarget === cmpRoot || cmpTarget.startsWith(cmpRoot.endsWith(path.sep) ? cmpRoot : cmpRoot + path.sep)) {
       const relPosix = toPosixPath(path.relative(realRoot, realTarget));
+      if (
+        process.platform === 'win32' &&
+        (relPosix.includes(':') || relPosix.split('/').some((seg) => /[. ]$/.test(seg)))
+      ) {
+        throw new SpecRuleError(
+          'INVALID_ARGUMENT',
+          `Refusing to write handoff into unsafe Windows path "${relPosix}". Use stdout or --temp instead.`
+        );
+      }
       if (FORBIDDEN_HANDOFF_OUT_RE.test(relPosix)) {
         throw new SpecRuleError(
           'INVALID_ARGUMENT',
@@ -500,6 +516,7 @@ export function writeHandoffFileSafely(
         );
       }
     }
+    targetAbs = realTarget;
     try {
       const commonDirRaw = execFileSync('git', ['rev-parse', '--git-common-dir'], {
         cwd: projectRoot,

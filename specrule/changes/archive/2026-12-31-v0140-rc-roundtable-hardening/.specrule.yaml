@@ -1,0 +1,30 @@
+id: v0140-rc-roundtable-hardening
+title: V0140 Rc Roundtable Hardening
+mode: full
+phase: archive
+createdAt: 2026-12-31T06:04:52.745Z
+updatedAt: 2026-12-31T06:11:31.158Z
+baseSha: 3851deb5f3699fed6a53b4f8110e4a2ae8fe1237
+baseTree: 1c101f81e25429dc8c67435b496a92f4cf359f20
+verifiedAt: 2026-12-31T06:11:23.984Z
+verifiedFingerprint: b9a14790b17f8891
+verifiedArtifactsFingerprint: efcdce96fdb74b83
+verifiedCommandsDigest: fc610049276f047e
+redEvidence:
+  quality: strong
+  recordedAt: 2026-12-31T06:05:50.132Z
+  prodFingerprintAtRed: b75effec429e056f
+  testFiles:
+    - tests/v0140-rc-roundtable-hardening.test.ts
+  failedCount: 3
+review:
+  stage1: pass
+  stage2: pass
+  tier: standard
+  computedTier: standard
+  reviewer: host
+  fingerprint: b9a14790b17f8891
+  artifactsFingerprint: efcdce96fdb74b83
+  updatedAt: 2026-12-31T06:11:28.216Z
+  notes: "SECOND_PASS: skipped (0 findings); verified 8 prod file(s), 3
+    scenario(s) mapped, 3 test(s) added."

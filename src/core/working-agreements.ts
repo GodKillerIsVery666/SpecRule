@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ResolvedLanguage } from '../types.js';
-import { computeFencedLineMask } from './markdown-fence.js';
+import { stripHtmlCommentsOutsideCode } from './markdown-fence.js';
 import { getLocalRulesPath, getProjectDocPath, LOCAL_RULES_FILE } from './paths.js';
 import { assertSafeProjectPath } from './safe-path.js';
 
@@ -18,19 +18,27 @@ const DEFAULT_MAX_ITEM_CHARS = 140;
 
 const ANSI_AND_CTRL_RE =
   /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
+const INVISIBLE_UNICODE_RE =
+  /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u{E0000}-\u{E007F}]/gu;
 
 const AGREEMENT_H2_RE =
   /^##\s+(?:Working\s+Agreements?|Hard\s+Constraints?|Engineering\s+Conventions?(?:\s*&\s*Guardrails?)?|Conventions?|Agreements?|用户硬约定|工作约定|协作约定|工程约定与硬约束|工程约束与编码规范|工程约定|硬约束)\s*$/i;
 const ANY_H2_RE = /^##\s+/;
 const BULLET_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+(.+?)\s*$/;
 
-function sanitizeAgreementText(raw: string, maxChars: number): string {
-  const clean = raw
+function sanitizeAgreementFull(raw: string): string {
+  return raw
     .replace(ANSI_AND_CTRL_RE, ' ')
+    .replace(INVISIBLE_UNICODE_RE, '')
+    .replace(/\|/g, '¦')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!clean) return '';
-  return clean.length > maxChars ? `${clean.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…` : clean;
+}
+
+function truncateAgreementText(clean: string, maxChars: number): string {
+  return clean.length > maxChars
+    ? `${clean.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`
+    : clean;
 }
 
 function readSafeRepoDoc(projectRoot: string, absPath: string): string | null {
@@ -38,9 +46,15 @@ function readSafeRepoDoc(projectRoot: string, absPath: string): string | null {
     assertSafeProjectPath(projectRoot, absPath);
     const lst = fs.lstatSync(absPath);
     if (lst.isSymbolicLink() || !lst.isFile()) return null;
-    const fd = fs.openSync(absPath, 'r');
+    const flags =
+      process.platform === 'win32'
+        ? fs.constants.O_RDONLY
+        : fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+    const fd = fs.openSync(absPath, flags);
     try {
-      const size = Math.min(lst.size, MAX_DOC_BYTES);
+      const fst = fs.fstatSync(fd);
+      if (!fst.isFile() || fst.dev !== lst.dev || fst.ino !== lst.ino) return null;
+      const size = Math.min(fst.size, MAX_DOC_BYTES);
       const buf = Buffer.alloc(size);
       const bytesRead = fs.readSync(fd, buf, 0, size, 0);
       return buf.subarray(0, bytesRead).toString('utf8');
@@ -52,45 +66,8 @@ function readSafeRepoDoc(projectRoot: string, absPath: string): string | null {
   }
 }
 
-function stripFencedAndCommentsLines(markdown: string): string[] {
-  const rawLines = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
-  const { mask } = computeFencedLineMask(rawLines);
-  const out: string[] = [];
-  let inComment = false;
-  for (let i = 0; i < rawLines.length; i++) {
-    if (mask[i]) {
-      out.push('');
-      continue;
-    }
-    let line = rawLines[i] ?? '';
-    while (true) {
-      if (inComment) {
-        const end = line.indexOf('-->');
-        if (end === -1) {
-          line = '';
-          break;
-        }
-        line = line.slice(end + 3);
-        inComment = false;
-        continue;
-      }
-      const start = line.indexOf('<!--');
-      if (start === -1) break;
-      const end = line.indexOf('-->', start + 4);
-      if (end === -1) {
-        line = line.slice(0, start);
-        inComment = true;
-        break;
-      }
-      line = line.slice(0, start) + line.slice(end + 3);
-    }
-    out.push(line);
-  }
-  return out;
-}
-
 function extractBulletsFromMarkdown(markdown: string, allowTopLevelFallback: boolean): string[] {
-  const lines = stripFencedAndCommentsLines(markdown);
+  const lines = stripHtmlCommentsOutsideCode(markdown.replace(/^\uFEFF/, '')).split('\n');
   const scoped: string[] = [];
   const allBullets: string[] = [];
   let inAgreementSection = false;
@@ -134,12 +111,12 @@ export function collectWorkingAgreements(
 
   const pushItems = (source: 'local' | 'project', rawItems: string[]) => {
     for (const raw of rawItems) {
-      const text = sanitizeAgreementText(raw, maxItemChars);
-      if (!text) continue;
-      const key = text.normalize('NFKC').toLowerCase();
+      const full = sanitizeAgreementFull(raw);
+      if (!full) continue;
+      const key = full.normalize('NFKC').toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      results.push({ source, text });
+      results.push({ source, text: truncateAgreementText(full, maxItemChars) });
       if (results.length >= maxItems) return;
     }
   };

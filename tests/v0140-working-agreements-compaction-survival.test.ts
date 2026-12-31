@@ -64,7 +64,7 @@ describe('v0.14.0 Working Agreements Compaction Survival (local-rules.md & proje
         '- Fenced fake local rule',
         '```',
         '## Working Agreements',
-        '- \x1b[31mSingle-shot cccli only (--tools "" --max-turns 1)\x1b[0m',
+        '- \x1b[31mKeep external review requests single-shot (1 turn max)\x1b[0m',
         '- Never auto git push without explicit user approval',
         ''
       ].join('\n'),
@@ -90,7 +90,7 @@ describe('v0.14.0 Working Agreements Compaction Survival (local-rules.md & proje
 
     const items = collectWorkingAgreements(repo);
     expect(items.map((i) => i.source)).toEqual(['local', 'local', 'project']);
-    expect(items[0]?.text).toBe('Single-shot cccli only (--tools "" --max-turns 1)');
+    expect(items[0]?.text).toBe('Keep external review requests single-shot (1 turn max)');
     expect(items[1]?.text).toBe('Never auto git push without explicit user approval');
     expect(items[2]?.text).toBe('Cross-platform Windows/macOS/Linux native CLI only');
     const joined = items.map((i) => i.text).join('\n');

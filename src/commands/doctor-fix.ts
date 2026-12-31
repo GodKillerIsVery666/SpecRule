@@ -216,13 +216,22 @@ export function runDoctorAutoFix(
         addWithParents(tool.ruleFile?.path);
         if (tool.pluginStyle === 'claude') {
           addWithParents('.claude/hooks');
+          addWithParents('.claude/hooks/specrule-session-start.mjs');
+          if (config.workflow.guardMode !== 'off') {
+            addWithParents('.claude/hooks/specrule-pre-tool-guard.mjs');
+          }
           addWithParents('.claude/settings.json');
           addWithParents('.claude/settings.local.json');
           if (config.workflow.localOnly) addWithParents('CLAUDE.local.md');
         }
         if (tool.pluginStyle === 'antigravity') {
           addWithParents('.agents/plugins/specrule/hooks');
+          addWithParents('.agents/plugins/specrule/hooks/session-start.mjs');
+          if (config.workflow.guardMode !== 'off') {
+            addWithParents('.agents/plugins/specrule/hooks/pre-tool-guard.mjs');
+          }
           addWithParents('.agents/plugins/specrule/rules');
+          addWithParents('.agents/plugins/specrule/rules/AGENTS.md');
           addWithParents('.agents/plugins/specrule/plugin.json');
           addWithParents('.agents/plugins/specrule/hooks.json');
         }

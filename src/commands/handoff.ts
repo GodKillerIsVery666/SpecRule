@@ -22,11 +22,9 @@ export function runHandoffCommand(
   options: HandoffCommandOptions = {}
 ): void {
   if (options.plain && options.json) {
-    console.error(
-      ansi.red(
-        '✖ [HANDOFF_CONFLICTING_FLAGS] Cannot combine --plain and --json on `specrule handoff`.'
-      )
-    );
+    const msg =
+      '✖ [HANDOFF_CONFLICTING_FLAGS] Cannot combine --plain and --json on `specrule handoff`.';
+    console.error(options.plain ? msg : ansi.red(msg));
     process.exitCode = 1;
     return;
   }

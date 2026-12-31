@@ -46,7 +46,7 @@ describe('v0.14.0 specrule handoff --plain alias, flag conflict guard & Antigrav
 
     fs.writeFileSync(
       path.join(dir, 'specrule', 'local-rules.md'),
-      '# Local Rules\n\n## Working Agreements\n- Keep single-shot cccli requests strictly capped at max-turns 1.\n',
+      '# Local Rules\n\n## Working Agreements\n- Keep external review requests strictly capped at 1 turn.\n',
       'utf8'
     );
 
@@ -54,7 +54,7 @@ describe('v0.14.0 specrule handoff --plain alias, flag conflict guard & Antigrav
     const plainRes = runCli(dir, ['handoff', '--plain']);
     expect(defRes.status, defRes.stderr).toBe(0);
     expect(plainRes.status, plainRes.stderr).toBe(0);
-    expect(plainRes.stdout).toContain('Keep single-shot cccli requests strictly capped at max-turns 1.');
+    expect(plainRes.stdout).toContain('Keep external review requests strictly capped at 1 turn.');
     expect(plainRes.stdout).toContain('demo-handoff');
     // Normalize generatedAt line when comparing default vs --plain equivalence
     const stripTs = (s: string) => s.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z/g, '<TS>');

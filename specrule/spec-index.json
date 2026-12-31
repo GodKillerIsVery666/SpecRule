@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-31T05:37:39.902Z",
+  "updatedAt": "2026-12-31T06:11:31.161Z",
   "capabilities": {
     "governance-hardening": {
       "capability": "governance-hardening",
@@ -819,11 +819,26 @@
     "spec-engine-handoff": {
       "capability": "spec-engine-handoff",
       "specPath": "specrule/specs/spec-engine-handoff/spec.md",
-      "paths": [],
-      "dirPrefixes": [],
+      "paths": [
+        "hooks/session-start.mjs",
+        "src/adapters/installer/install-ops.ts",
+        "src/adapters/installer/sync-helpers.ts",
+        "src/commands/doctor-fix.ts",
+        "src/commands/doctor-health.ts",
+        "src/commands/handoff.ts",
+        "src/core/handoff.ts",
+        "src/core/working-agreements.ts"
+      ],
+      "dirPrefixes": [
+        "hooks/",
+        "src/adapters/installer/",
+        "src/commands/",
+        "src/core/"
+      ],
       "aliases": [],
       "invariants": [
-        "`specrule handoff --plain` 与 `--json` 互斥时必须先于任何 `--out`/`--temp` 落盘前 fail-closed 中止，且 `FORBIDDEN_HANDOFF_OUT_RE` 必须覆盖 `.agents/plugins/specrule/` 下全部插件清单、钩子与规则文件。"
+        "`specrule handoff --plain` 与 `--json` 互斥时必须先于任何 `--out`/`--temp` 落盘前 fail-closed 中止，且 `FORBIDDEN_HANDOFF_OUT_RE` 必须覆盖 `.agents/plugins/specrule/` 下全部插件清单、钩子与规则文件。",
+        "工作约定双端提取器绝不得因行内代码 `<!--` 吞噬规则或允许 `project.md` 借不可见字符与 `|` 伪造 `[local]` 信任标签；Antigravity 钩子体检与 `doctor --fix` 预检对目录及叶子软链一律 fail-closed 零部分写入。"
       ],
       "keywords": [
         "--json",
@@ -831,47 +846,80 @@
         "--plain",
         ".agents/plugins/specrule/hooks.json",
         ".agents/plugins/specrule/plugin.json",
+        "agreements",
         "antigravity",
         "behavior",
         "collectworkingagreements",
+        "command",
         "conflicting",
         "context",
+        "doctor",
+        "doctor_fix_symlink_escape",
         "engine",
+        "escape",
+        "fix",
         "flags",
         "forbidden",
         "forbidden_handoff_out_re",
+        "guard",
         "handoff",
         "handoff_conflicting_flags",
         "hooks",
+        "hooks.json",
+        "hooks/session-start.mjs",
+        "inspectantigravitypluginandhooks",
         "local",
+        "lstatsync",
+        "matcher",
         "noise",
         "plain",
         "plugin",
+        "plugin.json",
+        "pre",
+        "pre-tool-guard.mjs",
         "project",
         "repositories",
-        "rules",
-        "session",
-        "session-start.mjs",
         "specrule",
-        "specrule/local-rules.md",
-        "specrule/project.md",
-        "start",
+        "src/core/working-agreements.ts",
         "unconfigured",
-        "writehandofffilesafely",
         "zero",
         "兼容选项",
         "参数互斥与",
-        "插件清单写保护"
+        "工作约定双端解析同源防伪",
+        "插件清单写保护",
+        "纵深防护",
+        "钩子严格软链体检与"
       ],
-      "contractTests": [],
+      "contractTests": [
+        {
+          "file": "tests/v0140-handoff-plain-and-ux.test.ts",
+          "baselineTestCount": 2,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-rc-roundtable-hardening.test.ts",
+          "baselineTestCount": 3,
+          "counterVersion": 2
+        },
+        {
+          "file": "tests/v0140-working-agreements-compaction-survival.test.ts",
+          "baselineTestCount": 4,
+          "counterVersion": 2
+        }
+      ],
       "recentDecisions": [
+        {
+          "changeId": "v0140-rc-roundtable-hardening",
+          "summary": "V0140 Rc Roundtable Hardening",
+          "updatedAt": "2026-12-31T06:11:31.161Z"
+        },
         {
           "changeId": "split-from-spec-engine",
           "summary": "Lossless split from spec-engine (2 req(s))",
           "updatedAt": "2026-12-31T05:37:39.902Z"
         }
       ],
-      "updatedAt": "2026-12-31T05:37:39.902Z"
+      "updatedAt": "2026-12-31T06:11:31.161Z"
     },
     "spec-governance": {
       "capability": "spec-governance",

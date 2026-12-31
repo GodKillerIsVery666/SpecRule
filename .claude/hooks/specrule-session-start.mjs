@@ -29,13 +29,14 @@ function isRealInsideRoot(rootReal, targetReal) {
   const fold = process.platform === 'win32' || process.platform === 'darwin';
   const cr = fold ? r.toLowerCase() : r;
   const ct = fold ? t.toLowerCase() : t;
-  return ct === cr || ct.startsWith(cr + path.sep);
+  return ct === cr || ct.startsWith(cr.endsWith(path.sep) ? cr : cr + path.sep);
 }
 
 function readSafeRepoText(rootDir, relSegments, maxBytes = 32768) {
   const rootReal = tryRealpath(rootDir);
   if (!rootReal) return null;
   let cur = path.resolve(rootDir);
+  let leafStat = null;
   for (let i = 0; i < relSegments.length; i++) {
     cur = path.join(cur, relSegments[i]);
     let lst;
@@ -43,13 +44,20 @@ function readSafeRepoText(rootDir, relSegments, maxBytes = 32768) {
     if (lst.isSymbolicLink()) return null;
     const isLeaf = i === relSegments.length - 1;
     if (isLeaf ? !lst.isFile() : !lst.isDirectory()) return null;
+    if (isLeaf) leafStat = lst;
     const realCur = tryRealpath(cur);
     if (!realCur || !isRealInsideRoot(rootReal, realCur)) return null;
   }
   try {
-    const fd = fs.openSync(cur, 'r');
+    const flags =
+      process.platform === 'win32'
+        ? fs.constants.O_RDONLY
+        : fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+    const fd = fs.openSync(cur, flags);
     try {
-      const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, maxBytes));
+      const fst = fs.fstatSync(fd);
+      if (!fst.isFile() || !leafStat || fst.dev !== leafStat.dev || fst.ino !== leafStat.ino) return null;
+      const buf = Buffer.alloc(Math.min(fst.size, maxBytes));
       return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
     } finally { fs.closeSync(fd); }
   } catch { return null; }
@@ -58,10 +66,11 @@ function readSafeRepoText(rootDir, relSegments, maxBytes = 32768) {
 function summarizeWorkingAgreements(rootDir) {
   const H2_AGREE = /^##\s+(?:Working\s+Agreements?|Hard\s+Constraints?|Engineering\s+Conventions?(?:\s*&\s*Guardrails?)?|Conventions?|Agreements?|用户硬约定|工作约定|协作约定|工程约定与硬约束|工程约束与编码规范|工程约定|硬约束)\s*$/i;
   const CTRL = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x9b[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
+  const INVIS = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u{E0000}-\u{E007F}]/gu;
   const items = [];
   const seen = new Set();
   const extract = (raw, tag, allowFallback) => {
-    const lines = stripFencedCodeAndComments(raw).split('\n');
+    const lines = stripFencedCodeAndComments(raw.replace(/^\uFEFF/, '')).split('\n');
     const scoped = [], all = [];
     let inSec = false, sawSec = false;
     for (const line of lines) {
@@ -69,7 +78,7 @@ function summarizeWorkingAgreements(rootDir) {
       if (/^##\s+/.test(line)) { inSec = false; continue; }
       const m = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.+?)\s*$/);
       if (!m) continue;
-      const clean = m[1].replace(CTRL, ' ').replace(/\s+/g, ' ').trim();
+      const clean = m[1].replace(CTRL, ' ').replace(INVIS, '').replace(/\|/g, '¦').replace(/\s+/g, ' ').trim();
       if (!clean) continue;
       all.push(clean);
       if (inSec) scoped.push(clean);
@@ -78,7 +87,7 @@ function summarizeWorkingAgreements(rootDir) {
       const key = text.normalize('NFKC').toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      items.push(`[${tag}] ${text.length > 120 ? `${text.slice(0, 119)}…` : text}`);
+      items.push(`[${tag}] ${text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text}`);
       if (items.length >= 6) return;
     }
   };

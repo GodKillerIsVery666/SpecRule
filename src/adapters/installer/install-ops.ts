@@ -407,9 +407,11 @@ export function installToolAdapters(options: InstallAdaptersOptions): InstallAda
     }
   }
 
-  options.onBeforeWriteProtocol?.();
-  const manifestPath = writeProtocolManifest(projectRoot, config, nextBaselineHashes);
-  writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
+  if (!dryRun) {
+    options.onBeforeWriteProtocol?.();
+    const manifestPath = writeProtocolManifest(projectRoot, config, nextBaselineHashes);
+    writtenFiles.push(toPosixPath(path.relative(projectRoot, manifestPath)));
+  }
 
   return {
     syncedSkillDirs,

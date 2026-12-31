@@ -294,6 +294,15 @@ export function syncSkillsToDirectory(
   return count;
 }
 
+function pathExistsByLstat(absPath: string): boolean {
+  try {
+    fs.lstatSync(absPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function hookListContains(list: Array<Record<string, unknown>>, marker: string): boolean {
   return list.some((entry) => {
     const inner = entry.hooks;
@@ -343,7 +352,7 @@ export function installClaudeHookSupport(
       safeCopyFileSync(projectRoot, guardSrc, guardDest);
       writtenFiles.push(guardRel);
     }
-  } else if (fs.existsSync(guardDest)) {
+  } else if (pathExistsByLstat(guardDest)) {
     if (useLocalSettings && isGitTrackedFile(projectRoot, guardRel)) {
       warnings.push(
         `Skipped removing Git-tracked "${guardRel}" in --local mode to keep git status clean.`
@@ -517,10 +526,11 @@ export function planManagedHookDryRun(
   const enableGuard = config.workflow.guardMode !== 'off';
   const bundledHooksDir = getBundledHooksDir();
 
-  const classifyTarget = (relPosix: string, expectedContent: string): void => {
+  const classifyTarget = (relPosix: string, expectedContent: string | null): void => {
+    if (localOnly && isGitTrackedFile(projectRoot, relPosix)) return;
     const absDest = path.join(projectRoot, ...relPosix.split('/'));
     assertSafeInstallPath(projectRoot, absDest);
-    if (localOnly && isGitTrackedFile(projectRoot, relPosix)) return;
+    if (expectedContent === null) return;
     if (!fs.existsSync(absDest)) {
       buckets.createdFiles.push(relPosix);
       return;
@@ -541,18 +551,25 @@ export function planManagedHookDryRun(
   };
 
   const planResidualRemoval = (relPosix: string): void => {
+    if (localOnly && isGitTrackedFile(projectRoot, relPosix)) return;
     const absDest = path.join(projectRoot, ...relPosix.split('/'));
     assertSafeInstallPath(projectRoot, absDest, { allowLeafSymlinkUnlink: true });
-    if (localOnly && isGitTrackedFile(projectRoot, relPosix)) return;
-    if (fs.existsSync(absDest)) {
+    if (pathExistsByLstat(absDest)) {
       buckets.prunedPaths.push(relPosix);
     }
   };
 
-  const sessionContent = fs.readFileSync(path.join(bundledHooksDir, 'session-start.mjs'), 'utf8');
-  const guardContent = enableGuard
-    ? fs.readFileSync(path.join(bundledHooksDir, 'pre-tool-guard.mjs'), 'utf8')
-    : '';
+  const readBundledHook = (fileName: string): string | null => {
+    const src = path.join(bundledHooksDir, fileName);
+    if (!fs.existsSync(src)) return null;
+    try {
+      return fs.readFileSync(src, 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  const sessionContent = readBundledHook('session-start.mjs');
+  const guardContent = enableGuard ? readBundledHook('pre-tool-guard.mjs') : '';
 
   if (pluginStyle === 'claude') {
     classifyTarget('.claude/hooks/specrule-session-start.mjs', sessionContent);
@@ -618,7 +635,7 @@ export function installAntigravityPluginSupport(
   const guardDest = path.join(hooksDir, 'pre-tool-guard.mjs');
   if (enableGuard) {
     copyIfSafe(path.join(getBundledHooksDir(), 'pre-tool-guard.mjs'), guardDest);
-  } else if (fs.existsSync(guardDest)) {
+  } else if (pathExistsByLstat(guardDest)) {
     const guardRel = toPosixPath(path.relative(projectRoot, guardDest));
     if (localOnly && isGitTrackedFile(projectRoot, guardRel)) {
       warnings.push(`Skipped removing Git-tracked "${guardRel}" in --local mode to keep git status clean.`);
